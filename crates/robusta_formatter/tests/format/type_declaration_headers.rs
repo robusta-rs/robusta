@@ -257,7 +257,7 @@ fn only_type_declaration_headers_take_the_header_list_layout() {
 }
 
 #[test]
-fn a_clause_entry_that_cannot_fit_after_its_keyword_moves_off_its_line() {
+fn a_clause_entry_that_cannot_fit_after_its_keyword_stays_after_it() {
     let source = "class Single implements VeryLongInterfaceNameForTheKeywordProbeNumberOneWithExtraLengthAndMoreAndMoreAndMoreLo {} \
                   class Multi implements VeryLongInterfaceNameForTheKeywordProbeNumberOneWithExtraLengthAndMoreAndMoreAndMoreLo, B {} \
                   class Arguments implements VeryLongInterfaceNameForTheKeywordProbeNumberOneWithExtraLengthAndMoreAndMoreAndMoreLo<First, Second> {} \
@@ -265,18 +265,15 @@ fn a_clause_entry_that_cannot_fit_after_its_keyword_moves_off_its_line() {
     let options = Options { line_width: line_width(100), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @"
     class Single
-        implements
-            VeryLongInterfaceNameForTheKeywordProbeNumberOneWithExtraLengthAndMoreAndMoreAndMoreLo {}
+        implements VeryLongInterfaceNameForTheKeywordProbeNumberOneWithExtraLengthAndMoreAndMoreAndMoreLo {}
 
     class Multi
-        implements
-            VeryLongInterfaceNameForTheKeywordProbeNumberOneWithExtraLengthAndMoreAndMoreAndMoreLo,
+        implements VeryLongInterfaceNameForTheKeywordProbeNumberOneWithExtraLengthAndMoreAndMoreAndMoreLo,
             B {}
 
     class Arguments
-        implements
-            VeryLongInterfaceNameForTheKeywordProbeNumberOneWithExtraLengthAndMoreAndMoreAndMoreLo<
-                First, Second> {}
+        implements VeryLongInterfaceNameForTheKeywordProbeNumberOneWithExtraLengthAndMoreAndMoreAndMoreLo<
+            First, Second> {}
 
     class Fits
         extends VeryLongInterfaceNameForTheKeywordProbeNumberOne<

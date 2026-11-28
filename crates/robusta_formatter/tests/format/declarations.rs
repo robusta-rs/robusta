@@ -306,8 +306,60 @@ fn type_parameter_breaks_before_extends_when_the_name_and_keyword_do_not_fit() {
     ");
 }
 
+/// Each clause keyword stays with its first entry, even one too long for the
+/// line, and an entry after it that does not fit takes its own line, indented
+/// twice past the clause's line.
 #[test]
-fn a_single_clause_entry_can_wrap_after_the_keyword() {
+fn every_clause_keyword_keeps_its_first_entry() {
+    let source = "class A extends SomeVeryLongSuperclassNameThatCannotFit {} \
+                  class B implements SomeVeryLongInterfaceNameThatCannotFit {} \
+                  sealed interface C permits SomePermittedSubclassNameThatCannotFit {} \
+                  class D { void settle() throws InsufficientFundsForTransferException {} } \
+                  interface E extends FirstInterfaceName, SecondInterfaceName, ThirdName {} \
+                  class F implements FirstInterfaceName, SecondInterfaceName, ThirdName {} \
+                  sealed interface G permits FirstSubclassName, SecondSubclassName, ThirdName {} \
+                  class H { void settle() throws FirstExceptionName, SecondExceptionName {} }";
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A
+        extends SomeVeryLongSuperclassNameThatCannotFit {}
+
+    class B
+        implements SomeVeryLongInterfaceNameThatCannotFit {}
+
+    sealed interface C
+        permits SomePermittedSubclassNameThatCannotFit {}
+
+    class D {
+      void settle()
+          throws InsufficientFundsForTransferException {}
+    }
+
+    interface E
+        extends FirstInterfaceName,
+            SecondInterfaceName,
+            ThirdName {}
+
+    class F
+        implements FirstInterfaceName,
+            SecondInterfaceName,
+            ThirdName {}
+
+    sealed interface G
+        permits FirstSubclassName,
+            SecondSubclassName,
+            ThirdName {}
+
+    class H {
+      void settle()
+          throws FirstExceptionName,
+              SecondExceptionName {}
+    }
+    ");
+}
+
+#[test]
+fn a_single_clause_entry_stays_after_its_keyword() {
     let source = "class C { \
                   void f(Customer customer, List<Item> items, Discount discount) \
                   throws SomeExceptionWithALongNameX {} \
@@ -321,20 +373,17 @@ fn a_single_clause_entry_can_wrap_after_the_keyword() {
         Customer customer,
         List<Item> items,
         Discount discount
-      ) throws
-          SomeExceptionWithALongNameX {}
+      ) throws SomeExceptionWithALongNameX {}
 
       void g()
-          throws
-              SomeExceptionWithALongNameX {}
+          throws SomeExceptionWithALongNameX {}
     }
 
     record R(
       Customer customer,
       List<Item> items,
       Discount discount
-    ) implements
-        SomeInterfaceWithALongName {}
+    ) implements SomeInterfaceWithALongName {}
     ");
 }
 
@@ -363,6 +412,12 @@ fn declaration_clauses_keep_the_keyword_with_the_first_entry() {
   Region region
 ) implements Comparable<OrderLine>,
     Serializable {}
+",
+        "class OrderRepository
+    implements TransactionalRepositoryWithAuditing {}
+",
+        "void settle()
+    throws InsufficientFundsForTransferException {}
 ",
     ];
     assert_examples_print_as_shown(&examples, &options);

@@ -506,39 +506,17 @@ fn format_type_clause<'ast>(
     );
 }
 
-/// A clause's keyword and entries as google-java-format wraps them: the first
-/// stays after the keyword and each other takes its own line. A first entry that
-/// cannot fit there moves off the line, unless a comment after the keyword fixes
-/// where it starts.
+/// A clause's keyword and entries: the first entry stays after the keyword,
+/// as the OpenJDK draft keeps it, and each other takes its own line when the
+/// clause does not fit.
 fn format_clause_content<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     clause: FormatDeclarationClause<'_, 'ast>,
     entries: &impl Format<'ast, JavaFormatContext<'ast>>,
 ) {
-    clause.keyword.fmt(f);
-    let single = clause.entries.len() == 1;
-    let keyword_comment = clause
-        .entries
-        .first_start()
-        .is_some_and(|first_start| f.comments().has_comment_before(first_start));
-    if keyword_comment {
-        space().fmt(f);
-        if single {
-            entries.fmt(f);
-        } else {
-            wrapped_indent(true, entries).fmt(f);
-        }
-        return;
-    }
-    let gap = f.state().group_id("clause_keyword");
-    write!(
-        f,
-        [group(&wrapped_indent(true, &soft_line_break_or_space()))
-            .with_group_id(Some(gap))
-            .measure_flat()]
-    );
-    if single {
-        indent_if_group_breaks(&indent_if_group_breaks(entries, gap), gap).fmt(f);
+    write!(f, [clause.keyword, space()]);
+    if clause.entries.len() == 1 {
+        entries.fmt(f);
     } else {
         wrapped_indent(true, entries).fmt(f);
     }

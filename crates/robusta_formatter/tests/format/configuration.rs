@@ -1607,7 +1607,7 @@ fn declaration_clause_fit_includes_braces_semicolons_and_indivisible_types() {
             "class C extends extremely.qualified.QualifiedTypeNameThatCannotFit {}",
             &indivisible,
         ),
-        "class C\n    extends\n        extremely\n          .qualified\n          .QualifiedTypeNameThatCannotFit {}\n"
+        "class C\n    extends extremely\n      .qualified\n      .QualifiedTypeNameThatCannotFit {}\n"
     );
 }
 
