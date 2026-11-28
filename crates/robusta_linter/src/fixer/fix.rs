@@ -121,6 +121,12 @@ impl RuleFix {
         self.fix = self.fix.concat(fix.into());
         self
     }
+
+    /// Make this an unsafe fix, which only `--unsafe-fixes` applies.
+    pub const fn unsafely(mut self) -> Self {
+        self.kind = FixKind::UNSAFE_FIX;
+        self
+    }
 }
 
 impl Deref for RuleFix {
@@ -218,6 +224,15 @@ impl CompositeFix {
             Self::None => true,
             Self::Single(_) => false,
             Self::Multiple(fixes) => fixes.is_empty(),
+        }
+    }
+
+    /// The edits of these fixes, before they are merged.
+    pub fn edits(&self) -> &[Fix] {
+        match self {
+            Self::None => &[],
+            Self::Single(fix) => std::slice::from_ref(fix),
+            Self::Multiple(fixes) => fixes,
         }
     }
 

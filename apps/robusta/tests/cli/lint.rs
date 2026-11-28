@@ -280,9 +280,9 @@ fn lint_rules_lists_registered_metadata_without_analyzing_files() {
     | Rule name             | Default | Enabled? | Fixable? |
     | --------------------- | ------- | -------- | -------- |
     | broken-null-check     | ✅      | ✅       |          |
-    | duplicate-import      | ✅      | ✅       | 🛠️        |
+    | duplicate-import      | ✅      | ✅       | 🛠️⚠️🛠️️      |
     | redundant-semicolons  | ✅      | ✅       | 🛠️        |
-    | unused-import         | ✅      | ✅       | 🛠️        |
+    | unused-import         | ✅      | ✅       | 🛠️⚠️🛠️️      |
     | unused-local-variable | ✅      | ✅       | 🛠️⚠️🛠️️      |
 
     ## Pedantic (2)
@@ -290,7 +290,7 @@ fn lint_rules_lists_registered_metadata_without_analyzing_files() {
     | Rule name            | Default | Enabled? | Fixable? |
     | -------------------- | ------- | -------- | -------- |
     | redundant-return     |         |          | 🛠️        |
-    | redundant-super-call |         |          | 🛠️        |
+    | redundant-super-call |         |          | 🛠️⚠️🛠️️      |
 
     ## Style (4)
     Code that Java can write in a shorter or more conventional form.

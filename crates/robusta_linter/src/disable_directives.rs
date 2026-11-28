@@ -15,7 +15,7 @@ use robusta_syntax::{
 };
 
 use crate::{
-    FixKind, LintDiagnostic, RuleId, suppression_pruner,
+    LintDiagnostic, RuleId, suppression_pruner,
     utils::{names_java_lang_type, removal_span},
 };
 
@@ -114,7 +114,7 @@ impl<'source> Suppressions<'source> {
                         .with_severity(severity)
                         .with_help("Remove this unused suppression."),
                     span: suppression.directive,
-                    fix: edit.map(|fix| fix.with_kind(FixKind::SAFE_FIX)),
+                    fix: edit,
                 }
             })
             .collect()
@@ -631,6 +631,34 @@ mod tests {
 
     fn rule_ids(diagnostics: &[crate::LintDiagnostic]) -> Vec<&str> {
         diagnostics.iter().map(|diagnostic| diagnostic.rule_id().as_str()).collect()
+    }
+
+    #[test]
+    fn a_suppression_removal_that_deletes_another_comment_is_unsafe() {
+        // The suppression comment the fix removes does not make it unsafe.
+        let comment = "class A {\n// robusta-disable-next-line modifier-order\nint value;\n}\n";
+        assert_eq!(prune(comment), "class A {\nint value;\n}\n");
+
+        for annotation in [
+            "@SuppressWarnings(/* why */ \"robusta:modifier-order\")",
+            "@SuppressWarnings({/* why */ \"robusta:modifier-order\"})",
+        ] {
+            let source = format!("class A {{\n{annotation}\nint value;\n}}\n");
+            let diagnostics = audit(&source, &RULES);
+            assert_eq!(apply(&source, &diagnostics, FixKind::SAFE_FIX), source);
+            assert_eq!(apply(&source, &diagnostics, FixKind::ALL), "class A {\nint value;\n}\n");
+        }
+
+        let source = "class A {\n\
+            @SuppressWarnings({\"unchecked\", /* why */ \"robusta:modifier-order\"})\n\
+            int value;\n\
+            }\n";
+        let diagnostics = audit(source, &RULES);
+        assert_eq!(apply(source, &diagnostics, FixKind::SAFE_FIX), source);
+        assert_eq!(
+            apply(source, &diagnostics, FixKind::ALL),
+            "class A {\n@SuppressWarnings({\"unchecked\"})\nint value;\n}\n"
+        );
     }
 
     #[test]

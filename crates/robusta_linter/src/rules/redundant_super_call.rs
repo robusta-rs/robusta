@@ -21,16 +21,16 @@ declare_robusta_lint! {
     /// would move the implicit call before that prologue and could change
     /// behavior.
     ///
-    /// A call that contains a comment is reported without a fix. So is a call
-    /// directly after a documentation comment when a local type declaration
-    /// could come next, since deleting it could attach the comment to that
-    /// declaration.
+    /// Deleting a call that contains a comment is an unsafe fix. A call directly
+    /// after a documentation comment is reported without a fix when a local
+    /// type declaration could come next, since deleting it could attach the
+    /// comment to that declaration.
     RedundantSuperCall {
         id: REDUNDANT_SUPER_CALL_ID,
         rule: REDUNDANT_SUPER_CALL,
         summary: "Reports an explicit leading `super()` equivalent to the implicit constructor invocation.",
         category: Pedantic,
-        fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
+        fix: RuleFixMeta::Fixable(FixKind::ALL),
         node_types: [ConstructorDeclaration],
     }
 }
@@ -57,9 +57,8 @@ impl Rule for RedundantSuperCall {
         let message = "the explicit leading super call is redundant";
         let diagnostic = RobustaDiagnostic::warning(message, invocation.span)
             .with_help("Remove this call; Java inserts it implicitly.");
-        let keep = context.has_comments_between(invocation.span)
-            || (follows_documentation(context.comments(), invocation.span)
-                && could_reach_local_type(&constructor.body.statements[1..]));
+        let keep = follows_documentation(context.comments(), invocation.span)
+            && could_reach_local_type(&constructor.body.statements[1..]);
         context.diagnostic_with_fix(diagnostic, |fixer| {
             if keep {
                 fixer.noop()
@@ -163,10 +162,14 @@ mod tests {
     }
 
     #[test]
-    fn reports_comment_bearing_calls_without_a_fix() {
-        tester().reports_without_fix(
-            "class A { A() { super /* keep this constructor note */ (); initialize(); } }",
-        );
+    fn deleting_a_call_that_holds_a_comment_is_an_unsafe_fix() {
+        for call in ["super /* keep this constructor note */ ();", "super(/* nothing to pass */);"]
+        {
+            tester().fixes_only_unsafely(
+                &format!("class A {{ A() {{ {call} initialize(); }} }}"),
+                "class A { A() { initialize(); } }",
+            );
+        }
     }
 
     #[test]

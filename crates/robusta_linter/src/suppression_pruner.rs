@@ -1,20 +1,21 @@
-use std::ptr;
+use std::{ptr, slice};
 
 use robusta_ast::{Annotation, CommentKind, ElementValue};
 use robusta_semantic::Semantic;
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::unicode_escape::skip_whitespace;
 
-use crate::Fix;
 use crate::disable_directives::{CommentRemoval, RuleComment, Suppression, SuppressionOrigin};
-use crate::utils::{normalize_deletions, removal_span};
+use crate::utils::{deletes_comment, normalize_deletions, removal_span};
+use crate::{Fix, FixKind};
 
 /// One removal edit per unused suppression, in input order.
 ///
 /// `None` marks a suppression too ambiguous to rewrite, or one whose removal
 /// would change which declaration a documentation comment documents.
 /// Suppressions in one annotation or comment, and deletions that empty one
-/// line, share an edit.
+/// line, share an edit. An edit is safe unless it deletes a comment other than
+/// the suppression comments it removes.
 pub fn removal_edits(semantic: &Semantic<'_>, unused: &[&Suppression<'_>]) -> Vec<Option<Fix>> {
     let source = semantic.source_text();
     let mut edits = unused
@@ -55,6 +56,17 @@ pub fn removal_edits(semantic: &Semantic<'_>, unused: &[&Suppression<'_>]) -> Ve
         }) {
             edit.clone_from(merged);
         }
+    }
+    let removed = unused
+        .iter()
+        .filter_map(|suppression| match suppression.origin {
+            SuppressionOrigin::Comment(comment) => Some(comment.span),
+            SuppressionOrigin::Annotation(_) => None,
+        })
+        .collect::<Vec<_>>();
+    for edit in edits.iter_mut().flatten() {
+        let deletes = deletes_comment(semantic.comments(), source, slice::from_ref(edit), &removed);
+        edit.kind = if deletes { FixKind::UNSAFE_FIX } else { FixKind::SAFE_FIX };
     }
     edits
 }
@@ -113,9 +125,6 @@ fn prune_annotation(
             if retained.is_empty() {
                 return deletable.then(|| Fix::delete(removal_span(source, annotation.span)));
             }
-            if !plain_array_syntax(source, array.span, &array.values) {
-                return None;
-            }
             let replacement = format!(
                 "{{{}}}",
                 retained.iter().map(|span| span.source_text(source)).collect::<Vec<_>>().join(", ")
@@ -155,20 +164,4 @@ fn precedes_documentation(semantic: &Semantic<'_>, annotation: Span) -> bool {
 
 fn same_span(left: Span, right: Span) -> bool {
     left.start == right.start && left.end == right.end
-}
-
-fn plain_array_syntax(source: &str, array: Span, values: &[ElementValue<'_>]) -> bool {
-    let mut cursor = array.start as usize + 1;
-    for value in values {
-        let span = value.span();
-        if !separator_is_plain(&source[cursor..span.start as usize]) {
-            return false;
-        }
-        cursor = span.end as usize;
-    }
-    separator_is_plain(&source[cursor..array.end as usize - 1])
-}
-
-fn separator_is_plain(separator: &str) -> bool {
-    separator.chars().all(|character| character == ',' || character.is_whitespace())
 }

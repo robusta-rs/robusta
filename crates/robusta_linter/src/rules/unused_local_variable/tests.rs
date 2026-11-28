@@ -439,8 +439,8 @@ fn safe_deletes_an_initializer_string_spelling_a_comment_lead() {
 }
 
 #[test]
-fn comments_do_not_block_the_documented_deletion() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+fn a_deletion_that_deletes_a_comment_is_an_unsafe_fix() {
+    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_only_unsafely(
         r"class A { void f() { int stale = \u002f\u002ac\u002a\u002f 1; } }",
         "class A { void f() { } }",
     );
@@ -465,9 +465,20 @@ fn leaves_a_semicolon_where_a_deletion_follows_a_documentation_comment() {
 }
 
 #[test]
-fn removes_comment_frames_without_suppressing_the_fix() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE)
-        .fixes("class A { void f() { int /* keep */ stale; } }", "class A { void f() { } }");
+fn removes_comment_frames_as_an_unsafe_fix() {
+    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_only_unsafely(
+        "class A { void f() { int /* reserved for downstream */ unused = 1; } }",
+        "class A { void f() { } }",
+    );
+    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_only_unsafely(
+        "class A { void f() { int /* keep */ stale; } }",
+        "class A { void f() { } }",
+    );
+    // The kept type copies one of the two comments, not both.
+    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_only_unsafely(
+        "class A { void f(Object o) { if (o instanceof final /* x */ java.util./* x */ List<?> l) {} } }",
+        "class A { void f(Object o) { if (o instanceof java.util./* x */ List<?>) {} } }",
+    );
     Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
         "class A { void f() { int ignored = /* effect */ sendEmail(); } }",
         "class A { void f() { sendEmail(); } }",

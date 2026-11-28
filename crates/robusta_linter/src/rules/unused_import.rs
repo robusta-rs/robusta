@@ -9,7 +9,8 @@ use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
 declare_robusta_lint! {
     /// Reports a single type or single static import whose imported simple name
-    /// is referenced nowhere in the compilation unit and offers a safe deletion.
+    /// is referenced nowhere in the compilation unit and offers a deletion,
+    /// unsafe where the import holds a comment.
     ///
     /// A name used only in Javadoc, the documentation comment of a declaration
     /// (`{@link C}`, `@see`, `@throws`, …), counts as used, so its import is
@@ -21,7 +22,7 @@ declare_robusta_lint! {
         rule: UNUSED_IMPORT,
         summary: "Reports single imports whose imported name is never referenced.",
         category: Correctness,
-        fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
+        fix: RuleFixMeta::Fixable(FixKind::ALL),
         node_types: [ImportDeclaration],
     }
 }
@@ -477,14 +478,12 @@ class Names {
         );
     }
 
-    // --- No fix: a deletion that would move a comment -------------------
+    // --- A deletion that would delete or move a comment -----------------
 
     #[test]
-    fn import_carrying_an_interior_comment_reports_without_a_fix() {
-        // The whitespace guards say nothing about a comment written inside the
-        // declaration; the comment table does.
+    fn deleting_an_import_that_holds_a_comment_is_an_unsafe_fix() {
         Tester::new(&UNUSED_IMPORT)
-            .reports_without_fix("import /* keep */ java.util.List;\nclass A {}\n");
+            .fixes_only_unsafely("import /* keep */ java.util.List;\nclass A {}\n", "class A {}\n");
     }
 
     #[test]
