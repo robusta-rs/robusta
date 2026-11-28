@@ -11,8 +11,7 @@ use robusta_span::{GetSpan, Span};
 /// The same-line comments after `content_end` that print behind the `;`
 /// ending the node at `node_end`: `int x /* c */;` becomes `int x; /* c */`.
 /// Only a run that ends the line moves; the trailing pass prints the other
-/// comments before the `;` after it, and own-line comments stay pending for
-/// the next construct's leading pass.
+/// comments before the `;` after it. Own-line comments stay before the `;`.
 pub fn trailing_comments_to_move_behind_semicolon<'a>(
     f: &JavaFormatter<'_, 'a>,
     content_end: u32,
@@ -30,7 +29,8 @@ pub fn trailing_comments_to_move_behind_semicolon<'a>(
 /// A line comment among them does not break the group around the statement:
 /// `while (a) x = 1 // c` + `;` prints `while (a) x = 1; // c`. Where a comment
 /// trails the `;` on its line, the `;` keeps its line instead, as moving it
-/// would join that comment to the line comment.
+/// would join that comment to the line comment. A comment on a line of its own
+/// before the `;` stays there too, and the `;` keeps its line.
 ///
 /// Documentation comments stay before a `;` that could precede a declaration.
 /// A trailing `///` can move when `else` or a `do`'s `while` follows instead.
@@ -100,6 +100,20 @@ where
 {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         format_content_without_comments_after(self.content, self.content_end, f);
+        // A comment on a line of its own before the `;` stays there with the
+        // comments before it, and the `;` keeps its line: the next one after a
+        // line comment, or after a block comment that ends its line.
+        let before = f.comments().comments_before(self.node_end);
+        if before.iter().any(Comment::preceded_by_newline) {
+            format_comment_slice_before_token(before, f);
+            if let Some(last) = before.last().filter(|comment| comment.is_block())
+                && f.source_text().contains_newline_between(last.span.end, self.node_end)
+            {
+                hard_line_break().fmt(f);
+            }
+            ";".fmt(f);
+            return;
+        }
         let before_continuation = f.context().continuation_body_end == Some(self.node_end);
         let mut comments =
             trailing_comments_to_move_behind_semicolon(f, self.content_end, self.node_end);
@@ -123,12 +137,7 @@ where
         let comment_follows = !after.is_empty()
             && (!self.documentation_comments_lead_next
                 || !after.iter().any(Comment::is_documentation));
-        // The line comment must be the last before the `;`: one on a line of its
-        // own after it would stay between them.
-        if comments.last().is_some_and(Comment::is_line)
-            && f.comments().comments_before(self.node_end).last() == comments.last()
-            && comment_follows
-        {
+        if comments.last().is_some_and(Comment::is_line) && comment_follows {
             // In front of the line comment, the `;` would bring the comment
             // after it onto that line.
             format_comment_slice_before_token(comments, f);

@@ -82,9 +82,9 @@ fn separator_comments_stay_on_the_element_they_follow() {
 
 /// A comment sharing a line with the semicolon that ends a construct documents
 /// the finished construct, so it prints behind the terminator. A comment on its
-/// own line before the same semicolon describes what follows and leads the next
-/// construct instead, and a `for` header's semicolons are separators that keep
-/// their comments in place.
+/// own line before the same semicolon stays there, and the semicolon keeps its
+/// line, and a `for` header's semicolons are separators that keep their
+/// comments in place.
 #[test]
 fn terminator_comments_follow_the_semicolon_that_ends_their_construct() {
     const NAME: &str = "comments-and-trivia/terminator-comment-policy";
@@ -95,6 +95,37 @@ fn terminator_comments_follow_the_semicolon_that_ends_their_construct() {
             "../fixtures/java/comments-and-trivia/terminator-comment-policy.expected.java"
         ),
     );
+}
+
+/// A comment on its own line before the `;` that ends a statement, a
+/// declaration, a module directive, a switch rule, or an enum's constants stays
+/// there, and the `;` keeps its line, the next one after a line comment.
+#[test]
+fn a_comment_on_its_own_line_before_each_kind_of_terminator_keeps_the_semicolon_line() {
+    use crate::fixtures::format_source_with_options;
+    use robusta_formatter::{JavadocOptions, Options};
+
+    for (input, expected) in [
+        (
+            "class A { void f() { foo()\n// c\n; } }",
+            "class A {\n  void f() {\n    foo()\n    // c\n    ;\n  }\n}\n",
+        ),
+        ("class A { int x = 1\n// c\n; }", "class A {\n  int x = 1\n  // c\n  ;\n}\n"),
+        ("module m { requires a\n// c\n; }", "module m {\n  requires a\n  // c\n  ;\n}\n"),
+        (
+            "class A { int f(int k) { return switch (k) { case 1 -> 2\n// c\n; default -> 0; }; } }",
+            "class A {\n  int f(int k) {\n    return switch (k) {\n      case 1 -> 2\n      // c\n      ;\n      default -> 0;\n    };\n  }\n}\n",
+        ),
+        ("enum E { A\n// c\n; void f() {} }", "enum E {\n  A\n  // c\n  ;\n\n  void f() {}\n}\n"),
+        ("class A { int x = 1\n/* c */\n; }", "class A {\n  int x = 1\n  /* c */\n  ;\n}\n"),
+        ("class A { int x = 1\n/* c */; }", "class A {\n  int x = 1\n  /* c */;\n}\n"),
+        ("class A { int x = 1\n/** c */\n; }", "class A {\n  int x = 1\n  /** c */\n  ;\n}\n"),
+    ] {
+        for javadoc in [None, Some(JavadocOptions::default())] {
+            let options = Options { javadoc, ..Options::default() };
+            assert_eq!(format_source_with_options(input, &options), expected, "{input:?}");
+        }
+    }
 }
 
 #[test]
@@ -190,10 +221,10 @@ fn enum_semicolon_comments_before_a_member_trail_it_as_a_field_terminator_keeps_
             "enum E { A // c\n, ; /// d\nvoid f() {} }",
             "enum E {\n  A // c\n  ; /// d\n\n  void f() {}\n}\n",
         ),
-        // A comment on its own line before the `;` leads the member, with what follows it.
+        // A comment on its own line before the `;` stays there, and the `;` keeps its line.
         (
             "enum E { A\n// own\n; // keep\nvoid f() {} }",
-            "enum E {\n  A;\n\n  // own\n  // keep\n  void f() {}\n}\n",
+            "enum E {\n  A\n  // own\n  ; // keep\n\n  void f() {}\n}\n",
         ),
         // An escaped `;` ends the constant's claim like any other.
         ("enum E { A\\u003b // y\n}", "enum E {\n  A; // y\n}\n"),
@@ -204,7 +235,7 @@ fn enum_semicolon_comments_before_a_member_trail_it_as_a_field_terminator_keeps_
         // With no member, it stays in the body, whatever follows the enum.
         (
             "class C { enum E { A\n// own\n; /* t */ } void h() {} }",
-            "class C {\n  enum E {\n    A;\n    // own\n    /* t */\n  }\n\n  void h() {}\n}\n",
+            "class C {\n  enum E {\n    A\n    // own\n    ; /* t */\n  }\n\n  void h() {}\n}\n",
         ),
     ] {
         for javadoc in [None, Some(JavadocOptions::default())] {
