@@ -12,9 +12,8 @@ abstract class TerminatorCommentPolicy {
   int moved // line comment
   ; /* block comment */
 
-  int deferred;
-
-  /* own line, leads the next field */
+  int deferred
+  /* own line, stays before the semicolon */;
 
   abstract void bodyless(List<String> values); /* body-less method */
 

@@ -178,7 +178,7 @@ fn detached_import_comments_keep_their_slot_beside_terminator_comments() {
     for (declaration, expected) in [
         (
             "import z.Z\n/* below */\n;",
-            "import a.A;\n/* below */\n// orphan\n\nimport b.B;\nimport z.Z;\n",
+            "import a.A;\n// orphan\n\nimport b.B;\nimport z.Z\n/* below */\n;\n",
         ),
         (
             "import z.Z // first\n; /* second */",
@@ -505,16 +505,19 @@ fn comments_around_an_import_terminator_move_with_their_import() {
         ("import a.B; /* t */ // u\nclass X {}\n", "import a.B; /* t */ // u\n\nclass X {}\n"),
         (
             "import b.C;\nimport a.B\n/* c */;\nimport c.D;\n",
-            "import a.B;\nimport b.C;\n/* c */\nimport c.D;\n",
+            "import a.B\n/* c */;\nimport b.C;\nimport c.D;\n",
         ),
-        ("import a.B\n/* c */;\n", "import a.B;\n/* c */\n"),
+        ("import a.B\n/* c */;\n", "import a.B\n/* c */;\n"),
         ("import b.C;\nimport a.B // c\n; /* d */\n", "import a.B // c\n; /* d */\nimport b.C;\n"),
         ("import b.B; /* c */\nimport a.A;\n", "import a.A;\nimport b.B; /* c */\n"),
         (
             "import b.C;\nimport a.B;\n// c\nimport c.D;\n",
             "import a.B;\nimport b.C;\n// c\nimport c.D;\n",
         ),
-        ("import a.B;\nimport a.B\n// d\n; /* e */\n", "import a.B;\nimport a.B;\n// d\n/* e */\n"),
+        (
+            "import a.B;\nimport a.B\n// d\n; /* e */\n",
+            "import a.B;\nimport a.B\n// d\n; /* e */\n",
+        ),
     ];
     assert_formats_with_each_newline(&cases);
 }
@@ -650,23 +653,23 @@ fn import_trailing_comments_continue_past_a_multiline_block() {
 }
 
 #[test]
-fn a_semicolon_line_after_a_deferred_comment_is_not_a_blank_line() {
+fn a_semicolon_after_an_own_line_comment_takes_no_blank_line() {
     let cases = [
-        ("import a.A\n// c\n;\n", "import a.A;\n// c\n"),
-        ("import a.A\n// c\n;\n\n", "import a.A;\n// c\n"),
-        ("import a.A\n// c\n\n;\n", "import a.A;\n// c\n"),
-        ("import a.A\n// c\n;\nimport b.B;\n", "import a.A;\n// c\nimport b.B;\n"),
-        ("package p\n// c\n;\nclass X {}\n", "package p;\n\n// c\nclass X {}\n"),
-        ("package p\n// c\n;\n", "package p;\n// c\n"),
-        ("package p\n// c\n\n;\n", "package p;\n// c\n"),
+        ("import a.A\n// c\n;\n", "import a.A\n// c\n;\n"),
+        ("import a.A\n// c\n;\n\n", "import a.A\n// c\n;\n"),
+        ("import a.A\n// c\n\n;\n", "import a.A\n// c\n;\n"),
+        ("import a.A\n// c\n;\nimport b.B;\n", "import a.A\n// c\n;\nimport b.B;\n"),
+        ("package p\n// c\n;\nclass X {}\n", "package p\n// c\n;\n\nclass X {}\n"),
+        ("package p\n// c\n;\n", "package p\n// c\n;\n"),
+        ("package p\n// c\n\n;\n", "package p\n// c\n;\n"),
     ];
     assert_formats_with_each_newline(&cases);
 }
 
 #[test]
-fn own_line_import_terminator_comments_lead_the_next_source_import() {
+fn own_line_import_terminator_comments_move_with_their_import() {
     let imports = "import z.Z\n/* c */;\nimport b.C;\n";
-    let sorted = "/* c */\nimport b.C;\nimport z.Z;\n";
+    let sorted = "import b.C;\nimport z.Z\n/* c */;\n";
     for following in ["", "class X {}\n", "void main() {}\n", "module m {}\n"] {
         let separator = if following.is_empty() { "" } else { "\n" };
         assert_eq!(

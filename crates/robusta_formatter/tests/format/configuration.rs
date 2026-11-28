@@ -671,7 +671,7 @@ fn final_newline_policy_applies_to_file_end_comments() {
         ("package a;\n// end", "package a;\n// end\n"),
         ("import a.B;\n// end", "import a.B;\n// end\n"),
         ("import a.B;\n/* end */", "import a.B;\n/* end */\n"),
-        ("import z.Z\n/* c */;\nimport b.C;", "/* c */\nimport b.C;\nimport z.Z;\n"),
+        ("import z.Z\n/* c */;\nimport b.C;", "import b.C;\nimport z.Z\n/* c */;\n"),
         ("import a.B; // trailing", "import a.B; // trailing\n"),
         ("class A {}\n// end", "class A {}\n// end\n"),
         ("module a {}\n// end", "module a {}\n// end\n"),
@@ -683,9 +683,9 @@ fn final_newline_policy_applies_to_file_end_comments() {
     // end
     ");
     assert_snapshot!(fmt_with_options(cases[8].0, &Options::default()), @"
-    /* c */
     import b.C;
-    import z.Z;
+    import z.Z
+    /* c */;
     ");
 
     for (line_ending, ending) in

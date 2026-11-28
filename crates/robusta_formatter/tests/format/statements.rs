@@ -137,7 +137,7 @@ fn comments_between_stacked_switch_labels_keep_their_lines() {
 }
 
 #[test]
-fn switch_case_terminator_comments_use_the_label_indent() {
+fn switch_case_terminator_comments_stay_before_the_semicolon() {
     let source = "class A { void f() { switch (x) { case 1: y(); break\n/* c */\n; \
                   default: handle()\n// last\n; } } }";
     assert_snapshot!(fmt(source), @"
@@ -146,11 +146,13 @@ fn switch_case_terminator_comments_use_the_label_indent() {
         switch (x) {
           case 1:
             y();
-            break;
-          /* c */
+            break
+            /* c */
+            ;
           default:
-            handle();
-          // last
+            handle()
+            // last
+            ;
         }
       }
     }
@@ -568,23 +570,28 @@ fn comments_after_an_unbraced_body_semicolon_stay_before_the_keyword() {
     assert_snapshot!(format_stable_with_options(source, &Options::default()), @"
     class A {
       void f() {
-        if (c) foo();
-        // own
+        if (c)
+          foo()
+          // own
+          ;
         // second
         else bar();
-        do foo();
-        // own
+        do
+          foo()
+          // own
+          ;
         // second
         while (c);
-        if (c) foo();
-        else
+        if (c)
+          foo()
           // lone
-          bar();
-        do foo();
-        while (
+          ;
+        else bar();
+        do
+          foo()
           // lone
-          c
-        );
+          ;
+        while (c);
       }
     }
     ");
@@ -683,12 +690,16 @@ fn own_line_comments_before_escaped_body_semicolons_keep_their_indent() {
               void f() {
                 do
                   label:
-                  work();
-                // before
+                  work()
+                  // before
+                  ;
                 // after
                 while (waiting);
-                do while (ready) work();
-                // before
+                do
+                  while (ready)
+                    work()
+                    // before
+                    ;
                 // after
                 while (waiting);
               }
