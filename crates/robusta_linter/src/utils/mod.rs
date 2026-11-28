@@ -7,7 +7,7 @@ mod java_lang;
 use robusta_span::Span;
 use robusta_syntax::{identifier::identifier_part, unicode_escape::unicode_escape};
 
-pub use self::comment::follows_documentation;
+pub use self::comment::{deletes_comment, follows_documentation};
 pub use self::deletion::{normalize_deletions, removal_span};
 pub use self::delimiter::{keep_interior, replace_delimiters, strip_suffix};
 pub use self::import::{delete_import, imports_java_lang_type};

@@ -12,7 +12,7 @@ expression: snapshot
   {
     "value": "duplicate-import",
     "category": "correctness",
-    "fix": "fixable_fix",
+    "fix": "fixable_safe_fix_or_unsafe_fix",
     "default": true
   },
   {
@@ -48,13 +48,13 @@ expression: snapshot
   {
     "value": "redundant-super-call",
     "category": "pedantic",
-    "fix": "fixable_fix",
+    "fix": "fixable_safe_fix_or_unsafe_fix",
     "default": false
   },
   {
     "value": "unused-import",
     "category": "correctness",
-    "fix": "fixable_fix",
+    "fix": "fixable_safe_fix_or_unsafe_fix",
     "default": true
   },
   {
@@ -115,7 +115,7 @@ title: "duplicate-import"
 rule: "duplicate-import"
 category: "Correctness"
 default: true
-fix: "fixable_fix"
+fix: "fixable_safe_fix_or_unsafe_fix"
 source: "crates/robusta_linter/src/rules/duplicate_import.rs"
 ---
 
@@ -124,7 +124,7 @@ source: "crates/robusta_linter/src/rules/duplicate_import.rs"
 <RuleHeader />
 
 Reports an import repeated later in the file, on its first copy, and
-offers a safe fix that deletes the repeats.
+offers a fix that deletes the repeats, unsafe where one holds a comment.
 
 JLS §7.5 ignores a repeated import whatever the class path, so on-demand
 and module imports are reported too. Two imports from one package are
@@ -172,7 +172,7 @@ title: "unused-import"
 rule: "unused-import"
 category: "Correctness"
 default: true
-fix: "fixable_fix"
+fix: "fixable_safe_fix_or_unsafe_fix"
 source: "crates/robusta_linter/src/rules/unused_import.rs"
 ---
 
@@ -181,7 +181,8 @@ source: "crates/robusta_linter/src/rules/unused_import.rs"
 <RuleHeader />
 
 Reports a single type or single static import whose imported simple name
-is referenced nowhere in the compilation unit and offers a safe deletion.
+is referenced nowhere in the compilation unit and offers a deletion,
+unsafe where the import holds a comment.
 
 A name used only in Javadoc, the documentation comment of a declaration
 (`{@link C}`, `@see`, `@throws`, …), counts as used, so its import is
@@ -282,7 +283,7 @@ title: "redundant-super-call"
 rule: "redundant-super-call"
 category: "Pedantic"
 default: false
-fix: "fixable_fix"
+fix: "fixable_safe_fix_or_unsafe_fix"
 source: "crates/robusta_linter/src/rules/redundant_super_call.rs"
 ---
 
@@ -304,10 +305,10 @@ prologue before an explicit invocation, and deleting a later `super();`
 would move the implicit call before that prologue and could change
 behavior.
 
-A call that contains a comment is reported without a fix. So is a call
-directly after a documentation comment when a local type declaration
-could come next, since deleting it could attach the comment to that
-declaration.
+Deleting a call that contains a comment is an unsafe fix. A call directly
+after a documentation comment is reported without a fix when a local
+type declaration could come next, since deleting it could attach the
+comment to that declaration.
 
 ## How to use
 <RuleHowToUse />

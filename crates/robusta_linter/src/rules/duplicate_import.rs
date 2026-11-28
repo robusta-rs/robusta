@@ -10,7 +10,7 @@ use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
 declare_robusta_lint! {
     /// Reports an import repeated later in the file, on its first copy, and
-    /// offers a safe fix that deletes the repeats.
+    /// offers a fix that deletes the repeats, unsafe where one holds a comment.
     ///
     /// JLS §7.5 ignores a repeated import whatever the class path, so on-demand
     /// and module imports are reported too. Two imports from one package are
@@ -20,7 +20,7 @@ declare_robusta_lint! {
         rule: DUPLICATE_IMPORT,
         summary: "Reports imports repeated later in the file.",
         category: Correctness,
-        fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
+        fix: RuleFixMeta::Fixable(FixKind::ALL),
         node_types: [CompilationUnit],
     }
 }
@@ -173,6 +173,14 @@ mod tests {
         tester.fixes(
             "import java.util.List;\n  import java.util.List;  import java.util.List;\nclass A {}\n",
             "import java.util.List;\nclass A {}\n",
+        );
+    }
+
+    #[test]
+    fn deleting_a_repeat_that_holds_a_comment_is_an_unsafe_fix() {
+        Tester::new(&DUPLICATE_IMPORT).fixes_only_unsafely(
+            "import java.util.List;\nimport /* again */ java.util.List;\nclass A { List<String> all; }\n",
+            "import java.util.List;\nclass A { List<String> all; }\n",
         );
     }
 

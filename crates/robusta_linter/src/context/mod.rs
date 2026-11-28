@@ -6,6 +6,7 @@ use robusta_semantic::Semantic;
 
 use crate::fixer::{Fix, FixKind, RuleFix, RuleFixer};
 use crate::rule::{LintDiagnostic, RuleFixMeta, RuleId};
+use crate::utils::deletes_comment;
 
 mod host;
 pub use host::ContextHost;
@@ -71,7 +72,15 @@ impl<'ast> LintContext<'ast, '_, '_> {
     }
 
     /// Non-generic tail of the `diagnostic_with_fix*` family, compiled once.
+    /// A fix that deletes a comment is unsafe.
     fn finish_create_fix(&mut self, rule_fix: RuleFix, diagnostic: RobustaDiagnostic) {
+        let rule_fix = if rule_fix.kind() == FixKind::SAFE_FIX
+            && deletes_comment(self.comments(), self.source_text(), rule_fix.edits(), &[])
+        {
+            rule_fix.unsafely()
+        } else {
+            rule_fix
+        };
         let kind = rule_fix.kind();
         debug_assert!(
             kind.is_some(),

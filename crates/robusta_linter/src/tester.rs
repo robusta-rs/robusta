@@ -95,6 +95,21 @@ impl Tester {
         assert_eq!(again, fixed, "fix must be idempotent");
     }
 
+    /// Assert `source` is reported with unsafe fixes alone: `--fix` leaves it
+    /// unchanged and `--fix --unsafe-fixes` turns it into `expected`.
+    pub(crate) fn fixes_only_unsafely(&self, source: &str, expected: &str) {
+        let diagnostics = self.lint(source);
+        assert!(!diagnostics.is_empty(), "expected diagnostics");
+        assert!(
+            diagnostics.iter().all(|diagnostic| diagnostic
+                .fix()
+                .is_none_or(|fix| fix.kind == FixKind::UNSAFE_FIX)),
+            "expected unsafe fixes alone, got {diagnostics:?}"
+        );
+        self.fix_leaves_unchanged(FixKind::SAFE_FIX, source);
+        self.fixes_unsafe(source, expected);
+    }
+
     /// Assert no `kind` fix applies to `source`.
     pub(crate) fn fix_leaves_unchanged(&self, kind: FixKind, source: &str) {
         let (applied, _, fixed) = self.apply_kind(kind, source);
