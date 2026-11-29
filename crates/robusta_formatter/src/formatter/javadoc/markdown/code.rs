@@ -6,11 +6,11 @@ use robusta_javadoc::markdown::{IndentedCode, block_end, closing_fence, continua
 use super::super::embedded::code_lines;
 use super::{Edit, Normalizer};
 
-fn indented_edit(code: &IndentedCode, fence: &str) -> Edit {
+fn indented_edit(code: &IndentedCode, prefix: &str, fence: &str) -> Edit {
     let mut text = format!("{}{fence}", " ".repeat(code.padding));
-    text.push_str(&code_lines(&code.value, &code.prefix));
+    text.push_str(&code_lines(&code.value, prefix));
     text.push('\n');
-    text.push_str(&code.prefix);
+    text.push_str(prefix);
     text.push_str(fence);
     if code.newline {
         text.push('\n');
@@ -32,22 +32,47 @@ impl Normalizer<'_> {
     pub(super) fn code_block(&mut self, code: &Code, range: Range<usize>) {
         let run = code.value.split(|ch| ch != '`').map(str::len).max().unwrap_or(0);
         let fence = "`".repeat(run.max(2) + 1);
+        let prefix = self.continuation_prefix(range.start);
         let group = match self.content.as_bytes()[range.start] {
-            b'`' | b'~' => {
-                let prefix = continuation_prefix(self.content, range.start);
-                self.fenced_code(range, &prefix, fence)
-            }
+            b'`' | b'~' => self.fenced_code(range, &prefix, fence),
             b' ' | b'\t' => IndentedCode::new(
                 self.content,
                 range,
                 code.position.as_ref().map_or(0, |p| p.start.column - 1),
             )
-            .map(|code| vec![indented_edit(&code, &fence)]),
+            .map(|code| {
+                let prefix = format!("{prefix}{}", " ".repeat(code.padding));
+                vec![indented_edit(&code, &prefix, &fence)]
+            }),
             _ => None,
         };
         if let Some(group) = group {
             self.push(group);
         }
+    }
+
+    /// The prefix that lines generated inside the block at `start` continue, after the list
+    /// edits on its line: a shorter marker moves the item's content to an earlier column. A
+    /// list with an edit in a protected range keeps its markers.
+    fn continuation_prefix(&self, start: usize) -> String {
+        let line_start = self.content[..start].rfind('\n').map_or(0, |newline| newline + 1);
+        let mut edits = self
+            .lists
+            .iter()
+            .filter(|group| group.iter().all(|edit| edit.outside(self.protected)))
+            .flatten()
+            .filter(|edit| line_start <= edit.range.start && edit.range.end <= start)
+            .collect::<Vec<_>>();
+        edits.sort_by_key(|edit| edit.range.start);
+        let mut line = String::new();
+        let mut cursor = line_start;
+        for edit in edits {
+            line.push_str(&self.content[cursor..edit.range.start]);
+            line.push_str(&edit.text);
+            cursor = edit.range.end;
+        }
+        line.push_str(&self.content[cursor..start]);
+        continuation_prefix(&line, line.len())
     }
 
     /// Whether the code at `range` is fenced code that runs to its container's end and gets a

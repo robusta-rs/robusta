@@ -169,10 +169,9 @@ pub fn remove_margin(content: &str) -> String {
     crate::parser::markdown_margin(content.split('\n').collect()).join("\n")
 }
 
-/// Indented code with the prefix its lines continue.
+/// Indented code and the text its lines hold.
 pub struct IndentedCode {
     pub range: Range<usize>,
-    pub prefix: String,
     pub value: String,
     pub padding: usize,
     pub newline: bool,
@@ -218,7 +217,7 @@ impl IndentedCode {
             value.truncate(before.len());
         }
         let newline = block_end(content, &range) < range.end;
-        Some(Self { range, prefix, value, padding, newline })
+        Some(Self { range, value, padding, newline })
     }
 }
 

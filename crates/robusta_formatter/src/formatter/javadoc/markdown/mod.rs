@@ -106,6 +106,7 @@ fn section_edits(section: &str, protected: &[Range<usize>], capitalize: bool) ->
         };
         let mut normalizer = Normalizer {
             content: &content,
+            protected: &protected,
             capitalize,
             groups: Vec::new(),
             lists: Vec::new(),
@@ -113,7 +114,7 @@ fn section_edits(section: &str, protected: &[Range<usize>], capitalize: bool) ->
             capitals: Vec::new(),
         };
         normalizer.children(&root, Scope { root: true, ..Scope::default() });
-        let outside = |edit: &Edit| !protected.iter().any(|range| edit.touches(range));
+        let outside = |edit: &Edit| edit.outside(&protected);
         let mut lists = normalizer
             .lists
             .into_iter()
@@ -219,6 +220,11 @@ impl Edit {
     fn touches(&self, range: &Range<usize>) -> bool {
         range.start < self.range.end.max(self.range.start + 1) && self.range.start < range.end
     }
+
+    /// Whether the edit leaves every `protected` range as written.
+    fn outside(&self, protected: &[Range<usize>]) -> bool {
+        !protected.iter().any(|range| self.touches(range))
+    }
 }
 
 /// Apply `edits`, or return `None` if two of them overlap.
@@ -249,6 +255,8 @@ struct Scope {
 
 struct Normalizer<'a> {
     content: &'a str,
+    /// The ranges no edit may touch, such as tags.
+    protected: &'a [Range<usize>],
     capitalize: bool,
     /// Edits, grouped by the rule application that needs all of them.
     groups: Vec<Vec<Edit>>,
