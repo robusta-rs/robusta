@@ -1200,6 +1200,34 @@ fn comments_before_an_opener_trail_the_name_or_keep_their_lines() {
 }
 
 #[test]
+fn block_comments_on_the_created_class_line_stay_before_its_parenthesis() {
+    let source = "class A {
+  void m() {
+    orders = new ArrayList<> /* sized later */
+    (pending, shipped, refunded, cancelled, returned, archived, held);
+    o.new Line /* draft */ (order);
+  }
+}";
+    assert_snapshot!(format_stable(source), @"
+    class A {
+      void m() {
+        orders = new ArrayList<> /* sized later */(
+          pending,
+          shipped,
+          refunded,
+          cancelled,
+          returned,
+          archived,
+          held
+        );
+        o.new Line /* draft */(order);
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn a_comment_kept_before_an_opener_indents_as_a_wrapped_line_and_a_calls_moves_inside() {
     let source = "class Orders {
   void load() {

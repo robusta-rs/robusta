@@ -11,7 +11,7 @@ use crate::utils::format_node_without_trailing_comments::format_content_without_
 use crate::utils::member_chain::format_member_chain;
 use crate::utils::statement_body::{
     comment_ends_line_before_opener, format_callee, format_head_body, format_on_wrapped_line,
-    write_comments_between_blocks,
+    write_comments_between_blocks, write_same_line_comments_before_opener,
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
@@ -106,6 +106,11 @@ fn format_creation<'a>(
             open_end
         };
     format_content_without_comments_after(class, class_comment_end, f);
+    if class_comment_end == open_end {
+        // The class trails a comment that is last on its line. The others on that
+        // line trail it too, so each stays before `(` once the `(` joins the line.
+        write_same_line_comments_before_opener(class_end, b'(', f);
+    }
     // The class's trailing comments ride to the end of the line, outside the indent.
     let rest = format_with(|f| {
         format_arguments(f, args, close_end);
