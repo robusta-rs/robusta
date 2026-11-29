@@ -207,48 +207,30 @@ fn assert_preview_and_write_remove_lambda_parentheses(source: &str, expected: &s
 }
 
 #[test]
-fn lint_fix_removes_write_only_identifier_ignorable_bindings() {
-    for source in [
-        r"class A { void f() { int coun\u200Ct; count = 1; } }",
-        r"class A { void f() { int count; coun\u200Ct = 1; } }",
-        "class A { void f() { int coun\u{200c}t; count = 1; } }",
-        "class A { void f() { int count; coun\u{200c}t = 1; } }",
+fn lint_fix_binds_identifier_ignorable_spellings() {
+    let removed = "class A { void f() { } }";
+    for spelling in [
+        "coun\u{200c}t",
+        r"coun\u200Ct",
+        "coun\u{e0001}t",
+        r"coun\uDB40\uDC01t",
+        r"coun\uD834\uDD73t",
     ] {
-        let temp = TempJava::new(source);
-        let output = robusta_with_path(
-            &["lint", "-D", "unused-local-variable", "--fix", "--reporter", "json"],
-            &temp.file,
-        );
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        assert!(output.stderr.is_empty(), "{}", stderr(&output));
-        assert!(stdout(&output).contains("\"diagnostics\": 0"));
-        assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), "class A { void f() { } }");
-    }
-}
-
-#[test]
-fn lint_fixes_preserve_supplementary_format_identifier_bindings() {
-    for spelling in ["coun\u{e0001}t", r"coun\uDB40\uDC01t"] {
-        for declarations in [
-            format!("int {spelling}; int count; {spelling} = 1; count = 2;"),
-            format!("int {spelling} = get(); int count = get();"),
-            format!("int {spelling} = 1; int count = 2;"),
+        let read = format!("class A {{ int f() {{ int {spelling} = 1; return count; }} }}");
+        for (source, expected) in [
+            (format!("class A {{ void f() {{ int {spelling}; count = 1; }} }}"), removed),
+            (format!("class A {{ void f() {{ int count; {spelling} = 1; }} }}"), removed),
+            (read.clone(), &read),
         ] {
-            let source = format!(
-                "class A {{ static int get() {{ return 1; }} \
-                 int f() {{ {declarations} return {spelling} + count; }} }}"
+            let temp = TempJava::new(&source);
+            let output = robusta_with_path(
+                &["lint", "-D", "unused-local-variable", "--fix", "--reporter", "json"],
+                &temp.file,
             );
-            for fix in [&["--fix"][..], &["--fix", "--unsafe-fixes"]] {
-                let temp = TempJava::new(&source);
-                let args =
-                    [&["lint", "-D", "unused-local-variable", "--reporter", "json"][..], fix]
-                        .concat();
-                let output = robusta_with_path(&args, &temp.file);
-                assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-                assert!(output.stderr.is_empty(), "{}", stderr(&output));
-                assert!(stdout(&output).contains("\"diagnostics\": 0"));
-                assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
-            }
+            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+            assert!(output.stderr.is_empty(), "{}", stderr(&output));
+            assert!(stdout(&output).contains("\"diagnostics\": 0"));
+            assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), expected, "{source:?}");
         }
     }
 }

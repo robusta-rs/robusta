@@ -22,6 +22,10 @@ fn identifier_ignorable_characters_do_not_change_a_locals_identity() {
         r"class A { int f() { int count = 1; return coun\u200Ct; } }",
         "class A { int f() { int coun\u{200c}t = 1; return count; } }",
         "class A { int f() { int count = 1; return coun\u{200c}t; } }",
+        r"class A { int f() { int coun\uDB40\uDC01t = 1; return count; } }",
+        r"class A { int f() { int count = 1; return coun\uD834\uDD73t; } }",
+        "class A { int f() { int coun\u{e0001}t = 1; return count; } }",
+        "class A { int f() { int count = 1; return coun\u{1d173}t; } }",
     ] {
         Tester::new(&UNUSED_LOCAL_VARIABLE).passes(source);
     }

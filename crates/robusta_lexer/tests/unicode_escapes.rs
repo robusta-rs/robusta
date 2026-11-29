@@ -25,16 +25,17 @@ fn raw_and_escaped_identifiers_preserve_source_spans() {
 
 #[test]
 fn decoded_identifier_table_is_sparse_and_uses_original_offsets() {
-    let source = "\\u0020 cl\\u0061ss f\\u006fo plain \\u0072ecord \\uD835\\uDC82 co\u{200c}unt co\\u200Cunt";
+    let source = "\\u0020 cl\\u0061ss f\\u006fo plain \\u0072ecord \\uD835\\uDC82 co\u{200c}unt co\\u200Cunt co\\uDB40\\uDC01unt";
     let result = tokenize(source);
     assert!(result.errors.is_empty(), "{:?}", result.errors);
-    assert_eq!(result.identifier_names.len(), 5);
+    assert_eq!(result.identifier_names.len(), 6);
     for (raw, cooked) in [
         (r"f\u006fo", "foo"),
         (r"\u0072ecord", "record"),
         (r"\uD835\uDC82", "𝒂"),
         ("co\u{200c}unt", "count"),
         (r"co\u200Cunt", "count"),
+        (r"co\uDB40\uDC01unt", "count"),
     ] {
         let token = result
             .tokens

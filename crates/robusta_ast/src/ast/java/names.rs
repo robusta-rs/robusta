@@ -7,7 +7,7 @@ use super::*;
 pub struct IdentifierName<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
-    /// Name after escape translation and BMP ignorable-character removal.
+    /// Name after escape translation and ignorable-character removal.
     /// Ordinary names borrow source text, cooked names the arena.
     /// Use `span` for source spelling.
     pub name: &'a str,

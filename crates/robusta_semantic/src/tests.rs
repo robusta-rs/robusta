@@ -581,8 +581,16 @@ fn identifier_ignorable_spellings_share_names_and_preserve_spans() {
     for ch in [
         '\u{0000}', '\u{0008}', '\u{000e}', '\u{001b}', '\u{007f}', '\u{0085}', '\u{009f}',
         '\u{00ad}', '\u{200c}', '\u{2060}', '\u{feff}',
-    ] {
-        let escaped = format!("\\u{:04x}", u32::from(ch));
+    ]
+    .into_iter()
+    .chain(['\u{1d173}', '\u{e0001}'])
+    {
+        let escaped = ch
+            .encode_utf16(&mut [0; 2])
+            .iter()
+            .map(|unit| format!("\\u{unit:04x}"))
+            .collect::<Vec<_>>()
+            .concat();
         for spelling in [format!("coun{ch}t"), format!("coun{escaped}t")] {
             for (declaration, reference) in [(&spelling[..], "count"), ("count", &spelling[..])] {
                 for (use_site, kind) in [
@@ -609,35 +617,6 @@ fn identifier_ignorable_spellings_share_names_and_preserve_spans() {
                     assert_eq!(references[0].kind(), kind);
                     assert_eq!(scoping.symbol_is_read(id), kind.is_read());
                 }
-            }
-        }
-    }
-}
-
-#[test]
-fn supplementary_format_characters_keep_compiler_distinct_bindings() {
-    for (literal, escaped) in
-        [("coun\u{e0001}t", r"coun\uDB40\uDC01t"), ("coun\u{1d173}t", r"coun\uD834\uDD73t")]
-    {
-        for (declaration, reference) in [(literal, escaped), (escaped, literal)] {
-            let source = format!(
-                "class A {{ int f() {{ int {declaration}; int count; \
-                 {reference} = 1; count = 2; return {reference} + count; }} }}"
-            );
-            let allocator = Allocator::new();
-            let parsed = parse(&allocator, &source);
-            assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
-            let semantic = SemanticBuilder::new().build(&parsed.unit);
-            let scoping = semantic.scoping();
-            let locals: Vec<_> = scoping
-                .symbols_enumerated()
-                .filter(|(_, symbol)| symbol.kind() == SymbolKind::LocalVariable)
-                .collect();
-            assert_eq!(locals.len(), 2);
-            for ((id, symbol), expected) in locals.into_iter().zip([literal, "count"]) {
-                assert_eq!(symbol.name(), expected);
-                assert!(scoping.symbol_is_read(id));
-                assert_eq!(scoping.references_for_symbol(id).count(), 2);
             }
         }
     }
