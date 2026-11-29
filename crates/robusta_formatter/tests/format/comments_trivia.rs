@@ -1355,7 +1355,7 @@ fn a_comment_kept_before_a_dimension_indents_as_a_wrapped_line() {
 
 /// A line comment after a method's name rides past the empty `()` and any `[]`
 /// up to the next comment, so a block comment before a `[` starts the next line,
-/// indented as a wrapped line.
+/// indented twice, as a wrapped line in a return type is.
 #[test]
 fn a_comment_after_a_riding_name_comment_indents_a_dimension_as_a_wrapped_line() {
     let source = "class Grid { int[] row // first\n() /* cells */[] { return null; } \
@@ -1365,12 +1365,12 @@ fn a_comment_after_a_riding_name_comment_indents_a_dimension_as_a_wrapped_line()
     assert_snapshot!(fmt(source), @"
     class Grid {
       int[] row() // first
-        /* cells */ [] {
+          /* cells */ [] {
         return null;
       }
 
       int column()[] // last
-        /* cells */ [] {
+          /* cells */ [] {
         return null;
       }
 
@@ -1379,7 +1379,7 @@ fn a_comment_after_a_riding_name_comment_indents_a_dimension_as_a_wrapped_line()
       }
 
       int[] corner() // shared
-        [] {
+          [] {
         return null;
       }
     }
@@ -1460,6 +1460,71 @@ fn the_code_after_a_dimension_kept_after_a_comment_continues_its_wrapped_line() 
           thirdFaceSideCount,
           fourthFaceSideCount,
           fifth,
+        };
+    }
+    ");
+}
+
+/// A method's return type wraps its line twice, as a moved name is, so the
+/// parameters and body do not line up with it. An annotation element's name
+/// and `default` continue the wrapped line of its type's `[` or `<`.
+#[test]
+fn the_header_after_a_return_type_dimension_kept_after_a_comment_continues_its_wrapped_line() {
+    let source = "class Grid {\n\
+                  String // column titles\n[] titles(int firstColumnIndex, int lastColumnIndex, \
+                  boolean includeHiddenColumns, boolean sorted) { return null; }\n\
+                  int[] // per row\n[] cells(int row) throws IOException, IllegalStateException, \
+                  UnsupportedOperationException, ArithmeticException { return null; }\n\
+                  List<int[]> // newest first\n[] history() { return null; } }\n\
+                  @interface Shape { String // per face\n[] names() default {firstFaceName, \
+                  secondFaceName, thirdFaceName, fourthFaceName, fifthFaceName, sixth}; \
+                  List // per edge\n<String> edges() default {firstEdgeName, secondEdgeName, \
+                  thirdEdgeName, fourthEdgeName, fifthEdge}; }";
+    assert_snapshot!(format_stable(source), @"
+    class Grid {
+      String // column titles
+          [] titles(
+            int firstColumnIndex,
+            int lastColumnIndex,
+            boolean includeHiddenColumns,
+            boolean sorted
+          ) {
+        return null;
+      }
+
+      int[] // per row
+          [] cells(int row)
+              throws IOException,
+                  IllegalStateException,
+                  UnsupportedOperationException,
+                  ArithmeticException {
+        return null;
+      }
+
+      List<int[]> // newest first
+          [] history() {
+        return null;
+      }
+    }
+
+    @interface Shape {
+      String // per face
+        [] names() default {
+          firstFaceName,
+          secondFaceName,
+          thirdFaceName,
+          fourthFaceName,
+          fifthFaceName,
+          sixth,
+        };
+
+      List // per edge
+        <String> edges() default {
+          firstEdgeName,
+          secondEdgeName,
+          thirdEdgeName,
+          fourthEdgeName,
+          fifthEdge,
         };
     }
     ");
