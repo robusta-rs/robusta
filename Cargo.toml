@@ -1,4 +1,4 @@
-# Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/Cargo.toml
+# Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/Cargo.toml
 
 [workspace]
 resolver = "3"
@@ -21,81 +21,7 @@ edition = "2024"
 # Balance between the core contributors enjoying the latest version of rustc, while waiting for dependents to catch up.
 rust-version = "1.98.0"
 
-[workspace.dependencies]
-bpaf = { version = "0.9.26", features = ["derive"] }
-robusta_span = { path = "crates/robusta_span" }
-robusta_ast_visit = { path = "crates/robusta_ast_visit" }
-robusta_syntax = { path = "crates/robusta_syntax" }
-robusta_javadoc = { path = "crates/robusta_javadoc" }
-robusta_allocator = { path = "crates/robusta_allocator" }
-robusta_data_structures = { path = "crates/robusta_data_structures" }
-robusta_cli = { path = "apps/robusta" }
-robusta_diagnostics = { path = "crates/robusta_diagnostics" }
-robusta_config = { path = "crates/robusta_config" }
-robusta_lexer = { path = "crates/robusta_lexer" }
-robusta_ast = { path = "crates/robusta_ast" }
-robusta_ast_macros = { path = "crates/robusta_ast_macros" }
-robusta_parser = { path = "crates/robusta_parser" }
-robusta_semantic = { path = "crates/robusta_semantic" }
-robusta_str = { path = "crates/robusta_str" }
-robusta_formatter_core = { path = "crates/robusta_formatter_core" }
-robusta_formatter = { path = "crates/robusta_formatter" }
-robusta_formatter_tests = { path = "crates/robusta_formatter_tests" }
-robusta_linter = { path = "crates/robusta_linter" }
-robusta_macros = { path = "crates/robusta_macros" }
-robusta_tasks_common = { path = "tasks/common" }
-website_common = { path = "tasks/website_common" }
-allocator-api2 = { version = "=0.2.21", default-features = false, features = ["alloc"] }
-bitflags = "2.13.0"
-bytecount = "0.6.9"
-convert_case = "0.12.0"
-cow-utils = "0.1.3"
-criterion2 = { version = "3.0.4", default-features = false }
-editorconfig-parser = "0.0.5"
-fast-glob = "1.1.1"
-handlebars = "6.4.2"
-hashbrown = { version = "0.17.1", default-features = false, features = ["allocator-api2"] }
-humansize = "2.1.3"
-ignore = "0.4.30"
-indexmap = "2"
-insta = "1.48.0"
-itertools = "0.15.0"
-itoa = "1.0.18"
-lazy-regex = "3.6.0"
-markdown = "1.0.0"
-memchr = "2.8.2"
-mimalloc-safe = "0.1.64"
-oxc_index = { version = "5.0.0", features = ["nonmax"] }
-percent-encoding = "2.3.2"
-phf = "0.14.0"
-phf_codegen = "0.14.0"
-pico-args = "0.5.0"
-prettyplease = "0.3.0"
-proc-macro2 = "1"
-project-root = "0.2.2"
-quickcheck = "1.1.0"
-quote = "1"
-rand = "0.10.2"
-rayon = "1.12.0"
-rust-lapper = "2.0.0"
-rustc-hash = "2"
-saphyr = "0.4.0"
-schemars = { package = "oxc-schemars", version = "0.9.1" }
-self_cell = "1.2.2"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-serde-saphyr = { version = "2.0.0", default-features = false, features = ["deserialize", "serialize"] }
-similar = "3.1.1"
-simdutf8 = { version = "0.1.5", features = ["aarch64_neon"] }
-smallvec = { version = "1.15.2", features = ["union"] }
-syn = { version = "3", default-features = false }
-tempfile = "3.27.0"
-textwrap = "0.16.2"
-unicode-general-category = "1.1.0"
-unicode-segmentation = "1.13.3"
-unicode-width = "0.2"
-walkdir = "2.5.0"
-
+# <https://doc.rust-lang.org/rustc/lints/listing/allowed-by-default.html>
 [workspace.lints.rust]
 absolute_paths_not_starting_with_crate = "warn"
 non_ascii_idents = "warn"
@@ -108,54 +34,57 @@ unused_unsafe = "warn"
 [workspace.lints.clippy]
 all = { level = "warn", priority = -1 }
 # restriction
-allow_attributes = "warn"
-# Explicitness around `clone` increases readability and avoids mindless
-# heap allocation by accident.
-clone_on_ref_ptr = "warn"
 dbg_macro = "warn"
-empty_drop = "warn"
-empty_enum_variants_with_brackets = "warn"
-empty_structs_with_brackets = "warn"
-# Don't name a type `Error` when it implements `std::error::Error`.
-error_impl_error = "warn"
-exit = "warn"
-filetype_is_file = "warn"
-# Casting a function item/pointer to a number is almost always a mistake (a missing call).
-fn_to_numeric_cast_any = "warn"
-# Performance: avoid the intermediate `String` allocation of `s.push_str(&format!(..))`.
-format_push_string = "warn"
-get_unwrap = "warn"
-infinite_loop = "warn"
-map_with_unused_argument_over_ranges = "warn"
-non_zero_suggestions = "warn"
-pathbuf_init_then_push = "warn"
-precedence_bits = "warn"
+todo = "warn"
+unimplemented = "warn"
 print_stdout = "warn" # Must be opt-in
 print_stderr = "warn" # Must be opt-in
-pub_underscore_fields = "warn"
+allow_attributes = "warn"
+# The explicitness of this rule removes confusion around `clone`.
+# This increases readability, avoids `clone` mindlessly and heap allocating by accident.
+clone_on_ref_ptr = "warn"
+# These two are mutually exclusive, `mod.rs` files give better fuzzy searches on module entries.
+self_named_module_files = "warn" # "-Wclippy::mod_module_files"
+empty_drop = "warn"
+empty_structs_with_brackets = "warn"
+empty_enum_variants_with_brackets = "warn"
+exit = "warn"
+# Performance: avoid the intermediate `String` allocation of `s.push_str(&format!(..))`.
+format_push_string = "warn"
+# Casting a function item/pointer to a number is almost always a mistake (a missing call).
+fn_to_numeric_cast_any = "warn"
+unnecessary_self_imports = "warn"
+# `return Err(x)?` obscures a plain `return Err(x.into())`.
+try_err = "warn"
+# Don't name a type `Error` when it implements `std::error::Error`.
+error_impl_error = "warn"
+filetype_is_file = "warn"
+get_unwrap = "warn"
 rc_buffer = "warn"
 rc_mutex = "warn"
 rest_pat_in_fully_bound_structs = "warn"
-# Mutually exclusive with `mod_module_files`; `mod.rs` files give better
-# fuzzy searches on module entries.
-self_named_module_files = "warn"
-todo = "warn"
-# `return Err(x)?` obscures a plain `return Err(x.into())`.
-try_err = "warn"
-undocumented_unsafe_blocks = "warn"
-unimplemented = "warn"
 unnecessary_safety_comment = "warn"
-unnecessary_self_imports = "warn"
+undocumented_unsafe_blocks = "warn"
+infinite_loop = "warn"
+map_with_unused_argument_over_ranges = "warn"
 unused_result_ok = "warn"
-# pedantic — enabled wholesale; rules are only disabled globally when they are
-# false positives, chaotic, or do not make sense for this codebase.
+pathbuf_init_then_push = "warn"
+pub_underscore_fields = "warn"
+non_zero_suggestions = "warn"
+precedence_bits = "warn"
+# pedantic is enabled to write the best Rust code.
+# We should only disable rules globally if they are either false positives, chaotic, or does not make sense.
 pedantic = { level = "warn", priority = -1 }
+# Allowed rules
+# pedantic
+# All triggers are mostly ignored in our codebase, so this is ignored globally.
 struct_excessive_bools = "allow"
 too_many_lines = "allow"
-# `#[must_use]` everywhere creates too much noise and hinders readability
-# without adding much value.
+# `#[must_use]` is creating too much noise for this codebase, it does not add much value
+# except nagging the programmer to add a `#[must_use]` after clippy has been run.
+# Having `#[must_use]` everywhere also hinders readability.
 must_use_candidate = "allow"
-# Too annoying, imports are by name anyway.
+# Too annoying, we import by name anyway.
 wildcard_imports = "allow"
 doc_markdown = "allow"
 similar_names = "allow"
@@ -163,11 +92,13 @@ fn_params_excessive_bools = "allow"
 complexity = { level = "warn", priority = -1 }
 too_many_arguments = "allow"
 non_std_lazy_statics = "allow"
+# `RobustaDiagnostic` (~168 bytes) is stored inline, with its labels in a `SmallVec`.
+# This is a trade-off: larger `Result<T, RobustaDiagnostic>` for one fewer allocation per diagnostic.
 result_large_err = "allow"
 # nursery
 nursery = { level = "warn", priority = -1 }
-# `const` functions do not make sense here because this is not a `const`
-# library; the rule pushes `const` to be added blindly without reason.
+# `const` functions do not make sense for our project because this is not a `const` library.
+# This rule also confuses newcomers and forces them to add `const` blindlessly without any reason.
 missing_const_for_fn = "allow"
 option_if_let_else = "allow"
 or_fun_call = "allow"
@@ -188,6 +119,86 @@ redundant_clone = "warn"
 # cargo
 cargo = { level = "warn", priority = -1 }
 multiple_crate_versions = "allow"
+
+[workspace.dependencies]
+# publish = false
+robusta_allocator = { path = "crates/robusta_allocator" } # Memory management
+robusta_ast = { path = "crates/robusta_ast" } # AST definitions
+robusta_ast_macros = { path = "crates/robusta_ast_macros" } # AST proc macros
+robusta_ast_visit = { path = "crates/robusta_ast_visit" } # AST visitor pattern
+robusta_config = { path = "crates/robusta_config" } # Config discovery
+robusta_data_structures = { path = "crates/robusta_data_structures" } # Shared data structures
+robusta_diagnostics = { path = "crates/robusta_diagnostics" } # Error reporting
+robusta_formatter = { path = "crates/robusta_formatter" } # Code formatting
+robusta_formatter_core = { path = "crates/robusta_formatter_core" } # Language-agnostic formatter core
+robusta_formatter_tests = { path = "crates/robusta_formatter_tests" } # Formatter test infrastructure (fixture harness)
+robusta_javadoc = { path = "crates/robusta_javadoc" } # Javadoc parsing
+robusta_lexer = { path = "crates/robusta_lexer" } # Java lexer
+robusta_linter = { path = "crates/robusta_linter" } # Linting engine
+robusta_macros = { path = "crates/robusta_macros" } # Proc macros
+robusta_parser = { path = "crates/robusta_parser" } # Java parser
+robusta_semantic = { path = "crates/robusta_semantic" } # Semantic analysis
+robusta_span = { path = "crates/robusta_span" } # Source positions
+robusta_str = { path = "crates/robusta_str" } # String types
+robusta_syntax = { path = "crates/robusta_syntax" } # Syntax utilities
+robusta_tasks_common = { path = "tasks/common" } # Task utilities
+website_common = { path = "tasks/website_common" } # Website utilities
+robusta_cli = { path = "apps/robusta" } # Formatter and linter CLI
+
+# Relaxed version so the user can decide which version to use.
+indexmap = "2" # Ordered hash map
+proc-macro2 = "1" # Proc macro API
+quote = "1" # Quasi-quoting for macros
+rustc-hash = "2" # Fast hash algorithm
+serde = { version = "1", features = ["derive"] } # Serialization framework
+serde_json = "1" # JSON serialization
+syn = { version = "3", default-features = false } # Rust parser for macros
+unicode-segmentation = "1.13.3" # Unicode grapheme segmentation
+
+#
+allocator-api2 = { version = "=0.2.21", default-features = false, features = ["alloc"] } # Allocator trait
+bitflags = "2.13.0" # Bitflag types
+bpaf = { version = "0.9.26", features = ["derive"] } # CLI parser
+bytecount = "0.6.9" # Byte counting
+convert_case = "0.12.0" # Case conversion
+cow-utils = "0.1.3" # Copy-on-write utilities
+criterion2 = { version = "3.0.4", default-features = false } # Benchmarking
+editorconfig-parser = "0.0.5" # EditorConfig parsing
+fast-glob = "1.1.1" # Fast glob matching
+handlebars = "6.4.2" # Template engine
+hashbrown = { version = "0.17.1", default-features = false, features = ["allocator-api2"] } # Fast hash map
+humansize = "2.1.3" # Human-readable sizes
+ignore = "0.4.30" # Gitignore matching
+insta = "1.48.0" # Snapshot testing
+itertools = "0.15.0" # Iterator utilities
+itoa = "1.0.18" # Integer to string
+lazy-regex = "3.6.0" # Lazy regex compilation
+markdown = "1.0.0" # Markdown parsing
+memchr = "2.8.2" # Fast byte searching
+mimalloc-safe = "0.1.64" # Fast allocator
+oxc_index = { version = "5.0.0", features = ["nonmax"] } # Type-safe indices
+percent-encoding = "2.3.2" # URL encoding
+phf = "0.14.0" # Perfect hash function
+phf_codegen = "0.14.0" # PHF codegen
+pico-args = "0.5.0" # Minimal argument parser
+prettyplease = "0.3.0" # Rust code formatting
+project-root = "0.2.2" # Project root detection
+quickcheck = "1.1.0" # Property-based testing
+rand = "0.10.2" # Random number generation
+rayon = "1.12.0" # Data parallelism
+rust-lapper = "2.0.0" # Interval tree
+saphyr = "0.4.0" # YAML parser
+schemars = { package = "oxc-schemars", version = "0.9.1" } # JSON schema generation
+self_cell = "1.2.2" # Self-referential structs
+serde-saphyr = { version = "2.0.0", default-features = false, features = ["deserialize", "serialize"] } # YAML serialization
+simdutf8 = { version = "0.1.5", features = ["aarch64_neon"] } # SIMD UTF-8 validation
+similar = "3.1.1" # Text diffing
+smallvec = { version = "1.15.2", features = ["union"] } # Stack-allocated vectors
+tempfile = "3.27.0" # Temporary files
+textwrap = "0.16.2" # Text wrapping
+unicode-general-category = "1.1.0" # Unicode general categories
+unicode-width = "0.2" # Unicode display width
+walkdir = "2.5.0" # Directory traversal
 
 [patch.crates-io]
 # This patch has the fix for a panic on a list item that ends in unclosed code, see wooorm/markdown-rs#267
@@ -229,8 +240,7 @@ inherits = "release"
 strip = false # Keep debug information in binary
 debug = true # Include maximum amount of debug information
 
-# Profile for the corpus conformance task (`cargo coverage`). Release-derived
-# for throughput, but keeps the correctness checks a debug build would give.
+# Profile for `cargo coverage`
 [profile.coverage]
 inherits = "release"
 # The conformance harnesses catch panics.
