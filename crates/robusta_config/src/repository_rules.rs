@@ -15,6 +15,8 @@ use crate::gitignore::{add_line, decision, lines};
 #[derive(Default)]
 pub struct RepositoryRules {
     directories: RwLock<FxHashMap<PathBuf, Option<Arc<DirectoryRules>>>>,
+    /// A walk root and the directory it resolves to, when the two differ.
+    resolved_root: Option<(PathBuf, PathBuf)>,
 }
 
 struct DirectoryRules {
@@ -24,11 +26,30 @@ struct DirectoryRules {
 }
 
 impl RepositoryRules {
+    /// The rules for a walk from `root`. The rules above a symlinked root are
+    /// those of the directory it names.
+    pub fn new(root: &Path) -> Self {
+        let resolved = root.canonicalize().ok().filter(|resolved| resolved != root);
+        Self {
+            directories: RwLock::default(),
+            resolved_root: resolved.map(|resolved| (root.to_path_buf(), resolved)),
+        }
+    }
+
     /// Whether the rules of the directories above `path` exclude it.
     ///
     /// The closest `.gitignore` with an opinion decides, then the closest
     /// `info/exclude`. Excluded ancestors are the caller's to check.
     pub fn is_ignored(&self, path: &Path, is_dir: bool) -> bool {
+        if let Some((root, resolved)) = &self.resolved_root
+            && let Ok(relative) = path.strip_prefix(root)
+        {
+            return self.is_ignored_at(&resolved.join(relative), is_dir);
+        }
+        self.is_ignored_at(path, is_dir)
+    }
+
+    fn is_ignored_at(&self, path: &Path, is_dir: bool) -> bool {
         let Some(rules) = path.parent().and_then(|parent| self.directory(parent)) else {
             return false;
         };

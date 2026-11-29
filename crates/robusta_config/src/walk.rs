@@ -133,18 +133,25 @@ impl IgnoreMatcher {
         Ok(Some(Arc::new(matcher)))
     }
 
-    /// Whether traversal from `root` would exclude `path`, including missing files.
+    /// Whether traversal from `root` would exclude the file at `path`,
+    /// including a missing one.
+    ///
+    /// The walk checks its root against the rules up to the root's
+    /// repository, then each entry below the root against the rules of the
+    /// directories above it, so a nested repository inside an ignored folder
+    /// is never reached.
     pub fn is_ignored_by_walk(&self, path: &Path, root: &Path) -> bool {
-        self.is_ignored(path, false, true)
-            || is_gitignored(path)
-            || path
-                .ancestors()
-                .skip(1)
-                .take_while(|parent| parent.starts_with(root) && *parent != root)
-                .any(|parent| {
-                    is_pruned_path(parent)
-                        || parent.symlink_metadata().is_ok_and(|metadata| metadata.is_symlink())
-                })
+        if self.is_ignored(path, false, true) || is_gitignored(root) {
+            return true;
+        }
+        let below_root = |entry: &&Path| entry.starts_with(root) && *entry != root;
+        let rules = RepositoryRules::new(root);
+        (below_root(&path) && rules.is_ignored(path, false))
+            || path.ancestors().skip(1).take_while(below_root).any(|parent| {
+                is_pruned_path(parent)
+                    || parent.symlink_metadata().is_ok_and(|metadata| metadata.is_symlink())
+                    || rules.is_ignored(parent, true)
+            })
     }
 
     /// Return whether a path is excluded by the run's ignore files or patterns.
@@ -198,11 +205,7 @@ pub fn collect_java_files(
     }
 
     let ignore_matcher = ignore_matcher.clone();
-    let walk_root = root.to_path_buf();
-    // The rules above a symlinked root are those of the directory it names.
-    let canonical_root = root.canonicalize().unwrap_or_else(|_| walk_root.clone());
-    let is_symlinked = canonical_root != walk_root;
-    let rules = RepositoryRules::default();
+    let rules = RepositoryRules::new(root);
     let walker = WalkBuilder::new(root)
         // The walker's own ignore filters read a different pattern grammar.
         .standard_filters(false)
@@ -213,12 +216,7 @@ pub fn collect_java_files(
             (is_dir || is_java_file(entry))
                 && !is_pruned_traversal_dir(entry)
                 && !ignore_matcher.is_ignored(path, is_dir, false)
-                && !if is_symlinked {
-                    let relative = path.strip_prefix(&walk_root).unwrap_or(path);
-                    rules.is_ignored(&canonical_root.join(relative), is_dir)
-                } else {
-                    rules.is_ignored(path, is_dir)
-                }
+                && !rules.is_ignored(path, is_dir)
         })
         .build_parallel();
     let (sender, receiver) = mpsc::channel();
@@ -660,10 +658,13 @@ mod tests {
         std::fs::write(target.join("a.java"), "class A {}").expect("write source");
         let link = temp.path().join("link");
         std::os::unix::fs::symlink(&target, &link).expect("create symlink");
+        let matcher = IgnoreMatcher::default();
 
-        let files = walk_sorted(&link, &IgnoreMatcher::default());
+        let files = walk_sorted(&link, &matcher);
 
         assert_eq!(files, vec![link.join("a.java")]);
+        assert!(matcher.is_ignored_by_walk(&link.join("{a}.java"), &link));
+        assert!(!matcher.is_ignored_by_walk(&link.join("a.java"), &link));
     }
 
     #[test]
@@ -689,6 +690,27 @@ mod tests {
             walk_sorted(temp.path(), &matcher),
             vec![temp.path().join("Outer.java"), hidden]
         );
+    }
+
+    #[test]
+    fn a_repository_inside_an_ignored_directory_is_out_of_scope_from_outside() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let repository = temp.path().join("vendor/repo");
+        std::fs::create_dir_all(temp.path().join(".git")).expect("create repository marker");
+        std::fs::create_dir_all(repository.join(".git")).expect("create nested repository");
+        std::fs::write(temp.path().join(".gitignore"), "vendor/\n").expect("write gitignore");
+        let live = repository.join("Live.java");
+        let deleted = repository.join("Gone.java");
+        std::fs::write(&live, "class Live {}").expect("write Java source");
+        let matcher = IgnoreMatcher::default();
+
+        let files = walk_sorted(temp.path(), &matcher);
+        assert!(files.is_empty(), "{files:?}");
+        assert!(matcher.is_ignored_by_walk(&live, temp.path()));
+        assert!(matcher.is_ignored_by_walk(&deleted, temp.path()));
+        assert_eq!(walk_sorted(&repository, &matcher), vec![live.clone()]);
+        assert!(!matcher.is_ignored_by_walk(&live, &repository));
+        assert!(!matcher.is_ignored_by_walk(&deleted, &repository));
     }
 
     #[test]
