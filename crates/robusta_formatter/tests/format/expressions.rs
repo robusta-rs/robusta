@@ -996,9 +996,9 @@ fn multi_line_block_comments_around_operator_tokens_are_stable_on_a_second_pass(
     assert_snapshot!(fmt(source), @"
     class A {
       void m() {
-        a =
-          /* c */ /* d
-                   */ b;
+        a = /* c */
+          /* d
+           */ b;
         x = (T)
           /* c
            */ /* d
@@ -1055,6 +1055,51 @@ fn block_comments_after_an_assignment_operator_keep_its_line() {
           /* filled lazily */ new HashMap<>();
         rate = /* lead,
        kept */ order -> customer -> order.rate();
+      }
+    }
+    ");
+}
+
+/// A block comment that starts its line before the operator moves to the operator's line, where a
+/// second pass finds it after the operator. One on a line of its own keeps its line.
+#[test]
+fn a_block_comment_starting_its_line_before_an_assignment_operator_moves_to_its_line() {
+    let source = "class A { void f() throws Exception {
+    AutoCloseable resourceWithAVeryLongName
+/** */ = someVeryLongFactoryName.openTheResource(argument);
+    try (AutoCloseable
+/* b */ resourceWithAVeryLongName
+/* c */ = someVeryLongFactoryName.openTheResource(argument)) {}
+    int in
+/* m
+ n */ = open();
+    total
+/* b */ += /* c */ price;
+    totalPriceWithAVeryLongName
+/* b */ += /* c */ someVeryLongFactoryName.computeThePrice(argument);
+    int on
+/* b */
+= /* c */ open();
+} }";
+    check_contract_at_widths_and_modes(source);
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void f() throws Exception {
+        AutoCloseable resourceWithAVeryLongName = /** */
+          someVeryLongFactoryName.openTheResource(argument);
+        try (
+          AutoCloseable
+            /* b */ resourceWithAVeryLongName = /* c */
+              someVeryLongFactoryName.openTheResource(argument)
+        ) {}
+        int in = /* m
+     n */ open();
+        total += /* b */ /* c */ price;
+        totalPriceWithAVeryLongName += /* b */ /* c */
+          someVeryLongFactoryName.computeThePrice(argument);
+        int on =
+          /* b */
+          /* c */ open();
       }
     }
     ");
