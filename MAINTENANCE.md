@@ -11,12 +11,13 @@ In no specific order:
 
 ### Release Robusta
 
-- Set `[workspace.package] version` in `Cargo.toml` and tag the release commit `v<version>`
+- Set `[workspace.package] version` in `Cargo.toml` to the version `git cliff --bumped-version` prints, without its `v`, and tag the release commit `v<version>`
   - The CLI, the Gradle plugin, and the Maven coordinates all read that version
+  - `git cliff --unreleased --tag v<version>` prints the release notes, grouped by `cliff.toml`
 - Run [Release CLI](https://github.com/robusta-rs/robusta/actions/workflows/release_cli.yml)
   - Also runs automatically on a `v*.*.*` tag push, without publishing the plugins
   - Builds and tests the five native executables, their install scripts, the Homebrew formula, the winget manifest, the five jars that publish them, and the two plugin jars
-  - On the tag push, creates the `v<version>` GitHub release with the native executables, their checksums, the `install.sh` and `install.ps1` scripts, and the license
+  - On the tag push, creates the `v<version>` GitHub release with the notes `cliff.toml` groups, the native executables, their checksums, the `install.sh` and `install.ps1` scripts, and the license
   - Then pushes the formula, filled in with the release's checksums, to [robusta-rs/homebrew-java](https://github.com/robusta-rs/homebrew-java)
   - And submits the winget manifest, filled in the same way, to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) with `wingetcreate`
 
