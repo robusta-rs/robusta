@@ -167,3 +167,144 @@ fn overlong_source_yields_a_fatal_empty_unit() {
     assert_eq!(result.errors.len(), 1);
     assert_eq!(result.errors[0].message, "source length exceeds 4 GiB limit");
 }
+
+/// The lines that the single error parsing `lines` reports label, and its help.
+fn conflict_marker_lines(lines: &[&str]) -> (std::vec::Vec<usize>, String) {
+    let source = lines.join("\n");
+    let allocator = Allocator::new();
+    let result = parse(&allocator, &source);
+    assert_eq!(result.status, ParseStatus::Fatal);
+    assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+    let error = &result.errors[0];
+    assert_eq!(error.message, "encountered a Git conflict marker");
+    let lines = error
+        .labels
+        .iter()
+        .map(|label| {
+            assert_eq!(label.len(), 7);
+            source[..label.offset() as usize].matches('\n').count() + 1
+        })
+        .collect();
+    (lines, error.help.clone().unwrap())
+}
+
+#[test]
+fn conflict_markers_stop_parsing_with_one_error() {
+    let complete = [
+        "class A {",
+        "<<<<<<< HEAD",
+        "  int a = 1;",
+        "=======",
+        "  int a = 2;",
+        ">>>>>>> branch",
+        "}",
+    ];
+    let (lines, help) = conflict_marker_lines(&complete);
+    assert_eq!(lines, [2, 4, 6]);
+    assert!(help.starts_with("Conflict markers indicate"), "{help}");
+
+    let diff3 = [
+        "class A {",
+        "  void f() {",
+        "<<<<<<< HEAD",
+        "    g(1);",
+        "||||||| base",
+        "    g(0);",
+        "=======",
+        "    g(2);",
+        ">>>>>>> branch",
+        "  }",
+        "}",
+    ];
+    assert_eq!(conflict_marker_lines(&diff3).0, [3, 7, 9]);
+
+    let at_base =
+        ["class A {", "||||||| base", "  int a;", "=======", "  int b;", ">>>>>>> b", "}"];
+    assert_eq!(conflict_marker_lines(&at_base).0, [2, 4, 6]);
+
+    let top_level = ["<<<<<<< HEAD", "class A {}", "=======", "class B {}", ">>>>>>> branch"];
+    assert_eq!(conflict_marker_lines(&top_level).0, [1, 3, 5]);
+
+    // The first token is on a new line after a byte order mark or indentation.
+    let after_bom = ["\u{feff}<<<<<<< HEAD", "class A {}", "=======", "class B {}", ">>>>>>> b"];
+    assert_eq!(conflict_marker_lines(&after_bom).0, [1, 3, 5]);
+    let indented = ["  <<<<<<< HEAD", "class A {}", "=======", "class B {}", ">>>>>>> b"];
+    assert_eq!(conflict_marker_lines(&indented).0, [1, 3, 5]);
+
+    let crlf = ["class A {\r", "<<<<<<< HEAD\r", "=======\r", "  int b;\r", ">>>>>>> b\r", "}"];
+    assert_eq!(conflict_marker_lines(&crlf).0, [2, 3, 5]);
+
+    let nested = [
+        "class A {",
+        "<<<<<<< OUTER",
+        "<<<<<<< INNER",
+        "  int a;",
+        "=======",
+        "  int b;",
+        ">>>>>>> INNER",
+        "=======",
+        ">>>>>>> OUTER",
+        "}",
+    ];
+    assert_eq!(conflict_marker_lines(&nested).0, [2, 5, 7]);
+
+    // The first separator is the middle marker.
+    let separators = ["class A {", "<<<<<<< HEAD", "=======", "=======", ">>>>>>> b", "}"];
+    assert_eq!(conflict_marker_lines(&separators).0, [2, 3, 5]);
+}
+
+#[test]
+fn partial_conflicts_label_the_markers_present() {
+    // Without a separator, the help says the conflict is incomplete.
+    for (source, expected, incomplete) in [
+        (&["class A {", "<<<<<<< HEAD", "  int a;", "}"][..], &[2][..], true),
+        (&["class A {", "  int a;", ">>>>>>> branch", "}"], &[3], true),
+        (
+            &["class A {", "<<<<<<< HEAD", "  String s = \"\"\"", "=======", "\"\"\";", "}"],
+            &[2],
+            true,
+        ),
+        (&["class A {", "<<<<<<< HEAD", "  int a;", "=======", "  int b;", "}"], &[2, 4], false),
+    ] {
+        let (lines, help) = conflict_marker_lines(source);
+        assert_eq!(lines, expected, "{source:?}");
+        assert_eq!(help.starts_with("This conflict marker appears to be incomplete"), incomplete);
+    }
+}
+
+#[test]
+fn conflict_keeps_earlier_errors_and_drops_later_ones() {
+    let source =
+        "class A { int ; }\nclass B {\n<<<<<<< HEAD\n=======\n  String s = \"a;\n>>>>>>> b\n}";
+    let allocator = Allocator::new();
+    let result = parse(&allocator, source);
+    assert_eq!(result.status, ParseStatus::Fatal);
+    let messages: std::vec::Vec<_> =
+        result.errors.iter().map(|error| error.message.as_str()).collect();
+    assert_eq!(messages, ["expected a member name", "encountered a Git conflict marker"]);
+}
+
+#[test]
+fn conflict_marker_lookalikes_report_ordinary_errors() {
+    for source in [
+        "class A {\n// <<<<<<< HEAD\n  int ;\n}",
+        "class A {\n/*\n<<<<<<< HEAD\n*/\n  int ;\n}",
+        "class A {\n  String s = \"<<<<<<< HEAD\";\n  int ;\n}",
+        "class A {\n  String s = \"\"\"\n=======\n\"\"\";\n  int ;\n}",
+        "class A {\n  int a = 1 <<<<<<< 2;\n}",
+        "class A {\n  int a = 1 + <<<<<<< 2;\n}",
+        "class A {\n<< a;\n}",
+        "class A {\n>> a;\n}",
+        "class A {\n>>> a;\n}",
+        "class A {\n== a;\n}",
+    ] {
+        let allocator = Allocator::new();
+        let result = parse(&allocator, source);
+        assert!(!result.errors.is_empty(), "{source}");
+        assert!(
+            result.errors.iter().all(|error| error.message != "encountered a Git conflict marker"),
+            "{source}: {:?}",
+            result.errors
+        );
+    }
+}

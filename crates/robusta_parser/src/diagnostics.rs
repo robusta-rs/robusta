@@ -1,4 +1,4 @@
-use robusta_diagnostics::{RobustaDiagnostic, primary_labeled_span};
+use robusta_diagnostics::{RobustaDiagnostic, labeled_span, primary_labeled_span};
 use robusta_span::Span;
 
 macro_rules! parser_diagnostics {
@@ -67,7 +67,52 @@ parser_diagnostics! {
     message_with_help(message: &'static str, span: Span, help: &'static str) @ span => {
         RobustaDiagnostic::error(message, span).with_help(help)
     };
+
+    // Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/crates/oxc_parser/src/diagnostics.rs
+    merge_conflict_marker(start_span: Span, middle_span: Option<Span>, end_span: Option<Span>)
+        @ start_span => {
+        let mut diagnostic = RobustaDiagnostic::error(MERGE_CONFLICT_MARKER, start_span)
+            .with_label(primary_labeled_span(
+                start_span,
+                "between this marker and `=======` is the code that we're merging into",
+            ))
+            .with_help(
+                "Conflict markers indicate that a merge was started but could not be completed \
+                 due to merge conflicts.\n\
+                 To resolve a conflict, keep only the code you want and then delete the lines \
+                 containing conflict markers.\n\
+                 If you're having merge conflicts after pulling new code, the top section is the \
+                 code you already had and the bottom section is the remote code.\n\
+                 If you're in the middle of a rebase, the top section is the code being rebased \
+                 onto and the bottom section is the code coming from the current commit being \
+                 rebased.\n\
+                 If you have nested conflicts, resolve the outermost conflict first.",
+            );
+
+        if let Some(middle) = middle_span {
+            diagnostic = diagnostic.and_label(labeled_span(
+                middle,
+                "between this marker and `>>>>>>>` is the incoming code",
+            ));
+        } else {
+            // Incomplete conflict - missing middle or end markers
+            diagnostic = diagnostic.with_help(
+                "This conflict marker appears to be incomplete \
+                 (missing `=======` or `>>>>>>>`).\n\
+                 Check if the conflict markers were accidentally modified or partially deleted.",
+            );
+        }
+
+        if let Some(end) = end_span {
+            diagnostic =
+                diagnostic.and_label(labeled_span(end, "this marker concludes the conflict region"));
+        }
+
+        diagnostic
+    };
 }
+
+const MERGE_CONFLICT_MARKER: &str = "encountered a Git conflict marker";
 
 impl ParserDiagnostic {
     /// Compare messages and spans without allocation. Ignore help and labels.
@@ -92,6 +137,7 @@ impl ParserDiagnostic {
             Self::message { message, .. } | Self::message_with_help { message, .. } => {
                 Some(message)
             }
+            Self::merge_conflict_marker { .. } => Some(MERGE_CONFLICT_MARKER),
             Self::Eager(diagnostic) => Some(&diagnostic.message),
             Self::expected { .. } => None,
         }
@@ -103,6 +149,7 @@ impl ParserDiagnostic {
             Self::message { message: own, .. } | Self::message_with_help { message: own, .. } => {
                 message == *own
             }
+            Self::merge_conflict_marker { .. } => message == MERGE_CONFLICT_MARKER,
             Self::Eager(diagnostic) => message == diagnostic.message,
         }
     }
