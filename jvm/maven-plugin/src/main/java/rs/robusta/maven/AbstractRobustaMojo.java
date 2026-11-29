@@ -97,7 +97,8 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
 
     private void execute(List<String> arguments, File workingDirectory)
             throws MojoExecutionException, MojoFailureException {
-        Path executable = executable();
+        ReentrantLock slot = processLock();
+        Path executable = executable(slot);
         List<String> command = new ArrayList<>(arguments.size() + 1);
         command.add(executable.toAbsolutePath().toString());
         command.addAll(arguments);
@@ -106,7 +107,7 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
         try {
             exitCode = RobustaProcess.run(new ProcessBuilder(command)
                     .directory(workingDirectory)
-                    .inheritIO(), processLock());
+                    .inheritIO(), slot);
         } catch (IOException error) {
             throw new MojoExecutionException("Could not run the Robusta executable: " + executable, error);
         } catch (InterruptedException error) {
@@ -117,8 +118,17 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
     }
 
     // The running platform's binary jar, resolved from the plugin repositories when a goal first
-    // needs it, and the binary extracted from it.
-    private Path executable() throws MojoExecutionException {
+    // needs it, and the binary extracted from it. Both happen in the invocation's execution slot:
+    // for a snapshot, Maven Resolver returns the jar's base-version copy and rewrites it from the
+    // timestamped jar whenever the two differ, in place on Windows, so no other goal may read it
+    // meanwhile.
+    private Path executable(ReentrantLock slot) throws MojoExecutionException {
+        try {
+            slot.lockInterruptibly();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new MojoExecutionException("Interrupted while resolving the Robusta binary", interrupted);
+        }
         try {
             RobustaPlatform platform =
                     RobustaPlatform.detect(System.getProperty("os.name"), System.getProperty("os.arch"));
@@ -137,6 +147,8 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
             return RobustaBinary.obtain(jar, platform, cacheRoot(), pluginDescriptor.getVersion());
         } catch (RobustaPluginException | ArtifactResolutionException failure) {
             throw new MojoExecutionException(failure.getMessage(), failure);
+        } finally {
+            slot.unlock();
         }
     }
 
