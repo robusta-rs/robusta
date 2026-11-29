@@ -503,6 +503,24 @@ fn shorter_ordered_markers_leave_the_paragraphs_after_their_list() {
 }
 
 #[test]
+fn code_in_an_item_with_a_shorter_marker_takes_its_new_column() {
+    // The shorter marker would take the tab-indented line into the item unless it is fenced too.
+    for (source, expected) in [
+        ("000000001. ```java\n\tb", "1. ```java\n   ```\n```\nb\n```"),
+        ("000000001. ```java\n           a\n\tb", "1. ```java\n   a\n   ```\n```\nb\n```"),
+        ("000000001.     a\n\tb", "1. ```\n   a\n   ```\n```\nb\n```"),
+        ("000000001. 000000001. ```java\n\tb", "1. 1. ```java\n      ```\n```\nb\n```"),
+    ] {
+        assert_eq!(normalized(source), expected, "{source:?}");
+    }
+    // A list with a continuation line in a tag keeps its markers, and its code their column.
+    assert_eq!(
+        normalized("000000001. {@code a\n           b}\n000000002. ```java\n\tc"),
+        "000000001. {@code a\n           b}\n000000002. ```java\n           ```\n```\nc\n```"
+    );
+}
+
+#[test]
 fn ordered_numbers_stop_at_the_largest_marker() {
     assert_eq!(
         normalized("999999998) a\n0) b\n0) c\n   - nested"),
