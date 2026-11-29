@@ -718,6 +718,47 @@ fn comments_before_type_parameters_trail_the_name_or_lead_the_first_parameter() 
 }
 
 #[test]
+fn own_line_documentation_comments_before_type_parameters_lead_the_first_parameter() {
+    let source = "class A\n/** a */\n/* b\n c */\n<T> {\n  int x;\n}\n\
+                  interface I\n/// a\n/* b */\n<T> extends J {\n  int x();\n}\n\
+                  class B // c\n/// d\n<T> {\n  int x;\n}\n\
+                  class C /// e\n/// f\n<T> {\n  int x;\n}";
+    assert_snapshot!(fmt(source), @"
+    class A<
+        /** a */
+        /* b
+     c */
+        T> {
+      int x;
+    }
+
+    interface I<
+            /// a
+            /* b */
+            T>
+        extends J {
+      int x();
+    }
+
+    class B // c
+    <
+        /// d
+        T> {
+      int x;
+    }
+
+    class C /// e
+        <
+            /// f
+            T>
+    {
+      int x;
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn block_comments_ending_the_line_before_type_parameters_trail_the_name() {
     let source = "class A /* c */\n<T> {}\nrecord R /* c */\n<T>(T t) {}\n\
                   class K /** d */ /* b */\n<T extends B> {\n  int x;\n}";

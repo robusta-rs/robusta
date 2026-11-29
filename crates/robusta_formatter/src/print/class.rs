@@ -238,11 +238,10 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
             .type_params
             .as_ref()
             .map_or(&[][..], |params| f.comments().comments_in_range(name_end, params.span.start));
-        let has_documentation = before_params.iter().any(Comment::is_documentation);
         // An empty body could leave the comment before the next member.
-        let keep_javadoc = record_header.is_some()
-            || empty_body && !has_clauses
-            || (before_params.len() > 1 && has_documentation);
+        let keep_javadoc = record_header.is_some() || empty_body && !has_clauses;
+        let documentation_before_params =
+            keep_javadoc && before_params.iter().any(Comment::is_documentation);
         // Without a clause, the comments after the head are the body's to place.
         let after_params = match first_clause {
             Some(first_clause) if record_header.is_none() => {
@@ -250,12 +249,15 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
             }
             _ => &[],
         };
-        let name_has_suffix = has_trailing_line_comment(before_params);
-        let params_have_suffix = has_trailing_line_comment(after_params);
-        // Without a clause, a line comment after the name rides past the `{`, unless it
-        // would come to document the body's first declaration.
+        let name_line = same_line_comments(before_params);
+        let name_has_suffix = name_line.iter().any(Comment::is_line);
+        let params_have_suffix = same_line_comments(after_params).iter().any(Comment::is_line);
+        // Without a clause, a line comment after the name rides past the `{`, unless a
+        // documentation comment on the name's line would come to document the body's
+        // first declaration.
+        let documentation_rides = name_line.iter().any(Comment::is_documentation);
         let grouped = record_header.is_none()
-            && (has_clauses || has_documentation && body_starts_with_declaration)
+            && (has_clauses || documentation_rides && body_starts_with_declaration)
             && (name_has_suffix || params_have_suffix);
         let heritage = grouped.then(|| f.state().group_id("heritage"));
         // After a `///` comment that ends the name's line, a `<` that starts the
@@ -275,7 +277,7 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
                         });
                         // Keep an inline block with the name's line comment.
                         if name_has_suffix
-                            && (has_documentation && keep_javadoc
+                            && (documentation_before_params
                                 || before_params.first().is_some_and(Comment::is_block))
                         {
                             write!(f, [line_suffix_boundary(), parameters]);
@@ -316,8 +318,9 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
     }
 }
 
-fn has_trailing_line_comment(comments: &[Comment]) -> bool {
-    comments.iter().take_while(|comment| !comment.preceded_by_newline()).any(Comment::is_line)
+/// The first of `comments` that stay on the line of the code before them.
+fn same_line_comments(comments: &[Comment]) -> &[Comment] {
+    &comments[..comments.iter().take_while(|comment| !comment.preceded_by_newline()).count()]
 }
 
 #[derive(Clone, Copy)]
