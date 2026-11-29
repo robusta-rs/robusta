@@ -291,8 +291,8 @@ class Names {
 
     #[test]
     fn javadoc_preserves_written_and_cooked_ignorable_import_names() {
-        for spelling in ["Li\u{200c}st", r"Li\u200Cst"] {
-            for reference in [spelling, "List", "Li\u{200c}st", "Lis\u{200c}t"] {
+        for spelling in ["Li\u{200c}st", r"Li\u200Cst", "Li\u{e0001}st", r"Li\uDB40\uDC01st"] {
+            for reference in [spelling, "List", "Li\u{200c}st", "Lis\u{200c}t", "Lis\u{1d173}t"] {
                 let source = format!(
                     "import java.util.{spelling};\n/** {{@link {reference}}} */\nclass A {{}}"
                 );

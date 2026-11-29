@@ -61,8 +61,7 @@ pub fn identifier_part(ch: char) -> Option<IdentifierPart> {
         });
     }
     let category = get_general_category(ch);
-    // javac retains supplementary format characters despite JLS §3.8.
-    if category == GeneralCategory::Format && ch <= '\u{ffff}' {
+    if category == GeneralCategory::Format {
         Some(IdentifierPart::Ignorable)
     } else if is_ident_start_category(category)
         || matches!(
@@ -70,7 +69,6 @@ pub fn identifier_part(ch: char) -> Option<IdentifierPart> {
             GeneralCategory::DecimalNumber
                 | GeneralCategory::SpacingMark
                 | GeneralCategory::NonspacingMark
-                | GeneralCategory::Format
         )
     {
         Some(IdentifierPart::Significant)
@@ -95,7 +93,7 @@ fn is_identifier_ignorable(ch: char) -> bool {
     matches!(identifier_part(ch), Some(IdentifierPart::Ignorable))
 }
 
-/// Remove BMP identifier-ignorable characters from a cooked binding spelling.
+/// Remove identifier-ignorable characters from a cooked binding spelling.
 pub fn identifier_name(name: &str) -> Cow<'_, str> {
     if name.bytes().all(|byte| (b' '..b'\x7f').contains(&byte)) {
         return Cow::Borrowed(name);

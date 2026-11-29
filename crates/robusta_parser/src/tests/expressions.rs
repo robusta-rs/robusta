@@ -1933,3 +1933,62 @@ fn parses_colon_form_switch_expressions_with_yield() {
     assert!(cases[1].label.is_none());
     assert!(matches!(&cases[1].statements[0], Statement::Yield(_)));
 }
+
+#[test]
+fn identifier_nodes_hold_names_without_ignorable_characters() {
+    #[derive(Default)]
+    struct Names<'a>(std::vec::Vec<(&'static str, &'a str, Span)>);
+
+    impl<'a> robusta_ast_visit::Visit<'a> for Names<'a> {
+        fn visit_identifier_name(&mut self, it: &'a IdentifierName<'a>) {
+            self.0.push(("name", it.name, it.span));
+        }
+
+        fn visit_identifier_reference(&mut self, it: &'a IdentifierReference<'a>) {
+            self.0.push(("reference", it.name, it.span));
+        }
+
+        fn visit_binding_identifier(&mut self, it: &'a BindingIdentifier<'a>) {
+            self.0.push(("binding", it.name, it.span));
+        }
+
+        fn visit_label_identifier(&mut self, it: &'a LabelIdentifier<'a>) {
+            self.0.push(("label", it.name, it.span));
+        }
+    }
+
+    for spelling in [
+        "coun\u{1d173}t",
+        r"coun\uD834\uDD73t",
+        "coun\u{e0001}t",
+        r"coun\uDB40\uDC01t",
+        "coun\u{200c}t",
+    ] {
+        let source = format!(
+            "class A {{ void f() {{ {spelling}: for (int {spelling} : xs) {{ \
+             o.{spelling}({spelling}); break {spelling}; }} }} }}"
+        );
+        let allocator = Allocator::new();
+        let result = parse(&allocator, &source);
+        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        let mut names = Names::default();
+        robusta_ast_visit::Visit::visit_compilation_unit(&mut names, &result.unit);
+        let spelled: std::vec::Vec<_> = names
+            .0
+            .iter()
+            .filter(|(_, _, span)| span.source_text(&source) == spelling)
+            .map(|&(kind, name, _)| (kind, name))
+            .collect();
+        assert_eq!(
+            spelled,
+            [
+                ("label", "count"),
+                ("binding", "count"),
+                ("name", "count"),
+                ("reference", "count"),
+                ("label", "count"),
+            ],
+            "{source:?}"
+        );
+    }
+}

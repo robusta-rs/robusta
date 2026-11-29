@@ -9931,7 +9931,7 @@ impl<'a> IdentifierName<'a> {
     ///
     /// ## Parameters
     /// * `span`: The [`Span`] covering this node
-    /// * `name`: Name after escape translation and BMP ignorable-character removal.
+    /// * `name`: Name after escape translation and ignorable-character removal.
     #[inline]
     pub fn new(span: Span, name: &'a str, builder: &impl GetAstBuilder<'a>) -> Self {
         let builder = builder.builder();
@@ -9945,7 +9945,7 @@ impl<'a> IdentifierName<'a> {
     ///
     /// ## Parameters
     /// * `span`: The [`Span`] covering this node
-    /// * `name`: Name after escape translation and BMP ignorable-character removal.
+    /// * `name`: Name after escape translation and ignorable-character removal.
     #[inline]
     pub fn boxed(span: Span, name: &'a str, builder: &impl GetAstBuilder<'a>) -> Box<'a, Self> {
         let builder = builder.builder();
@@ -10026,7 +10026,7 @@ impl<'a> Name<'a> {
     ///
     /// ## Parameters
     /// * `span`: The [`Span`] covering this node
-    /// * `name`: Name after escape translation and BMP ignorable-character removal.
+    /// * `name`: Name after escape translation and ignorable-character removal.
     #[inline]
     pub fn new_identifier_name(
         span: Span,

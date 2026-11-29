@@ -147,11 +147,12 @@ mod tests {
     use crate::{TokenKind, tokenize};
 
     #[test]
-    fn identifier_identity_removes_bmp_java_ignorable_characters() {
+    fn identifier_identity_removes_java_ignorable_characters() {
         for ch in ('\u{0000}'..='\u{0008}')
             .chain('\u{000e}'..='\u{001b}')
             .chain('\u{007f}'..='\u{009f}')
             .chain(['\u{00ad}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}'])
+            .chain(['\u{1d173}', '\u{e0001}'])
         {
             let source = format!("co{ch}un{ch}t{ch}");
             let result = tokenize(&source);
@@ -184,19 +185,9 @@ mod tests {
 
     #[test]
     fn unchanged_identifier_names_need_no_cooked_storage() {
-        for name in [
-            "count",
-            "_",
-            "$value2",
-            "Á",
-            "A\u{0301}",
-            "α",
-            "a\u{034f}",
-            "a\u{fe0f}",
-            "a\u{e0100}",
-            "coun\u{e0001}t",
-            "coun\u{1d173}t",
-        ] {
+        for name in
+            ["count", "_", "$value2", "Á", "A\u{0301}", "α", "a\u{034f}", "a\u{fe0f}", "a\u{e0100}"]
+        {
             let result = tokenize(name);
             assert!(result.errors.is_empty(), "{:?}", result.errors);
             assert!(result.identifier_names.is_empty(), "{name:?}");
