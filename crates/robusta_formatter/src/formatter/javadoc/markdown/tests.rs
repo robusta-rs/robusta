@@ -72,6 +72,10 @@ fn adjacent_lists_alternate_their_markers() {
         // The blank line is in the fence that the next list closes.
         ("* ```text\n  a\n\n- b", "- ```text\n  a\n\n  ```\n\n* b"),
         ("1. ```\n   a\n\n1) b", "1. ```\n   a\n\n   ```\n\n1) b"),
+        // The blank line stays in a block that is kept open, and already separates the lists.
+        ("*z*\n\n* ~~~ a`b\n  a\n\n- b", "_z_\n\n- ~~~ a`b\n  a\n\n* b"),
+        ("*z*\n\n* <!--\n  a\n\n- b", "_z_\n\n- <!--\n  a\n\n* b"),
+        ("*z*\n\n* [^1]: ```\n      a\n\n- b", "_z_\n\n- [^1]: ```\n      a\n\n* b"),
         // Only top-level lists get a blank line, which cannot make an item loose.
         ("- item\n  * a\n  + b", "- item\n  - a\n  * b"),
         ("- item\n\t* a\n  + b", "- item\n\t- a\n  * b"),
