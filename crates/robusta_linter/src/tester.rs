@@ -147,7 +147,7 @@ pub fn lint_together(rules: &[&'static dyn Rule], source: &str) -> Vec<LintDiagn
     lint_source(rules.iter().map(|rule| RuleConfiguration::new(*rule, Severity::Warning)), source)
 }
 
-/// Lint `source`, which must parse without errors.
+/// Lint `source`, which must parse and analyze without errors.
 fn lint_source(
     rules: impl IntoIterator<Item = RuleConfiguration>,
     source: &str,
@@ -155,8 +155,9 @@ fn lint_source(
     let allocator = Allocator::new();
     let parsed = robusta_parser::parse(&allocator, source);
     assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
-    let semantic = SemanticBuilder::new().build(&parsed.unit);
-    Linter::new(rules).lint(&semantic)
+    let ret = SemanticBuilder::new().build(&parsed.unit);
+    assert!(ret.diagnostics.is_empty(), "{:?}", ret.diagnostics);
+    Linter::new(rules).lint(&ret.semantic)
 }
 
 /// Render each diagnostic on one line with its flagged source text.

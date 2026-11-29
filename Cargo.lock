@@ -1285,6 +1285,7 @@ dependencies = [
  "robusta_allocator",
  "robusta_ast",
  "robusta_ast_visit",
+ "robusta_diagnostics",
  "robusta_javadoc",
  "robusta_parser",
  "robusta_span",

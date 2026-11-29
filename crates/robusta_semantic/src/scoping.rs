@@ -188,6 +188,12 @@ impl SymbolKind {
         )
     }
 
+    /// A local variable, or a method, constructor, lambda, or exception
+    /// parameter: the variables a redeclaration conflicts with (JLS 6.4).
+    pub(crate) const fn is_local_or_parameter(self) -> bool {
+        self.is_local_variable() || matches!(self, Self::Parameter | Self::CatchParameter)
+    }
+
     pub(crate) const fn is_variable(self) -> bool {
         matches!(
             self,
@@ -386,6 +392,14 @@ impl<'a> Scoping<'a> {
     /// The parts of its scope where a symbol's simple name refers to it, in source order.
     pub fn symbol_parts(&self, id: SymbolId) -> &[Span] {
         &self.cell.borrow_dependent().symbol_parts[id.index()]
+    }
+
+    /// The one of `id`'s [parts](Self::symbol_parts) that holds `position`.
+    pub(crate) fn symbol_part_at(&self, id: SymbolId, position: u32) -> Option<Span> {
+        self.symbol_parts(id)
+            .iter()
+            .copied()
+            .find(|part| part.start <= position && position <= part.end)
     }
 
     /// References resolved to a symbol, in source order.

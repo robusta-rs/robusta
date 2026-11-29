@@ -604,14 +604,14 @@ pub fn file_report(
     Some(FileReport::new(display_path, source, formatted, findings))
 }
 
-/// Build a report for source the parser rejected.
+/// Build a report for source that parsing or semantic analysis rejected.
 ///
-/// A parse error is a finding like any rule result — same reporter, same
+/// Such an error is a finding like any rule result — same reporter, same
 /// totals — but it belongs to no rule. It is positioned against the text that
 /// was actually parsed, which is the transformed candidate rather than the
 /// original once a fix, suppression, or prune has run. Formatting state is
 /// unknown: the file never got far enough to be compared.
-pub fn parse_failure_report(
+pub fn rejected_source_report(
     display_path: &Path,
     source: &str,
     errors: &[RobustaDiagnostic],
@@ -805,7 +805,7 @@ mod tests {
         let source = "class Broken {\n    int ;\n}\n";
         let errors = vec![RobustaDiagnostic::error("expected a member name", Span::new(24, 24))];
 
-        let report = parse_failure_report(
+        let report = rejected_source_report(
             Path::new("Broken.java"),
             source,
             &errors,
@@ -856,7 +856,7 @@ mod tests {
         let silent = DiagnosticFilter::new(false, true);
         let errors = vec![RobustaDiagnostic::error("expected a member name", Span::empty(0))];
 
-        let parse = parse_failure_report(Path::new("Broken.java"), "class {}", &errors, silent);
+        let parse = rejected_source_report(Path::new("Broken.java"), "class {}", &errors, silent);
         let tool = tool_failure_report(Path::new("Locked.java"), "denied", silent);
 
         assert!(parse.findings().is_empty());

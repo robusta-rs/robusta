@@ -16,6 +16,7 @@ use robusta_ast::{
     TypeParameter, UpdateExpression, VariableDeclarator, VariableInitializer,
 };
 use robusta_ast_visit::Visit;
+use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::{GetSpan, Span};
 use robusta_str::Ident;
 use robusta_syntax::operator::AssignOp;
@@ -24,6 +25,7 @@ use crate::{
     AstNodes, NodeId, Reference, ReferenceKind, ScopeId, Scoping, Semantic, Symbol, SymbolId,
     SymbolKind,
     binder::{Binder, has_modifier},
+    diagnostics::redeclaration,
     pattern_scope::{NameContext, NameValue, can_complete_normally},
 };
 
@@ -42,6 +44,17 @@ pub struct SemanticBuilder<'a> {
     /// Pattern variables whose last part follows an `if` and holds only if
     /// this unmatched branch cannot complete normally.
     pub(crate) pending_patterns: Vec<(SymbolId, &'a Statement<'a>)>,
+    errors: Vec<RobustaDiagnostic>,
+}
+
+// Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/crates/oxc_semantic/src/builder.rs
+/// Data returned by [`SemanticBuilder::build`].
+#[derive(Debug)]
+pub struct SemanticBuilderReturn<'a> {
+    /// Built semantic model.
+    pub semantic: Semantic<'a>,
+    /// Diagnostics collected during semantic analysis.
+    pub diagnostics: Vec<RobustaDiagnostic>,
 }
 
 impl Default for SemanticBuilder<'_> {
@@ -60,26 +73,29 @@ impl<'a> SemanticBuilder<'a> {
             scoping: Scoping::default(),
             symbol_parts: Vec::new(),
             pending_patterns: Vec::new(),
+            errors: Vec::new(),
         }
     }
 
     /// Build nodes, scopes, symbols, and references in source order.
-    pub fn build(mut self, unit: &'a CompilationUnit<'a>) -> Semantic<'a> {
+    pub fn build(mut self, unit: &'a CompilationUnit<'a>) -> SemanticBuilderReturn<'a> {
         self.visit_compilation_unit(unit);
 
         self.scoping.index_scopes();
         self.scoping.index_symbols(&self.symbol_parts);
         self.end_pattern_scopes();
+        self.check_redeclarations();
         self.link_shadowing();
         self.resolve_all_references();
         self.scoping.index_references();
-        Semantic {
+        let semantic = Semantic {
             source_text: unit.source_text,
             comments: &unit.comments,
             javadocs: OnceCell::new(),
             nodes: self.nodes,
             scoping: self.scoping,
-        }
+        };
+        SemanticBuilderReturn { semantic, diagnostics: self.errors }
     }
 
     pub(crate) fn parent_kind(&self) -> AstKind<'a> {
@@ -214,6 +230,41 @@ impl<'a> SemanticBuilder<'a> {
         }
     }
 
+    /// A local variable or parameter may not be declared where another of its
+    /// name is in scope, except inside a class declared there (JLS 6.4). This
+    /// runs once pattern scopes end, which can drop a pattern variable's last
+    /// part.
+    fn check_redeclarations(&mut self) {
+        for symbol_id in self.scoping.symbols.indices() {
+            let symbol = &self.scoping.symbols[symbol_id];
+            if symbol.kind.is_local_or_parameter()
+                && let Some(declared) = self.declaration_in_scope(symbol)
+            {
+                let declared = self.scoping.symbols[declared].name_span;
+                self.errors.push(redeclaration(symbol.name(), declared, symbol.name_span));
+            }
+        }
+    }
+
+    /// The earlier same-name local variable or parameter in scope at `symbol`'s
+    /// declaration, looked up as far as the nearest class body.
+    fn declaration_in_scope(&self, symbol: &Symbol<'a>) -> Option<SymbolId> {
+        let position = symbol.name_span.start;
+        self.scoping
+            .scope_ancestors(symbol.scope_id)
+            .take_while(|&scope_id| !self.scoping.scope(scope_id).is_type)
+            .find_map(|scope_id| {
+                self.scoping
+                    .symbols_for_name(scope_id, symbol.name)
+                    .find(|&(id, candidate)| {
+                        candidate.kind.is_local_or_parameter()
+                            && candidate.name_span.start < position
+                            && self.scoping.symbol_part_at(id, position).is_some()
+                    })
+                    .map(|(id, _)| id)
+            })
+    }
+
     fn link_shadowing(&mut self) {
         for symbol_id in self.scoping.symbols.indices() {
             let symbol = &self.scoping.symbols[symbol_id];
@@ -263,11 +314,7 @@ impl<'a> SemanticBuilder<'a> {
                 .symbols_for_name(scope_id, name)
                 .filter(|(_, symbol)| compatible(symbol.kind, kind))
                 .filter_map(|(id, symbol)| {
-                    let part = self
-                        .scoping
-                        .symbol_parts(id)
-                        .iter()
-                        .find(|part| part.start <= position && position <= part.end)?;
+                    let part = self.scoping.symbol_part_at(id, position)?;
                     Some((id, symbol_priority(symbol.kind), part.start))
                 })
                 .min_by_key(|&(_, priority, start)| (priority, Reverse(start)))

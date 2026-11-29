@@ -463,3 +463,19 @@ fn check_audits_unused_suppressions_like_lint() {
     assert!(stdout_without_summary(&off).is_empty(), "{}", stdout(&off));
     assert!(off.stderr.is_empty(), "{}", stderr(&off));
 }
+
+/// With every rule off, `check` and `check --fix` only format, as `format` does,
+/// so neither analyzes a file that redeclares a local.
+#[test]
+fn check_with_every_rule_off_formats_a_file_that_redeclares_a_local() {
+    let source = "class A {\n  int f() {\n    int x = 1;\n    int x = 2;\n    return x;\n  }\n}\n";
+    let temp = TempJava::new(source);
+    for fix in [&[][..], &["--fix"]] {
+        let output = robusta_with_path(&[&["check", "-A", "all"], fix].concat(), &temp.file);
+
+        assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+        assert_eq!(stdout_without_summary(&output), "");
+        assert!(output.stderr.is_empty(), "{}", stderr(&output));
+        assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
+    }
+}

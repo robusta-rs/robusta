@@ -9,7 +9,7 @@ use robusta_diagnostics::{
 };
 use robusta_formatter::Options;
 use robusta_linter::{FixKind, LintDiagnostic, LintOptions, Linter, RuleTimingStore, apply_fixes};
-use robusta_semantic::{Semantic, SemanticBuilder};
+use robusta_semantic::SemanticBuilder;
 
 use crate::baseline::{self, Baseline};
 use crate::output_formatter::{DiagnosticFilter, ExecutionSummary, ReportFormat, ReportStream};
@@ -37,7 +37,7 @@ impl Fault {
 
     const fn result(self) -> CliRunResult {
         match self {
-            Self::Source => CliRunResult::SourceParseFailed,
+            Self::Source => CliRunResult::SourceRejected,
             Self::Tool => CliRunResult::FileProcessingFailed,
         }
     }
@@ -45,16 +45,16 @@ impl Fault {
 
 /// A failure that ends processing of one file.
 pub enum FileFailure {
-    /// Java the parser rejected. Once a fix has run, `source` is the fixed text
-    /// the errors point into.
-    Unparsable { source: String, errors: Vec<RobustaDiagnostic> },
+    /// Java that parsing or semantic analysis rejected. Once a fix has run,
+    /// `source` is the fixed text the errors point into.
+    Rejected { source: String, errors: Vec<RobustaDiagnostic> },
     /// A read, write, or transformation the tool could not carry out.
     Tool { message: String },
 }
 
 impl FileFailure {
-    pub(super) fn unparsable(source: &str, errors: Vec<RobustaDiagnostic>) -> Self {
-        Self::Unparsable { source: source.to_owned(), errors }
+    pub(super) fn rejected(source: &str, errors: Vec<RobustaDiagnostic>) -> Self {
+        Self::Rejected { source: source.to_owned(), errors }
     }
 
     fn tool(path: &Path, error: &impl fmt::Display) -> Self {
@@ -63,14 +63,14 @@ impl FileFailure {
 
     const fn fault(&self) -> Fault {
         match self {
-            Self::Unparsable { .. } => Fault::Source,
+            Self::Rejected { .. } => Fault::Source,
             Self::Tool { .. } => Fault::Tool,
         }
     }
 
     fn summary(&self) -> DiagnosticSummary {
         match self {
-            Self::Unparsable { errors, .. } => output_formatter::summarize_failure(errors),
+            Self::Rejected { errors, .. } => output_formatter::summarize_failure(errors),
             Self::Tool { .. } => DiagnosticSummary { warnings: 0, errors: 1 },
         }
     }
@@ -82,8 +82,8 @@ impl FileFailure {
         filter: DiagnosticFilter,
     ) -> (FileReport, DiagnosticSummary) {
         let report = match self {
-            Self::Unparsable { source, errors } => {
-                output_formatter::parse_failure_report(display_path, source, errors, filter)
+            Self::Rejected { source, errors } => {
+                output_formatter::rejected_source_report(display_path, source, errors, filter)
             }
             Self::Tool { message } => {
                 output_formatter::tool_failure_report(display_path, message, filter)
@@ -905,6 +905,9 @@ fn transform_check_source(
     pass: LintPass<'_>,
     fix_kind: FixKind,
 ) -> Result<(String, Vec<LintDiagnostic>), FileFailure> {
+    if pass.is_empty() {
+        return Ok((format_source(pass.allocator_pool, source, options)?, Vec::new()));
+    }
     let diagnostics = lint_source(source, pass)?;
     let fixed = apply_fixes(source, &diagnostics, fix_kind)
         .map_err(|error| FileFailure::tool(path, &error))?;
@@ -926,11 +929,7 @@ fn analyze_source(
 ) -> Result<Analysis, FileFailure> {
     with_parsed_source(pass.allocator_pool, source, |allocator, result| {
         let unit = &result.unit;
-        let diagnostics = if pass.linter.is_empty() && pass.report_unused_suppressions.is_none() {
-            Vec::new()
-        } else {
-            pass.run(&SemanticBuilder::new().build(unit))
-        };
+        let diagnostics = if pass.is_empty() { Vec::new() } else { pass.run(result)? };
         let formatted = robusta_formatter::format_compilation_unit(allocator, unit, options);
         verify_formatted_source(source, &formatted, options);
         Ok(Analysis { formatted, diagnostics })
@@ -950,7 +949,7 @@ pub fn with_parsed_source<T>(
     let allocator = allocator_pool.get();
     let result = robusta_parser::parse(&allocator, source);
     if result.status != robusta_parser::ParseStatus::Clean {
-        return Err(FileFailure::unparsable(source, result.errors));
+        return Err(FileFailure::rejected(source, result.errors));
     }
     Ok(operation(&allocator, &result))
 }
@@ -987,21 +986,34 @@ struct LintPass<'run> {
 }
 
 impl LintPass<'_> {
-    fn run(self, semantic: &Semantic<'_>) -> Vec<LintDiagnostic> {
-        self.linter.lint_with_options(
-            semantic,
+    /// Whether the pass runs no rule and audits no suppression, so `check`
+    /// formats the file without analyzing it.
+    fn is_empty(&self) -> bool {
+        self.linter.is_empty() && self.report_unused_suppressions.is_none()
+    }
+
+    /// Lint cleanly parsed source, or fail with the errors semantic analysis
+    /// finds, without running any rule.
+    fn run(
+        self,
+        result: &robusta_parser::ParseResult<'_>,
+    ) -> Result<Vec<LintDiagnostic>, FileFailure> {
+        let ret = SemanticBuilder::new().build(&result.unit);
+        if !ret.diagnostics.is_empty() {
+            return Err(FileFailure::rejected(result.unit.source_text, ret.diagnostics));
+        }
+        Ok(self.linter.lint_with_options(
+            &ret.semantic,
             LintOptions {
                 report_unused_suppressions: self.report_unused_suppressions,
                 timings: self.timings,
             },
-        )
+        ))
     }
 }
 
 fn lint_source(source: &str, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
-    with_parsed_source(pass.allocator_pool, source, |_, result| {
-        pass.run(&SemanticBuilder::new().build(&result.unit))
-    })
+    with_parsed_source(pass.allocator_pool, source, |_, result| pass.run(result))?
 }
 
 #[cfg(test)]
@@ -1022,7 +1034,7 @@ mod tests {
         assert!(retained > 0);
 
         let failed = with_parsed_source(&pool, "class {\n", |_, _| ());
-        assert!(matches!(failed, Err(FileFailure::Unparsable { .. })));
+        assert!(matches!(failed, Err(FileFailure::Rejected { .. })));
         let arena = pool.get();
         assert_eq!(arena.used_bytes(), 0);
         assert_eq!(arena.capacity(), retained);
