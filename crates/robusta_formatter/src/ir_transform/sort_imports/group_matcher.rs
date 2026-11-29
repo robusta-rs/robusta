@@ -1,5 +1,9 @@
+use std::borrow::Cow;
+
 use super::options::{ImportGroup, ImportMatcher, ImportOrder, ImportSection};
 use robusta_ast::{ImportDeclaration, ImportKind};
+use robusta_formatter_core::SourceText;
+use robusta_span::GetSpan;
 
 /// The section an import belongs to, matched against [`ImportSection`].
 #[derive(Clone, Copy, Eq, PartialEq, Ord, PartialOrd)]
@@ -11,24 +15,25 @@ enum ImportKindKey {
 
 /// Sort by section, kind, group, entry, then name.
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
-pub struct ImportSortKey {
+pub struct ImportSortKey<'a> {
     pub(crate) section: usize,
     kind: ImportKindKey,
     pub(crate) group: usize,
     entry: usize,
-    imported: String,
+    imported: Cow<'a, str>,
 }
 
-pub fn import_sort_key(order: &ImportOrder, import: &ImportDeclaration<'_>) -> ImportSortKey {
+pub fn import_sort_key<'a>(
+    order: &ImportOrder,
+    source_text: SourceText<'a>,
+    import: &ImportDeclaration<'a>,
+) -> ImportSortKey<'a> {
     let kind = match import.kind {
         ImportKind::SingleStatic | ImportKind::StaticOnDemand => ImportKindKey::Static,
         ImportKind::SingleModule => ImportKindKey::Module,
         ImportKind::SingleType | ImportKind::TypeOnDemand => ImportKindKey::Type,
     };
-    let mut imported = import.name.dotted();
-    if matches!(import.kind, ImportKind::TypeOnDemand | ImportKind::StaticOnDemand) {
-        imported.push_str(".*");
-    }
+    let imported = imported_name(source_text, import);
     let (group, entry) = if kind == ImportKindKey::Module {
         (0, 0)
     } else {
@@ -48,6 +53,35 @@ pub fn import_sort_key(order: &ImportOrder, import: &ImportDeclaration<'_>) -> I
         .position(|section| section.matches(kind))
         .unwrap_or(order.sections.len());
     ImportSortKey { section, kind, group, entry, imported }
+}
+
+/// The dotted imported name, with `.*` after an on-demand import's.
+///
+/// Borrows the source when it writes the name with ASCII identifier characters
+/// and dots alone, leaving no escape, ignorable character, comment or
+/// whitespace for decoding to remove.
+fn imported_name<'a>(source_text: SourceText<'a>, import: &ImportDeclaration<'a>) -> Cow<'a, str> {
+    let on_demand = matches!(import.kind, ImportKind::TypeOnDemand | ImportKind::StaticOnDemand);
+    let span = import.name.span();
+    let written = source_text.slice_range(span.start, span.end);
+    if written
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'$'))
+    {
+        debug_assert_eq!(written, import.name.dotted());
+        if !on_demand {
+            return Cow::Borrowed(written);
+        }
+        let with_wildcard = source_text.as_str().get(span.start as usize..span.end as usize + 2);
+        if let Some(with_wildcard) = with_wildcard.filter(|text| text.ends_with(".*")) {
+            return Cow::Borrowed(with_wildcard);
+        }
+    }
+    let mut imported = import.name.dotted();
+    if on_demand {
+        imported.push_str(".*");
+    }
+    Cow::Owned(imported)
 }
 
 impl ImportGroup {

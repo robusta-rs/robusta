@@ -30,7 +30,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, ImportDec
             let start = f.elements().len();
             import.fmt(f);
             imports.items.push(SortableImport {
-                key: import_sort_key(f.options().import_order(), &import),
+                key: import_sort_key(f.options().import_order(), f.source_text(), &import),
                 elements: start..f.elements().len(),
             });
         }

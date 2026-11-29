@@ -487,6 +487,15 @@ fn comments_inside_import_names_move_with_their_import() {
     }
 }
 
+#[test]
+fn imports_sort_by_their_decoded_names() {
+    let source = "import \\u007a.A;\nimport b.B;\nimport a.C.*;\nimport a .C;\nimport a.B;\n\
+        import a.\\u0042.*;\nimport a\u{200b}.D;\nimport a.c.*;\n";
+    let expected = "import a.B;\nimport a.\\u0042.*;\nimport a.C;\nimport a.C.*;\n\
+        import a\u{200b}.D;\nimport a.c.*;\nimport b.B;\nimport \\u007a.A;\n";
+    assert_eq!(fmt(source), expected);
+}
+
 fn assert_formats_with_each_newline(cases: &[(&str, &str)]) {
     for (source, expected) in cases {
         for newline in ["\n", "\r\n", "\\u000a", "\\u000d\\u000a"] {

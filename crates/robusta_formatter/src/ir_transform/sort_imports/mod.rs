@@ -13,7 +13,7 @@ use robusta_formatter_core::{FormatElement, LabelId, LineMode, Tag};
 
 use crate::JavaLabels;
 
-pub fn sort_imports_chunk(f: &mut JavaFormatter<'_, '_>, imports: FormattedImports) {
+pub fn sort_imports_chunk(f: &mut JavaFormatter<'_, '_>, imports: FormattedImports<'_>) {
     let FormattedImports { start: chunk_start, mut items } = imports;
     let mut detached = Vec::with_capacity(items.len());
     let mut tail = 0..0;
