@@ -1915,6 +1915,43 @@ fn block_comment_ending_a_resource_type_line_moves_the_name_as_in_a_local() {
 }
 
 #[test]
+fn block_comment_ending_an_annotation_element_type_line_moves_the_name_as_in_a_field() {
+    let source = "@interface Shape { int /* c */\na() default 1; int /* c */\nsides()[] default \
+                  {firstFaceSideCount, secondFaceSideCount, thirdFaceSideCount, \
+                  fourthFaceSideCount, fifth}; }\n\
+                  class B { void m() { try (var /* c */\nr = open(aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, \
+                  bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, cccccccccccccccccccccc)) {} } }";
+    assert_snapshot!(format_stable(source), @"
+    @interface Shape {
+      int /* c */ a() default 1;
+
+      int /* c */
+        sides()[] default {
+          firstFaceSideCount,
+          secondFaceSideCount,
+          thirdFaceSideCount,
+          fourthFaceSideCount,
+          fifth,
+        };
+    }
+
+    class B {
+      void m() {
+        try (
+          var /* c */
+            r = open(
+              aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+              bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+              cccccccccccccccccccccc
+            )
+        ) {}
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn block_comment_ending_a_pattern_type_line_keeps_the_name_beside_it_as_in_a_local() {
     let source = "class A { void f(Object o) { String /* c */\ns // d\n; \
                   if (o instanceof String /* c */\nt // d\n&& t.isEmpty()) {} \

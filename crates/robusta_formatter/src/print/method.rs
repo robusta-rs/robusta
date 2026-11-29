@@ -297,9 +297,20 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
         // line of the type's moved type arguments or dimensions.
         let content = format_once(|f| {
             format_modifiers_stacked(f, &self.modifiers());
-            format_content_without_comments_after(&self.ty(), self.ty.span().end, f);
-            let name = format_with(|f| format_name_after_type(self.name.span.start, &element, f));
-            format_on_wrapped_line(type_wraps_line(f, &self.ty), &name, f);
+            let name_start = self.name.span.start;
+            let ty = format_with(|f| {
+                format_content_without_comments_after(&self.ty(), self.ty.span().end, f);
+            });
+            // Outside the assignment's group, a comment that ends the type's
+            // line breaks it when the name moves, as before a declarator.
+            let name = format_with(|f| {
+                format_node_leading_comments(&self.as_ast_nodes(), name_start, f);
+                element.fmt(f);
+            });
+            let name = format_with(|f| format_name_after_type(name_start, &name, f));
+            let name =
+                format_with(|f| format_on_wrapped_line(type_wraps_line(f, &self.ty), &name, f));
+            group(&format_args!(ty, name)).fmt(f);
         });
         FormatContentWithSemicolon::new(&content, content_end, self.span.end).fmt(f);
     }
