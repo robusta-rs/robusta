@@ -5,9 +5,8 @@ use crate::formatter::trivia::{
     documentation_comment_ends_line, format_documentation_comments_before,
 };
 use crate::print::annotations::format_modifiers_stacked;
-use crate::print::array_dimension::format_array_type_dimensions;
+use crate::print::array_dimension::{format_array_type_dimensions_with_indent, type_wraps_line};
 use crate::print::class::{FormatDeclarationClause, format_declaration_header};
-use crate::print::names::class_type_wraps_line;
 use crate::print::parameters::format_parameter_list;
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::print::{
@@ -15,7 +14,9 @@ use crate::print::{
 };
 use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::statement_body::{format_head_body, format_on_wrapped_line_with_indent};
+use crate::utils::statement_body::{
+    format_head_body, format_on_wrapped_line, format_on_wrapped_line_with_indent,
+};
 use robusta_allocator::Vec;
 use robusta_ast::{
     AnnotationInterfaceElementDeclaration, ArrayTypeDimension, Comment,
@@ -193,12 +194,9 @@ where
         let name = format_once(|f| {
             format_name_after_type_with_indent(name_start, &rest, measure_flat, true, f);
         });
-        // The name continues the line of the return type's moved type arguments.
-        let class = match return_type.inner() {
-            MethodResult::Array(array) => array.element.as_class_type(),
-            result => result.as_class_type(),
-        };
-        let wrapped = class.is_some_and(|class| class_type_wraps_line(f, class));
+        // The name continues the line of the return type's moved type arguments
+        // or dimensions.
+        let wrapped = return_type.inner().as_type().is_some_and(|ty| type_wraps_line(f, ty));
         format_on_wrapped_line_with_indent(wrapped, true, &name, f);
     });
     let Some(type_params) = &signature.type_params else {
@@ -281,7 +279,7 @@ where
                     .map_or(params_end, |dimension| dimension.span.end);
                 comments.mark_line_comment_moved_behind(end, &comment);
             }
-            format_array_type_dimensions(f, params_end, &dimensions);
+            format_array_type_dimensions_with_indent(f, params_end, &dimensions, true);
         }
         list
     })
@@ -295,11 +293,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
             .as_ref()
             .map_or_else(|| element.left_end(f), |default_value| default_value.span().end);
         // The type stays outside the assignment layout, so a broken `default`
-        // value stays one level below a moved name.
+        // value stays one level below a moved name. The name continues the
+        // line of the type's moved type arguments or dimensions.
         let content = format_once(|f| {
             format_modifiers_stacked(f, &self.modifiers());
             format_content_without_comments_after(&self.ty(), self.ty.span().end, f);
-            format_name_after_type(self.name.span.start, &element, f);
+            let name = format_with(|f| format_name_after_type(self.name.span.start, &element, f));
+            format_on_wrapped_line(type_wraps_line(f, &self.ty), &name, f);
         });
         FormatContentWithSemicolon::new(&content, content_end, self.span.end).fmt(f);
     }

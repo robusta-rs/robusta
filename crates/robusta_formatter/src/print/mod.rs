@@ -37,12 +37,15 @@ use crate::formatter::trivia::{
     format_trailing_comments,
 };
 use crate::print::annotations::{format_modifiers_inline, format_type_annotations};
-use crate::print::array_dimension::format_array_type_dimensions;
+use crate::print::array_dimension::{
+    format_array_type_dimensions, format_array_type_dimensions_with_indent,
+};
 use crate::print::binary_like_expression::BinaryLikeExpression;
 use crate::print::call_like_expression::arguments::format_arguments;
 use crate::print::member_expression::{
     format_comments_around_member_separator, format_member_separator,
 };
+use crate::print::names::is_header_type;
 use crate::print::return_or_throw_statement::format_keyword_expression_statement;
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::print::text_block::format_text_block;
@@ -895,6 +898,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayType<'a>> {
         let element = self.element();
         let element_end = element.span().end;
         format_content_without_comments_after(&element, element_end, f);
-        format_array_type_dimensions(f, element_end, &self.dims());
+        let in_header = is_header_type(self.parent());
+        format_array_type_dimensions_with_indent(f, element_end, &self.dims(), in_header);
     }
 }
