@@ -1414,22 +1414,19 @@ fn a_comment_after_a_riding_name_comment_indents_a_dimension_as_a_wrapped_line()
     ");
 }
 
-/// The riding name comment meets a comment inside a dimension's brackets,
-/// which flushes it after the `[`. The second pass moves it onto its own line.
+/// Before a comment inside a dimension's brackets, the riding name comment ends
+/// the line before that `[`, which starts the next line, indented twice.
 #[test]
-fn a_comment_inside_a_dimension_after_a_riding_name_comment_moves_on_a_second_pass() {
-    assert_snapshot!(fmt("class Grid { int row // first\n() [ /* cells */ ] {} }"), @"
+fn a_comment_inside_a_dimension_after_a_riding_name_comment_wraps_its_bracket() {
+    let source = "class Grid { int row // first\n() [ /* cells */ ] {} \
+                  int column // last\n()[] [ /* cells */ ] {} }";
+    assert_snapshot!(format_stable(source), @"
     class Grid {
-      int row()[ // first
-        /* cells */
-      ] {}
-    }
-    ---------- Not idempotent (second pass) ----------
-    class Grid {
-      int row()[
-        // first
-        /* cells */
-      ] {}
+      int row() // first
+          [/* cells */] {}
+
+      int column()[] // last
+          [/* cells */] {}
     }
     ");
 }

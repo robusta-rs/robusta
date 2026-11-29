@@ -142,15 +142,15 @@ pub fn format_on_wrapped_line_with_indent<'a>(
 
 /// Whether a comment between `start` and the opener after it ends its line: a
 /// line comment, or one on a line of its own. A line comment moved behind the
-/// code before `start` ends the line before any of them. Printed comments count
-/// too, so the printer of the code after the opener's line decides as the
-/// opener did.
+/// code before `start` ends the line before the opener, whether or not other
+/// comments follow it. Printed comments count too, so the printer of the code
+/// after the opener's line decides as the opener did.
 pub fn comment_ends_line_before_opener(start: u32, f: &JavaFormatter<'_, '_>) -> bool {
     let comments = f.comments();
-    let after_moved_comment = comments.moved_line_comment_at(start).is_some();
-    comments
-        .all_comments_in_range(start, comments.token_start_after(start))
-        .any(|comment| after_moved_comment || comment.is_line() || comment.preceded_by_newline())
+    comments.moved_line_comment_at(start).is_some()
+        || comments
+            .all_comments_in_range(start, comments.token_start_after(start))
+            .any(|comment| comment.is_line() || comment.preceded_by_newline())
 }
 
 /// Print the pending comments before the next `character` as trailing
@@ -371,11 +371,15 @@ pub fn write_comments_between_blocks(comments: &[Comment], f: &mut JavaFormatter
 }
 
 /// [`write_comments_between_blocks`] for `comments` after the code ending at
-/// `end`, where no declaration can follow. A block comment on that code's line
-/// starts the next line when a line comment moved behind the code.
+/// `end`, where no declaration can follow. A line comment moved behind the
+/// code ends its line, with no comments too, and a block comment on that line
+/// starts the next one.
 fn write_comments_after(end: u32, comments: &[Comment], f: &mut JavaFormatter<'_, '_>) -> bool {
     if f.comments().line_after_moved_comment(end, false) > 0 {
         write_split_comments_between_blocks(comments, 0, f)
+    } else if comments.is_empty() && f.comments().moved_line_comment_at(end).is_some() {
+        hard_line_break().fmt(f);
+        false
     } else {
         write_comments_between_blocks(comments, f)
     }
