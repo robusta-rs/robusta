@@ -2825,7 +2825,7 @@ fn comments_before_a_creation_list_lead_its_first_argument_or_trail_the_class() 
     assert_snapshot!(fmt(source), @"
     class A {
       void m() {
-        new Foo(/* g */ x);
+        new Foo /* g */(x);
         new Foo(
           /* c */
           x
@@ -2835,10 +2835,10 @@ fn comments_before_a_creation_list_lead_its_first_argument_or_trail_the_class() 
         );
         new Foo /* inside */();
         new Foo(); // c
-        o.new Inner(/* b */ x);
-        new Foo<>(/* d */ x);
+        o.new Inner /* b */(x);
+        new Foo<> /* d */(x);
         new Foo<>(x); // e
-        o.new Inner<>(/* f */ x);
+        o.new Inner<> /* f */(x);
       }
     }
     ");
