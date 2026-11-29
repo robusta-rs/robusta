@@ -7,15 +7,18 @@ use crate::formatter::trivia::{
     format_trailing_comments,
 };
 use crate::print::FormatWrite;
-use crate::print::annotations::{format_modifiers_inline, format_modifiers_stacked};
+use crate::print::annotations::{
+    format_modifiers_inline, format_modifiers_stacked, modifiers_wrap_line,
+};
 use crate::print::call_like_expression::arguments::format_arguments;
 use crate::print::parameters::format_record_header;
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::print::type_parameters::format_type_declaration_parameters;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
-    Body, format_braced_body, format_head_body, write_comments_before_opener,
-    write_comments_between_blocks, write_same_line_comments_before_opener,
+    Body, format_braced_body, format_head_body, format_on_wrapped_line,
+    write_comments_before_opener, write_comments_between_blocks,
+    write_same_line_comments_before_opener,
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
@@ -166,15 +169,18 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumConstant<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         format_modifiers_inline(f, &self.modifiers());
-        format_content_without_comments_after(&self.name(), node.name.span.end, f);
-        if let Some(arguments) = self.args() {
-            write_comments_before_opener(node.name.span.end, b'(', f);
-            let close_end = argument_list_end(f, &arguments, node.name.span.end);
-            format_arguments(f, &arguments, close_end);
-        }
-        if let Some(body) = self.body() {
-            format_head_body(&body, f);
-        }
+        let rest = format_with(|f| {
+            format_content_without_comments_after(&self.name(), node.name.span.end, f);
+            if let Some(arguments) = self.args() {
+                write_comments_before_opener(node.name.span.end, b'(', f);
+                let close_end = argument_list_end(f, &arguments, node.name.span.end);
+                format_arguments(f, &arguments, close_end);
+            }
+            if let Some(body) = self.body() {
+                format_head_body(&body, f);
+            }
+        });
+        format_on_wrapped_line(modifiers_wrap_line(f, &node.modifiers), &rest, f);
     }
 }
 

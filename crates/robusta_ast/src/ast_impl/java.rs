@@ -257,6 +257,15 @@ impl<'a> ClassType<'a> {
         }
     }
 
+    /// The type-use annotations of the name after the last dot: `java.lang.@A
+    /// String` gives `@A`.
+    pub fn annotations(&self) -> &[Annotation<'a>] {
+        match self {
+            Self::Simple(ty) => &ty.annotations,
+            Self::Qualified(ty) => &ty.annotations,
+        }
+    }
+
     /// The type arguments of the name after the last dot: `Map.Entry<K, V>` gives
     /// `K, V`.
     pub fn args(&self) -> &[TypeArgument<'a>] {

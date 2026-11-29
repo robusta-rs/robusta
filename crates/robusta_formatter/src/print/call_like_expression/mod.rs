@@ -3,6 +3,7 @@ pub mod arguments;
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::separated::argument_list_end;
+use crate::print::annotations::annotations_wrap_line;
 use crate::print::call_like_expression::arguments::format_arguments;
 use crate::print::names::{class_type_wraps_line, format_class_type_name};
 use crate::print::type_parameters::format_type_arguments_before_name;
@@ -51,15 +52,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, QualifiedClassInstanceCreation<'a>>
     }
 }
 
-/// Whether a comment that ends its line comes before the type arguments of one
-/// of the names of the class that `creation` creates, so the code after them
-/// continues a wrapped line.
+/// Whether a comment that ends its line comes before the `(` of an annotation
+/// or the type arguments of one of the names of the class that `creation`
+/// creates, so the code after them continues a wrapped line.
 fn created_class_wraps_line(f: &JavaFormatter<'_, '_>, creation: &AstNodes<'_, '_>) -> bool {
     match creation {
         AstNodes::ClassInstanceCreation(creation) => class_type_wraps_line(f, &creation.ty),
         AstNodes::QualifiedClassInstanceCreation(creation) => {
-            creation.type_args.is_some()
-                && comment_ends_line_before_opener(creation.name.span.end, f)
+            annotations_wrap_line(f, &creation.annotations)
+                || creation.type_args.is_some()
+                    && comment_ends_line_before_opener(creation.name.span.end, f)
         }
         _ => unreachable!("only a class instance creation creates a class"),
     }
