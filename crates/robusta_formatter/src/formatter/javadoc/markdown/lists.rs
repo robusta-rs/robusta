@@ -23,13 +23,17 @@ impl Normalizer<'_> {
             return scope;
         };
         let content = self.content;
-        // The start of the list's line when no blank line comes before it. A blank line inside
-        // the block before, such as the end of a fence that the list closes, is not one.
+        // The start of the list's line when no blank line comes before it. A blank line that
+        // ends an open fence is not one when the fence gets its closing fence after it.
         let line_start = content[..range.start].rfind('\n').and_then(|newline| {
-            let before = span(&siblings[index.checked_sub(1)?])?;
+            let before = &siblings[index.checked_sub(1)?];
+            let before_end = span(before)?.end;
             let previous_start = content[..newline].rfind('\n').map_or(0, |newline| newline + 1);
             let blank = quote_content(&content[previous_start..newline]).trim().is_empty()
-                && before.end <= previous_start;
+                && (before_end <= previous_start
+                    || !last_code(before)
+                        .and_then(span)
+                        .is_some_and(|code| self.closes_fence(&code)));
             (!blank).then_some(newline + 1)
         });
         let interrupts = line_start.is_some() && matches!(siblings[index - 1], Node::Paragraph(_));
@@ -160,5 +164,14 @@ impl Normalizer<'_> {
             offset += line.len() + 1;
         }
         edits
+    }
+}
+
+/// The code block at the end of `node`, outside a footnote, whose code is kept as written.
+fn last_code(node: &Node) -> Option<&Node> {
+    match node {
+        Node::Code(_) => Some(node),
+        Node::FootnoteDefinition(_) => None,
+        _ => last_code(node.children()?.last()?),
     }
 }

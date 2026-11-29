@@ -18,6 +18,15 @@ fn indented_edit(code: &IndentedCode, fence: &str) -> Edit {
     Edit::new(code.range.clone(), text)
 }
 
+/// The length of the opening fence of the fenced code `source`, or `None` when its info string
+/// holds a backtick, which a backtick fence cannot.
+fn opening_fence(source: &str) -> Option<usize> {
+    let marker = source.as_bytes()[0];
+    let first_line = source.split('\n').next().unwrap_or_default();
+    let opening = first_line.bytes().take_while(|byte| *byte == marker).count();
+    (!first_line[opening..].contains('`')).then_some(opening)
+}
+
 impl Normalizer<'_> {
     /// Fence every code block with more backticks than any run inside it.
     pub(super) fn code_block(&mut self, code: &Code, range: Range<usize>) {
@@ -41,15 +50,17 @@ impl Normalizer<'_> {
         }
     }
 
+    /// Whether the code at `range` is fenced code that runs to its container's end and gets a
+    /// closing fence.
+    pub(super) fn closes_fence(&self, range: &Range<usize>) -> bool {
+        self.content[range.start..].starts_with(['`', '~'])
+            && opening_fence(&self.content[range.clone()]).is_some()
+            && closing_fence(self.content, range).is_none()
+    }
+
     /// Replace both fences, or close a block that runs to the end.
     fn fenced_code(&self, range: Range<usize>, prefix: &str, fence: String) -> Option<Vec<Edit>> {
-        let source = &self.content[range.clone()];
-        let marker = source.as_bytes()[0];
-        let first_line = source.split('\n').next().unwrap_or_default();
-        let opening = first_line.bytes().take_while(|byte| *byte == marker).count();
-        if first_line[opening..].contains('`') {
-            return None;
-        }
+        let opening = opening_fence(&self.content[range.clone()])?;
         let mut group = vec![Edit::new(range.start..range.start + opening, fence.clone())];
         let end = block_end(self.content, &range);
         group.push(match closing_fence(self.content, &range) {
