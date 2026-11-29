@@ -11,7 +11,6 @@ lists the commands that update generated files and snapshots.
 - **Gradle and Maven plugins:** `just gradle-test` and `just maven-test` for each
   plugin a change affects; `jvm/common` and CLI behavior the plugins invoke
   affect both.
-- **Cargo dependencies and licenses:** `just deny`.
 - **Prose:** no checks.
 - **Rustdoc:** `just doc -p <crate>`; add
   `cargo test -p <crate> --all-features --doc` when executable examples change.

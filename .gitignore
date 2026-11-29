@@ -2,6 +2,9 @@
 target/
 **/*.rs.bk
 
+# Ignore accidental files from the root
+/*.java
+
 .claude/*
 !.claude/commands/
 
