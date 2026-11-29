@@ -573,7 +573,7 @@ mod tests {
         let allocator = Allocator::new();
         let parsed = robusta_parser::parse(&allocator, source);
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
-        let semantic = SemanticBuilder::new().build(&parsed.unit);
+        let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         Linter::new([
             RuleConfiguration::new(&MODIFIER_ORDER, Severity::Warning),
             RuleConfiguration::new(&REDUNDANT_SEMICOLONS, Severity::Warning),
@@ -589,7 +589,7 @@ mod tests {
         let allocator = Allocator::new();
         let parsed = robusta_parser::parse(&allocator, source);
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
-        let semantic = SemanticBuilder::new().build(&parsed.unit);
+        let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         Linter::new(rules.iter().map(|rule| RuleConfiguration::new(*rule, Severity::Warning)))
             .lint_with_options(
                 &semantic,

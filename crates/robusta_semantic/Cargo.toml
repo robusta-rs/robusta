@@ -23,6 +23,7 @@ oxc_index.workspace = true
 robusta_allocator.workspace = true
 robusta_ast.workspace = true
 robusta_ast_visit.workspace = true
+robusta_diagnostics.workspace = true
 robusta_javadoc.workspace = true
 robusta_span.workspace = true
 robusta_str.workspace = true

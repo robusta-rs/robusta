@@ -1030,6 +1030,34 @@ fn lint_fix_does_not_rewrite_files_that_fail_to_parse() {
 }
 
 #[test]
+fn lint_fix_does_not_rewrite_files_that_redeclare_a_local() {
+    for (source, name) in [
+        ("class A { int f() { int x = 1; int x = 2; return x; } }", "x"),
+        (
+            "class A { int f() { int coun\u{e0001}t = 1; int count = 2; return coun\u{e0001}t + count; } }",
+            "count",
+        ),
+    ] {
+        let temp = TempJava::new(source);
+        for fix in [&["--fix"][..], &["--fix", "--unsafe-fixes"]] {
+            let args = [
+                &["lint", "-A", "all", "-D", "unused-local-variable"],
+                fix,
+                &["--reporter", "json"],
+            ];
+            let output = robusta_with_path(&args.concat(), &temp.file);
+
+            assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+            assert!(output.stderr.is_empty(), "{}", stderr(&output));
+            let stdout = stdout(&output);
+            assert!(stdout.contains(&format!("Identifier `{name}` has already been declared")));
+            assert!(stdout.contains("\"diagnostics\": 1"), "{stdout}");
+            assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
+        }
+    }
+}
+
+#[test]
 fn lint_preview_and_write_use_the_same_safe_fix_candidate() {
     let source = "class Example {\n    long value = 10l;\n}\n";
     let temp = TempJava::new(source);

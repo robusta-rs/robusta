@@ -26,8 +26,8 @@ pub enum CliRunResult {
     WarningsDenied,
     /// Reported warnings exceeded the `--max-warnings` budget.
     MaxWarningsExceeded,
-    /// A file under analysis could not be parsed.
-    SourceParseFailed,
+    /// Parsing or semantic analysis rejected a file under analysis.
+    SourceRejected,
 
     /// The command line could not be parsed.
     InvalidArguments,
@@ -76,7 +76,7 @@ impl Termination for CliRunResult {
             | Self::UnappliedWorkRemains
             | Self::WarningsDenied
             | Self::MaxWarningsExceeded
-            | Self::SourceParseFailed => ExitCode::FAILURE,
+            | Self::SourceRejected => ExitCode::FAILURE,
             Self::InvalidArguments
             | Self::InvalidOptionFixWithPreview
             | Self::InvalidOptionUnsafeFixesWithoutFix

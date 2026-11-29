@@ -16,7 +16,8 @@ pub struct FixOutput {
 ///
 /// # Errors
 ///
-/// Returns a message when the source does not parse cleanly.
+/// Returns a message when the source does not parse cleanly or semantic
+/// analysis rejects it.
 pub fn lint(source: &str) -> Result<Vec<LintDiagnostic>, String> {
     let allocator = Allocator::new();
     let result = robusta_parser::parse(&allocator, source);
@@ -24,11 +25,17 @@ pub fn lint(source: &str) -> Result<Vec<LintDiagnostic>, String> {
         return Err(format!("source did not parse cleanly ({} errors)", result.errors.len()));
     }
 
-    let semantic = SemanticBuilder::new().build(&result.unit);
+    let ret = SemanticBuilder::new().build(&result.unit);
+    if !ret.diagnostics.is_empty() {
+        return Err(format!(
+            "semantic analysis rejected the source ({} errors)",
+            ret.diagnostics.len()
+        ));
+    }
     let linter = Linter::new(
         rules::builtin_rules().iter().map(|rule| RuleConfiguration::new(*rule, Severity::Warning)),
     );
-    Ok(linter.lint(&semantic))
+    Ok(linter.lint(&ret.semantic))
 }
 
 /// Apply the fixes in `diagnostics` permitted by `ceiling`, leaving the result
@@ -78,5 +85,10 @@ mod tests {
     #[test]
     fn unparsable_source_is_reported() {
         assert!(lint("class A { void m(").is_err());
+    }
+
+    #[test]
+    fn redeclaring_source_is_reported() {
+        assert!(lint("class A { void m() { int x; int x; } }").is_err());
     }
 }
