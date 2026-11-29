@@ -13,9 +13,9 @@ alias f := fix
 
 # ==================== SETUP & INITIALIZATION ====================
 
-# Install the developer tooling used by the recipes below.
+# Initialize the project by installing all necessary tools
 init:
-  cargo binstall watchexec-cli cargo-insta cargo-deny cargo-shear@1.13.1 -y
+  cargo binstall watchexec-cli cargo-insta cargo-shear@1.13.1 -y
 
 # Install git pre-commit hook to format files
 install-hook:
@@ -24,7 +24,7 @@ install-hook:
 
 # ==================== CORE DEVELOPMENT ====================
 
-# Run the local Rust gate before pushing; CI adds plugin, conformance, allocation, MSRV, unused-dependency, and cross-platform jobs.
+# When ready, run the same CI commands
 ready:
   git diff --exit-code --quiet
   just fmt
@@ -35,54 +35,37 @@ ready:
   just ast
   git status
 
-# Type-check the whole workspace (cargo alias `ck`).
+# Run cargo check
 check *args:
   cargo ck {{args}}
 
-# Format all Rust sources and drop dependencies nothing uses.
-fmt:
-  -cargo shear --fix --check-test-targets
-  cargo fmt --all
-
-# Verify formatting without writing (CI check).
-fmt-check:
-  cargo fmt --all -- --check
-
-# Run the workspace test suite.
+# Run all the tests
 test *args:
-  cargo test --all-features --locked {{args}}
+  cargo test --all-features {{args}}
 
-# Regenerate the committed sources derived from the AST definitions.
-ast:
-  cargo run --locked -p robusta_ast_tools
-
-# Regenerate the committed robusta.yaml JSON Schema.
-config-schema:
-  cargo run --locked -p website_linter schema-json > robusta.schema.json
-
-# Lint the whole workspace, denying warnings (cargo alias `lint`).
+# Lint the whole project
 [unix]
 lint *args:
-  CARGO_BUILD_WARNINGS=deny cargo lint --locked {{args}}
+  CARGO_BUILD_WARNINGS=deny cargo lint {{args}}
 
 [windows]
 lint *args:
-  $Env:CARGO_BUILD_WARNINGS='deny'; cargo lint --locked {{args}}
+  $Env:CARGO_BUILD_WARNINGS='deny'; cargo lint {{args}}
 
-# Build all workspace documentation with the same strict flags as CI.
+# Format all files
+fmt:
+  -cargo shear --fix --check-test-targets # remove all unused dependencies
+  cargo fmt
+
 [unix]
 doc *args:
-  RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --document-private-items --all-features --locked {{args}}
+  RUSTDOCFLAGS='-D warnings' cargo doc --no-deps --document-private-items --all-features {{args}}
 
 [windows]
 doc *args:
-  $Env:RUSTDOCFLAGS='-D warnings'; cargo doc --no-deps --document-private-items --all-features --locked {{args}}
+  $Env:RUSTDOCFLAGS='-D warnings'; cargo doc --no-deps --document-private-items --all-features {{args}}
 
-# License, advisory, ban, and source checks over the dependency graph.
-deny:
-  cargo deny check
-
-# Auto-fix formatting and clippy where possible.
+# Fix all auto-fixable format and lint issues
 fix:
   cargo clippy --fix --allow-staged --no-deps
   just fmt
@@ -90,29 +73,30 @@ fix:
 
 # ==================== DEVELOPMENT TOOLS ====================
 
-# Run a command on every file change.
 watch *args='':
   watchexec --no-vcs-ignore {{args}}
 
-# Re-check and re-lint the workspace on every file change.
 watch-check:
   just watch "'cargo check; cargo clippy'"
 
-# Run the formatter and linter benchmarks (cargo alias `benchmark`).
+watch-example *args='':
+  just watch 'just example {{args}}'
+
+# Run examples in parser
+example tool *args='':
+  cargo run -p robusta_{{tool}} --example {{tool}} -- {{args}}
+
+# Run the benchmarks
 benchmark:
   cargo benchmark
 
-# Update memory allocation snapshots (cargo alias `allocs`).
+# Run benchmarks for a single component
+benchmark-one *args:
+  cargo benchmark --bench {{args}}
+
+# Update memory allocation snapshots
 allocs:
   cargo allocs
-
-# Regenerate the website documentation into a local checkout of the site.
-website path:
-  cargo run --locked -p website_linter rules --rules-json {{path}}/.vitepress/data/rules.json --rule-docs {{path}}/src/docs/guide/usage/linter/rules --git-ref $(git rev-parse HEAD) --rule-count {{path}}/src/docs/guide/usage
-  cargo run --locked -p website_linter cli > {{path}}/src/docs/guide/usage/linter/generated-cli.md
-  cargo run --locked -p website_linter schema-markdown > {{path}}/src/docs/guide/usage/linter/generated-config.md
-  cargo run --locked -p website_formatter cli > {{path}}/src/docs/guide/usage/formatter/generated-cli.md
-  cargo run --locked -p website_formatter schema-markdown > {{path}}/src/docs/guide/usage/formatter/generated-config.md
 
 # ==================== TESTING & CONFORMANCE ====================
 
@@ -125,15 +109,57 @@ coverage:
 conformance *args='':
   cargo coverage {{args}}
 
+# ==================== AST & CODEGEN ====================
+
+# Generate AST related boilerplate code.
+ast:
+  cargo run -p robusta_ast_tools
+
+# ==================== PARSER ====================
+
+# Parser-specific commands will be added here as needed
+
+# ==================== LINTER & FORMATTER ====================
+
+# robusta release build
+robusta:
+  cargo build -p robusta_cli --release
+
+# watch robusta, e.g. `just watch-robusta lint Test.java`
+watch-robusta *args='':
+  just watch 'cargo run -p robusta_cli -- {{args}}'
+
+# ==================== UTILITIES & ADVANCED ====================
+
+# Generate website documentation, intended for updating the robusta.rs website.
+# Path should be the path to your clone of https://github.com/robusta-rs/website
+# When testing changes to the website documentation, you may also want to run `pnpm run fmt`
+# in the website directory.
+website path:
+  cargo run -p website_linter rules --rules-json {{path}}/.vitepress/data/rules.json --rule-docs {{path}}/src/docs/guide/usage/linter/rules --git-ref $(git rev-parse HEAD) --rule-count {{path}}/src/docs/guide/usage
+  cargo run -p website_linter cli > {{path}}/src/docs/guide/usage/linter/generated-cli.md
+  cargo run -p website_linter schema-markdown > {{path}}/src/docs/guide/usage/linter/generated-config.md
+  cargo run -p website_formatter cli > {{path}}/src/docs/guide/usage/formatter/generated-cli.md
+  cargo run -p website_formatter schema-markdown > {{path}}/src/docs/guide/usage/formatter/generated-config.md
+
+# Generate configuration schema json for `robusta.schema.json`
+config-schema:
+  cargo run -p website_linter schema-json > robusta.schema.json
+
+# Automatically DRY up Cargo.toml manifests in a workspace
+autoinherit:
+  cargo binstall cargo-autoinherit
+  cargo autoinherit
+
 # ==================== GRADLE AND MAVEN PLUGINS ====================
 
 # Regenerate the JVM traversal policy from the native configuration.
 jvmgen:
-  cargo run --locked -p robusta_jvm_codegen
+  cargo run -p robusta_jvm_codegen
 
 # Build the debug native executable and the fake the plugin tests bundle.
 plugin-binaries:
-  cargo build --locked --bin robusta --bin robusta_plugin_fake
+  cargo build --bin robusta --bin robusta_plugin_fake
 
 # Run the Gradle plugin unit, functional, and validation suites.
 gradle-test: plugin-binaries

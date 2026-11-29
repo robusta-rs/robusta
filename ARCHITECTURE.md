@@ -384,4 +384,4 @@ Repository task crates provide focused quality gates:
 - **Benchmark**: Criterion benchmarks for individual stages and the full pipeline
 - **Track Memory Allocations**: Deterministic arena-growth measurements by pipeline stage
 - **Website**: `robusta.schema.json` with its drift check, and CLI and configuration reference pages generated from the argument parser and schema
-- **Just**: `just ready` runs the local Rust gate; `just deny` adds licensing and advisory gates, and CI adds the plugin, conformance, MSRV, unused-dependency, and cross-platform jobs
+- **Just**: Command runner for development tasks (`just --list` for available commands)

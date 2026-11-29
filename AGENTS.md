@@ -52,7 +52,7 @@ Prerequisites: Rust (MSRV: 1.98), JDK 17, CMake and a C/C++ toolchain, just, car
 
 **Setup Notes:**
 
-- `just init` installs `watchexec`, `cargo-insta`, `cargo-deny`, and `cargo-shear`
+- `just init` installs `watchexec`, `cargo-insta`, and `cargo-shear`
 - Use Conventional Commits for commit messages, like `fix(parser): recover after a malformed member`
 - Choose verification from the changed code; reserve `just ready` for an optional broad checkpoint as described below
 
@@ -74,6 +74,7 @@ just maven-test      # Build the native executable and test fake, then run the M
 
 # Useful shortcuts
 just watch "command" # Watch files and re-run command
+just example tool    # Run tool example (e.g., just example parser)
 ```
 
 More commands can be found in `justfile`.
