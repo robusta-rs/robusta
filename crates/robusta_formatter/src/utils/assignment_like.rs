@@ -226,25 +226,32 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
 
     /// The comments on the operator's line after it, which print right after the operator: up to
     /// a line comment ending the line (`= /* c */ // d`), or block comments before the code they
-    /// lead (`= /* c */ x`). Deferred comments, alignable block comments, and blocks after a
+    /// lead (`= /* c */ x`). A block comment that starts its line before the operator joins them
+    /// (`x\n/* c */ = y`). Other deferred comments, alignable block comments, and blocks after a
     /// riding line comment lead the right side.
     fn operator_line_run(&self, operator_end: u32, f: &JavaFormatter<'_, 'a>) -> &'a [Comment] {
         let comments = f.comments();
-        if comments.has_comment_before(operator_end) {
-            return &[];
-        }
         let has_riding_comment = comments.printed_line_comment_after(self.left_end(f)).is_some();
         let leading = comments.comments_before(self.right_start());
-        // A block comment that starts the next line before code counts as on the operator's line,
-        // where the fallback for a line too long prints it.
+        // A block comment that starts a line before code counts as on the operator's line, where
+        // the fallback for a line too long prints it. One before the operator moves after it,
+        // joined by the comments after the operator on its line.
+        let ends_line = |run: &[Comment]| {
+            run.last().is_some_and(|last| last.is_line() || last.followed_by_newline())
+        };
         let run = match leading.first() {
             Some(&first) if first.is_block() && first.preceded_by_newline() => {
-                let run = comments.same_line_comments_after(first.span.start);
-                if run.last().is_some_and(|last| last.is_line() || last.followed_by_newline()) {
+                let mut run = comments.same_line_comments_after(first.span.start);
+                if !ends_line(run) && run.len() == comments.comments_before(operator_end).len() {
+                    let after = comments.same_line_comments_after(operator_end).len();
+                    run = &leading[..run.len() + after];
+                }
+                if ends_line(run) {
                     return &[];
                 }
                 run
             }
+            _ if comments.has_comment_before(operator_end) => return &[],
             _ => comments.same_line_comments_after(operator_end),
         };
         let is_kept = if run.last().is_some_and(Comment::is_line) {
