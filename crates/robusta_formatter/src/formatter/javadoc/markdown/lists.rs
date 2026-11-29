@@ -167,11 +167,10 @@ impl Normalizer<'_> {
     }
 }
 
-/// The code block at the end of `node`, outside a footnote, whose code is kept as written.
+/// The code block at the end of `node`.
 fn last_code(node: &Node) -> Option<&Node> {
     match node {
         Node::Code(_) => Some(node),
-        Node::FootnoteDefinition(_) => None,
         _ => last_code(node.children()?.last()?),
     }
 }

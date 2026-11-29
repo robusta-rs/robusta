@@ -9,7 +9,13 @@ mod repair;
 
 /// Parse the content of a Markdown comment, with container code recovered.
 pub fn parse(content: &str) -> Option<Node> {
-    let options = ParseOptions { constructs: Constructs::gfm(), ..ParseOptions::default() };
+    // javadoc has no footnotes, so `[^1]: a` is a link reference definition.
+    let constructs = Constructs {
+        gfm_footnote_definition: false,
+        gfm_label_start_footnote: false,
+        ..Constructs::gfm()
+    };
+    let options = ParseOptions { constructs, ..ParseOptions::default() };
     let mut root = repair::parse(content, &options)?;
     recover(&mut root, content);
     Some(root)
