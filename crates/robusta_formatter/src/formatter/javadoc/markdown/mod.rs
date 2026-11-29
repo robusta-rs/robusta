@@ -239,8 +239,6 @@ fn apply(content: &str, edits: &mut [Edit]) -> Option<String> {
 struct Scope {
     /// Directly in the document rather than in a container.
     root: bool,
-    /// In a footnote, whose definition marker is not a continuation prefix.
-    footnote: bool,
     /// The preceding paragraph, if a table could interrupt it.
     paragraph_end: Option<usize>,
     /// In emphasis, where nested emphasis keeps `*`.
@@ -304,8 +302,8 @@ impl Normalizer<'_> {
         };
         let mut inner = Scope { root: false, ..scope };
         match node {
-            Node::Code(code) if !scope.footnote => self.code_block(code, range),
-            Node::Heading(heading) if !scope.footnote && setext(node, self.content) => {
+            Node::Code(code) => self.code_block(code, range),
+            Node::Heading(heading) if setext(node, self.content) => {
                 self.setext_heading(heading, range);
             }
             Node::Emphasis(_) => {
@@ -315,8 +313,7 @@ impl Normalizer<'_> {
                 inner.emphasized = true;
             }
             Node::Strong(_) => self.delimiters(node, range, "__", "**"),
-            Node::Table(table) if !scope.footnote => self.table(table, scope.paragraph_end),
-            Node::FootnoteDefinition(_) => inner.footnote = true,
+            Node::Table(table) => self.table(table, scope.paragraph_end),
             Node::Paragraph(_)
                 if scope.root
                     && markdown_reflow_start(node, &self.content[range.clone()]) == Some(0) =>

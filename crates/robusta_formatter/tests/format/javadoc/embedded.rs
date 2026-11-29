@@ -179,6 +179,23 @@ fn markdown_fence_text_continuing_a_paragraph_after_a_closed_list_stays_text() {
     );
 }
 
+/// javadoc has no footnotes, so a fence after a footnote label is a link destination.
+#[test]
+fn markdown_footnote_labels_start_link_reference_definitions() {
+    for (source, expected) in [
+        (
+            "/// * [^1]: ```\n///   a\n///\n/// - b\nclass A {}\n",
+            "/// - [^1]: ```\n///   a\n///\n/// * b\nclass A {}\n",
+        ),
+        (
+            "/// [^1]: ```java\n///     int  x;\n///     ```\nclass A {}\n",
+            "/// [^1]: ```java\n/// int x; ```\nclass A {}\n",
+        ),
+    ] {
+        assert_eq!(format_stable_with_options(source, &options()), expected);
+    }
+}
+
 #[test]
 fn markdown_keeps_other_languages_invalid_examples_and_inline_code() {
     for (language, code) in [("python", "int   x=1;"), ("java", "int   x=;")] {

@@ -75,7 +75,6 @@ fn adjacent_lists_alternate_their_markers() {
         // The blank line stays in a block that is kept open, and already separates the lists.
         ("*z*\n\n* ~~~ a`b\n  a\n\n- b", "_z_\n\n- ~~~ a`b\n  a\n\n* b"),
         ("*z*\n\n* <!--\n  a\n\n- b", "_z_\n\n- <!--\n  a\n\n* b"),
-        ("*z*\n\n* [^1]: ```\n      a\n\n- b", "_z_\n\n- [^1]: ```\n      a\n\n* b"),
         // Only top-level lists get a blank line, which cannot make an item loose.
         ("- item\n  * a\n  + b", "- item\n  - a\n  * b"),
         ("- item\n\t* a\n  + b", "- item\n\t- a\n  * b"),
@@ -83,6 +82,17 @@ fn adjacent_lists_alternate_their_markers() {
     ] {
         assert_eq!(normalized(source), expected, "{source}");
     }
+}
+
+/// javadoc has no footnotes, so a footnote label starts a link reference definition.
+#[test]
+fn footnote_labels_start_link_reference_definitions() {
+    assert_kept("[^1]: *x*");
+    assert_eq!(normalized("[^1]: a\n\n    * b\n    + c"), "[^1]: a\n\n```\n* b\n+ c\n```");
+    assert_eq!(
+        normalized("*z*\n\n* [^1]: ```\n      a\n\n- b"),
+        "_z_\n\n- [^1]: ```\n      a\n\n* b"
+    );
 }
 
 #[test]
