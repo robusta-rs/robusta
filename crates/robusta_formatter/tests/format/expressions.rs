@@ -2879,7 +2879,8 @@ fn comments_before_a_creation_list_lead_its_first_argument_or_trail_the_class() 
           /* c */ 2
         );
         new Foo /* inside */();
-        new Foo(); // c
+        new Foo( // c
+        );
         o.new Inner /* b */(x);
         new Foo<> /* d */(x);
         new Foo<>(x); // e
