@@ -59,6 +59,7 @@ mod diagnostics;
 
 use ast_builder::ParserAstBuilder;
 use diagnostics::{ParserDiagnostic, Result};
+use error_handler::FatalError;
 
 pub struct ParseResult<'a> {
     /// Whether parsing was clean, recovered, or fatal.
@@ -114,14 +115,23 @@ pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> ParseResult<'a> {
         lexical_error_spans,
         recovery_enabled: true,
         in_case_label: false,
+        fatal_error: None,
     };
-    let unit = match parser.compilation_unit() {
+    let mut unit = match parser.compilation_unit() {
         Ok(unit) => Some(unit),
         Err(diagnostic) => {
             parser.record_error(diagnostic);
             None
         }
     };
+    if let Some(fatal_error) = parser.fatal_error.take() {
+        parser.errors.truncate(fatal_error.errors_len);
+        // Parsing stopped here, so drop the lexer's errors past it.
+        let stop = fatal_error.error.primary_span().start;
+        parser.errors.retain(|error| error.primary_span().start < stop);
+        parser.errors.push(fatal_error.error);
+        unit = None;
+    }
     let mut errors = std::mem::take(&mut parser.errors)
         .into_iter()
         .map(ParserDiagnostic::into_diagnostic)
@@ -169,6 +179,7 @@ struct Parser<'a> {
     /// Treat `->` as a rule arrow (JLS §14.11.1).
     /// [`Parser::expression`] clears this for nested expressions.
     in_case_label: bool,
+    fatal_error: Option<FatalError>,
 }
 
 struct OrdinaryOrCompactUnit<'a> {
