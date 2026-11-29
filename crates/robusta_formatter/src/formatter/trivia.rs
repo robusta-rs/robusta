@@ -401,7 +401,23 @@ pub fn documentation_comment_ends_line(comments: &[Comment]) -> bool {
 pub fn format_opening_paren_comment(pos: u32, f: &mut JavaFormatter<'_, '_>) -> bool {
     let comments = f.comments().opening_paren_line_comment(pos);
     format_trailing_comments_impl(comments, TrailingRun::Trailing, f);
+    if let Some(&comment) = comments.first() {
+        format_blank_line_after_bracket_comment(comment, f);
+    }
     !comments.is_empty()
+}
+
+/// After `comment`, a line comment kept on the line of the `{` or `(` before
+/// it, keep one blank line where the source has one between it and the next
+/// comment, with no token between them, as between the comments of a run.
+pub fn format_blank_line_after_bracket_comment(comment: Comment, f: &mut JavaFormatter<'_, '_>) {
+    let comments = f.comments();
+    if comments.unprinted_comments().first().is_some_and(|next| {
+        comments.token_start_after(comment.span.end) > next.span.start
+            && f.lines_before(next.span) > 1
+    }) {
+        empty_line().fmt(f);
+    }
 }
 
 /// Print the first `count` pending comments, the line that a line comment

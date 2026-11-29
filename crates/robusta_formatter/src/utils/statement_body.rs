@@ -5,7 +5,8 @@ use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::{
     FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments,
-    format_dangling_comments, should_nestle_adjacent_comments,
+    format_blank_line_after_bracket_comment, format_dangling_comments,
+    should_nestle_adjacent_comments,
 };
 use crate::print::FormatWrite;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -577,6 +578,7 @@ fn write_line_comment_after_brace(start: u32, f: &mut JavaFormatter<'_, '_>) -> 
     }
     // Indented with the body, where a documentation comment's later lines go.
     indent(&FormatTrailingComments::Comments(&first[..1])).fmt(f);
+    format_blank_line_after_bracket_comment(first[0], f);
     true
 }
 

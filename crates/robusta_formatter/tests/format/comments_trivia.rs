@@ -135,6 +135,92 @@ fn blank_lines_between_body_comments_stay_without_a_following_entry() {
 }
 
 #[test]
+fn a_blank_line_after_a_comment_on_an_opening_brackets_line_stays_before_a_comment() {
+    let source = r"class A { // l
+
+// l
+}
+
+class B {
+  void n( // l
+
+    // l
+  ) {}
+
+  void f( // l
+
+      // m
+      int a) {}
+
+  void g() { // l
+
+    // m
+    h( // l
+
+        /* m */
+        a);
+  }
+
+  void k() { // l
+    // m
+    h( // l
+        // m
+        a);
+  }
+}
+
+class C { // l
+
+  // m
+  int x;
+}
+";
+    assert_snapshot!(format_stable(source), @"
+    class A { // l
+
+      // l
+    }
+
+    class B {
+      void n( // l
+
+        // l
+      ) {}
+
+      void f( // l
+
+        // m
+        int a
+      ) {}
+
+      void g() { // l
+
+        // m
+        h( // l
+
+          /* m */
+          a
+        );
+      }
+
+      void k() { // l
+        // m
+        h( // l
+          // m
+          a
+        );
+      }
+    }
+
+    class C { // l
+
+      // m
+      int x;
+    }
+    ");
+}
+
+#[test]
 fn body_entry_comments_keep_their_code_line_and_blank_lines() {
     let source = r"class Shop {
   int f() {
