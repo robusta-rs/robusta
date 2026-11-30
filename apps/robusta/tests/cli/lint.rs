@@ -1037,6 +1037,10 @@ fn lint_fix_does_not_rewrite_files_that_redeclare_a_local() {
             "class A { int f() { int coun\u{e0001}t = 1; int count = 2; return coun\u{e0001}t + count; } }",
             "count",
         ),
+        (
+            "class A { boolean f(Object a, Object b) { int x = 1; return a instanceof String s || b instanceof Integer s; } }",
+            "s",
+        ),
     ] {
         let temp = TempJava::new(source);
         for fix in [&["--fix"][..], &["--fix", "--unsafe-fixes"]] {

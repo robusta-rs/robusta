@@ -2022,6 +2022,82 @@ fn a_local_or_parameter_redeclared_in_its_scope_is_an_error() {
 }
 
 #[test]
+fn a_pattern_variable_declared_twice_in_one_condition_is_an_error() {
+    for (condition, expected) in [
+        ("a instanceof String s || b instanceof Integer s", &["s"][..]),
+        ("!(a instanceof String s) && !(b instanceof Integer s)", &["s"]),
+        ("(!(a instanceof String s)) && ((!(b instanceof Integer s)))", &["s"]),
+        ("(a instanceof String s && c) || b instanceof Integer s", &["s"]),
+        ("a instanceof String s || b instanceof Integer s && c", &["s"]),
+        ("!(!(a instanceof String s) && !(b instanceof Integer s))", &["s"]),
+        ("!(!(a instanceof String s) || c) || b instanceof Integer s", &["s"]),
+        ("a instanceof String s ? c : b instanceof Integer s", &["s"]),
+        ("a instanceof String s ? c : !(b instanceof Integer s)", &["s"]),
+        ("!(a instanceof String s) ? b instanceof Integer s : c", &["s"]),
+        ("!(a instanceof String s) ? !(b instanceof Integer s) : c", &["s"]),
+        ("c ? a instanceof String s : b instanceof Integer s", &["s"]),
+        ("c ? !(a instanceof String s) : !(b instanceof Integer s)", &["s"]),
+        ("c ? a instanceof String s : b instanceof Integer s && c", &["s"]),
+        ("a instanceof P(int x, int x)", &["x"]),
+        ("a instanceof R(Q(int x), int x)", &["x"]),
+        ("a instanceof S(int x, Q(int x))", &["x"]),
+        ("a instanceof P(int x, int y) || b instanceof Q(int x)", &["x"]),
+        ("!(a instanceof P(int x, int y)) && !(b instanceof Q(int x))", &["x"]),
+        ("a instanceof String s || b instanceof P(int s, int s)", &["s", "s"]),
+        // One variable is in scope at the other (JLS 6.4).
+        ("a instanceof String s && b instanceof Integer s", &["s"]),
+        ("!(a instanceof String s) || !(b instanceof Integer s)", &["s"]),
+        ("a instanceof String s ? b instanceof Integer s : c", &["s"]),
+        ("!(a instanceof String s) ? c : b instanceof Integer s", &["s"]),
+        // The operands introduce the name differently, or not at all.
+        ("!(a instanceof String s) && b instanceof Integer s", &[]),
+        ("a instanceof String s || !(b instanceof Integer s)", &[]),
+        ("(a instanceof String s || c) || b instanceof Integer s", &[]),
+        ("a instanceof String s || (c || b instanceof Integer s)", &[]),
+        ("!(a instanceof String s || c) && !(b instanceof Integer s)", &[]),
+        ("c ? a instanceof String s : !(b instanceof Integer s)", &[]),
+        ("c ? a instanceof String s : (c ? c : b instanceof Integer s)", &[]),
+        ("(a instanceof String s) == (b instanceof Integer s)", &[]),
+        ("a instanceof P(int _, int _)", &[]),
+        ("a instanceof String s && s.isEmpty()", &[]),
+        ("!(a instanceof String s) || s.isEmpty()", &[]),
+    ] {
+        let members = format!("boolean m(Object a, Object b, boolean c) {{ return {condition}; }}");
+        assert_eq!(redeclared_names(&members), expected, "{condition}");
+    }
+    for (members, expected) in [
+        (
+            "void m(Object o, Object t) { if (o instanceof String s || t instanceof Integer s) {} }",
+            &["s"][..],
+        ),
+        (
+            "void m(Object o, Object t) { while (t instanceof String s || o instanceof Q(int s)) {} }",
+            &["s"],
+        ),
+        ("void m(Object o) { switch (o) { case P(int x, int x) -> {} default -> {} } }", &["x"]),
+        (
+            "void m(Object o, Object t) { switch (o) { case String u when t instanceof String s || t instanceof Integer s -> {} default -> {} } }",
+            &["s"],
+        ),
+        (
+            "Predicate<Object> m(Object t) { return o -> o instanceof String s || t instanceof Integer s; }",
+            &["s"],
+        ),
+        ("void m(Object a, Object b) { f(a instanceof String s, b instanceof Integer s); }", &[]),
+        (
+            "void m(int x) { int x = 0; } boolean n(Object a, Object b) { return a instanceof String s || b instanceof Integer s; }",
+            &["x", "s"],
+        ),
+        (
+            "boolean m(Object a, Object b) { String s = \"\"; return a instanceof String s || b instanceof Integer s; }",
+            &["s", "s"],
+        ),
+    ] {
+        assert_eq!(redeclared_names(members), expected, "{members}");
+    }
+}
+
+#[test]
 fn a_redeclaration_labels_both_declarations() {
     let source = "class A { int m() { int x = 1; int x = 2; return x; } }";
     let allocator = Allocator::new();

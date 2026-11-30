@@ -1,7 +1,7 @@
 use robusta_allocator::GetAddress;
 use robusta_ast::{
-    AstKind, DoStatement, Expression, IdentifierReference, LabeledStatement, Statement, SwitchItem,
-    SwitchLabel, SwitchRuleBody, SwitchStatement, match_expression,
+    AstKind, ComponentPattern, DoStatement, Expression, IdentifierReference, LabeledStatement,
+    Pattern, Statement, SwitchItem, SwitchLabel, SwitchRuleBody, SwitchStatement, match_expression,
 };
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::{BinaryOp, UnaryOp};
@@ -16,6 +16,26 @@ enum Introduced {
     ByStatement,
 }
 
+impl Introduced {
+    /// What `!a` introduces of what `a` introduces as `self` (JLS 6.3.1.3).
+    const fn negated(self) -> Self {
+        match self {
+            Self::WhenTrue => Self::WhenFalse,
+            _ => Self::WhenTrue,
+        }
+    }
+
+    /// What `a && b` or `a || b` introduces of what its operands introduce
+    /// (JLS 6.3.1.1–6.3.1.2).
+    fn kept_by(op: BinaryOp) -> Option<Self> {
+        match op {
+            BinaryOp::And => Some(Self::WhenTrue),
+            BinaryOp::Or => Some(Self::WhenFalse),
+            _ => None,
+        }
+    }
+}
+
 /// Where a pattern variable is in scope (JLS 6.3).
 pub struct PatternScope<'a> {
     /// The scope the variable binds in.
@@ -26,42 +46,53 @@ pub struct PatternScope<'a> {
     /// branch cannot complete normally. That can depend on any declaration in
     /// the file, so it is decided later.
     pub unmatched: Option<&'a Statement<'a>>,
+    /// The name of an earlier pattern variable that the variable may not share
+    /// its name with, though neither is in scope at the other (JLS 6.3.1,
+    /// 14.30.1).
+    pub redeclares: Option<Span>,
 }
 
-/// Where the variable of the pattern at `pattern_id` is in scope. `scope_id` is
-/// the scope the pattern is in.
+/// Where the variable `name` of the pattern at `pattern_id` is in scope.
+/// `scope_id` is the scope the pattern is in.
 ///
 /// Every statement counts as reachable, as it is in code that compiles.
 pub fn pattern_scope<'a>(
     nodes: &AstNodes<'a>,
     pattern_id: NodeId,
+    name: &str,
     mut scope_id: ScopeId,
 ) -> PatternScope<'a> {
     let mut parts = Vec::new();
     let mut unmatched = None;
+    let mut redeclares = None;
     let mut introduced = Introduced::WhenTrue;
     let mut child = nodes.kind(pattern_id);
     for (id, node) in nodes.ancestors_enumerated(pattern_id) {
         match node.kind() {
-            AstKind::RecordPattern(_) | AstKind::ParenthesizedExpression(_) => {}
+            AstKind::RecordPattern(record) => {
+                redeclares = redeclares.or_else(|| {
+                    record
+                        .components
+                        .iter()
+                        .take_while(|component| component.address() != child.address())
+                        .find_map(|component| component_declaration(component, name))
+                });
+            }
+            AstKind::ParenthesizedExpression(_) => {}
             AstKind::InstanceofExpression(instanceof)
                 if instanceof.operand.address() != child.address() => {}
             AstKind::UnaryExpression(unary) if unary.op == UnaryOp::Not => {
-                introduced = match introduced {
-                    Introduced::WhenTrue => Introduced::WhenFalse,
-                    _ => Introduced::WhenTrue,
-                };
+                introduced = introduced.negated();
             }
             AstKind::BinaryExpression(binary)
                 if matches!(binary.op, BinaryOp::And | BinaryOp::Or) =>
             {
-                // `a && b` introduces only what holds when true, `a || b` when false.
-                let kept = if binary.op == BinaryOp::And {
-                    Introduced::WhenTrue
-                } else {
-                    Introduced::WhenFalse
-                };
-                if introduced != kept {
+                if Introduced::kept_by(binary.op) != Some(introduced) {
+                    // Both operands may not introduce the name alike (JLS 6.3.1.1–6.3.1.2).
+                    if binary.rhs.address() == child.address() {
+                        redeclares = redeclares
+                            .or_else(|| introduced_declaration(&binary.lhs, introduced, name));
+                    }
                     break;
                 }
                 if binary.lhs.address() == child.address() {
@@ -77,6 +108,20 @@ pub fn pattern_scope<'a>(
                     &conditional.when_false
                 };
                 parts.push(branch.span());
+                break;
+            }
+            AstKind::ConditionalExpression(conditional) => {
+                // An operand may not introduce a name an earlier one also
+                // introduces (JLS 6.3.1.4).
+                let earlier = if conditional.when_true.address() == child.address() {
+                    introduced_declaration(&conditional.condition, Introduced::WhenFalse, name)
+                } else {
+                    introduced_declaration(&conditional.condition, Introduced::WhenTrue, name)
+                        .or_else(|| {
+                            introduced_declaration(&conditional.when_true, introduced, name)
+                        })
+                };
+                redeclares = redeclares.or(earlier);
                 break;
             }
             AstKind::CasePatternLabel(label) => {
@@ -168,7 +213,51 @@ pub fn pattern_scope<'a>(
     }
     // Only a part after the `if` waits on its unmatched branch.
     let unmatched = unmatched.and_then(|(branch, len)| (parts.len() > len).then_some(branch));
-    PatternScope { scope_id, parts, unmatched }
+    PatternScope { scope_id, parts, unmatched, redeclares }
+}
+
+/// The name of the variable `name` that `expression` introduces when true or
+/// when false, as `introduced` says (JLS 6.3.1).
+fn introduced_declaration(
+    expression: &Expression<'_>,
+    introduced: Introduced,
+    name: &str,
+) -> Option<Span> {
+    match expression {
+        Expression::Parenthesized(parenthesized) => {
+            introduced_declaration(&parenthesized.expression, introduced, name)
+        }
+        Expression::Unary(unary) if unary.op == UnaryOp::Not => {
+            introduced_declaration(&unary.operand, introduced.negated(), name)
+        }
+        Expression::Binary(binary) if Introduced::kept_by(binary.op) == Some(introduced) => {
+            introduced_declaration(&binary.lhs, introduced, name)
+                .or_else(|| introduced_declaration(&binary.rhs, introduced, name))
+        }
+        Expression::Instanceof(instanceof) if introduced == Introduced::WhenTrue => {
+            instanceof.rhs.as_pattern().and_then(|pattern| pattern_declaration(pattern, name))
+        }
+        _ => None,
+    }
+}
+
+/// The name of the variable `name` that `pattern` declares (JLS 14.30.1).
+fn pattern_declaration(pattern: &Pattern<'_>, name: &str) -> Option<Span> {
+    match pattern {
+        Pattern::TypePattern(pattern) => pattern
+            .declaration
+            .declarators
+            .iter()
+            .find(|declarator| declarator.name.name == name)
+            .map(|declarator| declarator.name.span),
+        Pattern::RecordPattern(pattern) => {
+            pattern.components.iter().find_map(|component| component_declaration(component, name))
+        }
+    }
+}
+
+fn component_declaration(component: &ComponentPattern<'_>, name: &str) -> Option<Span> {
+    component.as_pattern().and_then(|pattern| pattern_declaration(pattern, name))
 }
 
 /// What a simple name in a constant expression refers to.

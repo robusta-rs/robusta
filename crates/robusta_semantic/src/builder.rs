@@ -44,6 +44,9 @@ pub struct SemanticBuilder<'a> {
     /// Pattern variables whose last part follows an `if` and holds only if
     /// this unmatched branch cannot complete normally.
     pub(crate) pending_patterns: Vec<(SymbolId, &'a Statement<'a>)>,
+    /// Pattern variables, each with the name of an earlier one it may not
+    /// share its name with.
+    pub(crate) pattern_redeclarations: Vec<(SymbolId, Span)>,
     errors: Vec<RobustaDiagnostic>,
 }
 
@@ -73,6 +76,7 @@ impl<'a> SemanticBuilder<'a> {
             scoping: Scoping::default(),
             symbol_parts: Vec::new(),
             pending_patterns: Vec::new(),
+            pattern_redeclarations: Vec::new(),
             errors: Vec::new(),
         }
     }
@@ -231,16 +235,25 @@ impl<'a> SemanticBuilder<'a> {
     }
 
     /// A local variable or parameter may not be declared where another of its
-    /// name is in scope, except inside a class declared there (JLS 6.4). This
-    /// runs once pattern scopes end, which can drop a pattern variable's last
-    /// part.
+    /// name is in scope, except inside a class declared there (JLS 6.4), and a
+    /// pattern variable may not share its name with the earlier one
+    /// [`Self::pattern_redeclarations`] records for it. Each declaration
+    /// reports one error. This runs once pattern scopes end, which can drop a
+    /// pattern variable's last part.
     fn check_redeclarations(&mut self) {
+        let mut patterns = mem::take(&mut self.pattern_redeclarations).into_iter().peekable();
         for symbol_id in self.scoping.symbols.indices() {
             let symbol = &self.scoping.symbols[symbol_id];
-            if symbol.kind.is_local_or_parameter()
-                && let Some(declared) = self.declaration_in_scope(symbol)
-            {
-                let declared = self.scoping.symbols[declared].name_span;
+            let pattern =
+                patterns.next_if(|&(id, _)| id == symbol_id).map(|(_, declared)| declared);
+            let declared = symbol
+                .kind
+                .is_local_or_parameter()
+                .then(|| self.declaration_in_scope(symbol))
+                .flatten()
+                .map(|declared| self.scoping.symbols[declared].name_span)
+                .or(pattern);
+            if let Some(declared) = declared {
                 self.errors.push(redeclaration(symbol.name(), declared, symbol.name_span));
             }
         }
