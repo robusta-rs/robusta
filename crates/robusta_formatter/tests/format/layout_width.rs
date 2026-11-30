@@ -2073,15 +2073,15 @@ fn instanceof_moves_the_keyword_below_its_operand() {
 }
 
 #[test]
-fn instanceof_splits_from_its_type_only_when_the_pair_does_not_fit() {
-    let source = "class C { void f() { if (candidateValue instanceof QualifiedDescriptor descriptorValue) {} } }";
-    let options = Options { line_width: line_width(56), ..Options::default() };
+fn instanceof_keeps_a_type_too_long_for_the_line_on_its_line() {
+    let source = "class C { boolean f(Object o) { return o instanceof SomeVeryLongTypeNameHereThatIsLongerThanTheLine other; } }";
+    let options = Options { line_width: line_width(50), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @"
     class C {
-      void f() {
-        if (candidateValue
-            instanceof
-            QualifiedDescriptor descriptorValue) {}
+      boolean f(Object o) {
+        return o
+          instanceof SomeVeryLongTypeNameHereThatIsLongerThanTheLine
+            other;
       }
     }
     ");
@@ -2095,8 +2095,7 @@ fn instanceof_type_pattern_breaks_before_its_binding() {
     class C {
       void f() {
         if (candidateValue
-            instanceof
-            QualifiedDescriptorType
+            instanceof QualifiedDescriptorType
               descriptorValue) {}
       }
     }
@@ -2162,8 +2161,7 @@ fn record_type_pattern_breaks_before_its_binding() {
     class C {
       void f() {
         if (value
-            instanceof
-            Box(
+            instanceof Box(
               QualifiedDescriptorType
                 descriptorValue
             )) {}
@@ -2181,12 +2179,10 @@ fn type_pattern_binding_break_keeps_comments() {
     class C {
       void f() {
         if (value
-            instanceof
-            QualifiedDescriptorType
+            instanceof QualifiedDescriptorType
               /* binding */ descriptorValue) {}
         if (value
-            instanceof
-            QualifiedDescriptorType // binding
+            instanceof QualifiedDescriptorType // binding
               descriptorValue) {}
       }
     }
@@ -2627,7 +2623,7 @@ fn qualified_names_wrap_after_enclosing_breaks() {
     ";
     let options =
         Options { line_width: line_width(30), indent_width: indent_width(2), ..Options::default() };
-    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    assert_snapshot!(fmt_with_options(source, &options), @"
     package com.example.deliberately.lengthy.packagename;
 
     import com.example.deliberately.lengthy.ImportedName;
@@ -2658,15 +2654,15 @@ fn qualified_names_wrap_after_enclosing_breaks() {
 
       boolean check(Object o) {
         return o
-          instanceof
-          java.util.concurrent
+          instanceof java.util
+            .concurrent
             .ConcurrentMap;
       }
 
       boolean shorter(Object o) {
         return o
-          instanceof
-          example.QualifiedName;
+          instanceof example
+            .QualifiedName;
       }
 
       Object member() {
@@ -2700,7 +2696,7 @@ fn qualified_names_wrap_after_enclosing_breaks() {
           String
         > map2;
     }
-    "#);
+    ");
 }
 
 #[test]
