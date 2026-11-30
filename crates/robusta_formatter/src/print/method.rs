@@ -266,6 +266,15 @@ where
         .unwrap_or(params_end);
     let clause = FormatDeclarationClause::types("throws", signature.throws);
     format_declaration_header(f, head_end, clause, |f| {
+        // A comment spanning lines before the `(` breaks the header whether the
+        // list prints it or the name already has, before a line comment or as a
+        // documentation comment.
+        if f.comments()
+            .all_comments_in_range(name_end, params_start)
+            .any(Comment::is_multiline_block)
+        {
+            expand_parent().fmt(f);
+        }
         let list = format_parameter_list(f, &signature.parameters);
         if let Some(dimensions) = signature.dimensions {
             // The name's line comment also rides past each `[]` before the
