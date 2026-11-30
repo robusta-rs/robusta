@@ -3246,6 +3246,29 @@ fn a_block_comment_after_a_member_line_comment_keeps_the_terminator_line() {
     ");
 }
 
+/// The constants' `;` prints where their trailing `,` was, so a block comment
+/// after the `,` on its line follows the line comment moved behind the `;`.
+/// It starts the next line, and leads the first member where one follows,
+/// below the blank line before it.
+#[test]
+fn a_block_comment_after_a_dropped_enum_comma_leads_the_first_member() {
+    let source = "enum E { A, B // x\n, /* y */ ; void f() {} }\nenum F { A // x\n, /* y */ ; }";
+    assert_snapshot!(fmt(source), @"
+    enum E {
+      A,
+      B; // x
+
+      /* y */ void f() {}
+    }
+
+    enum F {
+      A; // x
+      /* y */
+    }
+    ");
+    crate::fixtures::check_contract_at_widths_and_modes(source);
+}
+
 /// In front of the type parameters' line comment, the constructor's name would
 /// bring the block comment after it onto that line, so the name moves to the
 /// next line, as after a return type.

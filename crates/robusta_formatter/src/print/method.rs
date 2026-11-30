@@ -143,7 +143,7 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
         if self.throws.is_empty()
             && let Some(comment) = self.name_comment_past_parameters(f)
         {
-            f.comments().mark_line_comment_moved_behind(end, &comment);
+            f.comments().mark_line_comment_moved_behind(end, end, &comment);
         }
     }
 }
@@ -320,7 +320,7 @@ where
                     .take_while(|dimension| !comments.has_comment_before(dimension.span.end))
                     .last()
                     .map_or(params_end, |dimension| dimension.span.end);
-                comments.mark_line_comment_moved_behind(end, &comment);
+                comments.mark_line_comment_moved_behind(end, end, &comment);
             }
             format_array_type_dimensions_with_indent(f, params_end, &dimensions, false, true);
         }
