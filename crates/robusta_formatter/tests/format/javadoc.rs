@@ -1411,6 +1411,13 @@ class Fence {}
 /// -|-
 /// -|-
 class Table {}
+
+// javadoc reads a table after the list, which markdown-rs reads as a paragraph.
+/// Columns a|
+/// - # Heading
+/// | b |
+/// | - |
+class TableAfterList {}
 ";
     assert_eq!(fmt_with_options(formatted, &options), formatted);
 
