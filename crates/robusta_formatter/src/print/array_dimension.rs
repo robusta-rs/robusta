@@ -99,7 +99,9 @@ pub fn format_array_type_dimensions_with_indent<'a>(
 /// A dimension after the text ending at `preceding_end`, separated from it by
 /// the comments before its `[`, or by a space before its first annotation,
 /// where the leading pass of the node starting there prints them. A `[` that a
-/// comment wraps is indented twice when `double` is set.
+/// comment wraps is indented twice when `double` is set. A line comment moved
+/// behind that text ends its line before the first annotation, as if written
+/// there.
 fn format_dimension_after<'a>(
     f: &mut JavaFormatter<'_, 'a>,
     preceding_end: u32,
@@ -108,7 +110,11 @@ fn format_dimension_after<'a>(
     dimension: &impl Format<'a, JavaFormatContext<'a>>,
 ) {
     if annotated {
-        space().fmt(f);
+        if f.comments().moved_line_comment_at(preceding_end).is_some() {
+            hard_line_break().fmt(f);
+        } else {
+            space().fmt(f);
+        }
         dimension.fmt(f);
     } else {
         format_after_comments_before_opener_with_indent(preceding_end, b'[', dimension, double, f);
