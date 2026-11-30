@@ -1,6 +1,9 @@
 use crate::ast_nodes::AstNode;
-use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
+use crate::ast_nodes::impls::ast_nodes::{
+    format_child_trailing_comments, format_node_leading_comments,
+};
 use crate::formatter::prelude::*;
+use crate::formatter::separated::format_empty_parentheses;
 use crate::formatter::trivia::{comments_before_break, format_documentation_comments_before};
 use crate::print::annotations::format_modifiers_stacked;
 use crate::print::array_dimension::{format_array_type_dimensions_with_indent, type_wraps_line};
@@ -20,7 +23,7 @@ use robusta_ast::{
     MethodResult, Modifier, Type, TypeParameters,
 };
 use robusta_formatter_core::{format_args, write};
-use robusta_span::GetSpan;
+use robusta_span::{GetSpan, Span};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
@@ -107,12 +110,7 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
         {
             return None;
         }
-        let start = self.comments_start(f);
-        f.comments().printed_line_comment_after(start).filter(|comment| {
-            comment.span.end <= parameters.span.start
-                && !comment.preceded_by_newline()
-                && !comment.is_documentation()
-        })
+        line_comment_past_parameters(self.comments_start(f), parameters.span.start, f)
     }
 
     /// Where the comments that trail the name start: after a constructor's
@@ -124,41 +122,26 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
         }
     }
 
-    /// Whether the comments on the line of the name, or of a constructor's
-    /// type parameters, move after the `(`, as before a call's `(`: where they
-    /// end with a `///` comment, which at the end of the header's line would
-    /// document the declaration that follows, or with a `//` comment that
-    /// another `//` comment would come behind there.
+    /// [`comments_follow_paren`] for the comments on the line of the name, or
+    /// of a constructor's type parameters.
     fn comments_follow_paren(&self, f: &JavaFormatter<'_, '_>) -> bool {
-        let comments = f.comments();
-        let Some(last) = comments
-            .all_comments_in_range(self.comments_start(f), self.parameters.span.start)
-            .take_while(|comment| !comment.preceded_by_newline())
-            .last()
-        else {
-            return false;
-        };
-        last.is_line() && (last.is_documentation() || self.line_comment_follows(last, f))
+        comments_follow_paren(self.comments_start(f), self.parameters.span.start, f, |last| {
+            self.line_comment_follows(last, f)
+        })
     }
 
-    /// Whether the rest of the header's line after the line comment `comment`
-    /// holds a `//` comment, which would come behind it there, as
-    /// `Comments::line_comment_after_on_line` finds it. That line ends after
-    /// the `{` of a body that holds statements, or else at the declaration's
-    /// end, where a `///` comment that [`Self::mark_name_comment_moved_behind`]
+    /// [`line_comment_follows`] on the header's line, which ends after the `{`
+    /// of a body that holds statements, or else at the declaration's end,
+    /// where a `///` comment that [`Self::mark_name_comment_moved_behind`]
     /// sends there does not count.
     fn line_comment_follows(&self, comment: &Comment, f: &JavaFormatter<'_, '_>) -> bool {
-        let comments = f.comments();
         let brace_end = self
             .body
             .filter(|body| !body.statements.is_empty())
-            .map(|body| comments.position_after_character(body.span.start, b'{'));
-        let line_end = brace_end.unwrap_or(self.end);
+            .map(|body| f.comments().position_after_character(body.span.start, b'{'));
         let moved_behind = self.ends_after_empty_parameters()
             && (self.return_type.is_none() || comment.span.start > self.name.span().start);
-        comments.line_comment_after_on_line(comment, brace_end, self.end).is_some_and(|next| {
-            !(moved_behind && next.is_documentation() && next.span.start >= line_end)
-        })
+        line_comment_follows(comment, brace_end, self.end, moved_behind, f)
     }
 
     /// Whether a constructor's name moves to the line after its type
@@ -396,21 +379,145 @@ where
         }
         let list = format_parameter_list(f, &signature.parameters);
         if let Some(dimensions) = signature.dimensions {
-            // The name's line comment also rides past each `[]` before the
-            // next comment, so it moves behind the last of them.
-            if let Some(comment) = signature.name_comment_past_parameters(f) {
-                let comments = f.comments();
-                let end = dimensions
-                    .iter()
-                    .take_while(|dimension| !comments.has_comment_before(dimension.span.end))
-                    .last()
-                    .map_or(params_end, |dimension| dimension.span.end);
-                comments.mark_line_comment_moved_behind(end, end, &comment);
-            }
-            format_array_type_dimensions_with_indent(f, params_end, &dimensions, false, true);
+            let comment = signature.name_comment_past_parameters(f);
+            format_dimensions_after_parameters(f, comment, params_end, &dimensions);
         }
         list
     })
+}
+
+/// Whether the comments on the line of the code ending at `start`, a
+/// method-like declaration's name, before its `(` at `paren`, move after the
+/// `(`, as before a call's `(`: where they end with a `///` comment, which at
+/// the end of the header's line would document the declaration that follows,
+/// or with a `//` comment that `line_comment_follows` says another `//`
+/// comment would come behind there.
+fn comments_follow_paren(
+    start: u32,
+    paren: u32,
+    f: &JavaFormatter<'_, '_>,
+    line_comment_follows: impl FnOnce(&Comment) -> bool,
+) -> bool {
+    let Some(last) = f
+        .comments()
+        .all_comments_in_range(start, paren)
+        .take_while(|comment| !comment.preceded_by_newline())
+        .last()
+    else {
+        return false;
+    };
+    last.is_line() && (last.is_documentation() || line_comment_follows(last))
+}
+
+/// Whether the rest of a header's line after the line comment `comment`
+/// holds a `//` comment, which would come behind it there, as
+/// `Comments::line_comment_after_on_line` finds it, with the line ending after
+/// the `{` ending at `brace_end`, or else at `end`. Where the comment moves
+/// behind the code at `end`, a `///` comment after it there starts the next
+/// line instead, so it does not count.
+fn line_comment_follows(
+    comment: &Comment,
+    brace_end: Option<u32>,
+    end: u32,
+    moved_behind: bool,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    let line_end = brace_end.unwrap_or(end);
+    f.comments().line_comment_after_on_line(comment, brace_end, end).is_some_and(|next| {
+        !(moved_behind && next.is_documentation() && next.span.start >= line_end)
+    })
+}
+
+/// The line comment printed last, ending the line of the code from `start`,
+/// when it rides past the empty `()` at `paren`.
+fn line_comment_past_parameters(
+    start: u32,
+    paren: u32,
+    f: &JavaFormatter<'_, '_>,
+) -> Option<Comment> {
+    f.comments().printed_line_comment_after(start).filter(|comment| {
+        comment.span.end <= paren && !comment.preceded_by_newline() && !comment.is_documentation()
+    })
+}
+
+/// A method's or element's obsolete dimensions after its `()` ending at
+/// `params_end`. The line comment `riding` past the `()` also rides past each
+/// `[]` before the next comment, so it moves behind the last of them.
+fn format_dimensions_after_parameters<'a>(
+    f: &mut JavaFormatter<'_, 'a>,
+    riding: Option<Comment>,
+    params_end: u32,
+    dimensions: &AstNode<'_, 'a, Vec<'a, ArrayTypeDimension<'a>>>,
+) {
+    if let Some(comment) = riding {
+        let comments = f.comments();
+        let end = dimensions
+            .iter()
+            .take_while(|dimension| !comments.has_comment_before(dimension.span.end))
+            .last()
+            .map_or(params_end, |dimension| dimension.span.end);
+        comments.mark_line_comment_moved_behind(end, end, &comment);
+    }
+    format_array_type_dimensions_with_indent(f, params_end, dimensions, false, true);
+}
+
+/// An annotation interface element's name, `()` and dimensions, the left side
+/// of its `default`. The comments between the name and the `(` go where a
+/// method's go, as [`format_name_through_throws`] prints them.
+pub fn format_element_name_through_dimensions<'a>(
+    element: &AstNode<'_, 'a, AnnotationInterfaceElementDeclaration<'a>>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let name = element.name();
+    let name_end = name.span.end;
+    let paren = element_paren(element, f);
+    format_content_without_comments_after(&name, name_end, f);
+    // Otherwise the parentheses print the comments after their `(`.
+    if !element_comments_follow_paren(element, paren, f) {
+        format_child_trailing_comments(&element.as_ast_nodes(), name.span, paren, f);
+        format_documentation_comments_before(name_end, paren, f);
+        write_comments_between_blocks(f.comments().comments_before(paren), f);
+    }
+    let close_end = f.comments().position_after_character(paren + 1, b')');
+    format_empty_parentheses(f, Span::new(paren + 1, close_end));
+    let comment = element_name_comment_past_parameters(element, f);
+    format_dimensions_after_parameters(f, comment, close_end, &element.post_paren_dimensions());
+}
+
+/// The start of an annotation interface element's `()`.
+fn element_paren(
+    element: &AstNode<'_, '_, AnnotationInterfaceElementDeclaration<'_>>,
+    f: &JavaFormatter<'_, '_>,
+) -> u32 {
+    f.comments().position_after_character(element.name.span.end, b'(') - 1
+}
+
+/// [`comments_follow_paren`] for the comments on the line of an element's
+/// name, which runs to its `;`. Its `()` are empty, so a line comment that
+/// rides past them moves behind the `;`, and a `///` comment after the `;`
+/// does not count.
+fn element_comments_follow_paren(
+    element: &AstNode<'_, '_, AnnotationInterfaceElementDeclaration<'_>>,
+    paren: u32,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    let end = element.span.end;
+    comments_follow_paren(element.name.span.end, paren, f, |last| {
+        line_comment_follows(last, None, end, true, f)
+    })
+}
+
+/// The line comment that ends the line of an element's name and rides past
+/// its `()`, as [`Signature::name_comment_past_parameters`] finds a method's.
+fn element_name_comment_past_parameters(
+    element: &AstNode<'_, '_, AnnotationInterfaceElementDeclaration<'_>>,
+    f: &JavaFormatter<'_, '_>,
+) -> Option<Comment> {
+    let paren = element_paren(element, f);
+    if element_comments_follow_paren(element, paren, f) {
+        return None;
+    }
+    line_comment_past_parameters(element.name.span.end, paren, f)
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclaration<'a>> {
@@ -445,5 +552,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
             group(&format_args!(ty, name)).fmt(f);
         });
         FormatContentWithSemicolon::new(&content, content_end, self.span.end).fmt(f);
+        // The name's line comment that rides past the `()` and any `default`
+        // value moves behind the `;`, as a method's does.
+        if let Some(comment) = element_name_comment_past_parameters(self, f) {
+            f.comments().mark_line_comment_moved_behind(self.span.end, self.span.end, &comment);
+        }
     }
 }
