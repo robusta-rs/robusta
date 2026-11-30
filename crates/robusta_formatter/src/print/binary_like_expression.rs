@@ -250,17 +250,10 @@ fn format_right_side<'a>(
             format_operator_and_break(binary.op.as_str(), binary.rhs.span(), f);
             binary.rhs().fmt(f);
         }
-        // The keyword is grouped with the type it tests rather than with the
-        // operand: the pair moves below the operand together, and the second
-        // break is spent only when the pair does not fit a line of its own.
-        BinaryLikeExpression::Instanceof(instanceof) => write!(
-            f,
-            [
-                soft_line_break_or_space(),
-                format_hoisted_leading_comments(instanceof.rhs.span()),
-                group(&format_args!("instanceof", soft_line_break_or_space(), instanceof.rhs()))
-            ]
-        ),
+        BinaryLikeExpression::Instanceof(instanceof) => {
+            format_operator_and_break("instanceof", instanceof.rhs.span(), f);
+            instanceof.rhs().fmt(f);
+        }
     });
 
     let is_right_same_kind = match binary {

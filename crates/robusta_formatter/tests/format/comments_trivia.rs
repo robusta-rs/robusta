@@ -1390,6 +1390,25 @@ fn a_comment_kept_before_type_arguments_indents_them_twice_in_a_return_type() {
 }
 
 #[test]
+fn a_comment_kept_before_instanceof_type_arguments_breaks_before_the_keyword() {
+    let source = "class Audit {
+  boolean holds(Object o) {
+    return o instanceof Map // by region
+    <?, ?> m;
+  }
+}";
+    assert_snapshot!(format_stable(source), @"
+    class Audit {
+      boolean holds(Object o) {
+        return o
+          instanceof Map // by region
+            <?, ?> m;
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_line_comment_after_an_opening_parenthesis_keeps_its_line() {
     let source = "class Orders {
   boolean ship() {
@@ -2652,8 +2671,7 @@ fn multiline_blocks_lead_conditional_and_instanceof_operands() {
                    b */ e;
         boolean q =
           o
-          instanceof
-          /* a
+          instanceof /* a
                    b */ String;
       }
     }

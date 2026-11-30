@@ -774,8 +774,7 @@ fn a_comment_ending_the_line_before_type_arguments_stays_before_the_opener() {
 
       boolean f(Object o) {
         return o
-          instanceof
-          java.util.Map // m
+          instanceof java.util.Map // m
             <String, Integer> m;
       }
     }
@@ -867,8 +866,7 @@ fn an_initializer_or_record_components_continue_type_arguments_moved_after_a_com
 
       boolean f(Object o) {
         return o
-          instanceof
-          Box // b
+          instanceof Box // b
             <String>(
               var alphaComponent,
               var betaComponent,
