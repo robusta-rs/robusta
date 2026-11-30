@@ -1340,6 +1340,43 @@ fn comments_that_end_the_line_before_an_empty_creation_list_move_inside_it() {
 }
 
 #[test]
+fn a_line_comment_before_a_creations_arguments_moves_after_its_parenthesis() {
+    let source = "class Orders {
+  void load() {
+    Order first = new Order // the newest
+    (id) // checked later
+    ;
+    Order next = new Order /// the oldest
+    (id) /// kept
+    ;
+    ship(new Parcel // the heaviest
+    (order) // weighed twice
+    , carrier);
+  }
+}";
+    assert_snapshot!(format_stable(source), @"
+    class Orders {
+      void load() {
+        Order first = new Order( // the newest
+          id
+        ); // checked later
+        Order next = new Order( /// the oldest
+          id
+        ) /// kept
+        ;
+        ship(
+          new Parcel( // the heaviest
+            order
+          ), // weighed twice
+          carrier
+        );
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn a_comment_kept_before_an_opener_indents_as_a_wrapped_line_and_a_calls_moves_inside() {
     let source = "class Orders {
   void load() {

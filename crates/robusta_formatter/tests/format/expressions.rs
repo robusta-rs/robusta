@@ -2883,7 +2883,9 @@ fn comments_before_a_creation_list_lead_its_first_argument_or_trail_the_class() 
         );
         o.new Inner /* b */(x);
         new Foo<> /* d */(x);
-        new Foo<>(x); // e
+        new Foo<>( // e
+          x
+        );
         o.new Inner<> /* f */(x);
       }
     }
