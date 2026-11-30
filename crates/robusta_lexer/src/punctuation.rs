@@ -5,14 +5,6 @@ impl Lexer<'_> {
         let start = self.pos;
         self.pos += 1;
         match c {
-            b'{' => TokenKind::LBrace,
-            b'}' => TokenKind::RBrace,
-            b'(' => TokenKind::LParen,
-            b')' => TokenKind::RParen,
-            b'[' => TokenKind::LBracket,
-            b']' => TokenKind::RBracket,
-            b';' => TokenKind::Semicolon,
-            b',' => TokenKind::Comma,
             b'.' => {
                 if self.peek() == Some(b'.') && self.src.get(self.pos + 1) == Some(&b'.') {
                     self.pos += 2;
@@ -21,7 +13,6 @@ impl Lexer<'_> {
                     TokenKind::Dot
                 }
             }
-            b'?' => TokenKind::Question,
             b':' => {
                 if self.peek() == Some(b':') {
                     self.pos += 1;
@@ -30,8 +21,6 @@ impl Lexer<'_> {
                     TokenKind::Colon
                 }
             }
-            b'@' => TokenKind::At,
-            b'~' => TokenKind::Tilde,
             b'=' => self.then_eq(TokenKind::EqEq, TokenKind::Assign),
             b'!' => self.then_eq(TokenKind::BangEq, TokenKind::Bang),
             b'<' => match self.peek() {
