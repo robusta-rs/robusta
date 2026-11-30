@@ -67,6 +67,7 @@ fn shape(node: &Node) -> String {
         Node::ListItem(item) if item.spread => "loose item",
         Node::ListItem(_) => "item",
         Node::Paragraph(_) => return "paragraph".to_string(),
+        Node::Table(_) => return "table".to_string(),
         _ => return "other".to_string(),
     };
     let children = node.children().into_iter().flatten().map(shape).collect::<Vec<_>>();
@@ -252,6 +253,19 @@ fn a_run_of_underline_mark_lines_reads_as_one_line_after_another() {
     assert_eq!(read("1. a\n=\n=\n=\n="), "root[list[item[paragraph]]]");
     assert_eq!(read("a\n    ---\n    ---\n    ---"), "root[paragraph]");
     assert_eq!(read("    ---\n    ---\n    ---"), "root[other]");
+}
+
+#[test]
+fn a_last_line_that_opens_a_container_after_a_table_leaves_the_table() {
+    assert_eq!(read("|-|\n|-|\n> --"), "root[table, quote[paragraph]]");
+    assert_eq!(read("> |-|\n> |-|\n- > --"), "root[quote[table], list[item[quote[paragraph]]]]");
+    assert_eq!(read("> |-|\n> |-|\n> > --"), "root[quote[table, quote[paragraph]]]");
+    assert_eq!(read("a|b\n-|-\n> <a"), "root[table, quote[paragraph]]");
+    assert_eq!(read("|-|\n|-|\n* </b"), "root[table, list[item[paragraph]]]");
+    assert_eq!(read("| a |\n| - |\n1. > <!["), "root[table, list[item[quote[paragraph]]]]");
+    let content = "|-|\n|-|\n> --";
+    let Some(Node::Root(root)) = parse(content) else { panic!("{content:?} parses") };
+    assert_eq!(root.position.map(|position| position.end.offset), Some(content.len()));
 }
 
 #[test]
