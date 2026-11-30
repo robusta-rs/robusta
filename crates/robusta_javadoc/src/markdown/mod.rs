@@ -155,12 +155,34 @@ pub fn code_gap(gap: &str) -> bool {
 }
 
 /// The quote markers and indentation before `start`, with other characters as spaces.
+///
+/// A quote marker on a later line takes the space after it, so a marker that `start`'s line
+/// follows directly with a list marker or the block gets a space of its own, and the tabs after
+/// it become the spaces they spanned.
 pub fn continuation_prefix(content: &str, start: usize) -> String {
     let line_start = content[..start].rfind('\n').map_or(0, |newline| newline + 1);
-    content[line_start..start]
-        .chars()
-        .map(|ch| if ch == '>' || ch.is_whitespace() { ch } else { ' ' })
-        .collect()
+    let line = &content[line_start..start];
+    let mut prefix = String::new();
+    let mut column = 0;
+    let mut shifted = false;
+    for (index, ch) in line.char_indices() {
+        let next = next_column(column, if ch == '\t' { b'\t' } else { b' ' });
+        match ch {
+            '>' => {
+                prefix.push('>');
+                // Indented code right after the marker starts at the space or tab it takes.
+                if !content[line_start + index + 1..].starts_with([' ', '\t', '>']) {
+                    prefix.push(' ');
+                    shifted = true;
+                }
+            }
+            '\t' if shifted => prefix.extend(std::iter::repeat_n(' ', next - column)),
+            ch if ch.is_whitespace() => prefix.push(ch),
+            _ => prefix.push(' '),
+        }
+        column = next;
+    }
+    prefix
 }
 
 /// `content` without the indentation all its lines share, which javadoc removes when it
@@ -187,7 +209,7 @@ impl IndentedCode {
         prefix.extend(std::iter::repeat_n(' ', padding));
         let depth = prefix.bytes().filter(|byte| *byte == b'>').count();
         let quoted = prefix.len() - quote_content(&prefix).len();
-        let indent = column - columns(&prefix[..quoted]);
+        let indent = columns(&prefix) - columns(&prefix[..quoted]);
         let mut value = String::new();
         for (index, source) in content[range.clone()].split_terminator('\n').enumerate() {
             let mut line = source;

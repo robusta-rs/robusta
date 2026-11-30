@@ -159,6 +159,28 @@ fn markdown_java_fences_open_at_the_end_of_a_quote_close_after_its_last_line() {
     );
 }
 
+/// A quote marker takes the space after it on every later line, so the snippet in a list item
+/// that follows `>` directly gets that space before the item's indentation.
+#[test]
+fn markdown_java_fences_in_an_item_right_after_a_quote_marker_stay_in_the_item() {
+    let source = "/// >- ```java\n/// >   int  x;\n/// >   ```\nclass A {}\n";
+    assert_eq!(
+        format_stable_with_options(source, &options()),
+        "/// >- ```java\n/// >   int x;\n/// >   ```\nclass A {}\n"
+    );
+}
+
+/// The same holds for a snippet that follows `>` directly, whose indented lines keep every
+/// column of their indentation.
+#[test]
+fn markdown_java_fences_right_after_a_quote_marker_keep_their_indentation() {
+    let source = "/// >```java\n/// >class B {\n/// >void f() {}\n/// >}\n/// >```\nclass A {}\n";
+    assert_eq!(
+        format_stable_with_options(source, &options()),
+        "/// >```java\n/// > class B {\n/// >   void f() {}\n/// > }\n/// > ```\nclass A {}\n"
+    );
+}
+
 /// The formatted snippet's lines take the opening line's indentation, so the comment drops the
 /// indentation all its lines then share, as javadoc does when it reads them.
 #[test]

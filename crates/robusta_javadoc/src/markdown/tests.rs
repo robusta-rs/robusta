@@ -325,6 +325,17 @@ fn tabs_in_list_and_fence_indentation_take_their_columns() {
 }
 
 #[test]
+fn indented_code_in_an_item_right_after_a_quote_marker_reads_from_the_items_content() {
+    let content = ">2)     >````\n>        x y";
+    let mut node = parse(content).unwrap_or_else(|| panic!("{content:?} parses"));
+    while !matches!(node, Node::Code(_)) {
+        node = node.children().and_then(|children| children.last()).cloned().unwrap();
+    }
+    let Node::Code(code) = node else { unreachable!() };
+    assert_eq!(code.value, ">````\nx y");
+}
+
+#[test]
 fn a_fence_its_container_closes_keeps_its_blank_lines() {
     fn first_code(node: &Node) -> Option<&str> {
         match node {

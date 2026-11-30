@@ -441,6 +441,20 @@ fn quote_markers_in_code_do_not_close_a_fence() {
     }
 }
 
+/// A quote marker takes the space after it on every later line, so a line written into a list
+/// item that follows `>` directly gets a space of its own.
+#[test]
+fn lines_written_into_an_item_right_after_a_quote_marker_stay_in_the_item() {
+    for (source, expected) in [
+        ("*   >+ ```\n  >   -    <?", "-   >- ```\n    >   ```\n  >   -    <?"),
+        (">-   -\t ```\n2) <?$", ">-   -\t ```\n>         ```\n2. <?$"),
+        (">2)     >````\n>        x y", ">2. `````\n>    >````\n>    x y\n>    `````"),
+        (">>- ```\n>>   b", ">>- ```\n>>   b\n>>   ```"),
+    ] {
+        assert_eq!(normalized(source), expected, "{source:?}");
+    }
+}
+
 #[test]
 fn a_fence_open_at_a_section_end_closes_after_its_last_non_empty_line() {
     for (source, expected) in [
