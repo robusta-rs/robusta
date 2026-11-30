@@ -103,16 +103,13 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, VariableD
         }
 
         // Later declarators line up below a moved first one.
-        write!(
-            f,
-            indent(&format_once(|f| {
-                super::write_type_name_separator(first_declarator.span.start, f);
-                first_declarator.fmt(f);
-                for declarator in declarators {
-                    write!(f, [",", format_separator, declarator]);
-                }
-            }))
-        );
+        let all = format_once(|f| {
+            first_declarator.fmt(f);
+            for declarator in declarators {
+                write!(f, [",", format_separator, declarator]);
+            }
+        });
+        super::format_separated_name(first_declarator.span.start, false, &all, f);
     }
 }
 

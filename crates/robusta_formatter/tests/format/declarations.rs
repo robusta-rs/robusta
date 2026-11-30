@@ -582,6 +582,50 @@ fn code_after_a_comment_spanning_lines_stays_on_its_last_line() {
     ");
 }
 
+/// Comments ending a return type's line with a block comment stay there while
+/// the line fits, and otherwise move past the break before the name.
+#[test]
+fn block_comments_ending_the_return_type_line_move_past_the_break() {
+    let source = "class C { public CustomerInvoiceListing /* a long comment */\n\
+                  invoicesForRegion(Region region) { return null; } \
+                  public Map<Customer, List<Invoice>> /* a comment */\n\
+                  invoicesForRegion(Region region) { return null; } \
+                  public CustomerInvoiceListing /* a long comment */ // d\n\
+                  invoicesForRegion(Region region) { return null; } \
+                  public CustomerInvoice /* c */\n\
+                  invoicesForRegion(Region region) { return null; } }";
+    let options =
+        Options { line_width: line_width(50), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      public CustomerInvoiceListing
+          /* a long comment */ invoicesForRegion(
+            Region region
+          ) {
+        return null;
+      }
+
+      public Map<Customer, List<Invoice>>
+          /* a comment */ invoicesForRegion(
+            Region region
+          ) {
+        return null;
+      }
+
+      public CustomerInvoiceListing
+          /* a long comment */ // d
+          invoicesForRegion(Region region) {
+        return null;
+      }
+
+      public CustomerInvoice /* c */
+          invoicesForRegion(Region region) {
+        return null;
+      }
+    }
+    ");
+}
+
 /// A comment that moves a generic method's name breaks the header after the
 /// type parameters first.
 #[test]

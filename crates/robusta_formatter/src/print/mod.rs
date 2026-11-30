@@ -33,8 +33,8 @@ use crate::formatter::comments::stays_on_operator_line;
 use crate::formatter::prelude::*;
 use crate::formatter::separated::{argument_list_end, format_after_opening_paren_comment};
 use crate::formatter::trivia::{
-    FormatLeadingComments, FormatTrailingComments, format_opening_paren_comment,
-    format_trailing_comments,
+    FormatLeadingComments, FormatTrailingComments, comments_before_break,
+    format_opening_paren_comment, format_trailing_comments,
 };
 use crate::print::annotations::{format_modifiers_inline, format_type_annotations};
 use crate::print::array_dimension::{
@@ -413,11 +413,7 @@ fn format_name_after_type_with_indent<'a>(
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     if comments_move_name(f.comments().comments_before(name_start)) {
-        let separated = format_once(|f| {
-            write_type_name_separator(name_start, f);
-            name.fmt(f);
-        });
-        wrapped_indent(double, &separated).fmt(f);
+        format_separated_name(name_start, double, name, f);
     } else {
         format_wrapped_continuation(soft_line_break_or_space(), name, measure_flat, double, f);
     }
@@ -432,15 +428,59 @@ fn comments_move_name<'c>(comments: impl IntoIterator<Item = &'c Comment>) -> bo
         .any(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
 }
 
-/// The break between a type and the name after it, inside an indent the
-/// caller provides. A comment that ends the type's line keeps its place, with
-/// the line break after it.
-fn write_type_name_separator(name_start: u32, f: &mut JavaFormatter<'_, '_>) {
-    if f.comments().has_leading_own_line_comment(name_start) {
-        space().fmt(f);
-    } else {
-        group(&soft_line_break_or_space()).fmt(f);
+/// The break between a type and the name after it, then `name`, indented as
+/// [`wrapped_indent`] indents them. Comments that end the type's line keep
+/// their place, with the line break after them, while that line fits. When it
+/// does not, those with a block comment among them move past the break, before
+/// the name, as after an assignment's operator.
+fn format_separated_name<'a>(
+    name_start: u32,
+    double: bool,
+    name: &impl Format<'a, JavaFormatContext<'a>>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let comments = f.comments();
+    let line_end = match comments.comments_before(name_start).first() {
+        Some(first) if !first.preceded_by_newline() => {
+            comments.end_of_line_comments_after(first.span.start)
+        }
+        _ => &[],
+    };
+    if line_end.iter().any(Comment::is_block) {
+        let id = f.state().group_id("type_line_comments");
+        // After a line comment, the name starts the next line either way.
+        let ends_with_line_comment = line_end.last().is_some_and(Comment::is_line);
+        let name = name.memoized();
+        let after_break = format_once(|f| {
+            if ends_with_line_comment {
+                hard_line_break().fmt(f);
+            } else {
+                space().fmt(f);
+            }
+            name.fmt(f);
+        });
+        let after = format_once(|f| {
+            let separator = format_with(|f| {
+                if ends_with_line_comment {
+                    hard_line_break().fmt(f);
+                } else {
+                    soft_line_break_or_space().fmt(f);
+                }
+            });
+            wrapped_indent(double, &format_args!(separator, name)).fmt(f);
+        });
+        let comments = FormatTrailingComments::Comments(line_end);
+        comments_before_break(id, double, &comments, &after_break, &after).fmt(f);
+        return;
     }
+    let separator = format_with(|f| {
+        if f.comments().has_leading_own_line_comment(name_start) {
+            space().fmt(f);
+        } else {
+            group(&soft_line_break_or_space()).fmt(f);
+        }
+    });
+    wrapped_indent(double, &format_args!(separator, name)).fmt(f);
 }
 
 // Adapted from https://github.com/oxc-project/oxc/blob/676b7e19e5216d51efe4b12a1bacf7a9aaf2164d/crates/oxc_formatter/src/print/mod.rs
@@ -678,18 +718,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
             format_modifiers_inline(f, &declaration.modifiers());
             let ty = declaration.ty();
             format_content_without_comments_after(&ty, ty.span().end, f);
-            wrapped_indent(
-                true,
-                &format_once(|f| {
-                    write_type_name_separator(declarator.name.span.start, f);
-                    let name = declarator.name();
-                    format_content_without_comments_after(&name, name.span.end, f);
-                    if dimensions.is_empty() {
-                        declaration.format_trailing_comments(f);
-                    }
-                }),
-            )
-            .fmt(f);
+            let name = format_once(|f| {
+                let name = declarator.name();
+                format_content_without_comments_after(&name, name.span.end, f);
+                if dimensions.is_empty() {
+                    declaration.format_trailing_comments(f);
+                }
+            });
+            format_separated_name(declarator.name.span.start, true, &name, f);
             group(&format_once(|f| {
                 if !dimensions.is_empty() {
                     format_array_type_dimensions(f, declarator.name.span.end, &dimensions);

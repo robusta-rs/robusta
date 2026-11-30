@@ -696,9 +696,10 @@ fn a_lone_simple_type_argument_splits_after_a_cast_or_a_qualified_name_breaks() 
 }
 
 #[test]
-fn comments_before_a_declarator_keep_their_lines_when_it_breaks_from_its_type() {
+fn comments_before_a_declarator_that_breaks_from_its_type() {
     let source = "class A { LongTypeName /* c */ longVariableName; \
                   LongTypeName // a comment wider than the line\n longVariableName; \
+                  LongTypeName /* c */\n longVariableName; \
                   LongTypeName /* a comment wider than the line */\n longVariableName; \
                   LongTypeName\n// own line\nlongVariableName; \
                   LongTypeName\n/* own line */\nlongVariableName; }";
@@ -709,14 +710,44 @@ fn comments_before_a_declarator_keep_their_lines_when_it_breaks_from_its_type() 
         /* c */ longVariableName;
       LongTypeName // a comment wider than the line
         longVariableName;
-      LongTypeName /* a comment wider than the line */
+      LongTypeName /* c */
         longVariableName;
+      LongTypeName
+        /* a comment wider than the line */ longVariableName;
       LongTypeName
         // own line
         longVariableName;
       LongTypeName
         /* own line */
         longVariableName;
+    }
+    ");
+}
+
+/// Comments ending the type's line with a block comment move past the break
+/// before the name when that line does not fit.
+#[test]
+fn block_comments_ending_a_type_line_move_past_the_break_before_the_name() {
+    let source = "class A { void f(LongTypeName /* a comment */\n longVariableName) { \
+                  for (LongTypeName /* a comment */\n longVariableName : values) {} \
+                  try {} catch (LongTypeName /* a comment */\n longVariableName) {} \
+                  LongTypeName /* a comment */\n first, second; } }";
+    let options = Options { line_width: line_width(30), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void f(
+        LongTypeName
+          /* a comment */ longVariableName
+      ) {
+        for (LongTypeName
+            /* a comment */ longVariableName :
+            values) {}
+        try {} catch (LongTypeName
+            /* a comment */ longVariableName) {}
+        LongTypeName
+          /* a comment */ first,
+          second;
+      }
     }
     ");
 }
