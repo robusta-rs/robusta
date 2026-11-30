@@ -192,18 +192,22 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
             && let Some(comment) = self.name_comment_past_parameters(f)
         {
             let brace_end = f.comments().position_after_character(body.span.start, b'{');
-            f.comments().mark_line_comment_moved_behind(brace_end, brace_end, &comment);
+            f.context_mut()
+                .comments_mut()
+                .mark_line_comment_moved_behind(brace_end, brace_end, &comment);
         }
         format_head_body(body, f);
     }
 
     /// Record [`Self::name_comment_past_parameters`] as moved behind the
     /// declaration where [`Self::ends_after_empty_parameters`].
-    fn mark_name_comment_moved_behind(&self, f: &JavaFormatter<'_, '_>) {
+    fn mark_name_comment_moved_behind(&self, f: &mut JavaFormatter<'_, '_>) {
         if self.ends_after_empty_parameters()
             && let Some(comment) = self.name_comment_past_parameters(f)
         {
-            f.comments().mark_line_comment_moved_behind(self.end, self.end, &comment);
+            f.context_mut()
+                .comments_mut()
+                .mark_line_comment_moved_behind(self.end, self.end, &comment);
         }
     }
 }
@@ -468,13 +472,12 @@ fn format_dimensions_after_parameters<'a>(
     dimensions: &AstNode<'_, 'a, Vec<'a, ArrayTypeDimension<'a>>>,
 ) {
     if let Some(comment) = riding {
-        let comments = f.comments();
         let end = dimensions
             .iter()
-            .take_while(|dimension| !comments.has_comment_before(dimension.span.end))
+            .take_while(|dimension| !f.comments().has_comment_before(dimension.span.end))
             .last()
             .map_or(params_end, |dimension| dimension.span.end);
-        comments.mark_line_comment_moved_behind(end, end, &comment);
+        f.context_mut().comments_mut().mark_line_comment_moved_behind(end, end, &comment);
     }
     format_array_type_dimensions_with_indent(f, params_end, dimensions, false, true);
 }
@@ -576,7 +579,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
         // The name's line comment that rides past the `()` and any `default`
         // value moves behind the `;`, as a method's does.
         if let Some(comment) = element_name_comment_past_parameters(self, f) {
-            f.comments().mark_line_comment_moved_behind(self.span.end, self.span.end, &comment);
+            f.context_mut().comments_mut().mark_line_comment_moved_behind(
+                self.span.end,
+                self.span.end,
+                &comment,
+            );
         }
     }
 }

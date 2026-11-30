@@ -68,6 +68,10 @@ impl<'a> JavaFormatContext<'a> {
         &self.comments
     }
 
+    pub fn comments_mut(&mut self) -> &mut Comments<'a, 'a> {
+        &mut self.comments
+    }
+
     pub fn source_text(&self) -> SourceText<'a> {
         self.source_text
     }
