@@ -538,6 +538,44 @@ fn block_comments_spanning_lines_behind_an_unbraced_body_keep_it_on_its_line() {
     check_contract_at_widths_and_modes(source);
 }
 
+/// A block comment spanning lines before the `;` of a then-branch followed by
+/// `else` prints after the `;`, outside the group around the branch, where a
+/// second pass reads it.
+#[test]
+fn block_comments_spanning_lines_before_else_keep_the_then_branch_on_its_line() {
+    let source = "class A { Object f(Object o) { if (o != null) return s /* a\n  b */ ;\n\
+                  else return t; \
+                  if (c) while (e) foo() /* first\n * second */; else bar(); \
+                  if (a) if (c) foo() /* a\n b */ ; else bar(); else baz(); \
+                  switch (x) { case 1: if (c) foo() /* a\n b */ ; else b(); case 2: bar(); } } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      Object f(Object o) {
+        if (o != null) return s; /* a
+      b */
+        else return t;
+        if (c) while (e) foo(); /* first
+                                 * second */
+        else bar();
+        if (a)
+          if (c) foo(); /* a
+     b */
+          else bar();
+        else baz();
+        switch (x) {
+          case 1:
+            if (c) foo(); /* a
+     b */
+            else b();
+          case 2:
+            bar();
+        }
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 #[test]
 fn comments_before_an_unbraced_then_semicolon_stay_before_else() {
     let source = "class A { void f() { if (a) x() /* c */; else y(); \
