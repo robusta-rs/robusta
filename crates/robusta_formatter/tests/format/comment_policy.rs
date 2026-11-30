@@ -721,6 +721,108 @@ int total = totalFor(order, customer, shippingRegion); // note
     ");
 }
 
+/// A postfix operator moves in front of the line comment after its operand,
+/// unless a line comment trails it or the `;` or `,` that would move with it.
+#[test]
+fn a_postfix_operator_keeps_its_line_rather_than_join_two_comments() {
+    use crate::fixtures::format_source_with_options;
+    use robusta_formatter::{JavadocOptions, Options};
+
+    let source = "class A { void f(int a, int b) {
+a // first
+++ // second
+;
+a // first
+--; // second
+b = a // first
+++ // second
+;
+b = a // first
+++
+; // second
+call(a // first
+++, // second
+b);
+call(a // first
+++
+// own line
+, b);
+for (;; a // first
+++ // second
+) {}
+switch (a) {
+case 1 -> a // first
+++ // second
+;
+default -> a // only
+++;
+}
+a // only
+++;
+} }";
+    let output = format_source_with_options(source, &Options::default());
+    let javadoc = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    assert_eq!(format_source_with_options(source, &javadoc), output);
+    assert_snapshot!(output, @"
+        class A {
+          void f(int a, int b) {
+            a // first
+            ++; // second
+            a // first
+            --; // second
+            b = a // first
+            ++; // second
+            b = a // first
+            ++; // second
+            call(
+              a // first
+              ++, // second
+              b
+            );
+            call(
+              a++, // first
+              // own line
+              b
+            );
+            for (
+              ;
+              ;
+              a // first
+              ++ // second
+            ) {}
+            switch (a) {
+              case 1 ->
+                a // first
+                ++; // second
+              default -> a++; // only
+            }
+            a++; // only
+          }
+        }
+        ");
+    // A `;` or `,` written as a Unicode escape counts too.
+    let escaped = "class A { void f(int a, int b) {
+a // first
+++ \\u003b // second
+call(a // first
+++ \\u002c // second
+b);
+} }";
+    assert_snapshot!(format_source_with_options(escaped, &Options::default()), @"
+        class A {
+          void f(int a, int b) {
+            a // first
+            ++; // second
+            call(
+              a // first
+              ++, // second
+              b
+            );
+          }
+        }
+        ");
+}
+
 #[test]
 fn a_line_comment_after_a_body_brace_does_not_break_its_header() {
     use crate::fixtures::{format_source_with_options, line_width};
