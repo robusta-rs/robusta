@@ -419,14 +419,18 @@ fn write_split_comments_between_blocks(
 }
 
 /// Print the comments between the unbraced body that ends at `body_end` and
-/// the `keyword` that continues its statement, after those a then-branch left
-/// pending before its `;`, then start the keyword's line. No declaration can
-/// follow the body's `;` here.
+/// the `keyword` that continues its statement, after those the body left
+/// pending before its `;`, which trail the `;`, then start the keyword's line.
+/// No declaration can follow the body's `;` here.
 pub fn write_comments_after_unbraced_body(
     body_end: u32,
     keyword_start: u32,
     f: &mut JavaFormatter<'_, '_>,
 ) {
+    let left_before_semicolon = f.comments().comments_before(body_end);
+    if !left_before_semicolon.is_empty() {
+        FormatTrailingComments::Comments(left_before_semicolon).fmt(f);
+    }
     let comments = f.comments().comments_before(keyword_start);
     if comments.is_empty() || write_comments_after(body_end, comments, f) {
         hard_line_break().fmt(f);
@@ -504,10 +508,27 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for FormatStatementBody<'a, '_> {
                 }
                 self.body.fmt(f);
             }
-            _ if self.force_space => write!(f, [space(), self.body]),
-            _ => write!(f, [soft_line_indent_or_space(self.body)]),
+            _ => format_unbraced_body(self.body.span().end, f, |f| {
+                if self.force_space {
+                    write!(f, [space(), self.body]);
+                } else {
+                    write!(f, [soft_line_indent_or_space(self.body)]);
+                }
+            }),
         }
     }
+}
+
+/// Formats an unbraced body that ends at `end`, so a comment spanning lines
+/// before its `;` prints after it, outside the group around the body.
+pub fn format_unbraced_body<'ast>(
+    end: u32,
+    f: &mut JavaFormatter<'_, 'ast>,
+    body: impl FnOnce(&mut JavaFormatter<'_, 'ast>),
+) {
+    let previous = f.context_mut().unbraced_body_end.replace(end);
+    body(f);
+    f.context_mut().unbraced_body_end = previous;
 }
 
 /// Write the keyword that continues a statement after the block ending at

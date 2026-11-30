@@ -10,7 +10,7 @@ use crate::utils::format_node_without_trailing_comments::format_content_without_
 use crate::utils::keyword_end;
 use crate::utils::statement_body::{
     FormatStatementBody, comments_staying_before_brace, format_attached_braced_body,
-    format_head_body,
+    format_head_body, format_unbraced_body,
 };
 use robusta_ast::{
     CaseLabel, CasePatternLabel, Statement, SwitchCase, SwitchExpression, SwitchRule,
@@ -89,7 +89,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchRule<'a>> {
             SwitchRuleBody::Block(_) => {
                 format_head_body(&body.as_block().expect("block variant"), f);
             }
-            SwitchRuleBody::Throw(_) => format_arrow_body(f, |f| body.fmt(f)),
+            SwitchRuleBody::Throw(_) => format_arrow_body(f, |f| {
+                format_unbraced_body(body.span().end, f, |f| body.fmt(f));
+            }),
             // The `;` belongs to the rule (JLS 14.11.1).
             it @ match_expression!(SwitchRuleBody) => {
                 let content = format_with(|f| format_arrow_body(f, |f| body.fmt(f)));

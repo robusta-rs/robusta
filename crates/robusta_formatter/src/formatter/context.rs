@@ -34,6 +34,8 @@ pub struct JavaFormatContext<'a> {
     record_components_group: Option<GroupId>,
     /// End of the body followed by `else` or a `do`'s `while`.
     pub(crate) continuation_body_end: Option<u32>,
+    /// End of the unbraced body being formatted.
+    pub(crate) unbraced_body_end: Option<u32>,
 }
 
 impl<'a> JavaFormatContext<'a> {
@@ -58,6 +60,7 @@ impl<'a> JavaFormatContext<'a> {
             lambda_assignment_layout: None,
             record_components_group: None,
             continuation_body_end: None,
+            unbraced_body_end: None,
         }
     }
 
