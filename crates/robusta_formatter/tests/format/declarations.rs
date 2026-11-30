@@ -1021,7 +1021,7 @@ fn documentation_comments_after_a_declaration_name_keep_their_owner() {
 
 /// A `///` run that ends an annotation interface element name's line moves
 /// after the `(`, as a method's does, with a `default` value after the `)`. A
-/// `//` or `/* */` comment stays before the `(`.
+/// `//` comment rides past the `()`, and a `/* */` comment stays before the `(`.
 #[test]
 fn documentation_comments_after_an_annotation_element_name_keep_their_owner() {
     let source = r"@interface A {
@@ -1045,10 +1045,37 @@ fn documentation_comments_after_an_annotation_element_name_keep_their_owner() {
       int other( /// r
       ) default 1;
 
-      int line // s
-      ();
+      int line(); // s
 
       int block /* t */();
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+/// A line comment after an annotation interface element's name goes where a
+/// method's goes: it rides past the `()`, any `[]` and a `default` value
+/// behind the `;`, unless another line comment would come behind it there,
+/// and then moves after the `(`.
+#[test]
+fn an_element_name_line_comment_goes_where_a_method_name_comment_goes() {
+    let members = "int a // q\n(); int b // q\n(); // r\n int c // q\n(); /* r */\n \
+                   int[] d // q\n()[]; int e // q\n(); /// r\nint f();";
+    let element = fmt(&format!("@interface A {{ {members} }}"));
+    assert_eq!(element, format!("@{}", fmt(&format!("interface A {{ {members} }}"))));
+    let source = "@interface A { int a // q\n() default 1; int b // q\n() default 1; // r\n\
+                  int c // q\n() default 1; /* r */\nint d(); }";
+    assert_snapshot!(fmt(source), @"
+    @interface A {
+      int a() default 1; // q
+
+      int b( // q
+      ) default 1; // r
+
+      int c() default 1; // q
+
+      /* r */
+      int d();
     }
     ");
     check_contract_at_widths_and_modes(source);

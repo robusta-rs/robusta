@@ -4,21 +4,18 @@ use std::iter;
 
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
-use crate::formatter::separated::format_empty_parentheses;
 use crate::formatter::trivia::{
-    FormatTrailingComments, comments_before_break, documentation_comment_ends_line,
-    format_trailing_comments, is_alignable_block_comment,
+    FormatTrailingComments, comments_before_break, format_trailing_comments,
+    is_alignable_block_comment,
 };
 use crate::print::array_dimension::{
     array_type_dimensions_wrap_line, format_array_type_dimensions,
-    format_array_type_dimensions_with_indent,
 };
+use crate::print::method::format_element_name_through_dimensions;
 use crate::print::text_block::breaks_before_text_block;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::member_chain::MemberChain;
-use crate::utils::statement_body::{
-    format_on_wrapped_line_with_indent, write_comments_before_opener,
-};
+use crate::utils::statement_body::format_on_wrapped_line_with_indent;
 use robusta_ast::{
     AnnotationInterfaceElementDeclaration, AssignmentExpression, AssignmentTarget, Comment,
     ElementValuePair, Expression, IdentifierReference, VariableDeclarator,
@@ -103,18 +100,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             }
             // The element prints its modifiers and type.
             Self::AnnotationInterfaceElementDeclaration(element) => {
-                let name_end = element.name.span.end;
-                format_content_without_comments_after(&element.name(), name_end, f);
-                // Otherwise the parentheses print the comments after their `(`.
-                let before_paren = f.comments().comments_before_character(name_end, b'(');
-                if !documentation_comment_ends_line(before_paren) {
-                    write_comments_before_opener(name_end, b'(', f);
-                }
-                let open_end = f.comments().position_after_character(name_end, b'(');
-                let close_end = f.comments().position_after_character(open_end, b')');
-                format_empty_parentheses(f, Span::new(open_end, close_end));
-                let dimensions = element.post_paren_dimensions();
-                format_array_type_dimensions_with_indent(f, close_end, &dimensions, false, true);
+                format_element_name_through_dimensions(element, f);
                 false
             }
         }
