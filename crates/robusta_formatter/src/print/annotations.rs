@@ -193,6 +193,13 @@ pub fn modifiers_wrap_line(f: &JavaFormatter<'_, '_>, modifiers: &[Modifier<'_>]
     annotations_wrap_line(f, modifiers.iter().filter_map(Modifier::as_annotation))
 }
 
+/// [`modifiers_wrap_line`] for the modifiers that [`format_modifiers_stacked`]
+/// and [`format_modifiers_grouped`] print on the line of the code after them,
+/// those after the leading annotations.
+pub fn stacked_modifiers_wrap_line(f: &JavaFormatter<'_, '_>, modifiers: &[Modifier<'_>]) -> bool {
+    modifiers_wrap_line(f, &modifiers[leading_annotation_count(modifiers)..])
+}
+
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, Annotation<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         "@".fmt(f);

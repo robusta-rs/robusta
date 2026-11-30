@@ -1945,6 +1945,68 @@ fn the_code_after_an_inline_annotation_list_kept_after_a_comment_continues_its_w
 }
 
 #[test]
+fn the_code_after_an_annotation_after_a_keyword_modifier_kept_after_a_comment_continues_its_wrapped_line()
+ {
+    let source = "class Report {\n\
+                  private @Size // columns\n(6) String[] titles = {firstColumnTitle, \
+                  secondColumnTitle, thirdColumnTitle, fourthColumnTitle, fifthColumnTitle};\n\
+                  void fill() { final @Size // rows\n(4) int[] counts = {firstRowCount, \
+                  secondRowCount, thirdRowCount, fourthRowCount, fifthRowCount}; }\n\
+                  public @Cached // per region\n(true) String titles(int firstColumnIndex, \
+                  // first shown\nint lastColumnIndex) { return null; }\n\
+                  public @Audited // yearly\n(true) static final class Ledger extends \
+                  AbstractLedgerWithLongName implements Closeable, Serializable {}\n\
+                  @interface Columns { public @Size // headings\n(5) String[] value() default \
+                  {northHeading, eastHeading, southHeading, westHeading, centreHeading}; } }";
+    assert_snapshot!(format_stable(source), @"
+    class Report {
+      private @Size // columns
+        (6) String[] titles = {
+          firstColumnTitle,
+          secondColumnTitle,
+          thirdColumnTitle,
+          fourthColumnTitle,
+          fifthColumnTitle,
+        };
+
+      void fill() {
+        final @Size // rows
+          (4) int[] counts = {
+            firstRowCount,
+            secondRowCount,
+            thirdRowCount,
+            fourthRowCount,
+            fifthRowCount,
+          };
+      }
+
+      public @Cached // per region
+        (true) String titles(
+          int firstColumnIndex, // first shown
+          int lastColumnIndex
+        ) {
+        return null;
+      }
+
+      public @Audited // yearly
+        (true) static final class Ledger extends AbstractLedgerWithLongName
+            implements Closeable, Serializable {}
+
+      @interface Columns {
+        public @Size // headings
+          (5) String[] value() default {
+            northHeading,
+            eastHeading,
+            southHeading,
+            westHeading,
+            centreHeading,
+          };
+      }
+    }
+    ");
+}
+
+#[test]
 fn the_code_after_an_annotation_list_ended_by_a_comment_starts_a_line_of_its_own() {
     let source = "enum Direction {\n\
                   @Label // shown in the legend\n(\"N\") // compass point\n\
