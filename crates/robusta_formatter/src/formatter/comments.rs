@@ -384,8 +384,10 @@ impl<'a, 'c> Comments<'a, 'c> {
                 if comment.preceded_by_newline() {
                     break;
                 }
-                // End-of-line comments always trail the preceding node.
-                if comment.followed_by_newline() {
+                // End-of-line comments always trail the preceding node. One
+                // still inside it, left for after its `;`, takes the comments
+                // on that `;`'s line along.
+                if comment.followed_by_newline() && comment.span.start >= preceding_span.end {
                     return comment_index + 1;
                 }
             }

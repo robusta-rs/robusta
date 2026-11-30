@@ -576,6 +576,66 @@ fn block_comments_spanning_lines_before_else_keep_the_then_branch_on_its_line() 
     check_contract_at_widths_and_modes(source);
 }
 
+/// A block comment spanning lines that ends its line before the `;` ending an
+/// unbraced body prints after the `;`, outside the group around the body,
+/// where a second pass reads it, with a line comment after it and the
+/// comments after the `;` on its line.
+#[test]
+fn block_comments_ending_their_line_before_an_unbraced_body_semicolon_keep_it_on_its_line() {
+    let source = "class A { Object f(Object o) { while (pending()) poll() /* a\n * b */\n; \
+                  while (c) x = 1 /* a\n b */ // c\n; \
+                  while (c) y() /* a\n b */\n; // after\nnext(); \
+                  while (c) z() /* a\n b */\n;\n// own\nnext(); \
+                  l: for (;;) break /* a\n b */\n; \
+                  if (c) return o /* a\n b */\n; else bar(); \
+                  if (c) return o /* a\n b */ // c\n; /* d */ else bar(); \
+                  do while (e) poll() /* a\n b */ // c\n; while (c); \
+                  switch (x) { case 1: if (c) foo() /* a\n b */\n; case 2: bar(); } \
+                  return switch (k) { default -> throw new E(m) /* a\n  b */ // c\n; }; } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      Object f(Object o) {
+        while (pending()) poll(); /* a
+                                   * b */
+        while (c) x = 1; /* a
+     b */ // c
+        while (c) y(); /* a
+     b */ // after
+        next();
+        while (c) z(); /* a
+     b */
+        // own
+        next();
+        l:
+        for (;;) break; /* a
+     b */
+        if (c) return o; /* a
+     b */
+        else bar();
+        if (c) return o; /* a
+     b */ // c
+        /* d */ else bar();
+        do
+          while (e) poll(); /* a
+     b */ // c
+        while (c);
+        switch (x) {
+          case 1:
+            if (c) foo(); /* a
+     b */
+          case 2:
+            bar();
+        }
+        return switch (k) {
+          default -> throw new E(m); /* a
+      b */ // c
+        };
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 #[test]
 fn comments_before_an_unbraced_then_semicolon_stay_before_else() {
     let source = "class A { void f() { if (a) x() /* c */; else y(); \

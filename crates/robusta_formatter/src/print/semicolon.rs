@@ -159,7 +159,15 @@ where
             return;
         }
         ";".fmt(f);
-        FormatTrailingComments::Dangling(comments).fmt(f);
+        // A comment spanning lines would expand the group around an unbraced
+        // body that this `;` ends: what prints after the body, the trailing
+        // pass or the `else` or `while` that continues the statement, prints
+        // the run after the `;`, outside the group.
+        if f.context().unbraced_body_end != Some(self.node_end)
+            || !comments.iter().any(Comment::is_multiline_block)
+        {
+            FormatTrailingComments::Dangling(comments).fmt(f);
+        }
         if let Some(comment) = comments.last().filter(|comment| comment.is_line()) {
             let line_end = self.separator_end.unwrap_or(self.node_end);
             f.comments().mark_line_comment_moved_behind(self.node_end, line_end, comment);
