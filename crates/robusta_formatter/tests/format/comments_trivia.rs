@@ -1377,6 +1377,47 @@ fn a_line_comment_before_a_creations_arguments_moves_after_its_parenthesis() {
 }
 
 #[test]
+fn a_line_comment_before_a_creations_arguments_moves_after_its_parenthesis_in_an_arrow_body() {
+    let source = "class Orders {
+  void load(Kind kind) {
+    Supplier<Cart> carts = () -> new Cart // emptied nightly
+    (store);
+    Supplier<Cart> spares = () -> new Cart // never shared
+    ();
+    switch (kind) {
+      case RUSH -> throw new RushClosed // reopens at nine
+      ();
+      default -> throw new UnknownKind // logged by the caller
+      (kind);
+    }
+  }
+}";
+    assert_snapshot!(format_stable(source), @"
+    class Orders {
+      void load(Kind kind) {
+        Supplier<Cart> carts = () ->
+          new Cart( // emptied nightly
+            store
+          );
+        Supplier<Cart> spares = () ->
+          new Cart( // never shared
+          );
+        switch (kind) {
+          case RUSH ->
+            throw new RushClosed( // reopens at nine
+            );
+          default ->
+            throw new UnknownKind( // logged by the caller
+              kind
+            );
+        }
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn a_comment_kept_before_an_opener_indents_as_a_wrapped_line_and_a_calls_moves_inside() {
     let source = "class Orders {
   void load() {
