@@ -1404,6 +1404,13 @@ class Numbers {}
 /// kept fence
 /// ~~~
 class Fence {}
+
+// Joined, the paragraph's last line would make the next row a delimiter row.
+/// Cells a|b are
+/// not a table.
+/// -|-
+/// -|-
+class Table {}
 ";
     assert_eq!(fmt_with_options(formatted, &options), formatted);
 
@@ -1428,7 +1435,7 @@ fn markdown_javadoc_keeps_line_start_markers_in_prose() {
 
     for marker in [
         "@since", "-", "+", "*", "#", "######", "1.", "1)", ">", ">=", "```", "~~~", "---", "===",
-        "___", "***", "* * *", "_ _ _", "<div>", "<!--",
+        "___", "***", "* * *", "_ _ _", "<div>", "<!--", "|-|", ":-", "| - |",
     ] {
         for suffix in ["", " for this example."] {
             let source = format!(

@@ -4,7 +4,7 @@ use markdown::mdast::Node;
 use robusta_syntax::identifier::{identifier_name, is_horizontal_whitespace_char};
 
 use crate::html::{HtmlBlock, block_tag_at, find_block_tag, preformatted_end, starts_preformatted};
-use crate::markdown::code_text;
+use crate::markdown::{code_text, is_delimiter_row, span};
 use crate::parser::javadoc_tag::{Tag, parse_tags, type_parameter_tag_len};
 use crate::{Javadoc, JavadocKind};
 
@@ -150,8 +150,9 @@ fn ends_with_inline_tag_name(atom: &str) -> bool {
     })
 }
 
-/// Keep prose from becoming a tag or Markdown block after wrapping. Prefix
-/// checks deliberately include ambiguous markers rather than risk changing meaning.
+/// Keep prose from becoming a tag, a Markdown block, or a table's delimiter row after
+/// wrapping. Prefix checks deliberately include ambiguous markers rather than risk changing
+/// meaning.
 fn is_line_start_hazard(text: &str, kind: JavadocKind) -> bool {
     if text.starts_with('@') {
         return true;
@@ -160,6 +161,7 @@ fn is_line_start_hazard(text: &str, kind: JavadocKind) -> bool {
         return false;
     }
     text.starts_with(['#', '-', '+', '*', '>', '`', '~', '_', '=', '<'])
+        || is_delimiter_row(text)
         || text.strip_suffix(['.', ')']).is_some_and(|number| {
             !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit())
         })
@@ -416,10 +418,12 @@ fn parse_markdown(content: &str) -> Option<MarkdownParse> {
     };
     let mut ranges = MarkdownRanges::default();
     let (mut literal_ranges, mut code) = (Vec::new(), Vec::new());
-    for node in &root.children {
+    for (index, node) in root.children.iter().enumerate() {
         let position = node.position()?;
         let range = position.start.offset..position.end.offset;
-        if let Some(reflow_start) = markdown_reflow_start(node, &content[range.clone()]) {
+        if let Some(reflow_start) =
+            markdown_reflow_start(node, root.children.get(index + 1), content)
+        {
             let reflow_start = range.start + reflow_start;
             if reflow_start > range.start {
                 ranges.preserved.push(range.start..reflow_start);
@@ -436,15 +440,31 @@ fn parse_markdown(content: &str) -> Option<MarkdownParse> {
     Some(MarkdownParse { ranges, literal_ranges, code })
 }
 
-/// Where the text of the top-level Markdown `node`, spanning `source`, starts to reflow,
-/// dropping the indentation of its lines, or `None` when every line keeps its spacing.
-pub fn markdown_reflow_start(node: &Node, source: &str) -> Option<usize> {
+/// Where the text of the top-level Markdown `node`, followed by the block `next`, starts to
+/// reflow, dropping the indentation of its lines, or `None` when every line keeps its spacing.
+pub fn markdown_reflow_start(node: &Node, next: Option<&Node>, content: &str) -> Option<usize> {
     let Node::Paragraph(paragraph) = node else {
         return None;
     };
+    let range = span(node)?;
+    let source = &content[range.clone()];
     (paragraph.children.iter().all(|child| matches!(child, Node::Text(_)))
-        && !source.contains("{@"))
+        && !source.contains("{@")
+        && !next.is_some_and(|next| starts_with_delimiter_row(next, range.end, content)))
     .then(|| indented_marker_prefix_len(source))
+}
+
+/// Whether `next`, the block after a paragraph ending at `end`, is a table on the next line whose
+/// head row could be a delimiter row. A line joined from the paragraph could then head a table
+/// with that row, as `|:-:| ]: b` would before `-|-`.
+fn starts_with_delimiter_row(next: &Node, end: usize, content: &str) -> bool {
+    let Node::Table(_) = next else {
+        return false;
+    };
+    span(next).is_some_and(|range| {
+        content[end..range.start].matches('\n').count() == 1
+            && is_delimiter_row(content[range.start..].split('\n').next().unwrap_or_default())
+    })
 }
 
 fn indented_marker_prefix_len(source: &str) -> usize {
