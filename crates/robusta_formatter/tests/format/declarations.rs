@@ -514,6 +514,74 @@ fn block_comments_ending_the_type_parameters_line_move_past_the_break() {
     ");
 }
 
+/// The return type or name on the last line of a comment spanning lines stays
+/// there, and a parameter list or initializer that breaks is indented once.
+#[test]
+fn code_after_a_comment_spanning_lines_stays_on_its_last_line() {
+    let source = "class C { static <R extends Region, I> /* a\n  b */ // c\n\
+                  Map<R, List<I>> invoicesGroupedByRegion(List<I> invoices, \
+                  Function<I, R> regionOf) { return groupBy(invoices, regionOf); } \
+                  static <R extends Region, I> /* a\n  b */ Map<R, List<I>> \
+                  invoicesGroupedByRegion(List<I> invoices, Function<I, R> regionOf) {} \
+                  static <R extends Region, I> /* a\n  b\n\n   c */\n\
+                  Map<R, List<I>> invoicesGroupedByRegion(List<I> invoices) {} \
+                  static <R, I> /* a\n  b */ Map<R, I> regionOf(I invoice) {} \
+                  static Map<R, List<I>> /* a\n  b */ \
+                  invoicesGroupedByRegion(List<I> invoices, Function<I, R> regionOf) {} \
+                  <T extends Comparable<T>> /* a\n  b */ \
+                  C(T first, T second, T third, T fourth, T fifth) {} \
+                  Map<String, List<Integer>> /* a\n  b */ countsByRegion = \
+                  computeCountsByRegion(today); }";
+    let options =
+        Options { line_width: line_width(50), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      static <R extends Region, I> /* a
+      b */ Map<R, List<I>> invoicesGroupedByRegion( // c
+        List<I> invoices,
+        Function<I, R> regionOf
+      ) {
+        return groupBy(invoices, regionOf);
+      }
+
+      static <R extends Region, I> /* a
+      b */ Map<R, List<I>> invoicesGroupedByRegion(
+        List<I> invoices,
+        Function<I, R> regionOf
+      ) {}
+
+      static <R extends Region, I> /* a
+      b
+
+       c */ Map<R, List<I>> invoicesGroupedByRegion(
+        List<I> invoices
+      ) {}
+
+      static <R, I> /* a
+      b */ Map<R, I> regionOf(I invoice) {}
+
+      static Map<R, List<I>> /* a
+      b */ invoicesGroupedByRegion(
+        List<I> invoices,
+        Function<I, R> regionOf
+      ) {}
+
+      <T extends Comparable<T>> /* a
+      b */ C(
+        T first,
+        T second,
+        T third,
+        T fourth,
+        T fifth
+      ) {}
+
+      Map<String, List<Integer>> /* a
+      b */ countsByRegion =
+        computeCountsByRegion(today);
+    }
+    ");
+}
+
 /// A comment that moves a generic method's name breaks the header after the
 /// type parameters first.
 #[test]
