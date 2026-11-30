@@ -142,11 +142,11 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
     }
 
     /// Whether the rest of the header's line after the line comment `comment`
-    /// holds a `//` comment, which would come behind it there. That line ends
-    /// after the `{` of a body that holds statements, or else at the
-    /// declaration's end, with the comments that trail the code there unless
-    /// the first is a block comment, which starts the next line, or a `///`
-    /// comment that [`Self::mark_name_comment_moved_behind`] sends there.
+    /// holds a `//` comment, which would come behind it there, as
+    /// `Comments::line_comment_after_on_line` finds it. That line ends after
+    /// the `{` of a body that holds statements, or else at the declaration's
+    /// end, where a `///` comment that [`Self::mark_name_comment_moved_behind`]
+    /// sends there does not count.
     fn line_comment_follows(&self, comment: &Comment, f: &JavaFormatter<'_, '_>) -> bool {
         let comments = f.comments();
         let brace_end = self
@@ -154,18 +154,11 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
             .filter(|body| !body.statements.is_empty())
             .map(|body| comments.position_after_character(body.span.start, b'{'));
         let line_end = brace_end.unwrap_or(self.end);
-        if let Some(next) = comments
-            .all_comments_in_range(comment.span.end, line_end)
-            .find(|comment| comment.is_line() || comment.preceded_by_newline())
-        {
-            return !next.preceded_by_newline();
-        }
         let moved_behind = self.ends_after_empty_parameters()
             && (self.return_type.is_none() || comment.span.start > self.name.span().start);
-        comments
-            .comments_trailing_on_line_after(line_end)
-            .first()
-            .is_some_and(|next| next.is_line() && !(moved_behind && next.is_documentation()))
+        comments.line_comment_after_on_line(comment, brace_end, self.end).is_some_and(|next| {
+            !(moved_behind && next.is_documentation() && next.span.start >= line_end)
+        })
     }
 
     /// Whether a constructor's name moves to the line after its type

@@ -286,9 +286,33 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
             && (has_clauses || documentation_rides && body_starts_with_declaration)
             && (name_has_suffix || params_have_suffix);
         let heritage = grouped.then(|| f.state().group_id("heritage"));
-        // After a `///` comment that ends the name's line, a `<` that starts the
-        // next line is indented twice, as a moved method name is.
-        let indent_head = documentation_comment_ends_line(before_params);
+        // Without a clause, a `//` comment after the name keeps the `<` on the
+        // next line where the rest of the header's line, through the `{` of a
+        // body with members or comments, would bring another `//` comment
+        // behind it.
+        let params_start_line = self.type_params.is_some()
+            && !has_clauses
+            && record_header.is_none()
+            && name_line.last().is_some_and(|comment| {
+                let comments = f.comments();
+                let body_span = body.span();
+                let breaks = !empty_body
+                    || comments
+                        .all_comments_in_range(body_span.start, body_span.end)
+                        .next()
+                        .is_some();
+                let brace_end =
+                    breaks.then(|| comments.position_after_character(body_span.start, b'{'));
+                comment.is_line()
+                    && !comment.is_documentation()
+                    && comments
+                        .line_comment_after_on_line(comment, brace_end, body_span.end)
+                        .is_some()
+            });
+        // After a `///` comment that ends the name's line, or a line comment
+        // that keeps the `<` on the next line, the `<` is indented twice, as a
+        // moved method name is.
+        let indent_head = params_start_line || documentation_comment_ends_line(before_params);
         let header = format_once(|f| {
             self.format_name(f, has_clauses && record_header.is_none());
             format_type_clauses(f, head_end, clauses, heritage, |f| {
@@ -301,10 +325,12 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
                         let parameters = format_once(|f| {
                             format_type_declaration_parameters(f, params, has_clauses);
                         });
-                        // Keep an inline block with the name's line comment.
-                        if name_has_suffix
-                            && (documentation_before_params
-                                || before_params.first().is_some_and(Comment::is_block))
+                        // Keep an inline block with the name's line comment, and a
+                        // later line comment off its line.
+                        if params_start_line
+                            || name_has_suffix
+                                && (documentation_before_params
+                                    || before_params.first().is_some_and(Comment::is_block))
                         {
                             write!(f, [line_suffix_boundary(), parameters]);
                         } else if name_has_suffix {
