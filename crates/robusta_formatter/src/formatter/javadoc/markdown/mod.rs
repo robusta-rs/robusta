@@ -6,7 +6,8 @@ use markdown::mdast::{AlignKind, Heading, Node, Table, TableCell};
 
 use robusta_formatter_core::IndentWidth;
 use robusta_javadoc::markdown::{
-    code_gap, columns, indented_range, parse, quote_content, remove_margin, setext, span,
+    code_gap, columns, indented_range, is_delimiter_row, parse, quote_content, remove_margin,
+    setext, span,
 };
 use robusta_javadoc::{Structure, TagForm, markdown_reflow_start};
 
@@ -300,11 +301,11 @@ impl Normalizer<'_> {
                 node @ Node::Paragraph(_) => span(node).map(|range| range.end),
                 _ => None,
             });
-            self.node(child, Scope { paragraph_end, ..scope });
+            self.node(child, children.get(index + 1), Scope { paragraph_end, ..scope });
         }
     }
 
-    fn node(&mut self, node: &Node, scope: Scope) {
+    fn node(&mut self, node: &Node, next: Option<&Node>, scope: Scope) {
         let Some(range) = span(node) else {
             return;
         };
@@ -323,8 +324,7 @@ impl Normalizer<'_> {
             Node::Strong(_) => self.delimiters(node, range, "__", "**"),
             Node::Table(table) => self.table(table, scope.paragraph_end),
             Node::Paragraph(_)
-                if scope.root
-                    && markdown_reflow_start(node, &self.content[range.clone()]) == Some(0) =>
+                if scope.root && markdown_reflow_start(node, next, self.content) == Some(0) =>
             {
                 let source = &self.content[range.clone()];
                 let indentation = source.len() - source.trim_start_matches([' ', '\t']).len();
@@ -493,10 +493,7 @@ impl Normalizer<'_> {
         let line = content[line_start..].split('\n').next().unwrap_or_default();
         let start = line_start + line.len() - quote_content(line).trim_start().len();
         let end = line_start + line.trim_end().len();
-        if !content[start..end]
-            .bytes()
-            .all(|byte| matches!(byte, b'|' | b':' | b'-' | b' ' | b'\t'))
-        {
+        if !is_delimiter_row(&content[start..end]) {
             return None;
         }
         let mut delimiter = String::from("|");

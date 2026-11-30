@@ -269,6 +269,11 @@ pub fn quote_content(mut line: &str) -> &str {
     }
 }
 
+/// Whether `text` holds only the characters of a table's delimiter row, such as `| :-- |`.
+pub fn is_delimiter_row(text: &str) -> bool {
+    text.bytes().all(|byte| matches!(byte, b'|' | b':' | b'-' | b' ' | b'\t'))
+}
+
 /// The byte range of `node`.
 pub fn span(node: &Node) -> Option<Range<usize>> {
     node.position().map(|position| position.start.offset..position.end.offset)
