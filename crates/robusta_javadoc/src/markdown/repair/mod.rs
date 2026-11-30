@@ -316,44 +316,63 @@ fn parse_repaired(content: &str, repairs: &[Repair<'_>], options: &ParseOptions)
     }
     let size = repairs.iter().map(|repair| repair.1.len()).sum::<usize>();
     let mut repaired = String::with_capacity(content.len() + size);
+    let mut inserted = Vec::with_capacity(repairs.len());
     let mut copied = 0;
+    let mut lines = 0;
     for (start, text) in repairs {
         repaired.push_str(&content[copied..*start]);
+        inserted.push(Inserted { text, at: repaired.len(), bytes: repaired.len() - start, lines });
         repaired.push_str(text);
+        lines += text.matches('\n').count();
         copied = *start;
     }
     repaired.push_str(&content[copied..]);
     let mut root = to_mdast(&repaired, options).ok()?;
-    restore_positions(&mut root, content, repairs);
+    restore_positions(&mut root, content, &inserted);
     Some(root)
 }
 
-/// Move the positions of `node` back to `content`, before `repairs` were inserted.
-fn restore_positions(node: &mut Node, content: &str, repairs: &[Repair<'_>]) {
+/// The text of a repair at `at` in the repaired text, after the bytes and line endings that the
+/// repairs before it inserted.
+struct Inserted<'r> {
+    text: &'r str,
+    at: usize,
+    bytes: usize,
+    lines: usize,
+}
+
+impl Inserted<'_> {
+    /// The offset in the content that the repair was inserted at.
+    fn start(&self) -> usize {
+        self.at - self.bytes
+    }
+}
+
+/// Move the positions of `node` back to `content`, before the `inserted` repairs.
+fn restore_positions(node: &mut Node, content: &str, inserted: &[Inserted<'_>]) {
     if let Some(position) = node.position_mut() {
         for point in [&mut position.start, &mut position.end] {
-            let mut inserted = 0;
-            for (start, text) in repairs {
-                let at = start + inserted;
-                if point.offset <= at {
-                    break;
-                }
-                let passed = (point.offset - at).min(text.len());
-                inserted += passed;
-                point.line -= text[..passed].matches('\n').count();
+            // The last repair the point is past, which it can be inside of.
+            let passed = inserted.partition_point(|repair| repair.at < point.offset);
+            if let Some(repair) = passed.checked_sub(1).map(|index| &inserted[index]) {
+                let inside = (point.offset - repair.at).min(repair.text.len());
+                point.offset -= repair.bytes + inside;
+                point.line -= repair.lines + repair.text[..inside].matches('\n').count();
             }
-            point.offset -= inserted;
             let line = content[..point.offset].rfind('\n').map_or(0, |newline| newline + 1);
             // Spaces before a tab keep the columns after it.
-            if repairs.iter().any(|(start, text)| {
-                (line..=point.offset).contains(start)
-                    && (content.as_bytes().get(*start) != Some(&b'\t') || text.contains('>'))
-            }) {
+            let first = inserted.partition_point(|repair| repair.start() < line);
+            if inserted[first..].iter().take_while(|repair| repair.start() <= point.offset).any(
+                |repair| {
+                    content.as_bytes().get(repair.start()) != Some(&b'\t')
+                        || repair.text.contains('>')
+                },
+            ) {
                 point.column = columns(&content[line..point.offset]) + 1;
             }
         }
     }
     for child in node.children_mut().into_iter().flatten() {
-        restore_positions(child, content, repairs);
+        restore_positions(child, content, inserted);
     }
 }

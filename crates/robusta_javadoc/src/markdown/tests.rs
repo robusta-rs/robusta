@@ -231,6 +231,30 @@ fn a_line_of_underline_marks_after_no_paragraph_starts_a_block() {
 }
 
 #[test]
+fn a_run_of_underline_mark_lines_reads_as_one_line_after_another() {
+    // Breaks, headings, code and definitions are an `other` each.
+    assert_eq!(read("---\n---\n---\n---"), "root[other, other, other, other]");
+    assert_eq!(read("==\n==\n==\n==\n=="), "root[other, other, paragraph]");
+    assert_eq!(read("[a]: b\n==\n==\n=="), "root[other, other, paragraph]");
+    assert_eq!(read("-\n-\n-\n-"), "root[list[item[], item[], item[], item[]]]");
+    assert_eq!(read("> -\n> -\n> -"), "root[quote[list[item[], item[], item[]]]]");
+    assert_eq!(read("-\n==\n-\n==\n-"), "root[list[item[]], other, other]");
+    assert_eq!(read("a\n-\n-\n-"), "root[other, list[item[], item[]]]");
+    // A blank quote line ends the paragraph, so the mark line after it underlines none.
+    assert_eq!(read("]:\n>=\n>\n>=\n>="), "root[paragraph, quote[paragraph, other]]");
+    assert_eq!(
+        read("]:\n>c\n>\n>-\n>-"),
+        "root[paragraph, quote[paragraph, list[item[], item[]]]]"
+    );
+    // The tab makes the last line code, so no break before it is kept.
+    assert_eq!(read("--\n-\n\t-"), "root[other, other]");
+    // Each line continues the paragraph in the item, which the break before it would close.
+    assert_eq!(read("1. a\n=\n=\n=\n="), "root[list[item[paragraph]]]");
+    assert_eq!(read("a\n    ---\n    ---\n    ---"), "root[paragraph]");
+    assert_eq!(read("    ---\n    ---\n    ---"), "root[other]");
+}
+
+#[test]
 fn an_indented_first_line_of_a_container_after_a_paragraph_is_code() {
     // The code line is an `other`, so a dash line after it is a thematic break.
     assert_eq!(read("x\n>     a\n> ---"), "root[paragraph, quote[other, other]]");

@@ -15,6 +15,17 @@ pub struct Underlines<'a> {
     dropped: Vec<Repair<'a>>,
 }
 
+/// What a reading from before the latest dropped break tells of the next break.
+#[derive(Clone, Copy)]
+enum Reading {
+    /// It reads the lines before the break as they read without the dropped breaks.
+    Holds,
+    /// The break follows a setext heading that the line before it makes of a paragraph.
+    Keeps,
+    /// The break follows a list that the line before it adds an empty item to.
+    Drops,
+}
+
 impl<'a> Underlines<'a> {
     pub fn new(content: &'a str) -> Self {
         let mut breaks = Vec::new();
@@ -44,20 +55,43 @@ impl<'a> Underlines<'a> {
         self.kept > 0
     }
 
-    /// Settle the breaks in order in the reading `root`. The first that follows anything but a
-    /// setext heading or a definition, or that shares its offset with one of `repairs`, is
+    /// Settle the breaks in order in the reading `root`. The ones that follow anything but a
+    /// setext heading or a definition, or that share their offset with one of `repairs`, are
     /// dropped. Return whether one was, which changes how the lines after it read.
     pub fn settle(&mut self, root: &Node, content: &str, repairs: &[Repair<'_>]) -> bool {
-        while let Some(&(at, _)) = self.breaks.get(self.kept) {
-            if repairs.iter().any(|repair| repair.0 == at)
-                || !follows_no_paragraph(root, content, at)
-            {
-                self.dropped.push(self.breaks.remove(self.kept));
-                return true;
+        let mut pending = self.breaks.split_off(self.kept).into_iter().peekable();
+        let mut reading = Some(Reading::Holds);
+        let mut dropped = false;
+        // Settle on while `root` still tells how the lines before the next break read.
+        while let Some(current) = reading
+            && let Some(repair) = pending.next()
+        {
+            let at = repair.0;
+            let place = Place::of(root, at);
+            let repaired = repairs.iter().any(|repair| repair.0 == at);
+            let keep = !repaired
+                && match current {
+                    Reading::Holds => {
+                        place.as_ref().is_some_and(|place| place.follows_no_paragraph(content))
+                    }
+                    Reading::Keeps => true,
+                    Reading::Drops => false,
+                };
+            if keep {
+                self.breaks.push(repair);
+                reading = Some(Reading::Holds);
+            } else {
+                self.dropped.push(repair);
+                dropped = true;
+                let next = pending.peek().map(|repair| repair.0);
+                reading = place
+                    .filter(|_| !repaired)
+                    .and_then(|place| place.after_drop(next, content, current));
             }
-            self.kept += 1;
         }
-        false
+        self.kept = self.breaks.len();
+        self.breaks.extend(pending);
+        dropped
     }
 
     /// Settle every break again, after a repair or a tab changed how the lines read.
@@ -76,17 +110,90 @@ pub fn underline_line(text: &str) -> bool {
         && (sequence.bytes().all(|byte| byte == b'=') || sequence.bytes().all(|byte| byte == b'-'))
 }
 
-/// Whether the break that a repair inserted at `at` follows a setext heading or a definition.
-fn follows_no_paragraph(node: &Node, content: &str, at: usize) -> bool {
-    let Some(children) = node.children() else { return false };
-    children.iter().enumerate().any(|(index, child)| match span(child) {
-        Some(range) if range.is_empty() && range.start == at => {
-            matches!(child, Node::ThematicBreak(_))
-                && index > 0
-                && (setext(&children[index - 1], content)
-                    || matches!(children[index - 1], Node::Definition(_)))
+/// The blocks that hold the break a repair inserted, with its index among them, or with the
+/// index of the block that holds the break as its text.
+struct Place<'n> {
+    blocks: &'n [Node],
+    index: usize,
+}
+
+impl<'n> Place<'n> {
+    /// The place of the break inserted at `at` in `node`.
+    fn of(node: &'n Node, at: usize) -> Option<Self> {
+        let blocks = node.children()?;
+        let first = blocks.partition_point(|block| span(block).is_some_and(|range| range.end < at));
+        for (index, block) in blocks.iter().enumerate().skip(first) {
+            let Some(range) = span(block) else { continue };
+            if range.start > at {
+                break;
+            }
+            if range.is_empty() && range.start == at {
+                return Some(Self { blocks, index });
+            }
+            if range.contains(&at) {
+                let container =
+                    matches!(block, Node::Blockquote(_) | Node::List(_) | Node::ListItem(_));
+                return container
+                    .then(|| Self::of(block, at))
+                    .flatten()
+                    .or(Some(Self { blocks, index }));
+            }
         }
-        Some(range) if range.contains(&at) => follows_no_paragraph(child, content, at),
-        _ => false,
-    })
+        None
+    }
+
+    /// Whether the break follows a setext heading or a definition.
+    fn follows_no_paragraph(&self, content: &str) -> bool {
+        let Self { blocks, index } = *self;
+        inserted_break(&blocks[index])
+            && index > 0
+            && (setext(&blocks[index - 1], content)
+                || matches!(blocks[index - 1], Node::Definition(_)))
+    }
+
+    /// What the reading that holds this break, which told `current` of it, tells once the break
+    /// is dropped of the next break, at `next`. Where the dropped break is code or paragraph
+    /// text, or follows a thematic break, the line after it reads as before. That line makes a
+    /// paragraph ending on the line before the break a setext heading, and a lone list marker
+    /// adds an empty item to a list before it, which the next break follows when it ends the line.
+    fn after_drop(&self, next: Option<usize>, content: &str, current: Reading) -> Option<Reading> {
+        let Self { blocks, index } = *self;
+        let block = &blocks[index];
+        if !inserted_break(block) {
+            return (matches!(current, Reading::Holds)
+                && matches!(block, Node::Code(_) | Node::Paragraph(_)))
+            .then_some(Reading::Holds);
+        }
+        let before = &blocks[index.checked_sub(1)?];
+        let at = span(block)?.start;
+        let line = at + 1;
+        let ends_line = next.is_some_and(|next| {
+            content[line..].find('\n').is_some_and(|end| line + end == next)
+                && blocks.get(index + 2).is_some_and(|block| {
+                    inserted_break(block) && span(block).is_some_and(|range| range.start == next)
+                })
+        });
+        match (current, before) {
+            (Reading::Holds, Node::ThematicBreak(_)) => Some(Reading::Holds),
+            (Reading::Holds, Node::Paragraph(_)) => (ends_line
+                && span(before).is_some_and(|range| !content[range.end..at].contains('\n')))
+            .then_some(Reading::Keeps),
+            (Reading::Holds | Reading::Drops, _) => {
+                (ends_line && empty_item_last(before) && empty_item_last(&blocks[index + 1]))
+                    .then_some(Reading::Drops)
+            }
+            (Reading::Keeps, _) => None,
+        }
+    }
+}
+
+/// Whether `block` is a thematic break that a repair inserted, which spans no source text.
+fn inserted_break(block: &Node) -> bool {
+    matches!(block, Node::ThematicBreak(_)) && span(block).is_some_and(|range| range.is_empty())
+}
+
+/// Whether `block` is a list whose last item is empty.
+fn empty_item_last(block: &Node) -> bool {
+    let Node::List(list) = block else { return false };
+    list.children.last().and_then(Node::children).is_some_and(Vec::is_empty)
 }
