@@ -41,6 +41,8 @@ pub struct FormatContentWithSemicolon<'b, T> {
     content_end: u32,
     /// End position of the whole node, after the semicolon.
     node_end: u32,
+    /// The end of a dropped separator that the `;` replaces.
+    separator_end: Option<u32>,
     /// Whether documentation comments before the `;` stay before it.
     keeps_documentation_comments: bool,
     /// Whether a documentation comment after the `;` takes the comments on its
@@ -54,6 +56,7 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
             content,
             content_end,
             node_end,
+            separator_end: None,
             keeps_documentation_comments: true,
             documentation_comments_lead_next: false,
         }
@@ -71,6 +74,15 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
     /// the line after its `;`: the comments on that line lead what follows.
     pub fn leading_next_with_documentation_comments(mut self) -> Self {
         self.documentation_comments_lead_next = true;
+        self
+    }
+
+    /// For a `;` that replaces a dropped separator ending at `end`, as the one
+    /// ending enum constants replaces their trailing `,`: the comments after
+    /// that separator on its line follow the `;`, so a line comment moved
+    /// behind the `;` rides that line.
+    pub fn replacing_separator(mut self, end: Option<u32>) -> Self {
+        self.separator_end = end;
         self
     }
 
@@ -147,7 +159,8 @@ where
         ";".fmt(f);
         FormatTrailingComments::Dangling(comments).fmt(f);
         if let Some(comment) = comments.last().filter(|comment| comment.is_line()) {
-            f.comments().mark_line_comment_moved_behind(self.node_end, comment);
+            let line_end = self.separator_end.unwrap_or(self.node_end);
+            f.comments().mark_line_comment_moved_behind(self.node_end, line_end, comment);
         }
     }
 }

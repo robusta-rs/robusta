@@ -20,6 +20,9 @@ use crate::source_text::{self, SourceTextExt as _};
 struct MovedLineComment {
     /// Where the code the comment moved behind ends.
     end: u32,
+    /// Where the line the comment rides continues: `end`, or the end of a
+    /// dropped separator that the code replaces.
+    line_end: u32,
     comment: Comment,
 }
 
@@ -572,25 +575,37 @@ impl<'a, 'c> Comments<'a, 'c> {
 
     /// Record that a line comment moved behind the code ending at `end`: the
     /// `;` that ends a statement or declaration, or what follows a method or
-    /// constructor's name on its line.
-    pub(crate) fn mark_line_comment_moved_behind(&self, end: u32, comment: &Comment) {
-        self.moved_line_comment.set(Some(MovedLineComment { end, comment: *comment }));
+    /// constructor's name on its line. The comments after `line_end` on its
+    /// line follow the comment.
+    pub(crate) fn mark_line_comment_moved_behind(
+        &self,
+        end: u32,
+        line_end: u32,
+        comment: &Comment,
+    ) {
+        self.moved_line_comment.set(Some(MovedLineComment { end, line_end, comment: *comment }));
     }
 
     pub(crate) fn moved_line_comment_at(&self, end: u32) -> Option<Comment> {
-        self.moved_line_comment.get().filter(|it| it.end == end).map(|it| it.comment)
+        self.moved_line_comment_behind(end).map(|it| it.comment)
     }
 
-    /// How many pending comments on the line of the code ending at `end` start
-    /// a line of their own, as the line comment moved behind that code would
-    /// make a documentation comment among them part of it, and a block comment
-    /// after it starts the next line. Where no declaration can follow, a lone
-    /// `///` line may join it.
+    fn moved_line_comment_behind(&self, end: u32) -> Option<MovedLineComment> {
+        self.moved_line_comment.get().filter(|it| it.end == end)
+    }
+
+    /// How many pending comments on the line that the line comment moved behind
+    /// the code ending at `end` rides start a line of their own, as that
+    /// comment would make a documentation comment among them part of it, and a
+    /// block comment after it starts the next line. Where no declaration can
+    /// follow, a lone `///` line may join it.
     pub(crate) fn line_after_moved_comment(&self, end: u32, declaration_may_follow: bool) -> usize {
-        let Some(moved) = self.moved_line_comment_at(end) else {
+        let Some(MovedLineComment { line_end, comment: moved, .. }) =
+            self.moved_line_comment_behind(end)
+        else {
             return 0;
         };
-        let count = self.separated_line_after(end);
+        let count = self.separated_line_after(line_end);
         if count != 1 || declaration_may_follow {
             return count;
         }

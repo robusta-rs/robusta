@@ -14,6 +14,7 @@ use crate::print::call_like_expression::arguments::format_arguments;
 use crate::print::parameters::format_record_header;
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::print::type_parameters::format_type_declaration_parameters;
+use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
     Body, format_braced_body, format_head_body, format_on_wrapped_line,
@@ -130,6 +131,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumBody<'a>> {
                             constant.span().end,
                             semicolon.end,
                         )
+                        .replacing_separator(trailing_comma_end(
+                            constant.span().end,
+                            semicolon.end,
+                            f,
+                        ))
                         .fmt(f);
                         format_node_trailing_comments(
                             node.span,
@@ -163,6 +169,20 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumBody<'a>> {
             join_type_members(&mut join, &self.members());
         });
     }
+}
+
+/// Where the trailing `,` after the constants ending at `constants_end` ends,
+/// if the constants have one before the body's `;` ending at `semicolon_end`.
+/// Only that `,` can come between them (JLS §8.9.1).
+fn trailing_comma_end(
+    constants_end: u32,
+    semicolon_end: u32,
+    f: &JavaFormatter<'_, '_>,
+) -> Option<u32> {
+    let next = f.comments().token_start_after(constants_end);
+    // From the `;` itself, the range holds only the `;`.
+    source_text::character_end(f.source_text().slice_range(next, semicolon_end), b',')
+        .map(|end| next + u32::try_from(end).unwrap())
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumConstant<'a>> {
