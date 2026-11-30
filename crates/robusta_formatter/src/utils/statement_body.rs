@@ -314,14 +314,19 @@ pub fn comments_staying_before_brace(comments: &[Comment]) -> usize {
 }
 
 /// The head's side of [`format_head_body`]: the comments that stay before the
-/// `{` at `body_start`, trailing the head, then the separator.
+/// `{` at `body_start`, trailing the head, then the separator. None stays
+/// after a line comment that moved behind the `{`.
 fn write_brace_separator(
     body_start: u32,
     starts_with_declaration: bool,
     f: &mut JavaFormatter<'_, '_>,
 ) {
-    let comments = f.comments().comments_before(body_start);
-    let (staying, moving) = comments.split_at(comments_staying_before_brace(comments));
+    let comments = f.comments();
+    let moved_behind =
+        comments.moved_line_comment_at(comments.position_after_character(body_start, b'{'));
+    let comments = comments.comments_before(body_start);
+    let staying = if moved_behind.is_some() { 0 } else { comments_staying_before_brace(comments) };
+    let (staying, moving) = comments.split_at(staying);
     if starts_with_declaration && moving.iter().any(Comment::is_documentation) {
         write_head_body_separator(body_start, f);
     } else {
@@ -591,7 +596,8 @@ pub fn format_attached_braced_body<'ast>(
     span: Span,
     body: impl FnOnce(&mut JavaFormatter<'_, 'ast>),
 ) {
-    let body_start = f.comments().position_after_character(header_end, b'{') - 1;
+    // Where the `{` starts, which may be written as a Unicode escape.
+    let body_start = f.comments().token_start_after(header_end);
     write_brace_separator(body_start, false, f);
     format_braced_body(f, is_empty, Span::new(header_end, span.end), body);
 }
