@@ -97,16 +97,13 @@ fn format_creation<'a>(
     // A class body can follow the arguments, so bound the class's comments at `(`.
     let open_end = f.comments().position_after_character(class_end, b'(');
     let close_end = argument_list_end(f, args, open_end);
-    let class_comment_end = if args.is_empty() {
-        // From the first that ends its line, comments move inside an empty list,
-        // as before a call's `(`, so none rides past the `)`.
-        f.comments()
-            .all_comments_in_range(class_end, open_end)
-            .find(|comment| comment.is_line() || comment.preceded_by_newline())
-            .map_or(open_end, |comment| comment.span.start)
-    } else {
-        open_end
-    };
+    // From the first that ends its line, comments move inside the list, as
+    // before a call's `(`, so none rides past the `)`.
+    let class_comment_end = f
+        .comments()
+        .all_comments_in_range(class_end, open_end)
+        .find(|comment| comment.is_line() || comment.preceded_by_newline())
+        .map_or(open_end, |comment| comment.span.start);
     format_content_without_comments_after(class, class_comment_end, f);
     if class_comment_end == open_end {
         // The class trails a comment that is last on its line. The others on that
