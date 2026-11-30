@@ -15,7 +15,7 @@ use crate::utils::{
     format_node_without_trailing_comments::format_content_without_comments_after,
     statement_body::{
         comment_ends_line_before_opener, format_after_comments_before_opener_with_indent,
-        format_on_wrapped_line,
+        format_on_wrapped_line, format_on_wrapped_line_with_indent,
     },
 };
 
@@ -23,10 +23,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayCreation<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         write!(f, ["new", space()]);
         let element_end = self.element.span().end;
-        let wrapped =
-            type_wraps_line(f, &self.element) || dimensions_wrap_line(f, element_end, &self.dims);
+        let type_wrapped = type_wraps_line(f, &self.element);
+        let wrapped = type_wrapped || dimensions_wrap_line(f, element_end, &self.dims);
         format_content_without_comments_after(&self.element(), element_end, f);
-        format_dimensions(f, element_end, &self.dims(), false);
+        format_dimensions(f, element_end, &self.dims(), type_wrapped, false);
         if let Some(init) = self.init() {
             format_on_wrapped_line(wrapped, &format_args!(space(), init), f);
         }
@@ -80,18 +80,20 @@ pub fn format_array_type_dimensions<'a>(
     preceding_end: u32,
     dimensions: &AstNode<'_, 'a, Vec<'a, ArrayTypeDimension<'a>>>,
 ) -> u32 {
-    format_array_type_dimensions_with_indent(f, preceding_end, dimensions, false)
+    format_array_type_dimensions_with_indent(f, preceding_end, dimensions, false, false)
 }
 
-/// [`format_array_type_dimensions`], indenting a `[` that a comment wraps
-/// twice when `double` is set, as in a method's return type.
+/// [`format_array_type_dimensions`] after text that `wrapped` a line, as
+/// [`format_dimensions`] takes them, indenting a wrapped line twice when
+/// `double` is set, as in a method's return type.
 pub fn format_array_type_dimensions_with_indent<'a>(
     f: &mut JavaFormatter<'_, 'a>,
     preceding_end: u32,
     dimensions: &AstNode<'_, 'a, Vec<'a, ArrayTypeDimension<'a>>>,
+    wrapped: bool,
     double: bool,
 ) -> u32 {
-    format_dimensions(f, preceding_end, dimensions, double)
+    format_dimensions(f, preceding_end, dimensions, wrapped, double)
 }
 
 /// A dimension after the text ending at `preceding_end`, separated from it by
@@ -134,15 +136,25 @@ fn dimensions_wrap_line<'a>(
 ) -> bool {
     let mut preceding_end = preceding_end;
     dimensions.iter().any(|dimension| {
-        let annotations = dimension.annotations();
-        let wraps = if annotations.is_empty() {
-            comment_ends_line_before_opener(preceding_end, f)
-        } else {
-            annotations_wrap_line(f, annotations)
-        };
+        let wraps = dimension_wraps_line(f, preceding_end, dimension.annotations());
         preceding_end = dimension.span().end;
         wraps
     })
+}
+
+/// Whether a comment that ends its line comes before the `[` of a dimension
+/// after the text ending at `preceding_end`, or before the `(` of one of its
+/// `annotations`.
+fn dimension_wraps_line(
+    f: &JavaFormatter<'_, '_>,
+    preceding_end: u32,
+    annotations: &[Annotation<'_>],
+) -> bool {
+    if annotations.is_empty() {
+        comment_ends_line_before_opener(preceding_end, f)
+    } else {
+        annotations_wrap_line(f, annotations)
+    }
 }
 
 /// Whether a comment that ends its line comes before the `[` of one of `ty`'s
@@ -179,21 +191,32 @@ impl<'a> Dimension<'a> for ArrayTypeDimension<'a> {
 
 /// `dimensions` after the text ending at `preceding_end`, as
 /// [`format_dimension_after`] prints each; returns where the last one ends.
+/// Once that text has `wrapped` a line, or a dimension has, each dimension
+/// after it continues the wrapped line, unless a comment wraps its own `[`.
 fn format_dimensions<'a, D: AstNodeListElement + Dimension<'a>>(
     f: &mut JavaFormatter<'_, 'a>,
     preceding_end: u32,
     dimensions: &AstNode<'_, 'a, Vec<'a, D>>,
+    wrapped: bool,
     double: bool,
 ) -> u32
 where
     for<'p> AstNode<'p, 'a, D>: Format<'a, JavaFormatContext<'a>>,
 {
     let mut preceding_end = preceding_end;
+    let mut wrapped = wrapped;
     for dimension in dimensions {
         let end = dimension.span().end;
         let content = format_with(|f| format_content_without_comments_after(&dimension, end, f));
-        let annotated = !dimension.inner().annotations().is_empty();
-        format_dimension_after(f, preceding_end, annotated, double, &content);
+        let annotations = dimension.inner().annotations();
+        let annotated = !annotations.is_empty();
+        let wraps = dimension_wraps_line(f, preceding_end, annotations);
+        let dimension = format_with(|f| {
+            format_dimension_after(f, preceding_end, annotated, double, &content);
+        });
+        let continues = wrapped && (annotated || !wraps);
+        format_on_wrapped_line_with_indent(continues, double, &dimension, f);
+        wrapped |= wraps;
         preceding_end = end;
     }
     preceding_end

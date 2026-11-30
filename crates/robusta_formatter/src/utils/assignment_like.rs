@@ -11,11 +11,14 @@ use crate::formatter::trivia::{
 };
 use crate::print::array_dimension::{
     array_type_dimensions_wrap_line, format_array_type_dimensions,
+    format_array_type_dimensions_with_indent,
 };
 use crate::print::text_block::breaks_before_text_block;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::member_chain::MemberChain;
-use crate::utils::statement_body::{format_on_wrapped_line, write_comments_before_opener};
+use crate::utils::statement_body::{
+    format_on_wrapped_line_with_indent, write_comments_before_opener,
+};
 use robusta_ast::{
     AnnotationInterfaceElementDeclaration, AssignmentExpression, AssignmentTarget, Comment,
     ElementValuePair, Expression, IdentifierReference, VariableDeclarator,
@@ -110,7 +113,8 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 let open_end = f.comments().position_after_character(name_end, b'(');
                 let close_end = f.comments().position_after_character(open_end, b')');
                 format_empty_parentheses(f, Span::new(open_end, close_end));
-                format_array_type_dimensions(f, close_end, &element.post_paren_dimensions());
+                let dimensions = element.post_paren_dimensions();
+                format_array_type_dimensions_with_indent(f, close_end, &dimensions, false, true);
                 false
             }
         }
@@ -734,7 +738,10 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
         });
         let inner_content = format_once(|f| {
             write!(f, [group(&left)]);
-            format_on_wrapped_line(wrapped, &rest, f);
+            // After an annotation interface element's `()`, as after a method's, the
+            // wrapped line is indented twice.
+            let double = matches!(self, Self::AnnotationInterfaceElementDeclaration(_));
+            format_on_wrapped_line_with_indent(wrapped, double, &rest, f);
         });
 
         match layout {

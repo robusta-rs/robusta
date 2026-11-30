@@ -9,14 +9,10 @@ use crate::print::array_dimension::{format_array_type_dimensions_with_indent, ty
 use crate::print::class::{FormatDeclarationClause, format_declaration_header};
 use crate::print::parameters::format_parameter_list;
 use crate::print::semicolon::FormatContentWithSemicolon;
-use crate::print::{
-    FormatWrite, comments_move_name, format_name_after_type, format_name_after_type_with_indent,
-};
+use crate::print::{FormatWrite, comments_move_name, format_name_after_type_with_indent};
 use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::statement_body::{
-    format_head_body, format_on_wrapped_line, format_on_wrapped_line_with_indent,
-};
+use crate::utils::statement_body::{format_head_body, format_on_wrapped_line_with_indent};
 use robusta_allocator::Vec;
 use robusta_ast::{
     AnnotationInterfaceElementDeclaration, ArrayTypeDimension, Comment,
@@ -288,7 +284,7 @@ where
                     .map_or(params_end, |dimension| dimension.span.end);
                 comments.mark_line_comment_moved_behind(end, &comment);
             }
-            format_array_type_dimensions_with_indent(f, params_end, &dimensions, true);
+            format_array_type_dimensions_with_indent(f, params_end, &dimensions, false, true);
         }
         list
     })
@@ -303,7 +299,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
             .map_or_else(|| element.left_end(f), |default_value| default_value.span().end);
         // The type stays outside the assignment layout, so a broken `default`
         // value stays one level below a moved name. The name continues the
-        // line of the type's moved type arguments or dimensions.
+        // line of the type's moved type arguments or dimensions. Both are
+        // indented twice, as a method's are.
         let content = format_once(|f| {
             format_modifiers_stacked(f, &self.modifiers());
             let name_start = self.name.span.start;
@@ -316,9 +313,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
                 format_node_leading_comments(&self.as_ast_nodes(), name_start, f);
                 element.fmt(f);
             });
-            let name = format_with(|f| format_name_after_type(name_start, &name, f));
-            let name =
-                format_with(|f| format_on_wrapped_line(type_wraps_line(f, &self.ty), &name, f));
+            let name = format_with(|f| {
+                format_name_after_type_with_indent(name_start, &name, false, true, f);
+            });
+            let name = format_with(|f| {
+                format_on_wrapped_line_with_indent(type_wraps_line(f, &self.ty), true, &name, f);
+            });
             group(&format_args!(ty, name)).fmt(f);
         });
         FormatContentWithSemicolon::new(&content, content_end, self.span.end).fmt(f);

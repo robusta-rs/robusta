@@ -813,7 +813,8 @@ fn comments_before_a_name_keep_their_lines_when_it_breaks_from_its_type() {
 
 #[test]
 fn method_and_element_names_break_from_their_type_only_when_they_do_not_fit() {
-    // A moved method name indents twice, so it does not line up with the body.
+    // A moved method or element name indents twice, so it does not line up with
+    // the body.
     let source = "class A { LongReturnTypeName longMethodNameHere() {} int fits() {} \
                   <T> LongTypeName<T> longMethodName(T value) throws Failure { return null; } \
                   abstract LongTypeName longMethodName(int first, int second); \
@@ -843,12 +844,12 @@ fn method_and_element_names_break_from_their_type_only_when_they_do_not_fit() {
 
       @interface B {
         LongTypeName
-          longElementName() default
-            x;
+            longElementName() default
+              x;
 
         LongTypeName
-          longElementName() default
-            {first, second};
+            longElementName() default
+              {first, second};
       }
     }
     ");
@@ -882,11 +883,11 @@ fn comments_before_a_method_or_element_name_keep_their_lines() {
 
       @interface B {
         LongTypeName
-          /* c */ longElementName();
+            /* c */ longElementName();
 
         LongTypeName // line
-          longElementName() default
-            x;
+            longElementName() default
+              x;
       }
     }
     ");
