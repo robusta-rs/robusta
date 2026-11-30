@@ -1640,6 +1640,39 @@ fn a_comment_inside_a_dimension_after_a_riding_name_comment_wraps_its_bracket() 
     ");
 }
 
+/// Before a comment in an annotated dimension, the riding name comment ends the
+/// line before the dimension's annotation, which starts the next line as it
+/// does when the comment is written there.
+#[test]
+fn a_comment_in_an_annotated_dimension_after_a_riding_name_comment_ends_the_line_before_it() {
+    let source = "class Grid { int row // first\n() @Sized [ /* cells */ ] {} \
+                  int column // last\n()[] @Sized [ /* cells */ ] {} \
+                  int edge // outer\n() @Sized /* cells */ [] {} \
+                  int corner // inner\n() @Sized(/* cells */) [] {} } \
+                  @interface Shape { int sides // per face\n() @Sized [ /* faces */ ]; }";
+    assert_snapshot!(format_stable(source), @"
+    class Grid {
+      int row() // first
+      @Sized [/* cells */] {}
+
+      int column()[] // last
+      @Sized [/* cells */] {}
+
+      int edge() // outer
+      @Sized /* cells */ [] {}
+
+      int corner() // inner
+      @Sized(/* cells */) [] {}
+    }
+
+    @interface Shape {
+      int sides() // per face
+      @Sized [/* faces */];
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 #[test]
 fn the_code_after_a_dimension_kept_after_a_comment_continues_its_wrapped_line() {
     let source = "class Grid {\n\
