@@ -67,6 +67,7 @@ use robusta_ast::*;
 use robusta_formatter_core::{FormatElement, FormatElements, format_args, write};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::UnaryOp;
+use robusta_syntax::unicode_escape::SourceBytes;
 
 pub trait FormatWrite<'a> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>);
@@ -275,6 +276,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UpdateExpression<'a>> {
         let target_end = target.span().end;
         if matches!(self.parent(), AstNodes::ExpressionStatement(_) | AstNodes::SwitchRule(_))
             && f.comments().has_comment_in_span(Span::new(target_end, self.span.end))
+            || postfix_operator_keeps_line(self.inner(), f)
         {
             format_content_without_comments_after(&target, target_end, f);
             let comments = f.comments().comments_before(self.span.end);
@@ -284,6 +286,37 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UpdateExpression<'a>> {
         }
         self.op.as_str().fmt(f);
     }
+}
+
+/// Whether a postfix operator keeps its line after a line comment between it
+/// and its operand. Moved in front of that comment, it would bring another
+/// line comment onto that line: one trailing the operator, or one trailing the
+/// `;` or `,` after it, which moves with it unless a comment on a line of its
+/// own separates them.
+pub fn postfix_operator_keeps_line(
+    update: &UpdateExpression<'_>,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    let comments = f.comments();
+    if update.prefix
+        || !comments
+            .all_comments_in_range(update.target.span().end, update.span.end)
+            .any(Comment::is_line)
+    {
+        return false;
+    }
+    let ends_with_line_comment =
+        |end| comments.comments_trailing_on_line_after(end).last().is_some_and(Comment::is_line);
+    let next = comments.token_start_after(update.span.end);
+    let is_separator = |byte| matches!(byte, b';' | b',');
+    let separator_end = SourceBytes::new(&f.source_text().as_str()[next as usize..])
+        .next_with_escapes(is_separator)
+        .filter(|&(byte, _)| is_separator(byte))
+        .filter(|_| {
+            !comments.all_comments_in_range(update.span.end, next).any(Comment::preceded_by_newline)
+        })
+        .map(|(_, length)| next + u32::try_from(length).unwrap());
+    ends_with_line_comment(update.span.end) || separator_end.is_some_and(ends_with_line_comment)
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BinaryExpression<'a>> {

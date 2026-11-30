@@ -4,6 +4,7 @@ use crate::formatter::prelude::*;
 use crate::formatter::trivia::{
     FormatTrailingComments, format_comment_slice_before_token, format_documentation_comments_before,
 };
+use crate::print::postfix_operator_keeps_line;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use robusta_ast::{Comment, Expression};
 use robusta_span::{GetSpan, Span};
@@ -99,6 +100,7 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
             && comment.is_line()
             && f.comments().end_of_line_comments_after(update.target.span().end).last()
                 == Some(comment)
+            && !postfix_operator_keeps_line(update, f)
         {
             self.content_end = comment.span.start;
         }
