@@ -9,7 +9,7 @@ pub fn format_content_without_comments_after<'a, T>(
 ) where
     T: Format<'a, JavaFormatContext<'a>>,
 {
-    let previous = f.comments().limit_comments_up_to(end);
+    let previous = f.context_mut().comments_mut().limit_comments_up_to(end);
     content.fmt(f);
-    f.comments().restore_view_limit(previous);
+    f.context_mut().comments_mut().restore_view_limit(previous);
 }

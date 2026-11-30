@@ -593,13 +593,13 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
         // operator or lead the right side.
         let operator_end = self.operator_end(f);
         let keeps_operator_line = self.keeps_operator_line(operator_end, f);
-        let view_limit = f.comments().limit_comments_up_to(operator_end);
+        let view_limit = f.context_mut().comments_mut().limit_comments_up_to(operator_end);
         let mut is_left_short = false;
         let formatted_left = f.format_to_vec(|f| {
             is_left_short = self.write_left(f);
             self.write_left_trailing_comments(f);
         });
-        f.comments().restore_view_limit(view_limit);
+        f.context_mut().comments_mut().restore_view_limit(view_limit);
         let left_may_break = formatted_left.may_directly_break();
         let left_end = self.left_end(f);
         let riding_comment = f.comments().printed_line_comment_after(left_end);

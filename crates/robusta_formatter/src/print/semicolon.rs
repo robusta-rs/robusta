@@ -170,7 +170,11 @@ where
         }
         if let Some(comment) = comments.last().filter(|comment| comment.is_line()) {
             let line_end = self.separator_end.unwrap_or(self.node_end);
-            f.comments().mark_line_comment_moved_behind(self.node_end, line_end, comment);
+            f.context_mut().comments_mut().mark_line_comment_moved_behind(
+                self.node_end,
+                line_end,
+                comment,
+            );
         }
     }
 }

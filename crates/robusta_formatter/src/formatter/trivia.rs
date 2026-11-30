@@ -83,7 +83,7 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> 
             // Whether code comes before the comment on its line, not only comments.
             let mut after_code = false;
             for (index, comment) in comments.iter().copied().enumerate() {
-                f.comments().increment_printed_count(&comment);
+                f.context_mut().comments_mut().increment_printed_count(&comment);
                 let previous = index.checked_sub(1).map(|previous| comments[previous]);
                 after_code = f.lines_before(comment.span) == 0
                     && (after_code
@@ -243,7 +243,7 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatDanglingComments {
         }
         let format_dangling_comments = format_once(|f| {
             for (index, &comment) in comments.iter().enumerate() {
-                f.comments().increment_printed_count(&comment);
+                f.context_mut().comments_mut().increment_printed_count(&comment);
                 let rest = &comments[index + 1..];
                 let next = rest.first().copied();
                 let nestle =
@@ -297,7 +297,7 @@ fn format_trailing_comments_impl(
     let mut previous_is_line = after_line_comment;
     let mut previous_comment: Option<Comment> = None;
     for &comment in comments {
-        f.comments().increment_printed_count(&comment);
+        f.context_mut().comments_mut().increment_printed_count(&comment);
         let line_count = if run == TrailingRun::Inline { 0 } else { f.lines_before(comment.span) };
         total_lines_before += line_count;
         let nestle = previous_comment
@@ -350,7 +350,7 @@ fn format_trailing_comments_impl(
 pub fn format_comment_slice_before_token(comments: &[Comment], f: &mut JavaFormatter<'_, '_>) {
     let mut line_already_written = false;
     for (index, &comment) in comments.iter().enumerate() {
-        f.comments().increment_printed_count(&comment);
+        f.context_mut().comments_mut().increment_printed_count(&comment);
         let lines = f.lines_before(comment.span);
         if !line_already_written {
             if lines > 0 {
@@ -564,7 +564,7 @@ impl FormatCommentBeforeContent {
 
 impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatCommentBeforeContent {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
-        f.comments().increment_printed_count(&self.0);
+        f.context_mut().comments_mut().increment_printed_count(&self.0);
         format_comment_text(self.0).fmt(f);
         if self.0.is_line() {
             hard_line_break().fmt(f);

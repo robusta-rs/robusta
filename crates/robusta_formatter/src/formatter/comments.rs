@@ -1,7 +1,5 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/crates/oxc_formatter/src/formatter/comments.rs
 
-use std::cell::Cell;
-
 use robusta_allocator::Allocator;
 use robusta_ast::{Comment, parse_lint_disable_directive};
 use robusta_formatter_core::SourceText;
@@ -28,9 +26,9 @@ pub struct Comments<'a, 'c> {
     /// The lexer's table before grouping rewritable `///` runs.
     lexed: &'c [Comment],
     inner: &'c [Comment],
-    printed_count: Cell<usize>,
-    view_limit: Cell<usize>,
-    moved_line_comment: Cell<Option<MovedLineComment>>,
+    printed_count: usize,
+    view_limit: usize,
+    moved_line_comment: Option<MovedLineComment>,
     declarations: JavadocDeclarations<'c>,
 }
 
@@ -40,9 +38,9 @@ impl<'a, 'c> Comments<'a, 'c> {
             source,
             lexed: comments,
             inner: comments,
-            printed_count: Cell::new(0),
-            view_limit: Cell::new(comments.len()),
-            moved_line_comment: Cell::new(None),
+            printed_count: 0,
+            view_limit: comments.len(),
+            moved_line_comment: None,
             declarations: JavadocDeclarations::default(),
         }
     }
@@ -68,7 +66,7 @@ impl<'a, 'c> Comments<'a, 'c> {
         }
         if grouped.len() < self.lexed.len() {
             self.inner = allocator.alloc_slice_fill_iter(grouped);
-            self.view_limit.set(self.inner.len());
+            self.view_limit = self.inner.len();
         }
         self
     }
@@ -114,12 +112,12 @@ impl<'a, 'c> Comments<'a, 'c> {
     /// Every query below reads this slice without consuming it; printing a
     /// comment marks it with [`Self::increment_printed_count`].
     pub(crate) fn unprinted_comments(&self) -> &'c [Comment] {
-        &self.inner[self.printed_count.get()..self.view_limit.get()]
+        &self.inner[self.printed_count..self.view_limit]
     }
 
     /// The comments already printed, in source order.
     pub(crate) fn printed_comments(&self) -> &'c [Comment] {
-        &self.inner[..self.printed_count.get()]
+        &self.inner[..self.printed_count]
     }
 
     /// The span of the first comment not yet printed.
@@ -139,9 +137,9 @@ impl<'a, 'c> Comments<'a, 'c> {
     /// The `///` comment printed last, when the next pending comment is another
     /// line of it.
     pub(crate) fn continued_markdown_line(&self) -> Option<Comment> {
-        let next = self.printed_count.get();
+        let next = self.printed_count;
         (next > 0
-            && next < self.view_limit.get()
+            && next < self.view_limit
             && self.is_next_markdown_line(self.inner[next - 1], self.inner[next]))
         .then(|| self.inner[next - 1])
     }
@@ -191,25 +189,25 @@ impl<'a, 'c> Comments<'a, 'c> {
         quiet
     }
 
-    pub(crate) fn limit_comments_up_to(&self, end: u32) -> usize {
-        let previous = self.view_limit.get();
+    pub(crate) fn limit_comments_up_to(&mut self, end: u32) -> usize {
+        let previous = self.view_limit;
         let limit = self.inner.partition_point(|comment| comment.span.start < end);
-        self.view_limit.set(limit.max(self.printed_count.get()).min(previous));
+        self.view_limit = limit.max(self.printed_count).min(previous);
         previous
     }
 
-    pub(crate) fn restore_view_limit(&self, previous: usize) {
-        self.view_limit.set(previous);
+    pub(crate) fn restore_view_limit(&mut self, previous: usize) {
+        self.view_limit = previous;
     }
 
     /// Mark `comment`, the first unprinted one, as printed.
-    pub(crate) fn increment_printed_count(&self, comment: &Comment) {
+    pub(crate) fn increment_printed_count(&mut self, comment: &Comment) {
         debug_assert_eq!(
             self.first_unprinted_span(),
             Some(comment.span),
             "the printed comment must be the first unprinted one"
         );
-        self.printed_count.set(self.printed_count.get() + 1);
+        self.printed_count += 1;
     }
 
     /// The unprinted comments that end at or before `pos`.
@@ -585,12 +583,12 @@ impl<'a, 'c> Comments<'a, 'c> {
     /// constructor's name on its line. The comments after `line_end` on its
     /// line follow the comment.
     pub(crate) fn mark_line_comment_moved_behind(
-        &self,
+        &mut self,
         end: u32,
         line_end: u32,
         comment: &Comment,
     ) {
-        self.moved_line_comment.set(Some(MovedLineComment { end, line_end, comment: *comment }));
+        self.moved_line_comment = Some(MovedLineComment { end, line_end, comment: *comment });
     }
 
     pub(crate) fn moved_line_comment_at(&self, end: u32) -> Option<Comment> {
@@ -598,7 +596,7 @@ impl<'a, 'c> Comments<'a, 'c> {
     }
 
     fn moved_line_comment_behind(&self, end: u32) -> Option<MovedLineComment> {
-        self.moved_line_comment.get().filter(|it| it.end == end)
+        self.moved_line_comment.filter(|it| it.end == end)
     }
 
     /// How many pending comments on the line that the line comment moved behind
@@ -617,7 +615,7 @@ impl<'a, 'c> Comments<'a, 'c> {
             return count;
         }
         let line = self.unprinted_comments()[0];
-        let next = self.inner.get(self.printed_count.get() + 1);
+        let next = self.inner.get(self.printed_count + 1);
         let body = moved.content_span(self.source.as_str());
         // Keep a Markdown run whole and a lint directive's rule list intact.
         let joins = line.is_line()
@@ -888,7 +886,7 @@ mod tests {
     fn comments_before_character_wait_for_a_pending_comment_before_the_start() {
         let source = "A /* a */ B /* b */ | C";
         let lexed = [block_comment(source, "/* a */"), block_comment(source, "/* b */")];
-        let comments = Comments::new(SourceText::new(source), &lexed);
+        let mut comments = Comments::new(SourceText::new(source), &lexed);
         let after_b = u32::try_from(source.find(" /* b").unwrap()).unwrap();
 
         assert_eq!(comments.comments_before_character(after_b, b'|'), []);
@@ -902,7 +900,7 @@ mod tests {
             [("A /* | */ /* b */ | B", "/* | */", 1), ("A | /* a */ /* b */ B", "/* a */", 0)]
         {
             let comments = [block_comment(source, printed), block_comment(source, "/* b */")];
-            let comments = Comments::new(SourceText::new(source), &comments);
+            let mut comments = Comments::new(SourceText::new(source), &comments);
             comments.increment_printed_count(&comments.unprinted_comments()[0]);
 
             assert_eq!(comments.comments_before_character(1, b'|').len(), taken, "{source:?}");
