@@ -6,6 +6,7 @@ use robusta_syntax::{
     line_terminator::is_line_terminator,
 };
 
+mod byte_handlers;
 mod comment;
 mod diagnostics;
 mod identifier;
@@ -162,7 +163,10 @@ impl<'a> Lexer<'a> {
                 self.push_token(TokenKind::Eof, start);
                 break;
             };
-            let kind = if is_ascii_ident_start(c)
+            let kind = if let Some(kind) = byte_handlers::single_byte_token(c) {
+                self.pos += 1;
+                kind
+            } else if is_ascii_ident_start(c)
                 || (!c.is_ascii() && is_identifier_start(self.peek_char().unwrap()))
             {
                 self.scan_ident_or_keyword()
