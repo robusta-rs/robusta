@@ -23,8 +23,9 @@ use robusta_ast::{
     CompactConstructorDeclaration, ConstructorDeclaration, FormalParameters, MethodDeclaration,
     MethodResult, Modifier, Type, TypeParameters,
 };
-use robusta_formatter_core::{format_args, write};
+use robusta_formatter_core::{FormatElements, format_args, write};
 use robusta_span::{GetSpan, Span};
+use std::cell::Cell;
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
@@ -259,6 +260,7 @@ where
     // Measured flat, the return type and name reach the `(`, so a break after
     // the type parameters comes before one inside the return type.
     let measure_flat = signature.type_params.is_some();
+    let return_type_breaks = Cell::new(false);
     let result_through_throws = format_once(|f| {
         let ty = format_once(|f| {
             format_content_without_comments_after(&return_type, return_type.span().end, f);
@@ -266,7 +268,9 @@ where
         if measure_flat {
             // Outside the group, a comment that starts a line does not break the type.
             format_node_leading_comments(return_type.parent(), return_type.span().start, f);
-            group(&ty).measure_flat().fmt(f);
+            let ty = group(&ty).measure_flat().memoized();
+            return_type_breaks.set(ty.inspect(f).will_break());
+            ty.fmt(f);
         } else {
             ty.fmt(f);
         }
@@ -317,7 +321,13 @@ where
                 comment.is_line() && signature.line_comment_follows(comment, f)
             });
     let next_line = format_once(|f| {
-        if name_moves {
+        // A return type that a comment breaks leaves the header short of its `(`
+        // too, so it is formatted first to see whether it breaks. Comments that
+        // move the return type keep their own break, which needs them pending.
+        if !comments_move_name(f.comments().comments_before(return_type_start)) {
+            result_through_throws.inspect(f);
+        }
+        if name_moves || return_type_breaks.get() {
             wrapped_indent(true, &format_args!(hard_line_break(), result_through_throws)).fmt(f);
         } else {
             format_name_after_type_with_indent(

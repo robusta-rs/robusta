@@ -822,15 +822,16 @@ fn type_arguments_moved_after_a_comment_start_a_wrapped_line_for_the_code_after_
           epsilonArgument
         );
 
-      <T> List // t
-          <T> entries(
-            int alphaArgument,
-            int betaArgument,
-            int gammaArgument,
-            int deltaArgument,
-            int epsilon
-          ) throws Failure // f
-              <T>.Kind {
+      <T>
+          List // t
+              <T> entries(
+                int alphaArgument,
+                int betaArgument,
+                int gammaArgument,
+                int deltaArgument,
+                int epsilon
+              ) throws Failure // f
+                  <T>.Kind {
         return null;
       }
     }
