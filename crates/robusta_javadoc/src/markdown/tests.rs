@@ -160,6 +160,8 @@ fn a_line_after_a_setext_heading_leaves_the_containers_it_lacks() {
     assert_eq!(read("- > a\n  > ==\n  b"), "root[list[item[quote[other], paragraph]]]");
     assert_eq!(read("- > a\n  > ==\n b"), "root[list[item[quote[other]]], paragraph]");
     assert_eq!(read("> a\n> ---\n[c]: d"), "root[quote[other], other]");
+    assert_eq!(read("- a\n  ---\n| b |\n  |-|"), "root[list[item[other]], table]");
+    assert_eq!(read("- a\n  ---\n[b]: c\n    |-|"), "root[list[item[other]], other, paragraph]");
     // The list stays tight, and the next item starts a list of its own.
     assert_eq!(
         read("- a\n  ==\nb\n- c"),
@@ -266,6 +268,24 @@ fn a_last_line_that_opens_a_container_after_a_table_leaves_the_table() {
     let content = "|-|\n|-|\n> --";
     let Some(Node::Root(root)) = parse(content) else { panic!("{content:?} parses") };
     assert_eq!(root.position.map(|position| position.end.offset), Some(content.len()));
+}
+
+#[test]
+fn a_link_reference_definition_heads_no_table() {
+    assert_eq!(read("[a]: b\n|-|"), "root[other, paragraph]");
+    assert_eq!(read("[a]: b\n:-"), "root[other, paragraph]");
+    assert_eq!(read("[a]:\nb\n|-|"), "root[other, paragraph]");
+    assert_eq!(read("[a]: b\n\"t\"\n|-|"), "root[other, paragraph]");
+    assert_eq!(read("[a]: b\n[c]: d\n|-|"), "root[other, other, paragraph]");
+    assert_eq!(read(">[a]: b\n>|-|\nc"), "root[quote[other, paragraph]]");
+    assert_eq!(read("- [a]: b\n  | - |"), "root[list[item[other, paragraph]]]");
+    // The delimiter row heads a table of its own.
+    assert_eq!(read("[a]: b\n|-|\n|-|"), "root[other, table]");
+    // A definition that the delimiter row ends takes it in.
+    assert_eq!(read("[a]:\n|-|"), "root[other]");
+    assert_eq!(read("[a\n|-|\n]: b"), "root[other]");
+    // A head row after paragraph text still heads a table.
+    assert_eq!(read("[a]: b\n| c |\n|-|"), "root[other, table]");
 }
 
 #[test]
