@@ -281,6 +281,29 @@ fn a_last_line_that_opens_a_container_after_a_table_leaves_the_table() {
 }
 
 #[test]
+fn a_lazy_line_after_a_line_ending_in_a_pipe_starts_its_block() {
+    for tag in ["pre", "script", "style", "textarea"] {
+        assert_eq!(read(&format!("- |-|\n<{tag}\nx")), "root[list[item[paragraph]], other]");
+    }
+    assert_eq!(read("> > a |\n> <pre\nx"), "root[quote[quote[paragraph], other], paragraph]");
+    assert_eq!(read("- x\n  y|\n<pre\nx"), "root[list[item[paragraph]], other]");
+    // HTML after a block that the lazy line starts reads as HTML too.
+    assert_eq!(read("- |-|\n***\n<pre\nx"), "root[list[item[paragraph]], other, other]");
+    // A lazy line that continues the paragraph, or a line with every container, stays in it.
+    assert_eq!(read("- |-|\n<a>\nx"), "root[list[item[paragraph]]]");
+    assert_eq!(read(">>||\n>>1."), "root[quote[quote[paragraph]]]");
+
+    let content = "- |-|\n<pre\nx";
+    let Some(Node::Root(root)) = parse(content) else { panic!("{content:?} parses") };
+    let html = &root.children[1];
+    assert_eq!(span(html).map(|range| &content[range]), Some("<pre\nx"));
+    assert_eq!(
+        html.position().map(|position| (position.start.line, position.start.column)),
+        Some((2, 1))
+    );
+}
+
+#[test]
 fn a_link_reference_definition_heads_no_table() {
     assert_eq!(read("[a]: b\n|-|"), "root[other, paragraph]");
     assert_eq!(read("[a]: b\n:-"), "root[other, paragraph]");
