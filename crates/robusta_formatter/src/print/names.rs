@@ -165,14 +165,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, QualifiedClassType<'a>> {
     }
 }
 
-/// Whether a class or array type with this parent is, or starts, a method's
-/// return type or an entry of a `throws`, `extends`, or `implements` clause:
-/// every type a method or type declaration holds outside its parameters and
-/// body.
+/// Whether a class or array type with this parent is, or starts, the return
+/// type of a method or an annotation interface element, or an entry of a
+/// `throws`, `extends`, or `implements` clause: every type a method or type
+/// declaration holds outside its parameters and body.
 pub fn is_header_type(parent: &AstNodes<'_, '_>) -> bool {
     match parent {
         AstNodes::QualifiedClassType(_) | AstNodes::ArrayType(_) => is_header_type(parent.parent()),
-        AstNodes::MethodDeclaration(_) | AstNodes::ConstructorDeclaration(_) => true,
+        AstNodes::MethodDeclaration(_)
+        | AstNodes::ConstructorDeclaration(_)
+        | AstNodes::AnnotationInterfaceElementDeclaration(_) => true,
         _ => is_type_declaration(parent),
     }
 }

@@ -1590,21 +1590,22 @@ fn the_code_after_a_dimension_kept_after_a_comment_continues_its_wrapped_line() 
 
     @interface Shape {
       int sides()
-        // per face
-        [] default {
-          firstFaceSideCount,
-          secondFaceSideCount,
-          thirdFaceSideCount,
-          fourthFaceSideCount,
-          fifth,
-        };
+          // per face
+          [] default {
+            firstFaceSideCount,
+            secondFaceSideCount,
+            thirdFaceSideCount,
+            fourthFaceSideCount,
+            fifth,
+          };
     }
     ");
 }
 
 /// A method's return type wraps its line twice, as a moved name is, so the
-/// parameters and body do not line up with it. An annotation element's name
-/// and `default` continue the wrapped line of its type's `[` or `<`.
+/// parameters and body do not line up with it. An annotation element's type is
+/// a return type too, and its name and `default` continue the wrapped line of
+/// its type's last `[` or `<`.
 #[test]
 fn the_header_after_a_return_type_dimension_kept_after_a_comment_continues_its_wrapped_line() {
     let source = "class Grid {\n\
@@ -1616,7 +1617,9 @@ fn the_header_after_a_return_type_dimension_kept_after_a_comment_continues_its_w
                   @interface Shape { String // per face\n[] names() default {firstFaceName, \
                   secondFaceName, thirdFaceName, fourthFaceName, fifthFaceName, sixth}; \
                   List // per edge\n<String> edges() default {firstEdgeName, secondEdgeName, \
-                  thirdEdgeName, fourthEdgeName, fifthEdge}; }";
+                  thirdEdgeName, fourthEdgeName, fifthEdge}; \
+                  Class // per face\n<?> // then per edge\n[] kinds() default {Square.class, \
+                  Triangle.class, Pentagon.class, Hexagon.class}; }";
     assert_snapshot!(format_stable(source), @"
     class Grid {
       String // column titles
@@ -1646,23 +1649,58 @@ fn the_header_after_a_return_type_dimension_kept_after_a_comment_continues_its_w
 
     @interface Shape {
       String // per face
-        [] names() default {
-          firstFaceName,
-          secondFaceName,
-          thirdFaceName,
-          fourthFaceName,
-          fifthFaceName,
-          sixth,
-        };
+          [] names() default {
+            firstFaceName,
+            secondFaceName,
+            thirdFaceName,
+            fourthFaceName,
+            fifthFaceName,
+            sixth,
+          };
 
       List // per edge
-        <String> edges() default {
-          firstEdgeName,
-          secondEdgeName,
-          thirdEdgeName,
-          fourthEdgeName,
-          fifthEdge,
-        };
+          <String> edges() default {
+            firstEdgeName,
+            secondEdgeName,
+            thirdEdgeName,
+            fourthEdgeName,
+            fifthEdge,
+          };
+
+      Class // per face
+          <?> // then per edge
+          [] kinds() default {Square.class, Triangle.class, Pentagon.class, Hexagon.class};
+    }
+    ");
+}
+
+#[test]
+fn a_dimension_after_a_wrapped_type_or_dimension_continues_its_line() {
+    let source = "class Grid { void fill() { rows = new List // per column\n\
+                  <?>[firstColumnCount + secondColumnCount + thirdColumnCount + \
+                  fourthColumnCount + fifthColumnCount]; cells = new int // rows first\n\
+                  [rows][firstColumnCount + secondColumnCount + thirdColumnCount + \
+                  fourthColumnCount + fifthColumnCount]; } }";
+    assert_snapshot!(format_stable(source), @"
+    class Grid {
+      void fill() {
+        rows = new List // per column
+          <?>[
+            firstColumnCount
+              + secondColumnCount
+              + thirdColumnCount
+              + fourthColumnCount
+              + fifthColumnCount
+          ];
+        cells = new int // rows first
+          [rows][
+            firstColumnCount
+              + secondColumnCount
+              + thirdColumnCount
+              + fourthColumnCount
+              + fifthColumnCount
+          ];
+      }
     }
     ");
 }
@@ -2017,12 +2055,12 @@ fn annotation_element_keeps_own_line_comments_before_its_obsolete_dimensions() {
     assert_snapshot!(fmt(source), @"
     @interface A {
       int value()
-        // x
-        [];
+          // x
+          [];
 
       int other()
-        /* y */
-        [];
+          /* y */
+          [];
     }
     ");
 }
@@ -2202,7 +2240,7 @@ fn block_comment_ending_a_resource_type_line_moves_the_name_as_in_a_local() {
 }
 
 #[test]
-fn block_comment_ending_an_annotation_element_type_line_moves_the_name_as_in_a_field() {
+fn block_comment_ending_an_annotation_element_type_line_moves_the_name() {
     let source = "@interface Shape { int /* c */\na() default 1; int /* c */\nsides()[] default \
                   {firstFaceSideCount, secondFaceSideCount, thirdFaceSideCount, \
                   fourthFaceSideCount, fifth}; }\n\
@@ -2213,13 +2251,13 @@ fn block_comment_ending_an_annotation_element_type_line_moves_the_name_as_in_a_f
       int /* c */ a() default 1;
 
       int /* c */
-        sides()[] default {
-          firstFaceSideCount,
-          secondFaceSideCount,
-          thirdFaceSideCount,
-          fourthFaceSideCount,
-          fifth,
-        };
+          sides()[] default {
+            firstFaceSideCount,
+            secondFaceSideCount,
+            thirdFaceSideCount,
+            fourthFaceSideCount,
+            fifth,
+          };
     }
 
     class B {

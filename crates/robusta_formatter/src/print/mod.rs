@@ -38,7 +38,7 @@ use crate::formatter::trivia::{
 };
 use crate::print::annotations::{format_modifiers_inline, format_type_annotations};
 use crate::print::array_dimension::{
-    format_array_type_dimensions, format_array_type_dimensions_with_indent,
+    format_array_type_dimensions, format_array_type_dimensions_with_indent, type_wraps_line,
 };
 use crate::print::binary_like_expression::BinaryLikeExpression;
 use crate::print::call_like_expression::arguments::format_arguments;
@@ -899,6 +899,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayType<'a>> {
         let element_end = element.span().end;
         format_content_without_comments_after(&element, element_end, f);
         let in_header = is_header_type(self.parent());
-        format_array_type_dimensions_with_indent(f, element_end, &self.dims(), in_header);
+        let wrapped = type_wraps_line(f, &self.element);
+        format_array_type_dimensions_with_indent(f, element_end, &self.dims(), wrapped, in_header);
     }
 }
