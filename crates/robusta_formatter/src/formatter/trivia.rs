@@ -408,9 +408,9 @@ pub fn format_documentation_comments_before(
 }
 
 /// Whether a `///` comment ends the first line of `comments`, the comments
-/// after a declaration's name or a constructor's type parameters. At the end of
-/// that line it would document the declaration that follows, so the comments
-/// cannot trail the code before them as `//` comments do.
+/// after a declaration's name. At the end of that line it would document the
+/// declaration that follows, so the comments cannot trail the code before them
+/// as `//` comments do.
 pub fn documentation_comment_ends_line(comments: &[Comment]) -> bool {
     comments
         .iter()
