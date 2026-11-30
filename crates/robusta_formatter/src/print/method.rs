@@ -2,7 +2,7 @@ use crate::ast_nodes::AstNode;
 use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::{
-    documentation_comment_ends_line, format_documentation_comments_before,
+    comments_before_break, documentation_comment_ends_line, format_documentation_comments_before,
 };
 use crate::print::annotations::format_modifiers_stacked;
 use crate::print::array_dimension::{format_array_type_dimensions_with_indent, type_wraps_line};
@@ -205,8 +205,20 @@ where
         format_content_without_comments_after(type_params, type_params.span.end, f);
     });
     write!(f, [group(&type_params_only).with_group_id(Some(type_params_id))]);
-    // Outside the group, a line comment after `>` does not break the list.
-    type_params.format_trailing_comments(f);
+    // Outside the group, a line comment after `>` does not break the list. Nor
+    // do comments that end that line with a block comment among them: they
+    // stay there while the line fits, and `comment_break` breaks before them
+    // when it does not.
+    let line_end = f.comments().end_of_line_comments_after(type_params.span.end);
+    let comment_break = line_end
+        .iter()
+        .any(Comment::is_block)
+        .then(|| f.state().group_id("type_parameters_comments"));
+    let ends_with_line_comment = line_end.last().is_some_and(Comment::is_line);
+    let trailing = format_once(|f| type_params.format_trailing_comments(f)).memoized();
+    if comment_break.is_none() {
+        trailing.fmt(f);
+    }
     let result_through_throws = result_through_throws.memoized();
     let return_type_start = return_type.span().start;
     let name_start = signature.name.span().start;
@@ -214,7 +226,7 @@ where
     // breaks after the type parameters first.
     let name_moves =
         comments_move_name(f.comments().comments_in_range(return_type.span().end, name_start));
-    let broken_after = format_once(|f| {
+    let next_line = format_once(|f| {
         if name_moves {
             wrapped_indent(true, &format_args!(hard_line_break(), result_through_throws)).fmt(f);
         } else {
@@ -227,12 +239,34 @@ where
             );
         }
     });
+    let broken_after = format_once(|f| {
+        let Some(comment_break) = comment_break else {
+            return next_line.fmt(f);
+        };
+        // Once `comment_break` breaks, the return type follows the comments on
+        // their line, or starts the next after a line comment; otherwise it
+        // takes the break after them.
+        let after_comments = format_once(|f| {
+            if ends_with_line_comment {
+                hard_line_break().fmt(f);
+            } else {
+                space().fmt(f);
+            }
+            result_through_throws.fmt(f);
+        });
+        comments_before_break(comment_break, true, &trailing, &after_comments, &next_line).fmt(f);
+    });
+    let broken_inside = format_once(|f| {
+        if comment_break.is_some() {
+            trailing.fmt(f);
+        }
+        write!(f, [space(), result_through_throws]);
+    });
     write!(
         f,
         [
             if_group_fits_on_line(&broken_after).with_group_id(Some(type_params_id)),
-            if_group_breaks(&format_args!(space(), result_through_throws))
-                .with_group_id(Some(type_params_id)),
+            if_group_breaks(&broken_inside).with_group_id(Some(type_params_id)),
         ]
     );
     header_end

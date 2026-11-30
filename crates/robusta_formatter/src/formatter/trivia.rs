@@ -4,7 +4,7 @@ use crate::formatter::prelude::*;
 use crate::{CommentLineStrategy, JavaLabels};
 use robusta_ast::Comment;
 use robusta_formatter_core::format_element::{LINE_TERMINATORS, normalize_newlines};
-use robusta_formatter_core::{FormatElement, LabelId, Tag, arena_cow_str, write};
+use robusta_formatter_core::{FormatElement, GroupId, LabelId, Tag, arena_cow_str, write};
 
 use robusta_span::Span;
 use robusta_syntax::line_terminator::{contains_line_terminator, line_start, split_lines};
@@ -171,6 +171,30 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatTrailingComments<'_>
             }
         }
     }
+}
+
+/// `comments` on the current line while it fits, followed by `after`, which
+/// holds the break after them. When the line does not fit, the group `id`
+/// breaks before them instead, and `after_break` follows them on their new
+/// line. Both lines are indented as [`wrapped_indent`] indents them.
+pub fn comments_before_break<'f, 'a>(
+    id: GroupId,
+    double: bool,
+    comments: &'f dyn Format<'a, JavaFormatContext<'a>>,
+    after_break: &'f dyn Format<'a, JavaFormatContext<'a>>,
+    after: &'f dyn Format<'a, JavaFormatContext<'a>>,
+) -> impl Format<'a, JavaFormatContext<'a>> + 'f {
+    format_with(move |f| {
+        write!(
+            f,
+            [
+                group(&wrapped_indent(double, &soft_line_break())).with_group_id(Some(id)),
+                comments,
+                if_group_breaks(&wrapped_indent(double, &after_break)).with_group_id(Some(id)),
+                if_group_fits_on_line(&after).with_group_id(Some(id)),
+            ]
+        );
+    })
 }
 
 /// Formats the dangling comments of the node at `span`.
