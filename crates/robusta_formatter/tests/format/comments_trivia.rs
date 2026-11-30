@@ -1314,6 +1314,32 @@ fn block_comments_on_the_created_class_line_stay_before_its_parenthesis() {
 }
 
 #[test]
+fn comments_that_end_the_line_before_an_empty_creation_list_move_inside_it() {
+    let source = "class Orders {
+  Map<String, Order> pending = new HashMap<>
+  /** Filled at startup. */
+  ();
+  Set<Order> held = o.new Holds /// held  \n
+  /// until paid
+  ();
+  int[] totals;
+}";
+    assert_snapshot!(format_stable(source), @"
+    class Orders {
+      Map<String, Order> pending = new HashMap<>(
+        /** Filled at startup. */
+      );
+      Set<Order> held = o.new Holds( /// held
+
+        /// until paid
+      );
+      int[] totals;
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn a_comment_kept_before_an_opener_indents_as_a_wrapped_line_and_a_calls_moves_inside() {
     let source = "class Orders {
   void load() {
