@@ -19,9 +19,10 @@ workspace = true
 doctest = false
 
 [dependencies]
-rustc-hash.workspace = true
-memchr.workspace = true
-robusta_ast.workspace = true
-robusta_span.workspace = true
-robusta_syntax.workspace = true
-robusta_diagnostics.workspace = true
+robusta_ast = { workspace = true }
+robusta_diagnostics = { workspace = true }
+robusta_span = { workspace = true }
+robusta_syntax = { workspace = true }
+
+memchr = { workspace = true }
+rustc-hash = { workspace = true }

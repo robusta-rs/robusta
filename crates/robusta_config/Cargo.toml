@@ -19,13 +19,13 @@ workspace = true
 doctest = false
 
 [dependencies]
-fast-glob.workspace = true
-ignore.workspace = true
-rustc-hash.workspace = true
-schemars.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+fast-glob = { workspace = true }
+ignore = { workspace = true }
+rustc-hash = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
-serde-saphyr.workspace = true
-tempfile.workspace = true
+serde-saphyr = { workspace = true }
+tempfile = { workspace = true }

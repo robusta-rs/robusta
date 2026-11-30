@@ -19,9 +19,10 @@ workspace = true
 doctest = false
 
 [dependencies]
-bitflags.workspace = true
-oxc_index.workspace = true
-robusta_span.workspace = true
-robusta_allocator.workspace = true
-robusta_ast_macros.workspace = true
-robusta_syntax.workspace = true
+robusta_allocator = { workspace = true }
+robusta_ast_macros = { workspace = true }
+robusta_span = { workspace = true }
+robusta_syntax = { workspace = true }
+
+bitflags = { workspace = true }
+oxc_index = { workspace = true }

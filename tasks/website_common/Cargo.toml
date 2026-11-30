@@ -14,11 +14,11 @@ doctest = false
 test = false
 
 [dependencies]
-cow-utils.workspace = true
-handlebars.workspace = true
-itertools.workspace = true
-schemars.workspace = true
-serde.workspace = true
+cow-utils = { workspace = true }
+handlebars = { workspace = true }
+itertools = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
+serde-saphyr = { workspace = true }
 # preserve_order: reflowed YAML examples keep their key order.
 serde_json = { workspace = true, features = ["preserve_order"] }
-serde-saphyr.workspace = true

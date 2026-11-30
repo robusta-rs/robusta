@@ -19,7 +19,7 @@ workspace = true
 doctest = false
 
 [dependencies]
-robusta_allocator.workspace = true
+robusta_allocator = { workspace = true }
 
 [dev-dependencies]
 robusta_data_structures = { workspace = true, features = ["types"] }

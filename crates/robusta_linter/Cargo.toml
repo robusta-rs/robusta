@@ -22,26 +22,27 @@ doctest = false
 ruledocs = []
 
 [dependencies]
-bitflags.workspace = true
-lazy-regex.workspace = true
-robusta_allocator.workspace = true
-robusta_ast.workspace = true
-robusta_config.workspace = true
-robusta_diagnostics.workspace = true
-robusta_lexer.workspace = true
-robusta_macros.workspace = true
-robusta_semantic.workspace = true
-robusta_span.workspace = true
-robusta_str.workspace = true
-robusta_syntax.workspace = true
-rust-lapper.workspace = true
-rustc-hash.workspace = true
-schemars.workspace = true
-serde.workspace = true
+robusta_allocator = { workspace = true }
+robusta_ast = { workspace = true }
+robusta_config = { workspace = true }
+robusta_diagnostics = { workspace = true }
+robusta_lexer = { workspace = true }
+robusta_macros = { workspace = true }
+robusta_semantic = { workspace = true }
+robusta_span = { workspace = true }
+robusta_str = { workspace = true }
+robusta_syntax = { workspace = true }
+
+bitflags = { workspace = true }
+lazy-regex = { workspace = true }
+rust-lapper = { workspace = true }
+rustc-hash = { workspace = true }
+schemars = { workspace = true }
+serde = { workspace = true }
 # preserve_order: emit the configuration schema with ordered keys.
 serde_json = { workspace = true, features = ["preserve_order"] }
 
 [dev-dependencies]
-cow-utils.workspace = true
-insta.workspace = true
-robusta_parser.workspace = true
+cow-utils = { workspace = true }
+insta = { workspace = true }
+robusta_parser = { workspace = true }

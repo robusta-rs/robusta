@@ -29,15 +29,17 @@ disable_track_allocations = []
 testing = []
 
 [dependencies]
-allocator-api2.workspace = true
-hashbrown.workspace = true
 robusta_data_structures = { workspace = true, features = ["assert_unchecked"] }
-rustc-hash.workspace = true
+
+allocator-api2 = { workspace = true }
+hashbrown = { workspace = true }
+rustc-hash = { workspace = true }
 
 [dev-dependencies]
-quickcheck.workspace = true
-rand.workspace = true
+quickcheck = { workspace = true }
+rand = { workspace = true }
 robusta_data_structures = { workspace = true, features = ["types"] }
+
 # Enables `pool` for this crate's unit tests and `testing` for its integration tests.
 robusta_allocator = { path = ".", features = ["pool", "testing"] }
 
