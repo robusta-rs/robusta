@@ -207,7 +207,7 @@ pub fn write_trailing_comments(
         } else {
             hard_line_break().fmt(f);
         }
-        FormatCommentBeforeContent::new(comment, comment.preceded_by_newline()).fmt(f);
+        FormatCommentBeforeContent::new(comment).fmt(f);
     }
     // The in-place loop's breaks have already flushed a riding line comment.
     in_place.is_empty() && same_line.last().is_some_and(Comment::is_line)

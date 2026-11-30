@@ -7,7 +7,7 @@ use robusta_formatter_core::format_element::{LINE_TERMINATORS, normalize_newline
 use robusta_formatter_core::{FormatElement, GroupId, LabelId, Tag, arena_cow_str, write};
 
 use robusta_span::Span;
-use robusta_syntax::line_terminator::{contains_line_terminator, line_start, split_lines};
+use robusta_syntax::line_terminator::{contains_line_terminator, split_lines};
 
 use crate::formatter::javadoc::{format_javadoc_comment, javadoc_options};
 
@@ -53,7 +53,7 @@ pub fn should_nestle_adjacent_comments(
     }
     // A Javadoc that can become single-line would lose its adjacency on the next pass.
     let can_collapse = |comment| {
-        javadoc_options(comment, false, f)
+        javadoc_options(comment, f)
             .is_some_and(|options| options.comment_line_strategy == CommentLineStrategy::SingleLine)
     };
     !can_collapse(current) && !can_collapse(next)
@@ -80,10 +80,6 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> 
             following_start: Option<u32>,
             f: &mut JavaFormatter<'_, '_>,
         ) {
-            // A run with no following node documents no declaration, so it has no
-            // own-line Javadoc decision.
-            let following_line_start =
-                following_start.map_or(0, |start| following_line_start(start, f));
             // Whether code comes before the comment on its line, not only comments.
             let mut after_code = false;
             for (index, comment) in comments.iter().copied().enumerate() {
@@ -100,9 +96,7 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> 
                 let line_count = f
                     .source_text()
                     .lines_after_skipping_terminators(comment.span.end, following_start);
-                // A comment ending its line may start one when the caller's group breaks.
-                let own_line = comment.span.end <= following_line_start;
-                format_comment_text(comment, own_line).fmt(f);
+                format_comment_text(comment).fmt(f);
                 match line_count {
                     0 if comment.is_block() => maybe_space(!nestle).fmt(f),
                     // A comment ending a line it shares with code may join what follows.
@@ -247,7 +241,6 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatDanglingComments {
         if comments.is_empty() {
             return;
         }
-        let own_line = matches!(indent, DanglingIndentMode::Block);
         let format_dangling_comments = format_once(|f| {
             for (index, &comment) in comments.iter().enumerate() {
                 f.comments().increment_printed_count(&comment);
@@ -261,7 +254,7 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatDanglingComments {
                 {
                     expand_parent().fmt(f);
                 }
-                format_comment_text(comment, own_line).fmt(f);
+                format_comment_text(comment).fmt(f);
                 if comment.is_line() || (next.is_some() && !nestle) {
                     // A blank line between them is kept, as between statements
                     let line = if next.is_some_and(|next| f.lines_before(next.span) > 1) {
@@ -326,7 +319,7 @@ fn format_trailing_comments_impl(
                         0 | 1 => hard_line_break().fmt(f),
                         _ => empty_line().fmt(f),
                     }
-                    format_comment_text(comment, true).fmt(f);
+                    format_comment_text(comment).fmt(f);
                 }))]
             );
         } else {
@@ -336,7 +329,7 @@ fn format_trailing_comments_impl(
             // that syntax — a `}` before an `else` being the case that shows it.
             let content = format_once(|f| {
                 maybe_space(!nestle).fmt(f);
-                format_comment_text(comment, false).fmt(f);
+                format_comment_text(comment).fmt(f);
             });
             if comment.is_line() {
                 line_suffix(&content).fmt(f);
@@ -371,13 +364,13 @@ pub fn format_comment_slice_before_token(comments: &[Comment], f: &mut JavaForma
         let next = comments.get(index + 1).copied();
         if comment.is_line() && lines == 0 && !line_already_written {
             line_suffix(&format_once(|f| {
-                format_comment_text(comment, false).fmt(f);
+                format_comment_text(comment).fmt(f);
                 format_comment_trailing_whitespace(comment, next, f);
             }))
             .fmt(f);
             hard_line_break().fmt(f);
         } else {
-            format_comment_text(comment, false).fmt(f);
+            format_comment_text(comment).fmt(f);
             if comment.is_line() {
                 format_comment_line_end(comment, next, hard_line_break(), f);
             }
@@ -468,16 +461,6 @@ pub fn lines_before_output(
     }
 }
 
-/// The start of `following_start`'s line, before which a comment ends a line
-/// of its own, or zero when no Javadoc policy asks.
-fn following_line_start(following_start: u32, f: &JavaFormatter<'_, '_>) -> u32 {
-    if f.options().javadoc.is_some() {
-        line_start(f.source_text().as_str(), following_start)
-    } else {
-        0
-    }
-}
-
 /// End `comment`'s line with `line`, with `next` printed after it.
 fn format_comment_line_end(
     comment: Comment,
@@ -510,26 +493,22 @@ pub fn trailing_whitespace(text: &str) -> &str {
     &text[text.trim_end_matches([' ', '\t']).len()..]
 }
 
-struct FormatCommentText {
-    comment: Comment,
-    own_line: bool,
-}
+struct FormatCommentText(Comment);
 
-/// Writes `comment` and leaves its line open; `own_line` says no code shares
-/// its output line.
-const fn format_comment_text(comment: Comment, own_line: bool) -> FormatCommentText {
-    FormatCommentText { comment, own_line }
+/// Writes `comment` and leaves its line open.
+const fn format_comment_text(comment: Comment) -> FormatCommentText {
+    FormatCommentText(comment)
 }
 
 impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatCommentText {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
-        let comment = self.comment;
+        let comment = self.0;
         if comment.is_block() {
             // A pending line comment ends its line before a block comment starts.
             line_suffix_boundary().fmt(f);
         }
         f.write_element(FormatElement::Tag(Tag::StartLabelled(LabelId::of(JavaLabels::Comment))));
-        if let Some(options) = javadoc_options(comment, self.own_line, f) {
+        if let Some(options) = javadoc_options(comment, f) {
             format_javadoc_comment(comment, options, f);
         } else {
             let content = f.source_text().text_for(&comment.span);
@@ -572,25 +551,22 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatCommentText {
 }
 
 /// A comment a printer selected, marked printed and written in place: a line
-/// comment ends its line. `own_line` says no code shares its output line.
+/// comment ends its line.
 #[must_use = "formatted comments must be written to the formatter"]
 #[derive(Clone, Copy, Debug)]
-pub struct FormatCommentBeforeContent {
-    comment: Comment,
-    own_line: bool,
-}
+pub struct FormatCommentBeforeContent(Comment);
 
 impl FormatCommentBeforeContent {
-    pub const fn new(comment: Comment, own_line: bool) -> Self {
-        Self { comment, own_line }
+    pub const fn new(comment: Comment) -> Self {
+        Self(comment)
     }
 }
 
 impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatCommentBeforeContent {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
-        f.comments().increment_printed_count(&self.comment);
-        format_comment_text(self.comment, self.own_line).fmt(f);
-        if self.comment.is_line() {
+        f.comments().increment_printed_count(&self.0);
+        format_comment_text(self.0).fmt(f);
+        if self.0.is_line() {
             hard_line_break().fmt(f);
         }
     }

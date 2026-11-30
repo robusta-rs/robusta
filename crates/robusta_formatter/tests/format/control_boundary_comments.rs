@@ -121,8 +121,8 @@ fn own_line_comments_before_a_brace_move_into_the_body() {
 
 #[test]
 fn doc_style_comments_beside_a_header_stay_ordinary_comments() {
-    // Each shares its line with the header, so Javadoc formatting leaves it
-    // as written, on the first pass and the second.
+    // None documents a declaration, so Javadoc formatting leaves each as
+    // written, on the first pass and the second.
     let source = "class A { void f() { outer: /**  x */ for (;;) {} \
                   while (a) /** */\n; if (a) /** */\n{} } }";
     let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };

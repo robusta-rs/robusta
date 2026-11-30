@@ -1903,7 +1903,7 @@ fn comment_line_strategy_decides_the_single_line_form() {
 }
 
 #[test]
-fn single_line_comments_are_rewritten_only_without_code_on_their_line() {
+fn multiline_strategy_breaks_single_line_comments_beside_code() {
     let source = concat!(
         "class A {\n",
         "int a; /** moved   before b */ int b;\n",
@@ -1922,14 +1922,73 @@ fn single_line_comments_are_rewritten_only_without_code_on_their_line() {
     assert_snapshot!(fmt_with_options(source, &settings(javadoc)), @"
     class A {
       int a;
-      /** moved   before b */ int b;
-      /** beside   c */ int c;
+      /**
+       * moved before b
+       */ int b;
+      /**
+       * beside c
+       */ int c;
       /**
        * above d
        */
       int d;
-      int e; /** after   e */
+      int e; /**
+              * after e
+              */
       int f;
+    }
+    ");
+}
+
+#[test]
+fn single_line_comments_beside_code_are_rewritten() {
+    let source = concat!(
+        "class A {} /** describes   next */\n",
+        "class Next {\n",
+        "/** before   the field */ int field;\n",
+        "void m() {} /** after   the body */\n",
+        "void n() {}\n",
+        "int x; /** a longer description that has to wrap at the width of this test */\n",
+        "int y;\n",
+        "}\n",
+    );
+    let javadoc = JavadocOptions {
+        capitalize_descriptions: true,
+        description_with_dot: DescriptionWithDot::Always,
+        ..Default::default()
+    };
+    let options = Options { line_width: line_width(60), ..settings(javadoc) };
+
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {} /** Describes next. */
+
+    class Next {
+      /** Before the field. */ int field;
+
+      void m() {} /** After the body. */
+
+      void n() {}
+
+      int x; /**
+              * A longer description that has to wrap at the
+              * width of this test.
+              */
+      int y;
+    }
+    ");
+    assert_snapshot!(fmt_with_options(source, &Options { javadoc: None, ..options }), @"
+    class A {} /** describes   next */
+
+    class Next {
+      /** before   the field */ int field;
+
+      void m() {} /** after   the body */
+
+      void n() {}
+
+      int
+        x; /** a longer description that has to wrap at the width of this test */
+      int y;
     }
     ");
 }
