@@ -9,6 +9,7 @@ use crate::formatter::trivia::{
 use crate::print::FormatWrite;
 use crate::print::annotations::{
     format_modifiers_inline, format_modifiers_stacked, modifiers_wrap_line,
+    stacked_modifiers_wrap_line,
 };
 use crate::print::call_like_expression::arguments::format_arguments;
 use crate::print::parameters::format_record_header;
@@ -83,8 +84,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, RecordDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        FormatTypeHead::new("@interface", self.modifiers(), self.name(), None)
-            .format_name(f, false);
+        let head = FormatTypeHead::new("@interface", self.modifiers(), self.name(), None);
+        head.format_after_modifiers(f, &format_with(|f| head.format_name(f, false)));
         format_head_body(&self.body(), f);
     }
 }
@@ -232,8 +233,18 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
         Self { keyword, modifiers, name, type_params }
     }
 
-    fn format_name(&self, f: &mut JavaFormatter<'_, 'ast>, has_clauses: bool) {
+    /// The modifiers, then `rest`, the header from the keyword, which continues
+    /// the line a comment before the `(` of an annotation among them wraps.
+    fn format_after_modifiers(
+        &self,
+        f: &mut JavaFormatter<'_, 'ast>,
+        rest: &impl Format<'ast, JavaFormatContext<'ast>>,
+    ) {
         format_modifiers_stacked(f, &self.modifiers);
+        format_on_wrapped_line(stacked_modifiers_wrap_line(f, &self.modifiers), rest, f);
+    }
+
+    fn format_name(&self, f: &mut JavaFormatter<'_, 'ast>, has_clauses: bool) {
         write!(f, [self.keyword, space()]);
         let name_end = self.name.span.end;
         if self.type_params.is_some() {
@@ -313,7 +324,7 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
         // that keeps the `<` on the next line, the `<` is indented twice, as a
         // moved method name is.
         let indent_head = params_start_line || documentation_comment_ends_line(before_params);
-        let header = format_once(|f| {
+        let name_through_clauses = format_once(|f| {
             self.format_name(f, has_clauses && record_header.is_none());
             format_type_clauses(f, head_end, clauses, heritage, |f| {
                 let mut components = None;
@@ -357,6 +368,7 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
                 components
             });
         });
+        let header = format_once(|f| self.format_after_modifiers(f, &name_through_clauses));
         if let Some(heritage) = heritage {
             group(&header).with_group_id(Some(heritage)).fmt(f);
             // Without a clause, the header is grouped only to keep a documentation

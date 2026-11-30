@@ -5,7 +5,7 @@ use crate::ast_nodes::impls::ast_nodes::{
 use crate::formatter::prelude::*;
 use crate::formatter::separated::format_empty_parentheses;
 use crate::formatter::trivia::{comments_before_break, format_documentation_comments_before};
-use crate::print::annotations::format_modifiers_stacked;
+use crate::print::annotations::{format_modifiers_stacked, stacked_modifiers_wrap_line};
 use crate::print::array_dimension::{format_array_type_dimensions_with_indent, type_wraps_line};
 use crate::print::class::{FormatDeclarationClause, format_declaration_header};
 use crate::print::parameters::format_parameter_list;
@@ -14,7 +14,8 @@ use crate::print::{FormatWrite, comments_move_name, format_name_after_type_with_
 use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
-    format_head_body, format_on_wrapped_line_with_indent, write_comments_between_blocks,
+    format_head_body, format_on_wrapped_line, format_on_wrapped_line_with_indent,
+    write_comments_between_blocks,
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
@@ -207,7 +208,9 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
     }
 }
 
-/// Returns the end of the header, where the body or `;` follows.
+/// Returns the end of the header, where the body or `;` follows. The code
+/// after the modifiers continues the line a comment before the `(` of an
+/// annotation among them wraps.
 fn format_signature<'parent, 'a, Name: GetSpan>(
     f: &mut JavaFormatter<'_, 'a>,
     signature: &Signature<'parent, 'a, Name>,
@@ -216,6 +219,21 @@ where
     AstNode<'parent, 'a, Name>: Format<'a, JavaFormatContext<'a>>,
 {
     format_modifiers_stacked(f, &signature.modifiers);
+    let wrapped = stacked_modifiers_wrap_line(f, &signature.modifiers);
+    let mut header_end = 0;
+    let rest = format_once(|f| header_end = format_signature_after_modifiers(f, signature));
+    format_on_wrapped_line(wrapped, &rest, f);
+    header_end
+}
+
+/// [`format_signature`] from the type parameters, the return type or the name.
+fn format_signature_after_modifiers<'parent, 'a, Name: GetSpan>(
+    f: &mut JavaFormatter<'_, 'a>,
+    signature: &Signature<'parent, 'a, Name>,
+) -> u32
+where
+    AstNode<'parent, 'a, Name>: Format<'a, JavaFormatContext<'a>>,
+{
     let Some(return_type) = signature.return_type else {
         let Some(type_params) = &signature.type_params else {
             return format_name_through_throws(f, signature);
@@ -533,6 +551,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
         // indented twice, as a method's are.
         let content = format_once(|f| {
             format_modifiers_stacked(f, &self.modifiers());
+            let wrapped = stacked_modifiers_wrap_line(f, &self.modifiers);
             let name_start = self.name.span.start;
             let ty = format_with(|f| {
                 format_content_without_comments_after(&self.ty(), self.ty.span().end, f);
@@ -549,7 +568,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
             let name = format_with(|f| {
                 format_on_wrapped_line_with_indent(type_wraps_line(f, &self.ty), true, &name, f);
             });
-            group(&format_args!(ty, name)).fmt(f);
+            // The type continues the line a comment before the `(` of an
+            // annotation among the modifiers wraps, as a method's does.
+            format_on_wrapped_line(wrapped, &group(&format_args!(ty, name)), f);
         });
         FormatContentWithSemicolon::new(&content, content_end, self.span.end).fmt(f);
         // The name's line comment that rides past the `()` and any `default`
