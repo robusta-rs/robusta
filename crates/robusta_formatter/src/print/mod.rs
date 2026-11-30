@@ -423,14 +423,13 @@ fn format_name_after_type_with_indent<'a>(
     }
 }
 
-/// Whether one of the comments before a name starts, ends or spans a line,
-/// which moves the name to a line of its own.
+/// Whether one of the comments before a name starts or ends a line, which
+/// moves the name to a line of its own. A comment spanning lines leaves the
+/// name after it on its last line.
 fn comments_move_name<'c>(comments: impl IntoIterator<Item = &'c Comment>) -> bool {
-    comments.into_iter().any(|comment| {
-        comment.preceded_by_newline()
-            || comment.followed_by_newline()
-            || comment.is_multiline_block()
-    })
+    comments
+        .into_iter()
+        .any(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
 }
 
 /// The break between a type and the name after it, inside an indent the
