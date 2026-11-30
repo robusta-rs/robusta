@@ -392,8 +392,8 @@ fn format_name_after_type_with_indent<'a>(
 
 /// Whether one of the comments before a name starts, ends or spans a line,
 /// which moves the name to a line of its own.
-fn comments_move_name(comments: &[Comment]) -> bool {
-    comments.iter().any(|comment| {
+fn comments_move_name<'c>(comments: impl IntoIterator<Item = &'c Comment>) -> bool {
+    comments.into_iter().any(|comment| {
         comment.preceded_by_newline()
             || comment.followed_by_newline()
             || comment.is_multiline_block()

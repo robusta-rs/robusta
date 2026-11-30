@@ -99,7 +99,7 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
             return None;
         }
         let start = match (&self.return_type, &self.type_params) {
-            (None, Some(_)) if self.name_keeps_line(f) => return None,
+            (None, Some(_)) if self.name_moves(f) => return None,
             (None, Some(type_params)) => type_params.span.end,
             _ => self.name.span().start,
         };
@@ -111,20 +111,25 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
     }
 
     /// Whether a constructor's name moves to the line after its type
-    /// parameters, as after a return type: in front of a line comment ending
-    /// their line, the name would bring the block comment after it, which stays
+    /// parameters, as after a return type: where a comment before it would
+    /// move a name after a type, other than a `//` comment ending their line,
+    /// which rides past the name. In front of such a line comment, the name
+    /// also moves where it would bring the block comment after it, which stays
     /// before the `(`, onto that line.
-    fn name_keeps_line(&self, f: &JavaFormatter<'_, '_>) -> bool {
+    fn name_moves(&self, f: &JavaFormatter<'_, '_>) -> bool {
         let Some(type_params) = &self.type_params else {
             return false;
         };
         let comments = f.comments();
         let name = self.name.span();
-        comments
-            .all_comments_in_range(type_params.span.end, name.start)
-            .take_while(|comment| !comment.preceded_by_newline())
-            .last()
-            .is_some_and(Comment::is_line)
+        let before_name = || comments.all_comments_in_range(type_params.span.end, name.start);
+        let rides = |comment: &Comment| {
+            comment.is_line() && !comment.is_documentation() && !comment.preceded_by_newline()
+        };
+        if comments_move_name(before_name().filter(|comment| !rides(comment))) {
+            return true;
+        }
+        before_name().last().is_some_and(rides)
             && comments
                 .all_comments_in_range(name.end, self.parameters.span.start)
                 .next()
@@ -156,14 +161,13 @@ where
         let Some(type_params) = &signature.type_params else {
             return format_name_through_throws(f, signature);
         };
-        let name_start = signature.name.span().start;
-        let after_params = f.comments().comments_in_range(type_params.span.end, name_start);
-        if !documentation_comment_ends_line(after_params) && !signature.name_keeps_line(f) {
+        if !signature.name_moves(f) {
             type_params.fmt(f);
             space().fmt(f);
             return format_name_through_throws(f, signature);
         }
         // The name moves to the next line, as after a return type.
+        let name_start = signature.name.span().start;
         format_content_without_comments_after(type_params, type_params.span.end, f);
         let mut header_end = 0;
         let rest = format_once(|f| header_end = format_name_through_throws(f, signature));

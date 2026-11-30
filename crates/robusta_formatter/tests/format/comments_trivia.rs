@@ -3241,6 +3241,35 @@ fn a_comment_after_a_constructor_name_moves_it_below_a_type_parameter_line_comme
     ");
 }
 
+/// A comment that starts or ends a line between a constructor's type parameters
+/// and its name moves the name, indented twice, as after a return type. A line
+/// comment that ends the type parameters' line rides past the name instead.
+#[test]
+fn a_comment_that_starts_or_ends_a_line_moves_a_generic_constructors_name() {
+    let source = "class C { <T>\n// a\nC(T value) {}\n<T> /* b */\nC(T value, int count) {}\n\
+                  <T>\n/* c */ C() {}\n<T> // d\n/* e */ C(int count) {}\n\
+                  <T> // f\nC(T value, T other) {} }";
+    assert_snapshot!(fmt(source), @"
+    class C {
+      <T>
+          // a
+          C(T value) {}
+
+      <T> /* b */
+          C(T value, int count) {}
+
+      <T>
+          /* c */ C() {}
+
+      <T> // d
+          /* e */ C(int count) {}
+
+      <T> C(T value, T other) {} // f
+    }
+    ");
+    crate::fixtures::check_contract_at_widths_and_modes(source);
+}
+
 /// A comment after the constructor's `(` stays off the type parameters' line
 /// comment, which moves after the `(` or `{`, or rides past an empty `()` and
 /// body, so the name stays on the type parameters' line.
