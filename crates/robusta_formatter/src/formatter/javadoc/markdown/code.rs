@@ -72,7 +72,11 @@ impl Normalizer<'_> {
             cursor = edit.range.end;
         }
         line.push_str(&self.content[cursor..start]);
-        continuation_prefix(&line, line.len())
+        let end = line.len();
+        let line_end =
+            self.content[start..].find('\n').map_or(self.content.len(), |newline| start + newline);
+        line.push_str(&self.content[start..line_end]);
+        continuation_prefix(&line, end)
     }
 
     /// Whether the code at `range` is fenced code that runs to its container's end and gets a
