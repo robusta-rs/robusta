@@ -2,8 +2,10 @@ use std::ops::Range;
 
 use markdown::{ParseOptions, mdast::Node, to_mdast};
 
-use super::{Repair, underline::underline_line};
-use crate::markdown::{columns, indented_range, quote_columns, span};
+use super::{BREAK, Repair, after_list_marker, underline::underline_line};
+use crate::markdown::{
+    columns, continuation_prefix, indented_range, quote_columns, quoted_indent, span,
+};
 
 /// The text that makes markdown-rs continue, with `block` on a lazy line, the paragraph that
 /// `before` leaves open in a container. A lazy line continues such a paragraph unless it starts
@@ -42,12 +44,17 @@ fn last_paragraph(node: &Node, content: &str) -> Option<Range<usize>> {
             && indented_range(node, content).is_none()
     };
     let (last, before) = children.split_last().filter(|(last, _)| paragraph(last))?;
-    let mut range = span(last)?;
+    Some(with_definitions(before, span(last)?, content))
+}
+
+/// `range`, a paragraph's, from the first of the definitions right before it in `before` that
+/// markdown-rs reads at its start.
+fn with_definitions(before: &[Node], mut range: Range<usize>, content: &str) -> Range<usize> {
     for definition in before.iter().rev() {
         match span(definition) {
             Some(previous)
                 if matches!(definition, Node::Definition(_))
-                    && paragraph(definition)
+                    && indented_range(definition, content).is_none()
                     && content[previous.end..range.start].matches('\n').count() == 1 =>
             {
                 range.start = previous.start;
@@ -55,7 +62,64 @@ fn last_paragraph(node: &Node, content: &str) -> Option<Range<usize>> {
             _ => break,
         }
     }
-    Some(range)
+    range
+}
+
+/// A break, behind the containers of the paragraph at `index` in `container`, before the first
+/// lazy line after a line ending in a pipe that does not continue it. markdown-rs tries that
+/// pipe line as the head row of a table, and when the next line lacks the containers, the failed
+/// table leaves the next HTML start reading as a closing tag, as in `- |-|\n<pre`, and the next
+/// head row with a cell too many. A line with the containers clears that, and a lazy line that
+/// continues the paragraph clears it itself.
+pub fn after_head_row<'a>(container: &Node, index: usize, content: &'a str) -> Option<Repair<'a>> {
+    let children = container
+        .children()
+        .filter(|_| matches!(container, Node::ListItem(_) | Node::Blockquote(_)))?;
+    let range = span(&children[index]).filter(|_| matches!(children[index], Node::Paragraph(_)))?;
+    // The line after the paragraph, which it does not continue, is one of the lines to check.
+    let end = content[range.end..].find('\n').map_or(range.end, |newline| range.end + newline + 1);
+    let mut lines = content[range.start..end]
+        .match_indices('\n')
+        .map(move |(newline, _)| range.start + newline + 1)
+        // Only an HTML start or a head row from the line on reads what the failed table leaves.
+        .filter(|line| {
+            content[..line - 1].trim_end_matches([' ', '\t']).ends_with('|')
+                && content[*line..].contains(['<', '|'])
+        })
+        .peekable();
+    lines.peek()?;
+    // The paragraph's first line holds every container, unless it continues a definition.
+    let held = with_definitions(&children[..index], range.clone(), content).start;
+    let first = content[..held].rfind('\n').map_or(0, |newline| newline + 1);
+    let (quotes, indent) = quoted_indent(&content[first..held]);
+    lines.find_map(|line| {
+        let line_end = content[line..].find('\n').map_or(content.len(), |end| line + end);
+        let (shared, line_indent, text) = quoted_text(&content[line..line_end], quotes);
+        // Four columns in, the list items that the line still continues decide how it reads.
+        if shared == quotes && line_indent >= indent || line_indent >= 4 {
+            return None;
+        }
+        (!continues_lazily(text))
+            .then(|| (line - 1, format!("\n{}{BREAK}", continuation_prefix(content, held)).into()))
+    })
+}
+
+/// The number of quote markers, up to `quotes`, that `line` starts with, each fewer than four
+/// columns after the content of the one before, the columns from the content of the last of
+/// them to the text after it, and that text. A marker takes the space or tab column after it.
+fn quoted_text(line: &str, quotes: usize) -> (usize, usize, &str) {
+    let (mut shared, mut column) = (0, 0);
+    let mut text = line.trim_start_matches([' ', '\t']);
+    while shared < quotes && text.starts_with('>') {
+        let after = line.len() - text.len() + 1;
+        if columns(&line[..after - 1]) - column >= 4 {
+            break;
+        }
+        shared += 1;
+        column = columns(&line[..after]) + usize::from(line[after..].starts_with([' ', '\t']));
+        text = line[after..].trim_start_matches([' ', '\t']);
+    }
+    (shared, columns(&line[..line.len() - text.len()]) - column, text)
 }
 
 /// Whether `block` reads as paragraph text after a paragraph line: a paragraph, or HTML that
@@ -66,11 +130,25 @@ fn continues_paragraph(block: &Node, content: &str) -> bool {
         (Node::Html(_), Some(range)) => {
             // The block can start inside a tab that its container takes part of.
             let line = content[range.start..].split('\n').next().unwrap_or_default();
-            let line = line.trim_start_matches([' ', '\t']);
-            to_mdast(&format!("a\n{line}"), &ParseOptions::default()).is_ok_and(|root| {
-                matches!(root.children().map(Vec::as_slice), Some([Node::Paragraph(_)]))
-            })
+            continues_lazily(line.trim_start_matches([' ', '\t']))
         }
+        _ => false,
+    }
+}
+
+/// Whether `line` continues a paragraph as a lazy line: it reads as paragraph text after a
+/// paragraph line, or as an underline that is no thematic break, since no lazy line underlines,
+/// and starts no list item, as any can on a lazy line.
+fn continues_lazily(line: &str) -> bool {
+    if after_list_marker(line.trim_start_matches([' ', '\t'])).is_some() {
+        return false;
+    }
+    let read = |text: &str| to_mdast(text, &ParseOptions::default()).ok();
+    match read(&format!("a\n{line}")).as_ref().and_then(Node::children).map(Vec::as_slice) {
+        Some([Node::Paragraph(_)]) => true,
+        Some([Node::Heading(_)]) => !read(line).is_some_and(|root| {
+            matches!(root.children().map(Vec::as_slice), Some([Node::ThematicBreak(_)]))
+        }),
         _ => false,
     }
 }
