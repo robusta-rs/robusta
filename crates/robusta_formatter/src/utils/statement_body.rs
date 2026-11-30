@@ -563,22 +563,13 @@ pub fn format_braced_body<'ast>(
 }
 
 /// Print the first comment after the first `{` from `start`, written there or
-/// moved there by [`format_head_body`], on the `{`'s line when it is a line
-/// comment that does not start a line. Returns whether it did.
-///
-/// A `///` comment that a blank line ends stays on a line of its own, where
-/// the blank line keeps it apart from a `///` comment after it.
+/// moved there by [`format_head_body`], on the `{`'s line where
+/// `Comments::line_comment_stays_after_brace` keeps it. Returns whether it did.
 fn write_line_comment_after_brace(start: u32, f: &mut JavaFormatter<'_, '_>) -> bool {
     let comments = f.comments();
     let first_entry = comments.token_start_after(comments.position_after_character(start, b'{'));
     let first = comments.comments_before(first_entry);
-    let stays = first.first().is_some_and(|comment| {
-        comment.is_line()
-            && !comment.preceded_by_newline()
-            && !(comment.is_documentation()
-                && f.source_text().lines_after_skipping_terminators(comment.span.end, None) > 1)
-    });
-    if !stays {
+    if !first.first().is_some_and(|comment| comments.line_comment_stays_after_brace(comment)) {
         return false;
     }
     // Indented with the body, where a documentation comment's later lines go.

@@ -735,7 +735,8 @@ fn a_name_line_comment_moves_after_the_parenthesis_rather_than_join_another() {
                   void h // first\n(int a, int b) {} // second\n\
                   abstract void a // first\n(); // second\n\
                   void i // first\n(int a) {} /// documents j\nvoid j() {} \
-                  void g // only\n() {} }";
+                  void g // only\n() {} \
+                  void k // only\n() { /// inside\n\n// later\nrun(); } }";
     let javadoc = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
     assert_eq!(format_source_with_options(source, &javadoc), fmt(source));
     assert_snapshot!(fmt(source), @"
@@ -771,6 +772,13 @@ fn a_name_line_comment_moves_after_the_parenthesis_rather_than_join_another() {
       void j() {}
 
       void g() {} // only
+
+      void k() { // only
+        /// inside
+
+        // later
+        run();
+      }
     }
     ");
     check_contract_at_widths_and_modes(source);
@@ -807,6 +815,57 @@ fn a_type_parameter_line_comment_breaks_the_header_rather_than_join_another() {
       void k() {}
 
       <T> C(int a) {} // only
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+/// A line comment that ends the line of a type's name rides past its type
+/// parameters, unless the rest of the header's line holds another line
+/// comment: the `<` then starts the next line, as after a `///` comment there.
+#[test]
+fn a_type_name_line_comment_keeps_its_line_rather_than_join_another() {
+    use crate::fixtures::format_source_with_options;
+    use robusta_formatter::{JavadocOptions, Options};
+
+    let source = "class Box // first\n<T> {} // second\n\
+                  class Cell // first\n<T> {} /// documents Next\nclass Next {}\n\
+                  interface Pair // first\n<T> { // second\nvoid f(); }\n\
+                  class Slot // first\n<T> // second\n{}\n\
+                  class Only // only\n<T> {}\n\
+                  class Bin // first\n<T> { /* inside */ } // second\n\
+                  class Note // first\n<T> { /// inside\n\n// second\nint x; }\n";
+    let javadoc = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    assert_eq!(format_source_with_options(source, &javadoc), fmt(source));
+    assert_snapshot!(fmt(source), @"
+    class Box // first
+        <T> {} // second
+
+    class Cell // first
+        <T> {} /// documents Next
+
+    class Next {}
+
+    interface Pair // first
+        <T> { // second
+      void f();
+    }
+
+    class Slot // first
+        <T> { // second
+    }
+
+    class Only<T> {} // only
+
+    class Bin<T> { // first
+      /* inside */
+    } // second
+
+    class Note<T> { // first
+      /// inside
+
+      // second
+      int x;
     }
     ");
     check_contract_at_widths_and_modes(source);

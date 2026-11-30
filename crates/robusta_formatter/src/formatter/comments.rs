@@ -568,6 +568,46 @@ impl<'a, 'c> Comments<'a, 'c> {
         if closes { run } else { &[] }
     }
 
+    /// The `//` comment that the rest of a header's line would bring behind the
+    /// line comment `comment`. That line ends after the `{` ending at
+    /// `brace_end` of a body that breaks, or else at `end`. Up to there, it is
+    /// the first comment that is a line comment or starts a line, or else the
+    /// first that trails the code there and stays on its line, after a `{` as
+    /// [`Self::line_comment_stays_after_brace`] says. None when that comment
+    /// starts a line or is a block comment, which starts the next line.
+    pub(crate) fn line_comment_after_on_line(
+        &self,
+        comment: &Comment,
+        brace_end: Option<u32>,
+        end: u32,
+    ) -> Option<&'c Comment> {
+        let line_end = brace_end.unwrap_or(end);
+        if let Some(next) = self
+            .all_comments_in_range(comment.span.end, line_end)
+            .find(|comment| comment.is_line() || comment.preceded_by_newline())
+        {
+            return (!next.preceded_by_newline()).then_some(next);
+        }
+        let next = self.comments_trailing_on_line_after(line_end).first()?;
+        let stays = if brace_end.is_some() {
+            self.line_comment_stays_after_brace(next)
+        } else {
+            next.is_line()
+        };
+        stays.then_some(next)
+    }
+
+    /// Whether `comment`, the first after a `{`, stays on the `{`'s line: a line
+    /// comment that does not start a line, other than a `///` comment that a
+    /// blank line ends, which stays on a line of its own, where the blank line
+    /// keeps it apart from a `///` comment after it.
+    pub(crate) fn line_comment_stays_after_brace(&self, comment: &Comment) -> bool {
+        comment.is_line()
+            && !comment.preceded_by_newline()
+            && !(comment.is_documentation()
+                && self.source.lines_after_skipping_terminators(comment.span.end, None) > 1)
+    }
+
     /// Every comment that starts at or after `pos`.
     fn all_comments_from(&self, pos: u32) -> &'c [Comment] {
         &self.inner[self.inner.partition_point(|comment| comment.span.start < pos)..]
