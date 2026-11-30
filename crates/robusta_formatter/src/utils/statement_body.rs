@@ -419,21 +419,16 @@ fn write_split_comments_between_blocks(
 }
 
 /// Print the comments between the unbraced body that ends at `body_end` and
-/// the `keyword` that continues its statement, then start the keyword's line.
-/// No declaration can follow the body's `;` here.
+/// the `keyword` that continues its statement, after those a then-branch left
+/// pending before its `;`, then start the keyword's line. No declaration can
+/// follow the body's `;` here.
 pub fn write_comments_after_unbraced_body(
     body_end: u32,
     keyword_start: u32,
     f: &mut JavaFormatter<'_, '_>,
 ) {
     let comments = f.comments().comments_before(keyword_start);
-    // Claim earlier pending comments too so the ones after the body stay in order.
-    let needs_break = if comments.last().is_none_or(|comment| comment.span.start < body_end) {
-        true
-    } else {
-        write_comments_after(body_end, comments, f)
-    };
-    if needs_break {
+    if comments.is_empty() || write_comments_after(body_end, comments, f) {
         hard_line_break().fmt(f);
     }
 }

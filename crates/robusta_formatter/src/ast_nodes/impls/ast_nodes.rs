@@ -48,7 +48,18 @@ pub fn format_child_trailing_comments(
     following_start: u32,
     f: &mut JavaFormatter<'_, '_>,
 ) {
-    let enclosing_span = enclosing_span(parent);
+    let mut enclosing_span = enclosing_span(parent);
+    let mut following_start = following_start;
+    // The `else` printer takes the comments after a then-branch, so the
+    // branch ends its part of the statement, as a body ending its statement
+    // does: the comments before its `;` stay pending for after the `;`.
+    if let AstNodes::IfStatement(statement) = parent
+        && statement.else_branch.is_some()
+        && statement.then_branch.span() == span
+    {
+        enclosing_span.end = span.end;
+        following_start = 0;
+    }
     if is_import(parent, span) {
         format_import_trailing_comments(enclosing_span, span, following_start, f);
         return;
