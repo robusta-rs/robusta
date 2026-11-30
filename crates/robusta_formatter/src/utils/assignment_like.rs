@@ -6,8 +6,8 @@ use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::separated::format_empty_parentheses;
 use crate::formatter::trivia::{
-    FormatTrailingComments, documentation_comment_ends_line, format_trailing_comments,
-    is_alignable_block_comment,
+    FormatTrailingComments, comments_before_break, documentation_comment_ends_line,
+    format_trailing_comments, is_alignable_block_comment,
 };
 use crate::print::array_dimension::{
     array_type_dimensions_wrap_line, format_array_type_dimensions,
@@ -719,18 +719,15 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
             if let Some(comment_break) = comment_break {
                 // Once the group breaks, the right side follows the comments on their line;
                 // otherwise it takes the layout's break after them.
-                write!(f, [group(&indent(&soft_line_break())).with_group_id(Some(comment_break))]);
-                FormatTrailingComments::Inline(operator_line_run).fmt(f);
                 let right = (&right).memoized();
-                write!(
-                    f,
-                    [
-                        if_group_breaks(&indent(&format_args!(space(), right)))
-                            .with_group_id(Some(comment_break)),
-                        if_group_fits_on_line(&format_with(|f| write_layout(&right, f)))
-                            .with_group_id(Some(comment_break))
-                    ]
-                );
+                comments_before_break(
+                    comment_break,
+                    false,
+                    &FormatTrailingComments::Inline(operator_line_run),
+                    &format_args!(space(), right),
+                    &format_with(|f| write_layout(&right, f)),
+                )
+                .fmt(f);
             } else {
                 FormatTrailingComments::Comments(operator_line_run).fmt(f);
                 write_layout(&right, f);

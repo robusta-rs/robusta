@@ -479,6 +479,41 @@ fn comments_after_method_type_parameters_keep_the_break_after_them() {
     ");
 }
 
+/// Comments ending the line of the type parameters with a block comment stay
+/// there while the line fits, and otherwise move past the break after them.
+#[test]
+fn block_comments_ending_the_type_parameters_line_move_past_the_break() {
+    let source = "class C { static <R extends Region, I extends Invoice> /* c */\n\
+                  Map<R, List<I>> invoicesFor(List<I> all) { return null; } \
+                  static <R extends Region, I extends Invoice> /* c */ // d\n\
+                  Map<R, List<I>> invoicesFor(List<I> all) { return null; } \
+                  static <R extends Region, I> /* c */ // d\n\
+                  Map<R, List<I>> invoicesFor(List<I> all) { return null; } }";
+    let options =
+        Options { line_width: line_width(50), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      static <R extends Region, I extends Invoice>
+          /* c */ Map<R, List<I>> invoicesFor(
+            List<I> all
+          ) {
+        return null;
+      }
+
+      static <R extends Region, I extends Invoice>
+          /* c */ // d
+          Map<R, List<I>> invoicesFor(List<I> all) {
+        return null;
+      }
+
+      static <R extends Region, I> /* c */ // d
+          Map<R, List<I>> invoicesFor(List<I> all) {
+        return null;
+      }
+    }
+    ");
+}
+
 /// A comment that moves a generic method's name breaks the header after the
 /// type parameters first.
 #[test]
