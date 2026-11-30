@@ -4,7 +4,7 @@ use crate::formatter::prelude::*;
 use crate::formatter::separated::{format_after_opening_paren_comment, format_parenthesized_frame};
 use crate::formatter::trivia::{FormatTrailingComments, format_leading_comments};
 use crate::print::annotations::format_modifiers_inline;
-use crate::print::{FormatWrite, write_type_name_separator};
+use crate::print::{FormatWrite, format_separated_name};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
     format_continuation_keyword, format_head_body, write_keyword_after_block,
@@ -136,12 +136,17 @@ fn format_catch_parameter<'ast>(
     param: &AstNode<'_, 'ast, CatchParameter<'ast>>,
 ) {
     let content = format_once(|f| {
-        format_modifiers_inline(f, &param.modifiers());
-        // The comments before the name lead the name.
-        let ty = param.ty();
-        format_content_without_comments_after(&ty, ty.span().end, f);
-        write_type_name_separator(param.name.span.start, f);
-        format_content_without_comments_after(&param.name(), param.name.span.end, f);
+        let ty = format_once(|f| {
+            format_modifiers_inline(f, &param.modifiers());
+            // The comments before the name lead the name.
+            let ty = param.ty();
+            format_content_without_comments_after(&ty, ty.span().end, f);
+        });
+        wrapped_indent(true, &ty).fmt(f);
+        let name = format_once(|f| {
+            format_content_without_comments_after(&param.name(), param.name.span.end, f);
+        });
+        format_separated_name(param.name.span.start, true, &name, f);
     });
-    group(&wrapped_indent(true, &content)).fmt(f);
+    group(&content).fmt(f);
 }
