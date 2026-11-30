@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/ac4785a13909f6db5c986b0a2bc11fc4d8c3cc3c/crates/oxc_diagnostics/src/source_impls.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/8c2abc4c86974ae5c9604a48e6d98e02bd3ba5a2/crates/oxc_diagnostics/src/source_impls.rs
 
 //! Source-window reading for [`SourceCode`], and the default implementations.
 #[cfg(test)]
@@ -761,10 +761,14 @@ impl SourceCode for str {
     }
 }
 
-/// Supports borrowed source text in generic contexts.
-impl SourceCode for &str {
+/// Supports borrowed source code (e.g. `&str` or `&NamedSource`) in generic contexts.
+impl<T: ?Sized + SourceCode> SourceCode for &T {
     fn data(&self) -> &[u8] {
-        self.as_bytes()
+        (**self).data()
+    }
+
+    fn name(&self) -> Option<&str> {
+        (**self).name()
     }
 }
 
