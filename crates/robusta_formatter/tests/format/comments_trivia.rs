@@ -3227,6 +3227,38 @@ fn a_comment_after_a_constructors_parameters_keeps_its_name_after_the_type_param
     }
 }
 
+/// A block comment spanning lines before the `(` of a method or constructor
+/// puts its `throws` clause on a line of its own, with or without a line comment
+/// after it, which then ends the `)`'s line, and as a documentation comment.
+#[test]
+fn a_comment_spanning_lines_before_a_headers_parenthesis_breaks_before_throws() {
+    let source = "class A { void f /* a\n  b */ // c\n() throws Exception {} \
+                  void g /* a\n  b */() throws Exception {} \
+                  A /* a\n  b */ // c\n(int x) throws Exception {} \
+                  void h\n/** a\n  b */\n() throws Exception {} }";
+    assert_snapshot!(format_stable(source), @"
+    class A {
+      void f /* a
+      b */() // c
+          throws Exception {}
+
+      void g /* a
+      b */()
+          throws Exception {}
+
+      A /* a
+      b */(int x) // c
+          throws Exception {}
+
+      void h
+      /** a
+      b */()
+          throws Exception {}
+    }
+    ");
+    crate::fixtures::check_contract_at_widths_and_modes(source);
+}
+
 /// A name's line comment that moved after the `(` of a parameter list has
 /// ended its line there, so the block comment after the body stays on the
 /// body's line.
