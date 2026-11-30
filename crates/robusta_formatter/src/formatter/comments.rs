@@ -1,5 +1,52 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/crates/oxc_formatter/src/formatter/comments.rs
 
+//! Comment queries for the formatter.
+//!
+//! Comments are not attached to AST nodes. Each node asks this table for its
+//! comments by source position while it prints, and every comment prints
+//! once, in source order.
+//!
+//! ## The cursor
+//!
+//! `printed_count` divides the table into printed and pending comments. The
+//! cursor-based queries read only the pending ones, and printing a comment
+//! advances the cursor ([`Comments::increment_printed_count`]). `view_limit`
+//! hides the pending comments from a position on, so that a node can print
+//! without its trailing comments ([`Comments::limit_comments_up_to`]).
+//!
+//! ## Leading, trailing and dangling comments
+//!
+//! - Leading: before a node prints, the pending comments ending at or before
+//!   its start are its own, since everything before them has printed
+//!   ([`Comments::comments_before`]).
+//! - Trailing: after a node prints, [`Comments::get_trailing_comments`]
+//!   decides which pending comments stay with it and which lead the next
+//!   sibling.
+//!   ```java
+//!   int a = 1, // trails `a`
+//!       b = 2;
+//!   ```
+//! - Dangling: an empty container prints the pending comments before its
+//!   end, as in `{ /* empty */ }` or `f(/* none */)`.
+//!
+//! ## When the cursor is the wrong oracle
+//!
+//! The cursor answers what is left to print, so its answer changes as
+//! printing proceeds. A layout decision asked more than once for the same
+//! node, as when grouped call arguments format the grouped lambda again, or
+//! asked after the node's leading comments printed, must ask the
+//! position-based queries instead. They read every comment and depend only on
+//! the source.
+//!
+//! ## Lexical scans
+//!
+//! Some queries scan the source between comments for a token (`)`, `;`, a
+//! keyword's first byte), skipping comment text by span. They are lexical,
+//! not syntactic: the scanned range must hold only trivia and tokens that
+//! cannot contain the character, or a match inside a string literal would
+//! count. Any character may be written as a Unicode escape (JLS §3.3), so the
+//! scans read `\u0029` as `)`.
+
 use robusta_allocator::Allocator;
 use robusta_ast::{Comment, parse_lint_disable_directive};
 use robusta_formatter_core::SourceText;
@@ -20,7 +67,6 @@ struct MovedLineComment {
     comment: Comment,
 }
 
-/// The comment cursor: each comment prints once, in source order, found by position.
 pub struct Comments<'a, 'c> {
     source: SourceText<'a>,
     /// The lexer's table before grouping rewritable `///` runs.
@@ -32,6 +78,7 @@ pub struct Comments<'a, 'c> {
     declarations: JavadocDeclarations<'c>,
 }
 
+// Construction and the printed cursor / view state
 impl<'a, 'c> Comments<'a, 'c> {
     pub(crate) fn new(source: SourceText<'a>, comments: &'c [Comment]) -> Self {
         Self {
@@ -71,46 +118,7 @@ impl<'a, 'c> Comments<'a, 'c> {
         self
     }
 
-    fn is_rewritable(&self, document: Javadoc<'_>) -> bool {
-        let first =
-            self.lexed.partition_point(|comment| comment.span.start < document.span().start);
-        let continues = document.kind() == JavadocKind::Markdown
-            && first > 0
-            && self.is_next_markdown_line(self.lexed[first - 1], self.lexed[first]);
-        // The compact `/**/` shares its star between delimiters, so it is kept as written.
-        !continues
-            && document.text() != "/**/"
-            && document.has_literal_delimiters()
-            && document.is_attached(self.lexed, self.declarations.starts())
-    }
-
-    /// The Markdown Javadoc run beginning at the front of `comments`, if it
-    /// may be rewritten.
-    fn rewritable_markdown_javadoc(&self, comments: &[Comment]) -> Option<(Javadoc<'a>, usize)> {
-        Javadoc::from_comments(self.source.as_str(), comments).filter(|(document, _)| {
-            document.kind() == JavadocKind::Markdown && self.is_rewritable(*document)
-        })
-    }
-
-    /// Whether formatter policy may rewrite `comment` as Javadoc: it documents
-    /// a declaration with literal delimiters.
-    pub(crate) fn should_format_javadoc(&self, comment: Comment) -> bool {
-        Javadoc::from_comment(self.source.as_str(), &comment)
-            .is_some_and(|document| self.is_rewritable(document))
-    }
-
-    /// The names `document`'s `@param` tags may document.
-    pub(crate) fn declared_parameters(
-        &self,
-        document: Javadoc<'_>,
-    ) -> Option<DeclaredParameters<'_>> {
-        self.declarations.parameters(document, self.lexed)
-    }
-
     /// The comments not yet printed, in source order.
-    ///
-    /// Every query below reads this slice without consuming it; printing a
-    /// comment marks it with [`Self::increment_printed_count`].
     pub(crate) fn unprinted_comments(&self) -> &'c [Comment] {
         &self.inner[self.printed_count..self.view_limit]
     }
@@ -125,68 +133,14 @@ impl<'a, 'c> Comments<'a, 'c> {
         self.unprinted_comments().first().map(|comment| comment.span)
     }
 
-    /// The last printed comment when it is a line comment starting at or after `pos`:
-    /// a pending `line_suffix` the printer flushes at the next line break.
-    pub(crate) fn printed_line_comment_after(&self, pos: u32) -> Option<Comment> {
-        self.printed_comments()
-            .last()
-            .copied()
-            .filter(|comment| comment.is_line() && comment.span.start >= pos)
-    }
-
-    /// The `///` comment printed last, when the next pending comment is another
-    /// line of it.
-    pub(crate) fn continued_markdown_line(&self) -> Option<Comment> {
-        let next = self.printed_count;
-        (next > 0
-            && next < self.view_limit
-            && self.is_next_markdown_line(self.inner[next - 1], self.inner[next]))
-        .then(|| self.inner[next - 1])
-    }
-
-    /// Whether `next` is the line after `comment` in one `///` comment.
-    pub(crate) fn is_next_markdown_line(&self, comment: Comment, next: Comment) -> bool {
-        Javadoc::from_comments(self.source.as_str(), &[comment, next])
-            .is_some_and(|(_, consumed)| consumed == 2)
-    }
-
-    /// Whether `comment` is the last line of a `///` comment printed as written
-    /// and that line is Markdown code.
-    pub(crate) fn ends_markdown_code(&self, comment: Comment) -> bool {
-        let end = self.inner.partition_point(|line| line.span.start <= comment.span.start);
-        if end == 0 || self.inner[end - 1] != comment {
-            return false;
-        }
-        let mut start = end - 1;
-        while start > 0 && self.is_next_markdown_line(self.inner[start - 1], self.inner[start]) {
-            start -= 1;
-        }
-        Javadoc::from_comments(self.source.as_str(), &self.inner[start..end])
-            .is_some_and(|(document, _)| !self.is_rewritable(document) && document.ends_in_code())
-    }
-
-    /// Whether no pending comment leads, sits in, or trails the node at `span`,
-    /// so its generated `fmt` can skip every comment query.
-    #[inline]
-    pub(crate) fn is_quiet(
-        &self,
-        span: Span,
-        enclosing_span: impl Fn() -> Span,
-        following_span_start: u32,
-    ) -> bool {
-        let quiet = self
-            .unprinted_comments()
-            .first()
-            .is_none_or(|next| next.span.end > span.end && next.span.end > enclosing_span().end);
-        debug_assert!(
-            !quiet
-                || (self.comments_before(span.start).is_empty()
-                    && self
-                        .get_trailing_comments(enclosing_span(), span, following_span_start)
-                        .is_empty()),
-            "a quiet node at {span:?} has comments to format"
+    /// Mark `comment`, the first unprinted one, as printed.
+    pub(crate) fn increment_printed_count(&mut self, comment: &Comment) {
+        debug_assert_eq!(
+            self.first_unprinted_span(),
+            Some(comment.span),
+            "the printed comment must be the first unprinted one"
         );
-        quiet
+        self.printed_count += 1;
     }
 
     pub(crate) fn limit_comments_up_to(&mut self, end: u32) -> usize {
@@ -199,26 +153,14 @@ impl<'a, 'c> Comments<'a, 'c> {
     pub(crate) fn restore_view_limit(&mut self, previous: usize) {
         self.view_limit = previous;
     }
+}
 
-    /// Mark `comment`, the first unprinted one, as printed.
-    pub(crate) fn increment_printed_count(&mut self, comment: &Comment) {
-        debug_assert_eq!(
-            self.first_unprinted_span(),
-            Some(comment.span),
-            "the printed comment must be the first unprinted one"
-        );
-        self.printed_count += 1;
-    }
-
+// Cursor-based queries: the pending comments, for printing
+impl<'c> Comments<'_, 'c> {
     /// The unprinted comments that end at or before `pos`.
     pub(crate) fn comments_before(&self, pos: u32) -> &'c [Comment] {
         let comments = self.unprinted_comments();
         &comments[..comments.iter().take_while(|comment| comment.span.end <= pos).count()]
-    }
-
-    /// Whether an unprinted comment ends at or before `start`.
-    pub(crate) fn has_comment_before(&self, start: u32) -> bool {
-        !self.comments_before(start).is_empty()
     }
 
     /// The leading run of pending comments before `pos` that start their line.
@@ -253,25 +195,67 @@ impl<'a, 'c> Comments<'a, 'c> {
         &comments[..end_index]
     }
 
-    /// Every comment contained in `[start, end]`, printed or pending, for a
-    /// layout decision that a later formatting pass must repeat.
-    pub(crate) fn all_comments_in_range(
-        &self,
-        start: u32,
-        end: u32,
-    ) -> impl Iterator<Item = &'c Comment> {
-        let first = self.inner.partition_point(|comment| comment.span.start < start);
-        self.inner[first..].iter().take_while(move |comment| comment.span.end <= end)
+    /// The pending comments from `pos` on its line, up to the first that ends
+    /// the line, or none when no comment does.
+    pub(crate) fn end_of_line_comments_after(&self, pos: u32) -> &'c [Comment] {
+        let run = self.same_line_comments_after(pos);
+        if run.last().is_some_and(|comment| comment.is_line() || comment.followed_by_newline()) {
+            run
+        } else {
+            &[]
+        }
     }
 
-    /// Whether a pending comment lies within `span`.
-    pub(crate) fn has_comment_in_span(&self, span: Span) -> bool {
-        self.comments_before(span.end).iter().any(|comment| comment.span.end > span.start)
+    /// The pending comments from `pos` on its line, up to the first that ends
+    /// the line, or else up to the code after them.
+    pub(crate) fn same_line_comments_after(&self, mut pos: u32) -> &'c [Comment] {
+        let comments = self.comments_after(pos);
+        let mut count = 0;
+        for &comment in comments {
+            if !self.source.all_characters_match(pos, comment.span.start, is_end_of_line_gap_byte) {
+                break;
+            }
+            count += 1;
+            if comment.is_line() || comment.followed_by_newline() {
+                break;
+            }
+            pos = comment.span.end;
+        }
+        &comments[..count]
     }
 
-    /// Whether a pending comment before `start` ends its line.
-    pub(crate) fn has_leading_own_line_comment(&self, start: u32) -> bool {
-        self.comments_before(start).iter().any(Comment::followed_by_newline)
+    /// The pending comments after `start` and before the first `character`
+    /// outside a comment. None while a comment before `start` is pending,
+    /// since that one prints first.
+    pub(crate) fn comments_before_character(&self, start: u32, character: u8) -> &'c [Comment] {
+        let comments = self.unprinted_comments();
+        &comments[..self.count_before_character(comments, start, character)]
+    }
+
+    /// How many of `comments` come before the first `character` after `start`,
+    /// skipping the text of every comment, printed ones included.
+    fn count_before_character(&self, comments: &[Comment], mut start: u32, character: u8) -> usize {
+        let printed = self.printed_comments();
+        for comment in &printed[printed.partition_point(|comment| comment.span.start < start)..] {
+            let gap = self.source.slice_range(start, comment.span.start);
+            if source_text::character_end(gap, character).is_some() {
+                return 0;
+            }
+            start = comment.span.end;
+        }
+        comments
+            .iter()
+            .take_while(|comment| {
+                let before = comment.span.start >= start
+                    && source_text::character_end(
+                        self.source.slice_range(start, comment.span.start),
+                        character,
+                    )
+                    .is_none();
+                start = comment.span.end;
+                before
+            })
+            .count()
     }
 
     /// The trailing comments owned by one syntax node.
@@ -318,12 +302,11 @@ impl<'a, 'c> Comments<'a, 'c> {
                 .take_while(|comment| comment.span.end <= enclosing_span.end)
                 .count()];
 
-            // When the enclosing node ends where the preceding one does, as a
-            // switch case ends with its last statement's `;`, the comment run
-            // before that `;` stays pending for the parent to print after it,
-            // where a second pass finds it: outside the group around an
-            // unbraced body. The run may start on the code's line or a later one.
+            // The enclosing node ends with the preceding node's `;`, like a
+            // switch case: the comments before that `;` print after it,
+            // outside an unbraced body's group.
             if enclosing_span.end == preceding_span.end {
+                // The run may start on the code's line or a later one.
                 for (index, comment) in comments.iter().enumerate() {
                     let mut position = comment.span.end;
                     let deferrable = comments[index + 1..].iter().all(|next| {
@@ -438,86 +421,86 @@ impl<'a, 'c> Comments<'a, 'c> {
         count
     }
 
-    /// The pending comments from `pos` on its line, up to the first that ends
-    /// the line, or none when no comment does.
-    pub(crate) fn end_of_line_comments_after(&self, pos: u32) -> &'c [Comment] {
-        let run = self.same_line_comments_after(pos);
-        if run.last().is_some_and(|comment| comment.is_line() || comment.followed_by_newline()) {
-            run
-        } else {
-            &[]
-        }
+    /// Whether a pending comment lies within `span`.
+    pub(crate) fn has_comment_in_span(&self, span: Span) -> bool {
+        self.comments_before(span.end).iter().any(|comment| comment.span.end > span.start)
     }
 
-    /// The pending comments from `pos` on its line, up to the first that ends
-    /// the line, or else up to the code after them.
-    pub(crate) fn same_line_comments_after(&self, mut pos: u32) -> &'c [Comment] {
-        let comments = self.comments_after(pos);
-        let mut count = 0;
-        for &comment in comments {
-            if !self.source.all_characters_match(pos, comment.span.start, is_end_of_line_gap_byte) {
-                break;
-            }
-            count += 1;
-            if comment.is_line() || comment.followed_by_newline() {
-                break;
-            }
-            pos = comment.span.end;
-        }
-        &comments[..count]
+    /// Whether an unprinted comment ends at or before `start`.
+    pub(crate) fn has_comment_before(&self, start: u32) -> bool {
+        !self.comments_before(start).is_empty()
     }
 
-    /// The pending comments after `start` and before the first `character`
-    /// outside a comment; none while a comment before `start` is pending,
-    /// since that one prints first.
-    pub(crate) fn comments_before_character(&self, start: u32, character: u8) -> &'c [Comment] {
-        let comments = self.unprinted_comments();
-        &comments[..self.count_before_character(comments, start, character)]
+    /// Whether a pending comment before `start` ends its line.
+    pub(crate) fn has_leading_own_line_comment(&self, start: u32) -> bool {
+        self.comments_before(start).iter().any(Comment::followed_by_newline)
     }
 
-    /// How many of `comments` come before the first `character` after `start`,
-    /// skipping the text of every comment, printed ones included.
-    fn count_before_character(&self, comments: &[Comment], mut start: u32, character: u8) -> usize {
-        let printed = self.printed_comments();
-        for comment in &printed[printed.partition_point(|comment| comment.span.start < start)..] {
-            let gap = self.source.slice_range(start, comment.span.start);
-            if source_text::character_end(gap, character).is_some() {
-                return 0;
-            }
-            start = comment.span.end;
-        }
-        comments
-            .iter()
-            .take_while(|comment| {
-                let before = comment.span.start >= start
-                    && source_text::character_end(
-                        self.source.slice_range(start, comment.span.start),
-                        character,
-                    )
-                    .is_none();
-                start = comment.span.end;
-                before
-            })
-            .count()
+    /// The last printed comment when it is a line comment starting at or after `pos`:
+    /// a pending `line_suffix` the printer flushes at the next line break.
+    pub(crate) fn printed_line_comment_after(&self, pos: u32) -> Option<Comment> {
+        self.printed_comments()
+            .last()
+            .copied()
+            .filter(|comment| comment.is_line() && comment.span.start >= pos)
     }
 
-    /// How many pending comments follow `end` on its line when a line comment
-    /// moved behind `end` cannot take them: one of them is a documentation
-    /// comment, which would become part of it, or the first is a block comment,
-    /// which starts the next line instead. Otherwise `0`.
-    fn separated_line_after(&self, end: u32) -> usize {
-        let comments = self.source.comments_on_line_after(self.unprinted_comments(), end);
-        let separated = comments.first().is_some_and(Comment::is_block)
-            || comments.iter().any(Comment::is_documentation);
-        if separated { comments.len() } else { 0 }
+    /// The `///` comment printed last, when the next pending comment is another
+    /// line of it.
+    pub(crate) fn continued_markdown_line(&self) -> Option<Comment> {
+        let next = self.printed_count;
+        (next > 0
+            && next < self.view_limit
+            && self.is_next_markdown_line(self.inner[next - 1], self.inner[next]))
+        .then(|| self.inner[next - 1])
+    }
+
+    /// Whether no pending comment leads, sits in, or trails the node at `span`,
+    /// so its generated `fmt` can skip every comment query.
+    #[inline]
+    pub(crate) fn is_quiet(
+        &self,
+        span: Span,
+        enclosing_span: impl Fn() -> Span,
+        following_span_start: u32,
+    ) -> bool {
+        let quiet = self
+            .unprinted_comments()
+            .first()
+            .is_none_or(|next| next.span.end > span.end && next.span.end > enclosing_span().end);
+        debug_assert!(
+            !quiet
+                || (self.comments_before(span.start).is_empty()
+                    && self
+                        .get_trailing_comments(enclosing_span(), span, following_span_start)
+                        .is_empty()),
+            "a quiet node at {span:?} has comments to format"
+        );
+        quiet
+    }
+}
+
+// Position-based queries: every comment, for layout decisions
+impl<'c> Comments<'_, 'c> {
+    /// Every comment contained in `[start, end]`.
+    pub(crate) fn all_comments_in_range(
+        &self,
+        start: u32,
+        end: u32,
+    ) -> impl Iterator<Item = &'c Comment> {
+        let first = self.inner.partition_point(|comment| comment.span.start < start);
+        self.inner[first..].iter().take_while(move |comment| comment.span.end <= end)
+    }
+
+    /// Every comment that starts at or after `pos`.
+    fn all_comments_from(&self, pos: u32) -> &'c [Comment] {
+        &self.inner[self.inner.partition_point(|comment| comment.span.start < pos)..]
     }
 
     /// The comments right after the code ending at `end` on its line that trail
-    /// it: none when code other than a closing `}` follows them there, which
-    /// they lead instead. Moved in front of a line comment, that code would
-    /// bring them onto the line comment's line, so it keeps its own line
-    /// instead. It reads every comment, past a view limit too, so each layout
-    /// that asks gets the same answer.
+    /// it: none when code other than a closing `}` follows them, which they
+    /// lead instead. Code moved in front of a line comment would bring them
+    /// onto its line.
     pub(crate) fn comments_trailing_on_line_after(&self, end: u32) -> &'c [Comment] {
         let run = self.source.comments_on_line_after(self.all_comments_from(end), end);
         let Some(last) = run.last() else {
@@ -535,11 +518,8 @@ impl<'a, 'c> Comments<'a, 'c> {
 
     /// The `//` comment that the rest of a header's line would bring behind the
     /// line comment `comment`. That line ends after the `{` ending at
-    /// `brace_end` of a body that breaks, or else at `end`. Up to there, it is
-    /// the first comment that is a line comment or starts a line, or else the
-    /// first that trails the code there and stays on its line, after a `{` as
-    /// [`Self::line_comment_stays_after_brace`] says. None when that comment
-    /// starts a line or is a block comment, which starts the next line.
+    /// `brace_end`, or else at `end`, and the comment after it counts when it
+    /// stays on the line. A comment that starts a line ends the search.
     pub(crate) fn line_comment_after_on_line(
         &self,
         comment: &Comment,
@@ -562,72 +542,9 @@ impl<'a, 'c> Comments<'a, 'c> {
         stays.then_some(next)
     }
 
-    /// Whether `comment`, the first after a `{`, stays on the `{`'s line: a line
-    /// comment that does not start a line, other than a `///` comment that a
-    /// blank line ends, which stays on a line of its own, where the blank line
-    /// keeps it apart from a `///` comment after it.
-    pub(crate) fn line_comment_stays_after_brace(&self, comment: &Comment) -> bool {
-        comment.is_line()
-            && !comment.preceded_by_newline()
-            && !(comment.is_documentation()
-                && self.source.lines_after_skipping_terminators(comment.span.end, None) > 1)
-    }
-
-    /// Every comment that starts at or after `pos`.
-    fn all_comments_from(&self, pos: u32) -> &'c [Comment] {
-        &self.inner[self.inner.partition_point(|comment| comment.span.start < pos)..]
-    }
-
-    /// Record that a line comment moved behind the code ending at `end`: the
-    /// `;` that ends a statement or declaration, or what follows a method or
-    /// constructor's name on its line. The comments after `line_end` on its
-    /// line follow the comment.
-    pub(crate) fn mark_line_comment_moved_behind(
-        &mut self,
-        end: u32,
-        line_end: u32,
-        comment: &Comment,
-    ) {
-        self.moved_line_comment = Some(MovedLineComment { end, line_end, comment: *comment });
-    }
-
-    pub(crate) fn moved_line_comment_at(&self, end: u32) -> Option<Comment> {
-        self.moved_line_comment_behind(end).map(|it| it.comment)
-    }
-
-    fn moved_line_comment_behind(&self, end: u32) -> Option<MovedLineComment> {
-        self.moved_line_comment.filter(|it| it.end == end)
-    }
-
-    /// How many pending comments on the line that the line comment moved behind
-    /// the code ending at `end` rides start a line of their own, as that
-    /// comment would make a documentation comment among them part of it, and a
-    /// block comment after it starts the next line. Where no declaration can
-    /// follow, a lone `///` line may join it.
-    pub(crate) fn line_after_moved_comment(&self, end: u32, declaration_may_follow: bool) -> usize {
-        let Some(MovedLineComment { line_end, comment: moved, .. }) =
-            self.moved_line_comment_behind(end)
-        else {
-            return 0;
-        };
-        let count = self.separated_line_after(line_end);
-        if count != 1 || declaration_may_follow {
-            return count;
-        }
-        let line = self.unprinted_comments()[0];
-        let next = self.inner.get(self.printed_count + 1);
-        let body = moved.content_span(self.source.as_str());
-        // Keep a Markdown run whole and a lint directive's rule list intact.
-        let joins = line.is_line()
-            && (moved.is_documentation()
-                || !next.is_some_and(|&next| self.is_next_markdown_line(line, next)))
-            && parse_lint_disable_directive(self.source.text_for(&body).trim_start()).is_none();
-        usize::from(!joins)
-    }
-
     /// Position just past the first `character` at or after `start` outside a
-    /// comment, written as itself or as a Unicode escape. The grammar
-    /// guarantees `character` occurs there at every call site.
+    /// comment (a lexical scan, see the module doc). The grammar guarantees
+    /// `character` occurs there at every call site.
     pub(crate) fn position_after_character(&self, start: u32, character: u8) -> u32 {
         let source_end = u32::try_from(self.source.len()).unwrap();
         let first = self.inner.partition_point(|comment| comment.span.end <= start);
@@ -650,12 +567,10 @@ impl<'a, 'c> Comments<'a, 'c> {
     }
 
     /// Where the first token at or after `from` starts, past whitespace and
-    /// comments, including Unicode-escaped Java whitespace.
+    /// comments.
     ///
     /// The AST keeps no node for the operand after a member separator, such as
     /// `this` in `Outer.this`, and the trailing pass reads the gap up to it.
-    /// Any token may be written as Unicode escapes (JLS §3.3), so its first
-    /// byte does not mark where it starts.
     pub(crate) fn token_start_after(&self, from: u32) -> u32 {
         let mut position = self.skip_whitespace(from, |byte| byte.is_ascii_whitespace());
         let first = self.inner.partition_point(|comment| comment.span.start < from);
@@ -670,6 +585,137 @@ impl<'a, 'c> Comments<'a, 'c> {
 
     fn skip_whitespace(&self, position: u32, is_whitespace: impl Fn(u8) -> bool) -> u32 {
         unicode_escape::skip_whitespace(self.source.as_str(), position, is_whitespace)
+    }
+}
+
+// Classification of a single comment (no cursor involved)
+impl<'a> Comments<'a, '_> {
+    /// Whether formatter policy may rewrite `comment` as Javadoc: it documents
+    /// a declaration with literal delimiters.
+    pub(crate) fn should_format_javadoc(&self, comment: Comment) -> bool {
+        Javadoc::from_comment(self.source.as_str(), &comment)
+            .is_some_and(|document| self.is_rewritable(document))
+    }
+
+    fn is_rewritable(&self, document: Javadoc<'_>) -> bool {
+        let first =
+            self.lexed.partition_point(|comment| comment.span.start < document.span().start);
+        let continues = document.kind() == JavadocKind::Markdown
+            && first > 0
+            && self.is_next_markdown_line(self.lexed[first - 1], self.lexed[first]);
+        // The compact `/**/` shares its star between delimiters, so it is kept as written.
+        !continues
+            && document.text() != "/**/"
+            && document.has_literal_delimiters()
+            && document.is_attached(self.lexed, self.declarations.starts())
+    }
+
+    /// The Markdown Javadoc run beginning at the front of `comments`, if it
+    /// may be rewritten.
+    fn rewritable_markdown_javadoc(&self, comments: &[Comment]) -> Option<(Javadoc<'a>, usize)> {
+        Javadoc::from_comments(self.source.as_str(), comments).filter(|(document, _)| {
+            document.kind() == JavadocKind::Markdown && self.is_rewritable(*document)
+        })
+    }
+
+    /// The names `document`'s `@param` tags may document.
+    pub(crate) fn declared_parameters(
+        &self,
+        document: Javadoc<'_>,
+    ) -> Option<DeclaredParameters<'_>> {
+        self.declarations.parameters(document, self.lexed)
+    }
+
+    /// Whether `next` is the line after `comment` in one `///` comment.
+    pub(crate) fn is_next_markdown_line(&self, comment: Comment, next: Comment) -> bool {
+        Javadoc::from_comments(self.source.as_str(), &[comment, next])
+            .is_some_and(|(_, consumed)| consumed == 2)
+    }
+
+    /// Whether `comment` is the last line of a `///` comment printed as written
+    /// and that line is Markdown code.
+    pub(crate) fn ends_markdown_code(&self, comment: Comment) -> bool {
+        let end = self.inner.partition_point(|line| line.span.start <= comment.span.start);
+        if end == 0 || self.inner[end - 1] != comment {
+            return false;
+        }
+        let mut start = end - 1;
+        while start > 0 && self.is_next_markdown_line(self.inner[start - 1], self.inner[start]) {
+            start -= 1;
+        }
+        Javadoc::from_comments(self.source.as_str(), &self.inner[start..end])
+            .is_some_and(|(document, _)| !self.is_rewritable(document) && document.ends_in_code())
+    }
+
+    /// Whether `comment`, the first after a `{`, stays on the `{`'s line: a line
+    /// comment that does not start a line, other than a `///` comment that a
+    /// blank line ends, which stays on a line of its own, where the blank line
+    /// keeps it apart from a `///` comment after it.
+    pub(crate) fn line_comment_stays_after_brace(&self, comment: &Comment) -> bool {
+        comment.is_line()
+            && !comment.preceded_by_newline()
+            && !(comment.is_documentation()
+                && self.source.lines_after_skipping_terminators(comment.span.end, None) > 1)
+    }
+}
+
+// Moved line comment state (cursor-based)
+impl Comments<'_, '_> {
+    /// Record that a line comment moved behind the code ending at `end`: the
+    /// `;` that ends a statement or declaration, or what follows a method or
+    /// constructor's name on its line. The comments after `line_end` on its
+    /// line follow the comment.
+    pub(crate) fn mark_line_comment_moved_behind(
+        &mut self,
+        end: u32,
+        line_end: u32,
+        comment: &Comment,
+    ) {
+        self.moved_line_comment = Some(MovedLineComment { end, line_end, comment: *comment });
+    }
+
+    pub(crate) fn moved_line_comment_at(&self, end: u32) -> Option<Comment> {
+        self.moved_line_comment_behind(end).map(|it| it.comment)
+    }
+
+    fn moved_line_comment_behind(&self, end: u32) -> Option<MovedLineComment> {
+        self.moved_line_comment.filter(|it| it.end == end)
+    }
+
+    /// How many pending comments on the line of the line comment moved behind
+    /// `end` start a line of their own, as [`Self::separated_line_after`]
+    /// counts them. Where no declaration can follow, a lone `///` line may join
+    /// the moved comment.
+    pub(crate) fn line_after_moved_comment(&self, end: u32, declaration_may_follow: bool) -> usize {
+        let Some(MovedLineComment { line_end, comment: moved, .. }) =
+            self.moved_line_comment_behind(end)
+        else {
+            return 0;
+        };
+        let count = self.separated_line_after(line_end);
+        if count != 1 || declaration_may_follow {
+            return count;
+        }
+        let line = self.unprinted_comments()[0];
+        let next = self.inner.get(self.printed_count + 1);
+        let body = moved.content_span(self.source.as_str());
+        // Keep a Markdown run whole and a lint directive's rule list intact.
+        let joins = line.is_line()
+            && (moved.is_documentation()
+                || !next.is_some_and(|&next| self.is_next_markdown_line(line, next)))
+            && parse_lint_disable_directive(self.source.text_for(&body).trim_start()).is_none();
+        usize::from(!joins)
+    }
+
+    /// How many pending comments follow `end` on its line when a line comment
+    /// moved behind `end` cannot take them: one of them is a documentation
+    /// comment, which would become part of it, or the first is a block comment,
+    /// which starts the next line instead. Otherwise `0`.
+    fn separated_line_after(&self, end: u32) -> usize {
+        let comments = self.source.comments_on_line_after(self.unprinted_comments(), end);
+        let separated = comments.first().is_some_and(Comment::is_block)
+            || comments.iter().any(Comment::is_documentation);
+        if separated { comments.len() } else { 0 }
     }
 }
 
