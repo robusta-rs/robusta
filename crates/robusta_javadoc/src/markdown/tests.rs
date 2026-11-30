@@ -1,4 +1,4 @@
-use markdown::mdast::Node;
+use markdown::mdast::{Code, Node};
 
 use super::{parse, span};
 
@@ -72,6 +72,16 @@ fn shape(node: &Node) -> String {
     };
     let children = node.children().into_iter().flatten().map(shape).collect::<Vec<_>>();
     format!("{name}[{}]", children.join(", "))
+}
+
+/// The last code block of `content`, through the last child of each container.
+fn last_code(content: &str) -> Code {
+    let mut node = parse(content).unwrap_or_else(|| panic!("{content:?} parses"));
+    while !matches!(node, Node::Code(_)) {
+        node = node.children().and_then(|children| children.last()).cloned().unwrap();
+    }
+    let Node::Code(code) = node else { unreachable!() };
+    code
 }
 
 /// The shape of `content`, which must parse without any of a repair's text in the tree.
@@ -310,11 +320,7 @@ fn an_indented_first_line_of_a_container_after_a_paragraph_is_code() {
 #[test]
 fn tabs_in_list_and_fence_indentation_take_their_columns() {
     fn code(content: &str) -> (String, usize) {
-        let mut node = parse(content).unwrap_or_else(|| panic!("{content:?} parses"));
-        while !matches!(node, Node::Code(_)) {
-            node = node.children().and_then(|children| children.last()).cloned().unwrap();
-        }
-        let Node::Code(code) = node else { unreachable!() };
+        let code = last_code(content);
         (code.value, code.position.map_or(0, |position| position.start.column))
     }
 
@@ -326,13 +332,17 @@ fn tabs_in_list_and_fence_indentation_take_their_columns() {
 
 #[test]
 fn indented_code_in_an_item_right_after_a_quote_marker_reads_from_the_items_content() {
-    let content = ">2)     >````\n>        x y";
-    let mut node = parse(content).unwrap_or_else(|| panic!("{content:?} parses"));
-    while !matches!(node, Node::Code(_)) {
-        node = node.children().and_then(|children| children.last()).cloned().unwrap();
-    }
-    let Node::Code(code) = node else { unreachable!() };
-    assert_eq!(code.value, ">````\nx y");
+    assert_eq!(last_code(">2)     >````\n>        x y").value, ">````\nx y");
+}
+
+#[test]
+fn a_quote_marker_takes_one_column_of_a_tab_after_it_on_a_later_line_of_indented_code() {
+    let code = |content| last_code(content).value;
+
+    assert_eq!(code("> 2)     a\n>\t      b"), "a\n b");
+    assert_eq!(code(">2) \t  >````\n   >\t    x y"), "  >````\nx y");
+    // The item's content column counts from the column after the one its line's marker takes.
+    assert_eq!(code(">\t2)     a\n   >\t        b"), "a\n  b");
 }
 
 #[test]
@@ -363,13 +373,9 @@ fn a_fence_its_container_closes_keeps_its_blank_lines() {
 #[test]
 fn an_open_fence_holds_every_line_to_its_containers_end() {
     fn code(content: &str) -> (String, String) {
-        let mut node = parse(content).unwrap_or_else(|| panic!("{content:?} parses"));
-        while !matches!(node, Node::Code(_)) {
-            node = node.children().and_then(|children| children.last()).cloned().unwrap();
-        }
-        let range = span(&node).unwrap();
-        let Node::Code(code) = node else { unreachable!() };
-        (code.value, content[range].to_string())
+        let code = last_code(content);
+        let position = code.position.unwrap();
+        (code.value, content[position.start.offset..position.end.offset].to_string())
     }
     let read = |content: &str, value: &str, text: &str| {
         assert_eq!(code(content), (value.to_string(), text.to_string()), "{content:?}");

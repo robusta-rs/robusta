@@ -207,21 +207,24 @@ impl IndentedCode {
         let padding = column.checked_sub(physical)?;
         let mut prefix = continuation_prefix(content, range.start);
         prefix.extend(std::iter::repeat_n(' ', padding));
-        let depth = prefix.bytes().filter(|byte| *byte == b'>').count();
-        let quoted = prefix.len() - quote_content(&prefix).len();
-        let indent = columns(&prefix) - columns(&prefix[..quoted]);
+        let (depth, indent) = quoted_indent(&prefix);
         let mut value = String::new();
         for (index, source) in content[range.clone()].split_terminator('\n').enumerate() {
             let mut line = source;
+            let mut initial = physical;
             if index > 0 {
                 value.push('\n');
                 for _ in 0..depth {
-                    let rest = line.trim_start_matches([' ', '\t']).strip_prefix('>')?;
-                    line = rest.strip_prefix(' ').unwrap_or(rest);
+                    line = line.trim_start_matches([' ', '\t']).strip_prefix('>')?;
+                }
+                // The last marker takes the space or the first column of the tab after it.
+                let taken = source.len() - line.len() + usize::from(line.starts_with([' ', '\t']));
+                let (quotes, end) = quote_columns(&source[..taken]);
+                initial = quotes.last().map_or(0, |quote| quote.1);
+                if initial == end {
+                    line = &source[taken..];
                 }
             }
-            let initial =
-                if index == 0 { physical } else { columns(&source[..source.len() - line.len()]) };
             let width = if index == 0 { column + 4 } else { initial + indent + 4 };
             match indentation(line, initial..width, initial) {
                 Some((range, extra)) => {
@@ -289,6 +292,29 @@ pub fn quote_content(mut line: &str) -> &str {
         };
         line = rest.strip_prefix(' ').unwrap_or(rest);
     }
+}
+
+/// The column of each quote marker in `prefix` with the column its content starts at, after
+/// the space or tab column the marker takes, and the column at the end of `prefix`.
+fn quote_columns(prefix: &str) -> (Vec<(usize, usize)>, usize) {
+    let mut quotes = Vec::new();
+    let mut column = 0;
+    let mut bytes = prefix.bytes().peekable();
+    while let Some(byte) = bytes.next() {
+        let next = next_column(column, byte);
+        if byte == b'>' {
+            quotes.push((column, next + usize::from(matches!(bytes.peek(), Some(b' ' | b'\t')))));
+        }
+        column = next;
+    }
+    (quotes, column)
+}
+
+/// The quote markers in `prefix`, and the columns from the content of the last one, after the
+/// space or tab column it takes, to the end of `prefix`.
+fn quoted_indent(prefix: &str) -> (usize, usize) {
+    let (quotes, column) = quote_columns(prefix);
+    (quotes.len(), column.saturating_sub(quotes.last().map_or(0, |quote| quote.1)))
 }
 
 /// Whether `text` holds only the characters of a table's delimiter row, such as `| :-- |`.
