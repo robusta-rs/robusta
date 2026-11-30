@@ -132,28 +132,27 @@ fn section_edits(section: &str, protected: &[Range<usize>], capitalize: bool) ->
             && same_tree(&mut root, &edited)
         {
             // Reparse before block edits, whose generated prefixes use the new indentation.
-            for range in &mut protected {
-                for point in [&mut range.start, &mut range.end] {
-                    let original = *point;
-                    for edit in &lists {
-                        if edit.range.end <= original {
-                            *point = *point + edit.text.len() - edit.range.len();
-                        }
-                    }
-                }
-            }
+            shift(&mut protected, &lists);
             content = Cow::Owned(edited);
             continue;
         }
+        let reparse = !lists.is_empty();
         let mut edits = lists;
         edits.extend(
             normalizer.groups.into_iter().filter(|group| group.iter().all(outside)).flatten(),
         );
         // Keep the section as written if the edits would change what it renders.
-        if !edits.is_empty()
-            && !apply(&content, &mut edits).is_some_and(|edited| same_tree(&mut root, &edited))
-        {
-            edits.clear();
+        if !edits.is_empty() {
+            match apply(&content, &mut edits).filter(|edited| same_tree(&mut root, edited)) {
+                // Reparse for the lists nested in an item whose marker changed width.
+                Some(edited) if reparse && edited != *content => {
+                    shift(&mut protected, &edits);
+                    content = Cow::Owned(edited);
+                    continue;
+                }
+                Some(_) => {}
+                None => edits.clear(),
+            }
         }
         edits.extend(normalizer.capitals.into_iter().filter(outside));
         return if matches!(content, Cow::Borrowed(_)) {
@@ -162,6 +161,20 @@ fn section_edits(section: &str, protected: &[Range<usize>], capitalize: bool) ->
             apply(&content, &mut edits)
                 .map_or_default(|edited| vec![Edit::new(0..section.len(), edited)])
         };
+    }
+}
+
+/// Move the `protected` ranges past the text that `edits` replace before them.
+fn shift(protected: &mut [Range<usize>], edits: &[Edit]) {
+    for range in protected {
+        for point in [&mut range.start, &mut range.end] {
+            let original = *point;
+            for edit in edits {
+                if edit.range.end <= original {
+                    *point = *point + edit.text.len() - edit.range.len();
+                }
+            }
+        }
     }
 }
 
