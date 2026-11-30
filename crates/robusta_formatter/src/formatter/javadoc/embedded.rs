@@ -42,7 +42,7 @@ pub fn format_embedded(allocator: &Allocator, code: String, options: &Options) -
         // A `///` run is judged whole, as the formatter claims it.
         let Some((document, count)) =
             Javadoc::from_comments(&code, pending).filter(|(document, _)| {
-                comments.should_format_javadoc(Comment { span: document.span(), ..comment }, false)
+                comments.should_format_javadoc(Comment { span: document.span(), ..comment })
             })
         else {
             pending = &pending[1..];

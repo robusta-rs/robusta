@@ -30,11 +30,9 @@ use self::wrap::{fill, kept_lines_or_fill, single_line_or_block};
 /// The options `comment` is rewritten with, when policy formats it as Javadoc.
 pub(super) fn javadoc_options(
     comment: Comment,
-    own_line: bool,
     f: &JavaFormatter<'_, '_>,
 ) -> Option<crate::JavadocOptions> {
-    let comments = f.comments();
-    f.options().javadoc.filter(|_| comments.should_format_javadoc(comment, own_line))
+    f.options().javadoc.filter(|_| f.comments().should_format_javadoc(comment))
 }
 
 /// Write `comment`, which policy formats as Javadoc.

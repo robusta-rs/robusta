@@ -7,11 +7,7 @@ use robusta_ast::{Comment, parse_lint_disable_directive};
 use robusta_formatter_core::SourceText;
 use robusta_javadoc::{Javadoc, JavadocKind};
 use robusta_span::Span;
-use robusta_syntax::{
-    identifier::is_horizontal_whitespace,
-    line_terminator::{line_content_end, line_start},
-    unicode_escape,
-};
+use robusta_syntax::{identifier::is_horizontal_whitespace, unicode_escape};
 
 use crate::formatter::javadoc::{DeclaredParameters, JavadocDeclarations};
 use crate::source_text::{self, SourceTextExt as _};
@@ -99,18 +95,10 @@ impl<'a, 'c> Comments<'a, 'c> {
     }
 
     /// Whether formatter policy may rewrite `comment` as Javadoc: it documents
-    /// a declaration with literal delimiters, and a single-line traditional
-    /// comment shares its line with no code, in the source or, with
-    /// `own_line`, in the output. Other comments may share it, since printers
-    /// can split them onto separate lines.
-    pub(crate) fn should_format_javadoc(&self, comment: Comment, own_line: bool) -> bool {
-        Javadoc::from_comment(self.source.as_str(), &comment).is_some_and(|document| {
-            self.is_rewritable(document)
-                && (document.kind() == JavadocKind::Markdown
-                    || own_line
-                    || comment.is_multiline_block()
-                    || self.has_only_comments_on_line(comment.span))
-        })
+    /// a declaration with literal delimiters.
+    pub(crate) fn should_format_javadoc(&self, comment: Comment) -> bool {
+        Javadoc::from_comment(self.source.as_str(), &comment)
+            .is_some_and(|document| self.is_rewritable(document))
     }
 
     /// The names `document`'s `@param` tags may document.
@@ -119,29 +107,6 @@ impl<'a, 'c> Comments<'a, 'c> {
         document: Javadoc<'_>,
     ) -> Option<DeclaredParameters<'_>> {
         self.declarations.parameters(document, self.lexed)
-    }
-
-    /// Whether the source lines `span` touches hold only whitespace and comments.
-    fn has_only_comments_on_line(&self, span: Span) -> bool {
-        let source = self.source.as_str();
-        let line_end = line_content_end(source, span.end);
-        let mut cursor = line_start(source, span.start);
-        let first = self.lexed.partition_point(|comment| comment.span.end <= cursor);
-        for comment in &self.lexed[first..] {
-            if comment.span.start >= line_end {
-                break;
-            }
-            if !self.source.all_characters_match(
-                cursor,
-                comment.span.start.max(cursor),
-                is_horizontal_whitespace,
-            ) {
-                return false;
-            }
-            cursor = cursor.max(comment.span.end);
-        }
-        cursor >= line_end
-            || self.source.all_characters_match(cursor, line_end, is_horizontal_whitespace)
     }
 
     /// The comments not yet printed, in source order.
@@ -822,7 +787,7 @@ mod tests {
         };
 
         let rewritten = cursor(declarations.clone()).with_markdown_javadoc_runs(&allocator);
-        assert!(!rewritten.should_format_javadoc(lexed[1], true));
+        assert!(!rewritten.should_format_javadoc(lexed[1]));
         let run = Span::new(lexed[0].span.start, lexed[1].span.end);
         assert_eq!(rewritten.unprinted_comments(), [Comment { span: run, ..lexed[0] }]);
 
@@ -943,10 +908,10 @@ mod tests {
     }
 
     #[test]
-    fn javadoc_formatting_policy_rewrites_attached_comments_without_code_on_their_line() {
+    fn javadoc_formatting_policy_rewrites_attached_comments_wherever_they_sit() {
         // `judged` is judged among the comments of `source`, where the last
         // `int` starts the only declaration.
-        let policy = |source: &str, judged: &str, own_line| {
+        let policy = |source: &str, judged: &str| {
             let comments = robusta_lexer::tokenize(source).comments;
             let judged = *comments
                 .iter()
@@ -955,18 +920,17 @@ mod tests {
             let declaration = source.rfind("int").map(|start| u32::try_from(start).unwrap());
             Comments::new(SourceText::new(source), &comments)
                 .with_declarations(starts(declaration.into_iter().collect()))
-                .should_format_javadoc(judged, own_line)
+                .should_format_javadoc(judged)
         };
-        let one_line = |source, own_line| policy(source, "/** one line */", own_line);
+        let one_line = |source| policy(source, "/** one line */");
 
-        assert!(policy("int x; /**\n * x\n */\nint y;", "/**\n * x\n */", false));
-        assert!(one_line("  /** one line */  \nint x;", false));
-        assert!(!one_line("int x; /** one line */\nint y;", false));
-        assert!(!one_line("  /** one line */ int x;", false));
-        assert!(one_line("int x; /** one line */ int y;", true));
-        assert!(one_line("/* a\n */ /** one line */ /* b */ // c\nint x;", false));
-        assert!(!one_line("int x; /* a */ /** one line */\nint y;", false));
-        assert!(!one_line("  /** one line */  \ndoThing();", true));
-        assert!(!policy("/**\n * x\n */\ndoThing();", "/**\n * x\n */", true));
+        assert!(policy("int x; /**\n * x\n */\nint y;", "/**\n * x\n */"));
+        assert!(one_line("  /** one line */  \nint x;"));
+        assert!(one_line("int x; /** one line */\nint y;"));
+        assert!(one_line("  /** one line */ int x;"));
+        assert!(one_line("int x; /* a */ /** one line */\nint y;"));
+        assert!(!one_line("int x; /** one line */ /** later */\nint y;"));
+        assert!(!one_line("  /** one line */  \ndoThing();"));
+        assert!(!policy("/**\n * x\n */\ndoThing();", "/**\n * x\n */"));
     }
 }
