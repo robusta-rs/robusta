@@ -721,6 +721,97 @@ int total = totalFor(order, customer, shippingRegion); // note
     ");
 }
 
+/// A line comment after a method's or constructor's name rides past the rest
+/// of the header's line, unless that line holds another line comment: it then
+/// moves after the `(`, and the parentheses break.
+#[test]
+fn a_name_line_comment_moves_after_the_parenthesis_rather_than_join_another() {
+    use crate::fixtures::format_source_with_options;
+    use robusta_formatter::{JavadocOptions, Options};
+
+    let source = "abstract class A { void f // first\n() // second\n{} \
+                  int d // first\n() // second\n{ return 0; } \
+                  int e // first\n() /// second\n{ class L {} return 0; } \
+                  void h // first\n(int a, int b) {} // second\n\
+                  abstract void a // first\n(); // second\n\
+                  void i // first\n(int a) {} /// documents j\nvoid j() {} \
+                  void g // only\n() {} }";
+    let javadoc = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    assert_eq!(format_source_with_options(source, &javadoc), fmt(source));
+    assert_snapshot!(fmt(source), @"
+    abstract class A {
+      void f( // first
+      ) { // second
+      }
+
+      int d( // first
+      ) { // second
+        return 0;
+      }
+
+      int e( // first
+      ) /// second
+      {
+        class L {}
+        return 0;
+      }
+
+      void h( // first
+        int a,
+        int b
+      ) {} // second
+
+      abstract void a( // first
+      ); // second
+
+      void i( // first
+        int a
+      ) {} /// documents j
+
+      void j() {}
+
+      void g() {} // only
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+/// A line comment that ends the line of a constructor's or a generic method's
+/// type parameters rides past the rest of the header's line, unless that line
+/// holds another line comment: the name, or the return type, then starts the
+/// next line, as after a comment that moves it.
+#[test]
+fn a_type_parameter_line_comment_breaks_the_header_rather_than_join_another() {
+    use crate::fixtures::format_source_with_options;
+    use robusta_formatter::{JavadocOptions, Options};
+
+    let source = "class C { <T> // first\nC() {} // second\n\
+                  <U> // first\nU last() // second\n{ return null; } \
+                  <U> // first\nU next() {} /// documents k\nvoid k() {} \
+                  <T> // only\nC(int a) {} }";
+    let javadoc = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    assert_eq!(format_source_with_options(source, &javadoc), fmt(source));
+    assert_snapshot!(fmt(source), @"
+    class C {
+      <T> // first
+          C() {} // second
+
+      <U> // first
+          U last() { // second
+        return null;
+      }
+
+      <U> // first
+          U next() {} /// documents k
+
+      void k() {}
+
+      <T> C(int a) {} // only
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 /// A postfix operator moves in front of the line comment after its operand,
 /// unless a line comment trails it or the `;` or `,` that would move with it.
 #[test]
