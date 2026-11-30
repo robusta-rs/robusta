@@ -5,6 +5,7 @@ use markdown::{ParseOptions, mdast::Node, to_mdast};
 use super::{code_gap, columns, indented, next_column, quote_content, setext, span};
 
 mod lazy;
+mod table;
 mod underline;
 
 /// Text to insert at an offset so that markdown-rs reads the content as CommonMark does.
@@ -16,7 +17,8 @@ pub fn parse(content: &str, options: &ParseOptions) -> Option<Node> {
     let mut repairs = Vec::from_iter(end_line_ending(content));
     let mut tabs = Vec::new();
     // The line ending sorts after every break.
-    let mut root = parse_repaired(content, &[underlines.breaks(), &repairs].concat(), options)?;
+    let mut all = [underlines.breaks(), &repairs].concat();
+    let mut root = parse_repaired(content, &all, options)?;
     // Each repair changes how later lines read, so look again after each parse.
     loop {
         if !underlines.settle(&root, content, &repairs) {
@@ -32,14 +34,25 @@ pub fn parse(content: &str, options: &ParseOptions) -> Option<Node> {
                 repairs.extend(next_guard_repair(&root, content, &repairs));
                 repairs.sort_unstable();
                 repairs.dedup();
+                // A table waits for the blocks before it, which can take its lines in.
                 if repairs.len() == known {
-                    break;
+                    let read_with = |repair| {
+                        let mut trial = [all.as_slice(), &[repair]].concat();
+                        trial.sort_unstable();
+                        parse_repaired(content, &trial, options)
+                    };
+                    repairs.extend(table::definition_head(&root, content, &read_with));
+                    repairs.sort_unstable();
+                    repairs.dedup();
+                    if repairs.len() == known {
+                        break;
+                    }
                 }
             }
             tabs = measured;
             underlines.unsettle();
         }
-        let mut all = [repairs.as_slice(), tabs.as_slice(), underlines.breaks()].concat();
+        all = [repairs.as_slice(), tabs.as_slice(), underlines.breaks()].concat();
         all.sort_unstable();
         root = parse_repaired(content, &all, options)?;
     }
@@ -243,10 +256,11 @@ fn guard_repair<'a>(before: &Node, block: &Node, content: &'a str) -> Option<Rep
         return Some(repair);
     }
     // A setext underline closes its paragraph, so no line after it is lazy, but markdown-rs
-    // keeps a paragraph line that lacks the heading's containers in them, as in `- a\n  ==\nb`.
+    // keeps a paragraph or table line that lacks the heading's containers in them, as in
+    // `- a\n  ==\nb`.
     // A break before the line, behind the same markers, closes them first.
     if setext(before, content)
-        && matches!(block, Node::Paragraph(_) | Node::Definition(_))
+        && matches!(block, Node::Paragraph(_) | Node::Definition(_) | Node::Table(_))
         && lazy::lazy_line_containers(content, before_range.start, line).is_some()
     {
         return Some(break_before(content, line, range.start));
