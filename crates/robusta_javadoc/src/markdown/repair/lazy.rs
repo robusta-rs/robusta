@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use markdown::{ParseOptions, mdast::Node, to_mdast};
 
-use super::{Repair, quote_columns, underline::underline_line};
-use crate::markdown::{columns, indented_range, span};
+use super::{Repair, underline::underline_line};
+use crate::markdown::{columns, indented_range, quote_columns, span};
 
 /// The text that makes markdown-rs continue, with `block` on a lazy line, the paragraph that
 /// `before` leaves open in a container. A lazy line continues such a paragraph unless it starts

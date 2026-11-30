@@ -2,7 +2,7 @@ use std::{borrow::Cow, ops::Range};
 
 use markdown::{ParseOptions, mdast::Node, to_mdast};
 
-use super::{code_gap, columns, indented, next_column, quote_content, setext, span};
+use super::{code_gap, columns, indented, next_column, quote_content, quoted_indent, setext, span};
 
 mod lazy;
 mod table;
@@ -156,13 +156,6 @@ fn padded_first_item<'a>(container: &Node, block: &Node, content: &'a str) -> Op
     })
 }
 
-/// The quote markers in `prefix`, and the columns from the content of the last one, after the
-/// space it takes, to the end of `prefix`.
-fn quoted_indent(prefix: &str) -> (usize, usize) {
-    let (quotes, column) = quote_columns(prefix);
-    (quotes.len(), column.saturating_sub(quotes.last().map_or(0, |quote| quote.1)))
-}
-
 /// Spaces before each tab wider than one column in the indentation that markdown-rs measures
 /// in bytes: the line of a list item up to its content, and the line of a code fence up to the
 /// fence. Otherwise `-\ta\n\n  b` keeps `b` in the item, and `>\t- a\n>\n>\t  b` does not.
@@ -288,22 +281,6 @@ fn first_contained_block(mut node: &Node) -> Option<&Node> {
         node = node.children()?.first()?;
     }
     Some(node)
-}
-
-/// The column of each quote marker in `prefix` with the column its content starts at, after
-/// the space or tab column the marker takes, and the column at the end of `prefix`.
-pub fn quote_columns(prefix: &str) -> (Vec<(usize, usize)>, usize) {
-    let mut quotes = Vec::new();
-    let mut column = 0;
-    let mut bytes = prefix.bytes().peekable();
-    while let Some(byte) = bytes.next() {
-        let next = next_column(column, byte);
-        if byte == b'>' {
-            quotes.push((column, next + usize::from(matches!(bytes.peek(), Some(b' ' | b'\t')))));
-        }
-        column = next;
-    }
-    (quotes, column)
 }
 
 /// Whether a paragraph or setext heading starts with a tag, or four columns in as code does.
