@@ -13,9 +13,10 @@ type Repair<'a> = (usize, Cow<'a, str>);
 /// Parse `content` with text inserted where markdown-rs would otherwise read it unlike CommonMark.
 pub fn parse(content: &str, options: &ParseOptions) -> Option<Node> {
     let mut underlines = underline::Underlines::new(content);
-    let mut repairs = Vec::new();
+    let mut repairs = Vec::from_iter(end_line_ending(content));
     let mut tabs = Vec::new();
-    let mut root = parse_repaired(content, underlines.breaks(), options)?;
+    // The line ending sorts after every break.
+    let mut root = parse_repaired(content, &[underlines.breaks(), &repairs].concat(), options)?;
     // Each repair changes how later lines read, so look again after each parse.
     loop {
         if !underlines.settle(&root, content, &repairs) {
@@ -50,6 +51,21 @@ pub fn parse(content: &str, options: &ParseOptions) -> Option<Node> {
 
 /// The thematic break that repairs insert to close blocks.
 const BREAK: &str = "***";
+
+/// A line ending after the last line when a container marker starts it and text that can start
+/// a thematic break, fence, or HTML follows. At the end of the input, markdown-rs reads that text
+/// as a row of a table before the new container and panics, as in `|-|\n|-|\n> --`.
+fn end_line_ending(content: &str) -> Option<Repair<'_>> {
+    let mut text = &content[content.rfind('\n').map_or(0, |newline| newline + 1)..];
+    let mut container = false;
+    loop {
+        text = text.trim_start_matches([' ', '\t']);
+        let Some(rest) = text.strip_prefix('>').or_else(|| after_list_marker(text)) else { break };
+        (text, container) = (rest, true);
+    }
+    let starts = text.starts_with(['-', '*', '_', '`', '~', '<']);
+    (container && starts).then(|| (content.len(), "\n".into()))
+}
 
 /// A thematic break on a line of its own before `line`, behind the quote markers and indentation
 /// before the text at `start` on it, which closes the blocks that text is not in.
