@@ -442,6 +442,9 @@ fn parse_markdown(content: &str) -> Option<MarkdownParse> {
 
 /// Where the text of the top-level Markdown `node`, followed by the block `next`, starts to
 /// reflow, dropping the indentation of its lines, or `None` when every line keeps its spacing.
+///
+/// A line after the first that could be a delimiter row keeps the paragraph as written, as
+/// whether it makes a table depends on the reader and on the lines around it.
 pub fn markdown_reflow_start(node: &Node, next: Option<&Node>, content: &str) -> Option<usize> {
     let Node::Paragraph(paragraph) = node else {
         return None;
@@ -450,6 +453,7 @@ pub fn markdown_reflow_start(node: &Node, next: Option<&Node>, content: &str) ->
     let source = &content[range.clone()];
     (paragraph.children.iter().all(|child| matches!(child, Node::Text(_)))
         && !source.contains("{@")
+        && !source.split('\n').skip(1).any(is_delimiter_row)
         && !next.is_some_and(|next| starts_with_delimiter_row(next, range.end, content)))
     .then(|| indented_marker_prefix_len(source))
 }
@@ -1077,6 +1081,7 @@ mod tests {
             "/// # Heading",
             "/// - a list item\n/// lazy continuation without indentation",
             "/// | first | second |\n/// | --- | --- |\n/// | a | b |",
+            "/// Cells a|b\n/// :-",
             "/// A [link](https://example.com) in prose.",
             "/// An `inline code span` in prose.",
             "/// a hard break\\\n/// continues here",
