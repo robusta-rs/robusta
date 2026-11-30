@@ -609,6 +609,76 @@ fn comments_that_move_a_method_name_break_after_the_type_parameters() {
     ");
 }
 
+/// A comment that ends a line inside a generic method's return type breaks the
+/// header after the type parameters first, as when the comment first ends up
+/// on a line of its own.
+#[test]
+fn comments_that_break_a_return_type_break_after_the_type_parameters() {
+    let source = "interface C {
+<R extends Region, I extends Invoice> Map< /**  x */
+R, List<Map.Entry<I, Customer>>> entries(List<I> all);
+<R, I> Map< // r
+R, I> pairs(List<I> all);
+<T> List</* a
+ * b */ T> items();
+<T> List<int[ /** x */ /* c */ ]> arrays();
+}";
+    let options =
+        Options { line_width: line_width(50), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    interface C {
+      <R extends Region, I extends Invoice>
+          Map<
+            /**  x */
+            R,
+            List<Map.Entry<I, Customer>>
+          > entries(List<I> all);
+
+      <R, I>
+          Map<
+            // r
+            R,
+            I
+          > pairs(List<I> all);
+
+      <T>
+          List<
+            /* a
+             * b */ T
+          > items();
+
+      <T>
+          List<
+            int[
+              /** x */
+              /* c */
+            ]
+          > arrays();
+    }
+    ");
+}
+
+/// A comment that starts a line inside a generic method's return type but
+/// joins the code around it leaves the header on one line.
+#[test]
+fn comments_that_join_a_return_type_keep_it_after_the_type_parameters() {
+    let source = "interface C {
+<R, I> Map.
+/* c */ Entry<R, I> entry();
+<T> List<T[
+/* c */ ]> rows();
+}";
+    let options =
+        Options { line_width: line_width(50), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    interface C {
+      <R, I> Map./* c */ Entry<R, I> entry();
+
+      <T> List<T[/* c */]> rows();
+    }
+    ");
+}
+
 #[test]
 fn clause_after_a_split_list_stays_on_the_closing_paren_line() {
     let source = "class C { Invoice createInvoice(Customer customer, List<Item> items, \
