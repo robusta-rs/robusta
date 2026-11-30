@@ -38,7 +38,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDeclaration<'a>> {
         };
         let header_end = format_signature(f, &signature);
         if let Some(body) = &signature.body {
-            format_head_body(body, f);
+            signature.format_body(body, f);
         } else {
             // The header, already printed, is the content before the `;`.
             FormatContentWithSemicolon::new(&(), header_end, method.span.end).fmt(f);
@@ -62,7 +62,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ConstructorDeclaration<'a>> {
         };
         format_signature(f, &signature);
         if let Some(body) = &signature.body {
-            format_head_body(body, f);
+            signature.format_body(body, f);
         }
         signature.mark_name_comment_moved_behind(f);
     }
@@ -205,6 +205,19 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
             && self.parameters.items.is_empty()
             && self.throws.is_empty()
             && self.body.is_none_or(|body| body.statements.is_empty())
+    }
+
+    /// Print `body` after the header. The name's line comment that rides past
+    /// the `()` to the `{` moves behind it, so the comments before the `{`
+    /// move with it.
+    fn format_body<'a>(&self, body: &AstNode<'_, 'a, Block<'a>>, f: &mut JavaFormatter<'_, 'a>) {
+        if self.throws.is_empty()
+            && let Some(comment) = self.name_comment_past_parameters(f)
+        {
+            let brace_end = f.comments().position_after_character(body.span.start, b'{');
+            f.comments().mark_line_comment_moved_behind(brace_end, brace_end, &comment);
+        }
+        format_head_body(body, f);
     }
 
     /// Record [`Self::name_comment_past_parameters`] as moved behind the

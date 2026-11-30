@@ -732,6 +732,43 @@ fn line_comment_in_a_method_header_follows_the_body_brace() {
     ");
 }
 
+/// A line comment that rides past an empty `()` to the body's `{` takes the
+/// comments before the `{` behind it, as one written there would, unless a
+/// documentation comment among them would come to document the body's first
+/// declaration.
+#[test]
+fn comments_before_the_body_brace_follow_a_riding_header_line_comment() {
+    let source = "class Z { int d // c\n() /* b */ { return 0; } \
+                  <T> Z // e\n() /* f */ /* g */ {} \
+                  int h // i\n()[] /** j */ { return null; } \
+                  int k // l\n() /** m */ { class L {} return 0; } }";
+    let javadoc = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    assert_eq!(fmt_with_options(source, &javadoc), fmt(source));
+    assert_snapshot!(fmt(source), @"
+    class Z {
+      int d() { // c
+        /* b */ return 0;
+      }
+
+      <T> Z() { // e
+        /* f */
+        /* g */
+      }
+
+      int h()[] { // i
+        /** j */ return null;
+      }
+
+      int k() // l
+      /** m */ {
+        class L {}
+        return 0;
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 #[test]
 fn comments_before_type_parameters_trail_the_name_or_lead_the_first_parameter() {
     let source = "class X // a\n<T> {}\nclass Y\n// b\n<T> {}\nclass Z /* c */ <T> {}\n\
