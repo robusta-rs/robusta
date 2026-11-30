@@ -20,14 +20,14 @@ doctest = false
 
 [dependencies]
 robusta_allocator = { workspace = true, features = ["track_allocations"] }
-robusta_formatter.workspace = true
-robusta_parser.workspace = true
-robusta_semantic.workspace = true
-robusta_tasks_common.workspace = true
+robusta_formatter = { workspace = true }
+robusta_parser = { workspace = true }
+robusta_semantic = { workspace = true }
+robusta_tasks_common = { workspace = true }
 
-humansize.workspace = true
-mimalloc-safe.workspace = true
-saphyr.workspace = true
+humansize = { workspace = true }
+mimalloc-safe = { workspace = true }
+saphyr = { workspace = true }
 
 [features]
 # Sentinel flag that should only get enabled if we're running under `--all-features`

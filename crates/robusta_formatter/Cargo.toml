@@ -24,23 +24,25 @@ check_idempotency = []
 detect_code_removal = []
 
 [dependencies]
-robusta_allocator.workspace = true
-robusta_formatter_core.workspace = true
-robusta_javadoc.workspace = true
-robusta_span.workspace = true
-robusta_syntax.workspace = true
-robusta_ast.workspace = true
-robusta_ast_visit.workspace = true
-robusta_diagnostics.workspace = true
-robusta_lexer.workspace = true
-robusta_parser.workspace = true
-markdown.workspace = true
-rustc-hash.workspace = true
-smallvec.workspace = true
+robusta_allocator = { workspace = true }
+robusta_ast = { workspace = true }
+robusta_ast_visit = { workspace = true }
+robusta_diagnostics = { workspace = true }
+robusta_formatter_core = { workspace = true }
+robusta_javadoc = { workspace = true }
+robusta_lexer = { workspace = true }
+robusta_parser = { workspace = true }
+robusta_span = { workspace = true }
+robusta_syntax = { workspace = true }
+
+markdown = { workspace = true }
+rustc-hash = { workspace = true }
+smallvec = { workspace = true }
 
 [dev-dependencies]
-cow-utils.workspace = true
-insta.workspace = true
-robusta_formatter_tests.workspace = true
+cow-utils = { workspace = true }
+insta = { workspace = true }
+robusta_formatter_tests = { workspace = true }
+
 # Enables the source checks for this crate's own tests.
 robusta_formatter = { path = ".", features = ["check_idempotency", "detect_code_removal"] }

@@ -18,14 +18,15 @@ test = false
 doctest = false
 
 [dependencies]
-cow-utils.workspace = true
-pico-args.workspace = true
-robusta_allocator.workspace = true
-robusta_diagnostics.workspace = true
-robusta_linter.workspace = true
-robusta_parser.workspace = true
-robusta_semantic.workspace = true
-serde.workspace = true
-serde_json.workspace = true
-tempfile.workspace = true
-walkdir.workspace = true
+robusta_allocator = { workspace = true }
+robusta_diagnostics = { workspace = true }
+robusta_linter = { workspace = true }
+robusta_parser = { workspace = true }
+robusta_semantic = { workspace = true }
+
+cow-utils = { workspace = true }
+pico-args = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tempfile = { workspace = true }
+walkdir = { workspace = true }

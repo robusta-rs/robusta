@@ -20,7 +20,8 @@ doctest = false
 test = false
 
 [dependencies]
-robusta_allocator.workspace = true
-robusta_ast.workspace = true
-robusta_syntax.workspace = true
-smallvec.workspace = true
+robusta_allocator = { workspace = true }
+robusta_ast = { workspace = true }
+robusta_syntax = { workspace = true }
+
+smallvec = { workspace = true }

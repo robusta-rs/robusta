@@ -14,10 +14,11 @@ name = "website_formatter"
 doctest = false
 
 [dependencies]
+robusta_cli = { workspace = true }
+
 bpaf = { workspace = true, features = ["docgen"] }
-pico-args.workspace = true
-robusta_cli.workspace = true
-website_common.workspace = true
+pico-args = { workspace = true }
+website_common = { workspace = true }
 
 [dev-dependencies]
-insta.workspace = true
+insta = { workspace = true }

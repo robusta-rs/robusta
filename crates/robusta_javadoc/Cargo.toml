@@ -19,9 +19,10 @@ workspace = true
 doctest = false
 
 [dependencies]
-cow-utils.workspace = true
-markdown.workspace = true
-robusta_ast.workspace = true
-robusta_lexer.workspace = true
-robusta_span.workspace = true
-robusta_syntax.workspace = true
+robusta_ast = { workspace = true }
+robusta_lexer = { workspace = true }
+robusta_span = { workspace = true }
+robusta_syntax = { workspace = true }
+
+cow-utils = { workspace = true }
+markdown = { workspace = true }

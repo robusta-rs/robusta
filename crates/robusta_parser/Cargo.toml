@@ -19,14 +19,15 @@ workspace = true
 doctest = false
 
 [dependencies]
-rustc-hash.workspace = true
-robusta_span.workspace = true
-robusta_syntax.workspace = true
-robusta_diagnostics.workspace = true
-robusta_allocator.workspace = true
-robusta_ast.workspace = true
-robusta_lexer.workspace = true
+robusta_allocator = { workspace = true }
+robusta_ast = { workspace = true }
+robusta_diagnostics = { workspace = true }
+robusta_lexer = { workspace = true }
+robusta_span = { workspace = true }
+robusta_syntax = { workspace = true }
+
+rustc-hash = { workspace = true }
 
 [dev-dependencies]
-robusta_ast_visit.workspace = true
-pico-args.workspace = true
+pico-args = { workspace = true }
+robusta_ast_visit = { workspace = true }

@@ -19,16 +19,16 @@ workspace = true
 doctest = false
 
 [dependencies]
-robusta_span.workspace = true
-robusta_syntax.workspace = true
+robusta_span = { workspace = true }
+robusta_syntax = { workspace = true }
 
-bytecount.workspace = true
-itoa.workspace = true
-memchr.workspace = true
-smallvec.workspace = true
-textwrap.workspace = true
-unicode-segmentation.workspace = true
-unicode-width.workspace = true
+bytecount = { workspace = true }
+itoa = { workspace = true }
+memchr = { workspace = true }
+smallvec = { workspace = true }
+textwrap = { workspace = true }
+unicode-segmentation = { workspace = true }
+unicode-width = { workspace = true }
 
 [dev-dependencies]
-insta.workspace = true
+insta = { workspace = true }

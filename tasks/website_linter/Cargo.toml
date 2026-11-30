@@ -14,16 +14,17 @@ name = "website_linter"
 doctest = false
 
 [dependencies]
-bpaf = { workspace = true, features = ["docgen"] }
-cow-utils.workspace = true
-pico-args.workspace = true
-project-root.workspace = true
-robusta_cli.workspace = true
+robusta_cli = { workspace = true }
 robusta_linter = { workspace = true, features = ["ruledocs"] }
-schemars.workspace = true
-website_common.workspace = true
+
+bpaf = { workspace = true, features = ["docgen"] }
+cow-utils = { workspace = true }
+pico-args = { workspace = true }
+project-root = { workspace = true }
+schemars = { workspace = true }
+website_common = { workspace = true }
 
 [dev-dependencies]
-insta.workspace = true
-robusta_formatter.workspace = true
-serde_json.workspace = true
+insta = { workspace = true }
+robusta_formatter = { workspace = true }
+serde_json = { workspace = true }

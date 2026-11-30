@@ -19,5 +19,5 @@ workspace = true
 doctest = false
 
 [dependencies]
-robusta_allocator.workspace = true
-robusta_ast_macros.workspace = true
+robusta_allocator = { workspace = true }
+robusta_ast_macros = { workspace = true }
