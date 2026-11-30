@@ -328,7 +328,7 @@ mod tests {
             ("\u{85}\tX", 3, 4, "   :             ^"),
         ] {
             let diagnostic = RobustaDiagnostic::error("problem", Span::new(start, end))
-                .with_source_code(NamedSource::new("Example.java", text.to_owned()));
+                .with_source_code(NamedSource::new("Example.java", text));
             let mut output = String::new();
             GraphicalReportHandler::new_themed(GraphicalTheme::none())
                 .render_report(&mut output, diagnostic.as_ref())
@@ -368,9 +368,9 @@ mod tests {
             for (source_name, header) in [(None, "["), (Some("Example.java"), "[Example.java:")] {
                 let diagnostic = match source_name {
                     Some(name) => {
-                        diagnostic.clone().with_source_code(NamedSource::new(name, text.clone()))
+                        diagnostic.clone().with_source_code(NamedSource::new(name, text.as_str()))
                     }
-                    None => diagnostic.clone().with_source_code(text.clone()),
+                    None => diagnostic.clone().with_source_code(text.as_str()),
                 };
                 let mut output = String::new();
                 GraphicalReportHandler::new_themed(GraphicalTheme::none())
@@ -384,10 +384,9 @@ mod tests {
 
     #[test]
     fn batch_render_matches_individual_reports() {
-        let source = NamedSource::new(
-            "Example.java",
-            "class Example {\n    int first;\n    int second;\n}\n".to_string(),
-        );
+        let name = String::from("Example.java");
+        let text = String::from("class Example {\n    int first;\n    int second;\n}\n");
+        let source = NamedSource::new(name.as_str(), text.as_str());
         let diagnostics = [
             RobustaDiagnostic::warning("later", Span::new(41, 47)),
             RobustaDiagnostic::error("multi-label", Span::new(6, 13)).with_labels([
@@ -401,7 +400,7 @@ mod tests {
 
         let mut expected = String::new();
         for diagnostic in &diagnostics {
-            let diagnostic = diagnostic.clone().with_source_code(source.clone());
+            let diagnostic = diagnostic.clone().with_source_code(&source);
             handler.render_report(&mut expected, diagnostic.as_ref()).unwrap();
         }
 

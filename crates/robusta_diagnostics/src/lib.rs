@@ -139,8 +139,14 @@ impl RobustaDiagnostic {
 
     /// Add source code to this diagnostic so a renderer can quote it. Use
     /// [`NamedSource`] when a presentation path is available.
-    pub fn with_source_code<T: SourceCode + 'static>(self, source: T) -> Error {
-        Box::new(DiagnosticWithSource { diagnostic: self, source_code: source })
+    ///
+    /// The box can't outlive `source_code`. If `source_code` is `'static`,
+    /// the box is an [`Error`].
+    pub fn with_source_code<'s, T: SourceCode + 's>(
+        self,
+        source_code: T,
+    ) -> Box<dyn Diagnostic + Send + Sync + 's> {
+        Box::new(DiagnosticWithSource { diagnostic: self, source_code })
     }
 
     /// Attach source code and render without color, wrapped at 80 columns.

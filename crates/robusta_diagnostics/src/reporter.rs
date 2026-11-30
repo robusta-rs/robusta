@@ -174,7 +174,7 @@ impl FileReport {
         formatted: Option<bool>,
         findings: Vec<Finding>,
     ) -> Self {
-        let source = NamedSource::new(display_path.to_string_lossy(), source.into());
+        let source = NamedSource::new(display_path.to_string_lossy().into_owned(), source.into());
         FileReport { source, formatted, findings }
     }
 
