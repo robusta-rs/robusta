@@ -1,9 +1,7 @@
 use crate::ast_nodes::AstNode;
 use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
 use crate::formatter::prelude::*;
-use crate::formatter::trivia::{
-    comments_before_break, documentation_comment_ends_line, format_documentation_comments_before,
-};
+use crate::formatter::trivia::{comments_before_break, format_documentation_comments_before};
 use crate::print::annotations::format_modifiers_stacked;
 use crate::print::array_dimension::{format_array_type_dimensions_with_indent, type_wraps_line};
 use crate::print::class::{FormatDeclarationClause, format_declaration_header};
@@ -12,10 +10,12 @@ use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::print::{FormatWrite, comments_move_name, format_name_after_type_with_indent};
 use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::statement_body::{format_head_body, format_on_wrapped_line_with_indent};
+use crate::utils::statement_body::{
+    format_head_body, format_on_wrapped_line_with_indent, write_comments_between_blocks,
+};
 use robusta_allocator::Vec;
 use robusta_ast::{
-    AnnotationInterfaceElementDeclaration, ArrayTypeDimension, Comment,
+    AnnotationInterfaceElementDeclaration, ArrayTypeDimension, Block, Comment,
     CompactConstructorDeclaration, ConstructorDeclaration, FormalParameters, MethodDeclaration,
     MethodResult, Modifier, Type, TypeParameters,
 };
@@ -33,18 +33,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDeclaration<'a>> {
             parameters: self.params(),
             dimensions: Some(self.post_paren_dimensions()),
             throws: self.throws(),
+            body: self.body(),
+            end: method.span.end,
         };
         let header_end = format_signature(f, &signature);
-        if let Some(body) = self.body() {
-            format_head_body(&body, f);
-            if body.statements.is_empty() {
-                signature.mark_name_comment_moved_behind(method.span.end, f);
-            }
+        if let Some(body) = &signature.body {
+            format_head_body(body, f);
         } else {
             // The header, already printed, is the content before the `;`.
             FormatContentWithSemicolon::new(&(), header_end, method.span.end).fmt(f);
-            signature.mark_name_comment_moved_behind(method.span.end, f);
         }
+        signature.mark_name_comment_moved_behind(f);
     }
 }
 
@@ -58,13 +57,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ConstructorDeclaration<'a>> {
             parameters: self.params(),
             dimensions: None,
             throws: self.throws(),
+            body: Some(self.body()),
+            end: self.span.end,
         };
         format_signature(f, &signature);
-        let body = self.body();
-        format_head_body(&body, f);
-        if body.statements.is_empty() {
-            signature.mark_name_comment_moved_behind(self.span.end, f);
+        if let Some(body) = &signature.body {
+            format_head_body(body, f);
         }
+        signature.mark_name_comment_moved_behind(f);
     }
 }
 
@@ -88,6 +88,10 @@ struct Signature<'parent, 'a, Name> {
     /// A method's obsolete dimensions after the parameter list (`int f()[]`).
     dimensions: Option<AstNode<'parent, 'a, Vec<'a, ArrayTypeDimension<'a>>>>,
     throws: AstNode<'parent, 'a, Vec<'a, Type<'a>>>,
+    /// `None` for a bodyless method.
+    body: Option<AstNode<'parent, 'a, Block<'a>>>,
+    /// The end of the declaration.
+    end: u32,
 }
 
 impl<Name: GetSpan> Signature<'_, '_, Name> {
@@ -98,11 +102,12 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
         if parameters.receiver.is_some() || !parameters.items.is_empty() {
             return None;
         }
-        let start = match (&self.return_type, &self.type_params) {
-            (None, Some(_)) if self.name_moves(f) => return None,
-            (None, Some(type_params)) => type_params.span.end,
-            _ => self.name.span().start,
-        };
+        if (self.return_type.is_none() && self.type_params.is_some() && self.name_moves(f))
+            || self.comments_follow_paren(f)
+        {
+            return None;
+        }
+        let start = self.comments_start(f);
         f.comments().printed_line_comment_after(start).filter(|comment| {
             comment.span.end <= parameters.span.start
                 && !comment.preceded_by_newline()
@@ -110,12 +115,66 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
         })
     }
 
+    /// Where the comments that trail the name start: after a constructor's
+    /// type parameters, unless its name moves, or else after the name.
+    fn comments_start(&self, f: &JavaFormatter<'_, '_>) -> u32 {
+        match (&self.return_type, &self.type_params) {
+            (None, Some(type_params)) if !self.name_moves(f) => type_params.span.end,
+            _ => self.name.span().end,
+        }
+    }
+
+    /// Whether the comments on the line of the name, or of a constructor's
+    /// type parameters, move after the `(`, as before a call's `(`: where they
+    /// end with a `///` comment, which at the end of the header's line would
+    /// document the declaration that follows, or with a `//` comment that
+    /// another `//` comment would come behind there.
+    fn comments_follow_paren(&self, f: &JavaFormatter<'_, '_>) -> bool {
+        let comments = f.comments();
+        let Some(last) = comments
+            .all_comments_in_range(self.comments_start(f), self.parameters.span.start)
+            .take_while(|comment| !comment.preceded_by_newline())
+            .last()
+        else {
+            return false;
+        };
+        last.is_line() && (last.is_documentation() || self.line_comment_follows(last, f))
+    }
+
+    /// Whether the rest of the header's line after the line comment `comment`
+    /// holds a `//` comment, which would come behind it there. That line ends
+    /// after the `{` of a body that holds statements, or else at the
+    /// declaration's end, with the comments that trail the code there unless
+    /// the first is a block comment, which starts the next line, or a `///`
+    /// comment that [`Self::mark_name_comment_moved_behind`] sends there.
+    fn line_comment_follows(&self, comment: &Comment, f: &JavaFormatter<'_, '_>) -> bool {
+        let comments = f.comments();
+        let brace_end = self
+            .body
+            .filter(|body| !body.statements.is_empty())
+            .map(|body| comments.position_after_character(body.span.start, b'{'));
+        let line_end = brace_end.unwrap_or(self.end);
+        if let Some(next) = comments
+            .all_comments_in_range(comment.span.end, line_end)
+            .find(|comment| comment.is_line() || comment.preceded_by_newline())
+        {
+            return !next.preceded_by_newline();
+        }
+        let moved_behind = self.ends_after_empty_parameters()
+            && (self.return_type.is_none() || comment.span.start > self.name.span().start);
+        comments
+            .comments_trailing_on_line_after(line_end)
+            .first()
+            .is_some_and(|next| next.is_line() && !(moved_behind && next.is_documentation()))
+    }
+
     /// Whether a constructor's name moves to the line after its type
     /// parameters, as after a return type: where a comment before it would
     /// move a name after a type, other than a `//` comment ending their line,
     /// which rides past the name. In front of such a line comment, the name
-    /// also moves where it would bring the block comment after it, which stays
-    /// before the `(`, onto that line.
+    /// also moves where it would bring another comment onto that line: the
+    /// block comment after it, which stays before the `(`, or a `//` comment
+    /// later on the header's line.
     fn name_moves(&self, f: &JavaFormatter<'_, '_>) -> bool {
         let Some(type_params) = &self.type_params else {
             return false;
@@ -129,21 +188,32 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
         if comments_move_name(before_name().filter(|comment| !rides(comment))) {
             return true;
         }
-        before_name().last().is_some_and(rides)
-            && comments
-                .all_comments_in_range(name.end, self.parameters.span.start)
-                .next()
-                .is_some_and(|comment| comment.is_block() && !comment.preceded_by_newline())
+        before_name().last().is_some_and(|comment| {
+            rides(comment)
+                && (comments
+                    .all_comments_in_range(name.end, self.parameters.span.start)
+                    .next()
+                    .is_some_and(|comment| comment.is_block() && !comment.preceded_by_newline())
+                    || self.line_comment_follows(comment, f))
+        })
+    }
+
+    /// Whether an empty body or a `;` follows an empty `()` with no `throws`
+    /// clause, so no line breaks between them and the `()`.
+    fn ends_after_empty_parameters(&self) -> bool {
+        self.parameters.receiver.is_none()
+            && self.parameters.items.is_empty()
+            && self.throws.is_empty()
+            && self.body.is_none_or(|body| body.statements.is_empty())
     }
 
     /// Record [`Self::name_comment_past_parameters`] as moved behind the
-    /// declaration ending at `end`. Called after an empty body or a `;`: with
-    /// no `throws` clause, no line breaks between them and the `()`.
-    fn mark_name_comment_moved_behind(&self, end: u32, f: &JavaFormatter<'_, '_>) {
-        if self.throws.is_empty()
+    /// declaration where [`Self::ends_after_empty_parameters`].
+    fn mark_name_comment_moved_behind(&self, f: &JavaFormatter<'_, '_>) {
+        if self.ends_after_empty_parameters()
             && let Some(comment) = self.name_comment_past_parameters(f)
         {
-            f.comments().mark_line_comment_moved_behind(end, end, &comment);
+            f.comments().mark_line_comment_moved_behind(self.end, self.end, &comment);
         }
     }
 }
@@ -227,9 +297,14 @@ where
     let return_type_start = return_type.span().start;
     let name_start = signature.name.span().start;
     // A name that a comment moves leaves the return type's line, so the header
-    // breaks after the type parameters first.
+    // breaks after the type parameters first. So does a line comment ending
+    // their line that the rest of the header's line would bring another line
+    // comment behind.
     let name_moves =
-        comments_move_name(f.comments().comments_in_range(return_type.span().end, name_start));
+        comments_move_name(f.comments().comments_in_range(return_type.span().end, name_start))
+            || line_end.last().is_some_and(|comment| {
+                comment.is_line() && signature.line_comment_follows(comment, f)
+            });
     let next_line = format_once(|f| {
         if name_moves {
             wrapped_indent(true, &format_args!(hard_line_break(), result_through_throws)).fmt(f);
@@ -289,7 +364,8 @@ where
     let params_start = signature.parameters.span.start;
     format_content_without_comments_after(name, name_end, f);
     // Otherwise the parameter list prints the comments after its `(`.
-    if !documentation_comment_ends_line(f.comments().comments_before(params_start)) {
+    let comments_stay = !signature.comments_follow_paren(f);
+    if comments_stay {
         name.format_trailing_comments(f);
         format_documentation_comments_before(name_end, params_start, f);
     }
@@ -308,6 +384,9 @@ where
             .any(Comment::is_multiline_block)
         {
             expand_parent().fmt(f);
+        }
+        if comments_stay {
+            write_comments_between_blocks(f.comments().comments_before(params_start), f);
         }
         let list = format_parameter_list(f, &signature.parameters);
         if let Some(dimensions) = signature.dimensions {
