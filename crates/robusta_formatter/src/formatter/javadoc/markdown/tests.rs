@@ -510,6 +510,10 @@ fn code_in_an_item_with_a_shorter_marker_takes_its_new_column() {
         ("000000001. ```java\n           a\n\tb", "1. ```java\n   a\n   ```\n```\nb\n```"),
         ("000000001.     a\n\tb", "1. ```\n   a\n   ```\n```\nb\n```"),
         ("000000001. 000000001. ```java\n\tb", "1. 1. ```java\n      ```\n```\nb\n```"),
+        (
+            "000000001. a\n           000000001. ```java\n\tb",
+            "1. a\n   1. ```java\n      ```\n```\nb\n```",
+        ),
     ] {
         assert_eq!(normalized(source), expected, "{source:?}");
     }
