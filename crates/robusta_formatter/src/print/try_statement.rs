@@ -7,7 +7,8 @@ use crate::print::annotations::format_modifiers_inline;
 use crate::print::{FormatWrite, write_type_name_separator};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
-    format_continuation_keyword, format_head_body, write_node_with_terminator,
+    format_continuation_keyword, format_head_body, write_keyword_after_block,
+    write_node_with_terminator,
 };
 use robusta_ast::{CatchClause, CatchParameter, Resource, TryStatement};
 use robusta_formatter_core::write;
@@ -27,10 +28,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
         } else {
             block.fmt(f);
         }
-        let mut previous_end = node.block.span.end;
         for (index, catch) in self.catches().iter().enumerate() {
-            format_continuation_keyword(f, "catch", previous_end);
-            previous_end = catch.span.end;
             if index + 1 < node.catches.len() || node.finally_block.is_some() {
                 format_content_without_comments_after(&catch, catch.span.end, f);
             } else {
@@ -38,6 +36,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TryStatement<'a>> {
             }
         }
         if let Some(finally_block) = self.finally_block() {
+            let previous_end =
+                node.catches.last().map_or(node.block.span.end, |catch| catch.span.end);
             format_continuation_keyword(f, "finally", previous_end);
             format_head_body(&finally_block, f);
         }
@@ -82,6 +82,8 @@ fn format_resource_entry<'ast>(
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchClause<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
+        let comments = f.comments().comments_before(self.span.start);
+        write_keyword_after_block(comments, "catch", f);
         write!(f, [space(), self.param()]);
         format_head_body(&self.block(), f);
     }

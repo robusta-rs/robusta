@@ -524,6 +524,16 @@ pub fn format_continuation_keyword(
 ) {
     // Lexical scan for the keyword's first byte: the gap holds only trivia and the keyword.
     let comments = f.comments().comments_before_character(previous_end, keyword.as_bytes()[0]);
+    write_keyword_after_block(comments, keyword, f);
+}
+
+/// Write `keyword` after a block's `}`, with `comments`, those between them,
+/// separated from the `}` as `after-closing-brace` says.
+pub fn write_keyword_after_block(
+    comments: &[Comment],
+    keyword: &'static str,
+    f: &mut JavaFormatter<'_, '_>,
+) {
     if write_comments_between_blocks(comments, f) {
         match f.options().after_closing_brace {
             AfterClosingBrace::SameLine => space().fmt(f),

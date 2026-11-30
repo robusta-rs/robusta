@@ -1204,6 +1204,52 @@ fn new_line_placement_keeps_continuation_seam_comments_in_front_of_the_keyword()
 }
 
 #[test]
+fn comments_around_catches_without_finally_keep_their_lines_in_both_placements() {
+    use robusta_formatter::{AfterClosingBrace, Options};
+
+    use crate::fixtures::format_source_with_options;
+
+    let source = "class A { void f() { try { x(); } /* a */ catch (E e) { y(); }\n\n\
+                  // why F\ncatch (F e) { z(); } // last\n// after\n} }";
+    let same_line = Options::default();
+    assert_snapshot!(format_source_with_options(source, &same_line), @"
+    class A {
+      void f() {
+        try {
+          x();
+        } /* a */ catch (E e) {
+          y();
+        }
+        // why F
+        catch (F e) {
+          z();
+        } // last
+        // after
+      }
+    }
+    ");
+    let new_line =
+        Options { after_closing_brace: AfterClosingBrace::NewLine, ..Options::default() };
+    assert_snapshot!(format_source_with_options(source, &new_line), @"
+    class A {
+      void f() {
+        try {
+          x();
+        } /* a */
+        catch (E e) {
+          y();
+        }
+        // why F
+        catch (F e) {
+          z();
+        } // last
+        // after
+      }
+    }
+    ");
+}
+
+#[test]
 fn continuation_seam_comments_are_stable_in_both_placements() {
     use robusta_formatter::{AfterClosingBrace, Options};
 
@@ -1211,7 +1257,9 @@ fn continuation_seam_comments_are_stable_in_both_placements() {
 
     for after_closing_brace in [AfterClosingBrace::SameLine, AfterClosingBrace::NewLine] {
         let options = Options { after_closing_brace, ..Options::default() };
-        for comment in ["/* c */", "// c\n", "\n// c\n", "\n/* c */\n", "/* c\n * d */"] {
+        for comment in
+            ["/* c */", "// c\n", "\n// c\n", "\n\n// c\n", "\n/* c */\n", "/* c\n * d */"]
+        {
             for source in [
                 format!("class A {{ void f() {{ if (a) {{ x(); }} {comment} else {{ y(); }} }} }}"),
                 format!(
@@ -1220,6 +1268,10 @@ fn continuation_seam_comments_are_stable_in_both_placements() {
                 format!(
                     "class A {{ void f() {{ try {{ x(); }} {comment} catch (E e) {{ y(); }} \
                      {comment} finally {{ z(); }} }} }}"
+                ),
+                format!(
+                    "class A {{ void f() {{ try {{ x(); }} {comment} catch (E e) {{ y(); }} \
+                     {comment} catch (F e) {{ z(); }} {comment} }} }}"
                 ),
             ] {
                 format_stable_with_options(&source, &options);
