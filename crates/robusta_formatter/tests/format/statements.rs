@@ -487,40 +487,23 @@ fn line_comments_moved_behind_an_unbraced_body_semicolon_keep_its_group_flat() {
     ");
 }
 
-/// A block comment that spans lines, moved behind the `;` of a `return` or
-/// `throw`, breaks the group around the statement. The second pass reads it
-/// after the `;`, outside the group. A block comment after a moved line comment
-/// starts the next line outside the group on both passes.
+/// A block comment that spans lines after an unbraced body's code prints
+/// behind the `;` that ends the body and its statement, outside the group
+/// around the body, where a second pass reads it. A block comment after a
+/// moved line comment starts the next line outside the group on both passes.
 #[test]
-fn comments_moved_behind_a_return_or_throw_semicolon_that_break_a_group() {
-    let source = "class A { int f() { while (a) throw e /* first\n * second */; \
+fn block_comments_spanning_lines_behind_an_unbraced_body_keep_it_on_its_line() {
+    let source = "class A { Object f(Object o) { while (a) throw e /* first\n * second */; \
                   do return d // c\n; while (a); \
                   { if (c) return n // seed\n; /* counted */ } \
-                  return switch (x) { default -> throw error /* first\n * second */; }; } }";
+                  if (o instanceof String s && s.isEmpty()) return s /* a\n  b */ ; \
+                  for (Object row : rows) use(row /* a\n b */); \
+                  if (a) if (b) break /* first\n * second */; \
+                  return switch (x) { default -> throw error /* first\n * second */; }; } \
+                  Object g() { return /* a\n b */ null; } }";
     assert_snapshot!(fmt(source), @"
     class A {
-      int f() {
-        while (a)
-          throw e; /* first
-                    * second */
-        do
-          return d; // c
-        while (a);
-        {
-          if (c)
-            return n // seed
-            ; /* counted */
-        }
-        return switch (x) {
-          default ->
-            throw error; /* first
-                          * second */
-        };
-      }
-    }
-    ---------- Not idempotent (second pass) ----------
-    class A {
-      int f() {
+      Object f(Object o) {
         while (a) throw e; /* first
                             * second */
         do
@@ -531,13 +514,28 @@ fn comments_moved_behind_a_return_or_throw_semicolon_that_break_a_group() {
             return n // seed
             ; /* counted */
         }
+        if (o instanceof String s && s.isEmpty()) return s; /* a
+      b */
+        for (Object row : rows)
+          use(
+            row /* a
+     b */
+          );
+        if (a) if (b) break; /* first
+                              * second */
         return switch (x) {
           default -> throw error; /* first
                                    * second */
         };
       }
+
+      Object g() {
+        return /* a
+     b */ null;
+      }
     }
     ");
+    check_contract_at_widths_and_modes(source);
 }
 
 #[test]

@@ -353,14 +353,12 @@ impl<'a, 'c> Comments<'a, 'c> {
                 .count()];
 
             // When the enclosing node ends where the preceding one does, as a
-            // switch case ends with its last statement's `;`, a comment run that
-            // starts its line before that `;` stays pending for the parent to
-            // print after it. The run may continue on that line: `/* a */ // b`.
+            // switch case ends with its last statement's `;`, the comment run
+            // before that `;` stays pending for the parent to print after it,
+            // where a second pass finds it: outside the group around an
+            // unbraced body. The run may start on the code's line or a later one.
             if enclosing_span.end == preceding_span.end {
                 for (index, comment) in comments.iter().enumerate() {
-                    if !comment.preceded_by_newline() {
-                        continue;
-                    }
                     let mut position = comment.span.end;
                     let deferrable = comments[index + 1..].iter().all(|next| {
                         let gap =
