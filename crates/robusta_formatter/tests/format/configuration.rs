@@ -1155,8 +1155,7 @@ fn block_comment_after_a_riding_for_init_line_comment_leads_the_empty_slot() {
           i = 0; // l
           /* b */;
           u()
-        )
-          b();
+        ) b();
       }
     }
     ");
@@ -1204,19 +1203,16 @@ fn line_comments_after_for_semicolons_keep_their_slots() {
           i = 0; // b
           ;
           u()
-        )
-          b();
+        ) b();
         for (
           ; /* a */ // b
           ;
           u()
-        )
-          b();
+        ) b();
         for (
           i = 0;
           c; // b
-        )
-          b();
+        ) b();
       }
     }
     ");
@@ -1239,8 +1235,7 @@ fn comments_inside_parenthesized_for_clauses_stay_inside() {
               i = 0; /* before condition */
               (/* inside condition */ c); /* before update */
               (/* inside update */ o).u()
-            )
-              b();
+            ) b();
           }
         }
         "); }
@@ -1537,8 +1532,7 @@ fn header_conditions_that_cannot_break_break_inside_their_parentheses() {
         }
         if (
           /* checked */ aVeryLongConditionVariableNameXY
-        )
-          a();
+        ) a();
         if (anyMatch(candidates, candidate ->
           candidate.isEligible()
         )) {
