@@ -1,0 +1,314 @@
+use robusta_allocator::Allocator;
+use robusta_ast::AstKind;
+use robusta_semantic::{SymbolId, SymbolKind};
+use robusta_span::{GetSpan, Span};
+
+use crate::util::build;
+
+#[test]
+fn resolve_binds_a_reused_pattern_variable_to_its_latest_declaration() {
+    // A pattern variable's name may be reused once it is not definitely matched.
+    for source in [
+        "class A { void f(Object a, Object b) { \
+         if (a instanceof String s) use(s); if (b instanceof String s) use(s); } }",
+        "class A { void f(Object a, Object b) { \
+         if (a instanceof String s && s.isEmpty()) return; \
+         if (b instanceof String s) use(s.length()); } }",
+        "class A { Object f(Object a, Object b) { \
+         return a instanceof String s ? s : b instanceof String s ? s : \"\"; } }",
+    ] {
+        let allocator = Allocator::new();
+        let semantic = build(&allocator, source);
+        let scoping = semantic.scoping();
+
+        let patterns: Vec<(SymbolId, u32)> = scoping
+            .symbols_enumerated()
+            .filter(|(_, symbol)| symbol.kind() == SymbolKind::PatternVariable)
+            .map(|(symbol_id, symbol)| (symbol_id, symbol.name_span().start))
+            .collect();
+        assert_eq!(patterns.len(), 2, "{source}");
+
+        let uses: Vec<_> =
+            scoping.references().iter().filter(|reference| reference.name() == "s").collect();
+        assert_eq!(uses.len(), 2, "{source}");
+        for reference in uses {
+            let expected = patterns
+                .iter()
+                .rev()
+                .find(|&&(_, start)| start < reference.span().start)
+                .map(|&(symbol_id, _)| symbol_id);
+            assert_eq!(reference.symbol_id(), expected, "{source}");
+        }
+    }
+}
+
+#[test]
+fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
+    // `pattern n` is the nth pattern variable `s` in source order.
+    for (body, expected) in [
+        ("if (!(o instanceof String s)) return; use(s);", &["pattern 0"][..]),
+        (
+            "if (o instanceof String s) use(s); if (o instanceof Integer s) use(s);",
+            &["pattern 0", "pattern 1"],
+        ),
+        ("if (o instanceof String s) {} else { use(s); return; } use(s);", &["field", "pattern 0"]),
+        ("for (; !(o instanceof String s); ) {} use(s);", &["pattern 0"]),
+        ("for (; !(o instanceof String s); ) { if (c) break; } use(s);", &["field"]),
+        (
+            "for (; o instanceof String s; use(s)) use(s); use(s);",
+            &["pattern 0", "pattern 0", "field"],
+        ),
+        ("while (!(o instanceof String s)) {} use(s);", &["pattern 0"]),
+        ("while (!(o instanceof String s)) { if (c) break; } use(s);", &["field"]),
+        ("while (o instanceof String s) use(s); use(s);", &["pattern 0", "field"]),
+        ("do {} while (!(o instanceof String s)); use(s);", &["pattern 0"]),
+        ("l: while (!(o instanceof String s)) { break l; } use(s);", &["field"]),
+        ("l: while (!(o instanceof String s)) { for (;;) break; } use(s);", &["pattern 0"]),
+        (
+            "if (!(o instanceof String s) || s.isEmpty()) return; use(s);",
+            &["pattern 0", "pattern 0"],
+        ),
+        (
+            "if (o instanceof String s && s.isEmpty()) use(s); else use(s);",
+            &["pattern 0", "pattern 0", "field"],
+        ),
+        ("use(o instanceof String s ? s : s);", &["pattern 0", "field"]),
+        ("use(!(o instanceof String s) ? s : s);", &["field", "pattern 0"]),
+        ("if (!(o instanceof String s)) { use(s); } use(s);", &["field", "field"]),
+        (
+            "if (!(o instanceof String s)) { throw new Error(); } else { use(s); } use(s);",
+            &["pattern 0", "pattern 0"],
+        ),
+        ("if (!(o instanceof String s)) { while (true) {} } use(s);", &["pattern 0"]),
+        ("if (!(o instanceof String s)) { while (true) { break; } } use(s);", &["field"]),
+        (r"if (!(o instanceof String s)) { while (\u0074rue) {} } use(s);", &["pattern 0"]),
+        (r"if (!(o instanceof String s)) { while (\u0066alse) {} } use(s);", &["field"]),
+        (
+            "final boolean t = true; if (!(o instanceof String s)) { while (t) {} } use(s);",
+            &["pattern 0"],
+        ),
+        ("if (!(o instanceof String s)) { do {} while (false); } use(s);", &["field"]),
+        ("if (!(o instanceof String s)) { while (c) {} } use(s);", &["field"]),
+        ("if (!(o instanceof String s)) { while (flag) {} } use(s);", &["field"]),
+        ("if (!(o instanceof String s)) { while (ON) {} } use(s);", &["pattern 0"]),
+        ("if (!(o instanceof String s)) { do {} while (!CHAIN); } use(s);", &["field"]),
+        ("final boolean t = c; if (!(o instanceof String s)) { while (t) {} } use(s);", &["field"]),
+        (
+            "final Boolean t = true; if (!(o instanceof String s)) { while (t) {} } use(s);",
+            &["field"],
+        ),
+        (
+            "final var t = true; if (!(o instanceof String s)) { for (; t; ) {} } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "interface K { boolean c = true; } new K() { void g(Object o) { \
+             if (!(o instanceof String s)) { while (c) {} } use(s); } };",
+            &["pattern 0"],
+        ),
+        (
+            "class L { void g(Object o) { \
+             if (!(o instanceof String s)) { while (c) {} } use(s); } }",
+            &["field"],
+        ),
+        (
+            "if (!(p instanceof Boolean ON)) return; if (!(o instanceof String s)) { while (ON) {} } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { if (!(p instanceof Boolean ON)) return; while (ON) {} } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(p instanceof Boolean ON)) { while (c) {} } if (!(o instanceof String s)) { while (ON) {} } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { if (!(p instanceof Boolean ON)) { while (c) {} } while (ON) {} } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (o instanceof String s) { while (c) use(s); } else { return; } use(s);",
+            &["pattern 0", "pattern 0"],
+        ),
+        ("if (!(o instanceof String s)) { try { return; } finally {} } use(s);", &["pattern 0"]),
+        ("if (!(o instanceof String s)) { do continue; while (o != null); } use(s);", &["field"]),
+        (
+            "if (!(o instanceof String s)) { try { return; } catch (Error e) {} } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { while (true) { try { break; } finally { return; } } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { l: do continue l; while (o != null); } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { l: do continue l; while (true); } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { l: while (true) { switch (n) { case 1 -> { break l; } } } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { l: while (true) { switch (n) { case 1: break l; } } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { while (true) { switch (n) { case 1 -> { break; } } } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { while (true) { switch (n) { case 1: break; } } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (c ? 1 : 2) { case 1 -> { return; } } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (c ? 1 : 2) { case ONE -> { return; } } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (c ? 1 : 2) { case 1: return; default: throw new Error(); } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (c ? 1 : 2) { case 1: return; default: break; } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (p) { case String t -> { return; } case Object t -> { return; } } } use(s);",
+            &["pattern 0"],
+        ),
+        ("if (!(o instanceof String s)) { switch (c ? 1 : 2) {} } use(s);", &["field"]),
+        (
+            "if (!(o instanceof String s)) { switch (c ? 1 : 2) { case 1: return; } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (c ? 1 : 2) { case 1: return; default: run(); } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (p) { case String t -> run(); case Object t -> { return; } } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (p) { case String t -> { run(); } case Object t -> { return; } } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (p) { case String t -> { break; } case Object t -> { return; } } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (p) { case String t -> throw new Error(); case Object t -> { return; } } } use(s);",
+            &["pattern 0"],
+        ),
+        ("if (!(o instanceof Box(String s))) return; use(s);", &["pattern 0"]),
+        ("if (o instanceof String s) use(s); String s = \"\"; use(s);", &["pattern 0", "local"]),
+        ("run(() -> o instanceof String s && s.isEmpty()); use(s);", &["pattern 0", "field"]),
+        (
+            "switch (o) { case String s when s.isEmpty() -> use(s); default -> use(s); }",
+            &["pattern 0", "pattern 0", "field"],
+        ),
+        (
+            "switch (o) { case String t when p instanceof Integer s -> use(s); default -> use(s); }",
+            &["pattern 0", "field"],
+        ),
+        (
+            "switch (o) { case String t: if (!(p instanceof Integer s)) break; use(s); default: use(s); }",
+            &["pattern 0", "field"],
+        ),
+        (
+            "switch (c ? 1 : 2) { case 1: case 2: if (!(p instanceof Integer s)) break; use(s); default: use(s); }",
+            &["pattern 0", "field"],
+        ),
+        (
+            "switch (s.length()) { case 1: String s; break; default: s = \"\"; use(s); } use(s);",
+            &["field", "local", "local", "field"],
+        ),
+        (
+            "use(switch (c ? 1 : 2) { case 1: String s = \"\"; yield s; default: s = \"\"; yield s; });",
+            &["local", "local", "local"],
+        ),
+    ] {
+        let source = format!(
+            "class A {{ String s; void f(Object o, Object p, boolean c) {{ {body} }} \
+             boolean flag; static final boolean ON = true, CHAIN = ON; static final int ONE = 1; }}"
+        );
+        let allocator = Allocator::new();
+        let semantic = build(&allocator, &source);
+        let scoping = semantic.scoping();
+
+        let patterns: Vec<SymbolId> = scoping
+            .symbols_enumerated()
+            .filter(|(_, symbol)| symbol.kind() == SymbolKind::PatternVariable)
+            .filter(|(_, symbol)| symbol.name() == "s")
+            .map(|(symbol_id, _)| symbol_id)
+            .collect();
+        let resolved: Vec<String> = scoping
+            .references()
+            .iter()
+            .filter(|reference| reference.name() == "s")
+            .map(|reference| match reference.symbol_id() {
+                Some(id) if scoping.symbol(id).kind() == SymbolKind::Field => "field".to_string(),
+                Some(id) if scoping.symbol(id).kind() == SymbolKind::LocalVariable => {
+                    "local".to_string()
+                }
+                Some(id) => {
+                    let index = patterns.iter().position(|&pattern| pattern == id).unwrap();
+                    format!("pattern {index}")
+                }
+                None => "none".to_string(),
+            })
+            .collect();
+        assert_eq!(resolved, expected, "{body}");
+    }
+}
+
+#[test]
+fn constant_chains_end_in_code_that_does_not_compile() {
+    let allocator = Allocator::new();
+    let source = "class A { static final boolean X = Y, Y = X, Z = Z; void f(Object o) { \
+         if (!(o instanceof String s)) { while (X || Z) {} } use(s); } }";
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+    let read = scoping.references().iter().rfind(|reference| reference.name() == "s").unwrap();
+    assert_eq!(
+        read.symbol_id().map(|id| scoping.symbol(id).kind()),
+        Some(SymbolKind::PatternVariable)
+    );
+}
+
+#[test]
+fn a_pattern_variable_after_a_basic_for_binds_in_the_enclosing_block() {
+    let allocator = Allocator::new();
+    let source = "class A { void f(Object o) { for (; !(o instanceof String s); ) {} use(s); } }";
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+
+    let (pattern_id, pattern) = scoping
+        .symbols_enumerated()
+        .find(|(_, symbol)| symbol.kind() == SymbolKind::PatternVariable)
+        .expect("pattern symbol");
+    let nodes = semantic.nodes();
+    let (body_id, body) = nodes
+        .iter_enumerated()
+        .find(|(_, node)| matches!(node.kind(), AstKind::Block(_)))
+        .expect("method body");
+    let for_statement = nodes
+        .iter()
+        .find(|node| matches!(node.kind(), AstKind::ForStatement(_)))
+        .expect("for statement");
+    assert_eq!(scoping.scope(pattern.scope_id()).owner_node_id(), body_id);
+    assert_eq!(
+        scoping.symbol_parts(pattern_id),
+        &[Span::new(for_statement.kind().span().end, body.kind().span().end)]
+    );
+}
