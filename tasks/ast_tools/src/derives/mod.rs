@@ -2,6 +2,7 @@
 
 use std::io;
 
+use convert_case::{Case, Casing};
 use proc_macro2::TokenStream;
 use quote::quote;
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -13,7 +14,6 @@ use crate::{
     output::{Output, output_path},
     parse::attr::{AttrLocation, AttrPart},
     schema::{FileId, Schema, StructOrEnum},
-    utils::snake_case,
 };
 
 mod content_eq;
@@ -106,7 +106,7 @@ pub trait Derive: Runner {
 
         // Generate an output for each crate.
         // Wrap each output in template with `use` statements to import types which were derived.
-        let filename = format!("derive_{}.rs", snake_case(self.trait_name()));
+        let filename = format!("derive_{}.rs", self.trait_name().to_case(Case::Snake));
         crate_contents
             .into_iter()
             .map(|(krate, content)| {
