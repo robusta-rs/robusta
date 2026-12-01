@@ -31,51 +31,67 @@ fn normalize(content: &str, structure: &Structure, capitalize: bool) -> Option<S
     if !has_markup(content) {
         return None;
     }
-    // javadoc reads the description and each block tag as separate Markdown.
+    let sections = sections(content, structure);
     // Tags are not Markdown, so no rule edits inside one.
-    let mut starts = vec![0];
     let mut protected = structure
         .literal_ranges()
         .iter()
         .filter(|range| content[range.start..].starts_with("{@"))
         .cloned()
         .collect::<Vec<_>>();
+    let mut tag_lines = sections[1..].iter();
     for tag in structure.tags() {
         let range = tag.range();
-        if tag.form() == TagForm::Block {
-            let line_start = content[..range.start].rfind('\n').map_or(0, |newline| newline + 1);
-            starts.push(line_start);
-            protected.push(line_start..range.end);
-        } else {
-            protected.push(range);
-        }
+        protected.push(match tag.form() {
+            TagForm::Block => tag_lines.next().expect("a section per block tag").start..range.end,
+            TagForm::Inline => range,
+        });
     }
-    starts.push(content.len());
     let mut edits = Vec::new();
-    for (index, bounds) in starts.windows(2).enumerate() {
-        // javadoc reads each section to the end of its last non-empty line, so a block open
-        // there ends with that line, whitespace included.
-        let start = bounds[0];
-        let end = start + content[start..bounds[1]].trim_end_matches('\n').len();
-        let protected = protected
-            .iter()
-            .filter(|range| start <= range.start && range.start < end)
-            .map(|range| range.start - start..range.end.min(end) - start)
-            .collect::<Vec<_>>();
+    for (index, section) in sections.iter().enumerate() {
+        let protected = ranges_in(&protected, section);
         // Block tag descriptions keep their case.
         let capitalize = capitalize && index == 0;
-        let section = section_edits(&content[start..end], &protected, capitalize);
-        edits.extend(
-            section.into_iter().map(|edit| Edit {
-                range: edit.range.start + start..edit.range.end + start,
-                ..edit
-            }),
-        );
+        let found = section_edits(&content[section.clone()], &protected, capitalize);
+        edits.extend(found.into_iter().map(|edit| Edit {
+            range: edit.range.start + section.start..edit.range.end + section.start,
+            ..edit
+        }));
     }
     // A code line rewritten under its block's prefix can indent the least-indented line.
     apply(content, &mut edits)
         .map(|normalized| remove_margin(&normalized))
         .filter(|normalized| normalized != content)
+}
+
+/// The description and each block tag, from the start of its line, which javadoc reads as
+/// separate Markdown. javadoc reads a section to the end of its last non-empty line, so a
+/// block open there ends with that line, whitespace included.
+pub(super) fn sections(content: &str, structure: &Structure) -> Vec<Range<usize>> {
+    let mut starts = vec![0];
+    starts.extend(
+        structure
+            .tags()
+            .iter()
+            .filter(|tag| tag.form() == TagForm::Block)
+            .map(|tag| content[..tag.range().start].rfind('\n').map_or(0, |newline| newline + 1)),
+    );
+    starts.push(content.len());
+    starts
+        .windows(2)
+        .map(|bounds| {
+            bounds[0]..bounds[0] + content[bounds[0]..bounds[1]].trim_end_matches('\n').len()
+        })
+        .collect()
+}
+
+/// The `ranges` that start in `section`, relative to it and cut at its end.
+pub(super) fn ranges_in(ranges: &[Range<usize>], section: &Range<usize>) -> Vec<Range<usize>> {
+    ranges
+        .iter()
+        .filter(|range| section.contains(&range.start))
+        .map(|range| range.start - section.start..range.end.min(section.end) - section.start)
+        .collect()
 }
 
 /// Whether any rule could apply. Plain prose skips the Markdown parser.
