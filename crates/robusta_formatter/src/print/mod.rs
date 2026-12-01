@@ -543,9 +543,25 @@ fn format_separated_name<'a>(
 /// these keep the layout of a header's condition.
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ParenthesizedExpression<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
+        "(".fmt(f);
+        let expression = self.expression();
+        if format_after_opening_paren_comment(f, self.expression.span().start, &expression) {
+            ")".fmt(f);
+        } else if self.breaks_inside() {
+            write!(f, [group(&soft_block_indent(&expression)), ")"]);
+        } else {
+            write!(f, [expression, line_suffix_boundary(), ")"]);
+        }
+    }
+}
+
+impl AstNode<'_, '_, ParenthesizedExpression<'_>> {
+    /// Whether the expression breaks inside the parentheses, which then start
+    /// and end lines of their own.
+    pub fn breaks_inside(&self) -> bool {
         let parent = self.parent();
         let is_member_object = parent.is_member_object_span(self.span);
-        let breaks_inside = match self.expression {
+        match self.expression {
             Expression::Cast(_) => is_member_object,
             Expression::Binary(_) | Expression::Instanceof(_) => {
                 ((is_member_object || self.as_ast_nodes().is_parenthesized_unary_operand())
@@ -559,15 +575,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ParenthesizedExpression<'a>> {
                     || self.as_ast_nodes().is_parenthesized_conditional_test()
             }
             _ => false,
-        };
-        "(".fmt(f);
-        let expression = self.expression();
-        if format_after_opening_paren_comment(f, self.expression.span().start, &expression) {
-            ")".fmt(f);
-        } else if breaks_inside {
-            write!(f, [group(&soft_block_indent(&expression)), ")"]);
-        } else {
-            write!(f, [expression, line_suffix_boundary(), ")"]);
         }
     }
 }
