@@ -1,6 +1,8 @@
 use robusta_allocator::Allocator;
 use robusta_ast::CompilationUnit;
-use robusta_semantic::{Semantic, SemanticBuilder, SemanticBuilderReturn};
+use robusta_semantic::{
+    Scoping, Semantic, SemanticBuilder, SemanticBuilderReturn, Symbol, SymbolId,
+};
 
 /// Parse `source`, which must have no syntax errors, into `allocator`.
 pub fn parse_unit<'a>(allocator: &'a Allocator, source: &'a str) -> &'a CompilationUnit<'a> {
@@ -26,4 +28,16 @@ pub fn build_with_errors<'a>(
     source: &'a str,
 ) -> SemanticBuilderReturn<'a> {
     SemanticBuilder::new().build(parse_unit(allocator, source))
+}
+
+/// The latest same-name variable in the nearest enclosing scope that has one,
+/// which `symbol` shadows.
+pub fn shadowed_variable<'a>(scoping: &Scoping<'a>, symbol: &Symbol<'a>) -> Option<SymbolId> {
+    scoping.scope_ancestors(symbol.scope_id()).skip(1).find_map(|scope_id| {
+        scoping
+            .symbols_for_name(scope_id, symbol.ident())
+            .filter(|(_, candidate)| candidate.kind().is_variable())
+            .last()
+            .map(|(id, _)| id)
+    })
 }

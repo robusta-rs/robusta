@@ -3,7 +3,7 @@ use robusta_ast::AstKind;
 use robusta_semantic::{Reference, ReferenceKind, Scoping, Symbol, SymbolId, SymbolKind};
 use robusta_span::Span;
 
-use crate::util::{build, build_with_errors};
+use crate::util::{build, build_with_errors, shadowed_variable};
 
 /// The names in `example`, inside `source`, by the role they have: bindings,
 /// references, and names that are never looked up.
@@ -350,7 +350,7 @@ fn identifier_identity_preserves_shadowing_and_unicode_distinctions() {
         .symbols_enumerated()
         .find(|(_, symbol)| symbol.kind() == SymbolKind::Parameter)
         .unwrap();
-    assert_eq!(symbol.shadows(), Some(field));
+    assert_eq!(shadowed_variable(scoping, symbol), Some(field));
     assert!(scoping.symbol_is_read(parameter));
     assert!(!scoping.symbol_is_read(field));
 
@@ -461,12 +461,8 @@ fn semantic_records_shadowing_and_write_only_references() {
     let semantic = build(&allocator, source);
     let scoping = semantic.scoping();
 
-    assert!(
-        scoping
-            .symbols()
-            .iter()
-            .any(|symbol| symbol.kind() == SymbolKind::Parameter && symbol.shadows().is_some())
-    );
+    assert!(scoping.symbols().iter().any(|symbol| symbol.kind() == SymbolKind::Parameter
+        && shadowed_variable(scoping, symbol).is_some()));
     let stale = scoping
         .symbols_enumerated()
         .find(|(_, symbol)| symbol.name() == "stale")
