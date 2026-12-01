@@ -6,7 +6,7 @@ use crate::formatter::prelude::*;
 use crate::formatter::trivia::{
     FormatCommentBeforeContent, FormatLeadingComments, FormatTrailingComments,
     format_blank_line_after_bracket_comment, format_dangling_comments,
-    should_nestle_adjacent_comments,
+    format_line_after_moved_comment, should_nestle_adjacent_comments,
 };
 use crate::print::FormatWrite;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -420,7 +420,8 @@ fn write_split_comments_between_blocks(
 
 /// Print the comments between the unbraced body that ends at `body_end` and
 /// the `keyword` that continues its statement, after those the body left
-/// pending before its `;`, which trail the `;`, then start the keyword's line.
+/// pending before its `;`, which trail the `;`, or start lines of their own
+/// after a line comment moved behind it, then start the keyword's line.
 /// No declaration can follow the body's `;` here.
 pub fn write_comments_after_unbraced_body(
     body_end: u32,
@@ -429,7 +430,15 @@ pub fn write_comments_after_unbraced_body(
 ) {
     let left_before_semicolon = f.comments().comments_before(body_end);
     if !left_before_semicolon.is_empty() {
-        FormatTrailingComments::Comments(left_before_semicolon).fmt(f);
+        let after_moved_comment = f
+            .comments()
+            .moved_line_comment_at(body_end)
+            .is_some_and(|moved| !left_before_semicolon.contains(&moved));
+        if after_moved_comment {
+            format_line_after_moved_comment(left_before_semicolon.len(), f);
+        } else {
+            FormatTrailingComments::Comments(left_before_semicolon).fmt(f);
+        }
     }
     let comments = f.comments().comments_before(keyword_start);
     if comments.is_empty() || write_comments_after(body_end, comments, f) {

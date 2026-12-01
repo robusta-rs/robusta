@@ -667,9 +667,9 @@ impl<'a> Comments<'a, '_> {
 // Moved line comment state (cursor-based)
 impl Comments<'_, '_> {
     /// Record that a line comment moved behind the code ending at `end`: the
-    /// `;` that ends a statement or declaration, or what follows a method or
-    /// constructor's name on its line. The comments after `line_end` on its
-    /// line follow the comment.
+    /// `;` that ends a statement or declaration, what follows a method or
+    /// constructor's name on its line, or a postfix operator. The comments
+    /// after `line_end` on its line follow the comment.
     pub(crate) fn mark_line_comment_moved_behind(
         &mut self,
         end: u32,

@@ -266,16 +266,19 @@ fn format_right_side<'a>(
         || (inside_condition && binary.is_logical()));
 
     if should_group {
-        // A line comment printed between the sides breaks the line before the operator.
+        // A line comment printed between the sides breaks the line before the operator,
+        // as does one moved behind a postfix operator ending the left side.
         let left_end = binary.left().span().end;
         let right_start = binary.right_span().start;
-        let should_break = f
-            .comments()
-            .printed_comments()
-            .iter()
-            .rev()
-            .take_while(|comment| left_end < comment.span.start && right_start > comment.span.end)
-            .any(Comment::is_line);
+        let should_break = f.comments().moved_line_comment_at(left_end).is_some()
+            || f.comments()
+                .printed_comments()
+                .iter()
+                .rev()
+                .take_while(|comment| {
+                    left_end < comment.span.start && right_start > comment.span.end
+                })
+                .any(Comment::is_line);
         write!(f, [group(&operator_and_right).should_expand(should_break)]);
     } else {
         write!(f, [operator_and_right]);

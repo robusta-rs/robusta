@@ -982,6 +982,70 @@ b);
 }
 
 #[test]
+fn a_postfix_operator_moved_in_front_of_a_line_comment_prints_as_written_there() {
+    let source = "class A { void f(int a, int b, boolean c) {
+b = a // first
+++ + 1;
+call(a // first
+++ /* block */, b);
+if (c) a // first
+++ /* block */; else call();
+b = a /* kept */ ++ + 1;
+b = a
+// own line
+++ /* block */ + 1;
+call(a // first
+++, /* block */
+b);
+for (;; a // first
+++ /* block */
+, // second
+b++) {}
+values[a // first
+++ /* block */] = 1;
+} }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void f(int a, int b, boolean c) {
+        b =
+          a++ // first
+          + 1;
+        call(
+          a++, // first
+          /* block */ b
+        );
+        if (c) a++; // first
+        /* block */
+        else call();
+        b = a /* kept */++ + 1;
+        b =
+          a++
+          // own line
+          /* block */ + 1;
+        call(
+          a++, // first
+          /* block */
+          b
+        );
+        for (
+          ;
+          ;
+          a++, // first
+            /* block */
+            // second
+            b++
+        ) {}
+        values[
+          a++ // first
+          /* block */
+        ] = 1;
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn a_line_comment_after_a_body_brace_does_not_break_its_header() {
     use crate::fixtures::{format_source_with_options, line_width};
     use robusta_formatter::Options;

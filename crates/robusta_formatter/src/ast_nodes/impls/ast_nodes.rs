@@ -234,9 +234,9 @@ fn format_trailing_comments_before_separator(
 /// The trailing comments of the node at `span`, which covers the `;` ending
 /// it, if any. The comments on the line of a line comment moved behind the
 /// node that cannot join it start lines of their own, as if written there:
-/// they go to whatever follows the node, or follow it at the end of its
-/// parent. A node that ends its parent leaves them to that parent. Unless
-/// `declaration_may_follow`, a lone `///` line may join instead.
+/// they go to whatever follows the node in its parent, or follow it at the
+/// end of its parent. A node that ends its parent leaves them to that parent.
+/// Unless `declaration_may_follow`, a lone `///` line may join instead.
 pub fn format_node_trailing_comments(
     enclosing_span: Span,
     mut span: Span,
@@ -246,7 +246,7 @@ pub fn format_node_trailing_comments(
 ) {
     let count = f.comments().line_after_moved_comment(span.end, declaration_may_follow);
     if count > 0 {
-        if following_start != 0 {
+        if following_start != 0 && following_start < enclosing_span.end {
             following_start = f
                 .comments()
                 .unprinted_comments()
