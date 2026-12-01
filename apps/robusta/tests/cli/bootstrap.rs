@@ -87,8 +87,8 @@ fn format_uses_generated_command_help() {
                                   times.
             --ignore-pattern=PAT  Gitignore-syntax pattern to exclude, resolved from the working
                                   directory. Quote it so the shell does not expand it. These patterns
-                                  are ordered and outrank `--ignore-path` files: the last one to match
-                                  decides, and a leading `!` reincludes. Can be specified multiple
+                                  are ordered: the last one to match decides, and a leading `!`
+                                  reincludes what an earlier one excluded. Can be specified multiple
                                   times.
 
     Warning options:
@@ -251,8 +251,8 @@ fn lint_help_documents_fix_mode() {
                                   times.
             --ignore-pattern=PAT  Gitignore-syntax pattern to exclude, resolved from the working
                                   directory. Quote it so the shell does not expand it. These patterns
-                                  are ordered and outrank `--ignore-path` files: the last one to match
-                                  decides, and a leading `!` reincludes. Can be specified multiple
+                                  are ordered: the last one to match decides, and a leading `!`
+                                  reincludes what an earlier one excluded. Can be specified multiple
                                   times.
 
     Rule filter options, applied over the configuration, left to right:
@@ -346,8 +346,8 @@ fn check_help_documents_fix_mode() {
                                   times.
             --ignore-pattern=PAT  Gitignore-syntax pattern to exclude, resolved from the working
                                   directory. Quote it so the shell does not expand it. These patterns
-                                  are ordered and outrank `--ignore-path` files: the last one to match
-                                  decides, and a leading `!` reincludes. Can be specified multiple
+                                  are ordered: the last one to match decides, and a leading `!`
+                                  reincludes what an earlier one excluded. Can be specified multiple
                                   times.
 
     Rule filter options, applied over the configuration, left to right:

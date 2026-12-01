@@ -488,6 +488,35 @@ fn ignore_patterns_apply_in_order_and_reinclude() {
 }
 
 #[test]
+fn ignore_pattern_negations_leave_ignore_file_matches_skipped() {
+    let temp = TempProject::new();
+    temp.write("vendor/Kept.java", "class Kept {}\n");
+    temp.write("vendor/Other.java", "class Other {}\n");
+    temp.write("files.ignore", "vendor/*.java\n");
+    temp.write("directory.ignore", "vendor/\n");
+
+    for (ignore_path, negation) in
+        [("files.ignore", "!vendor/Kept.java"), ("directory.ignore", "!vendor/")]
+    {
+        for target in [".", "vendor/Kept.java"] {
+            let args = [
+                "config",
+                "--files",
+                "--ignore-path",
+                ignore_path,
+                "--ignore-pattern",
+                negation,
+                target,
+            ];
+            let output = robusta_in_dir(&args, &temp.dir);
+            assert_eq!(output.status.code(), Some(2), "{args:?}: {}", stderr(&output));
+            assert!(output.stdout.is_empty(), "{args:?}: {}", stdout(&output));
+            assert!(stderr(&output).contains("Expected at least one target file."));
+        }
+    }
+}
+
+#[test]
 fn ignore_pattern_anchors_a_leading_slash_at_the_working_directory() {
     let temp = TempProject::new();
     temp.write("Root.java", "not java");
@@ -532,14 +561,14 @@ fn ignore_patterns_bind_explicit_arguments_and_every_traversal_root_alike() {
 }
 
 #[test]
-fn ignore_patterns_decide_over_ignore_paths_and_add_to_git_ignores() {
+fn ignore_patterns_add_to_ignore_paths_and_git_ignores() {
     let temp = TempProject::new();
     temp.write("src/Kept.java", "class Kept {}\n");
     temp.write("src/Excluded.java", "not java");
     temp.write("git/Broken.java", "not java");
     temp.write("plain/Broken.java", "not java");
     temp.write(".gitignore", "git/\n");
-    temp.write(".robustaignore", "src/*.java\n");
+    temp.write(".robustaignore", "src/Excluded.java\n");
 
     let output = robusta_in_dir(
         &[
@@ -547,8 +576,6 @@ fn ignore_patterns_decide_over_ignore_paths_and_add_to_git_ignores() {
             "--files",
             "--ignore-path",
             ".robustaignore",
-            "--ignore-pattern",
-            "!src/Kept.java",
             "--ignore-pattern",
             "plain/",
             ".",

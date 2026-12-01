@@ -267,8 +267,8 @@ fn config_help_defines_its_resolution_and_listing_contract() {
                                   times.
             --ignore-pattern=PAT  Gitignore-syntax pattern to exclude, resolved from the working
                                   directory. Quote it so the shell does not expand it. These patterns
-                                  are ordered and outrank `--ignore-path` files: the last one to match
-                                  decides, and a leading `!` reincludes. Can be specified multiple
+                                  are ordered: the last one to match decides, and a leading `!`
+                                  reincludes what an earlier one excluded. Can be specified multiple
                                   times.
 
     Available positional items:
