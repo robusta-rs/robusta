@@ -8,8 +8,8 @@ use crate::formatter::separated::format_delimited_frame;
 use crate::formatter::{prelude::*, trivia::format_dangling_comments};
 use crate::print::{
     FormatWrite,
-    annotations::{annotations_wrap_line, format_type_annotations},
-    names::class_type_wraps_line,
+    annotations::{annotations_wrap_line, format_inline_nodes},
+    names::{class_type_wraps_line, is_header_type},
 };
 use crate::utils::{
     format_node_without_trailing_comments::format_content_without_comments_after,
@@ -36,39 +36,67 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayCreation<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayDimension<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let Some(length) = self.length() else {
-            format_empty_dimension(f, &self.annotations(), self.span);
+            format_empty_dimension(f, &self.annotations(), self.span, false);
             return;
         };
-        format_type_annotations(f, &self.annotations());
-        format_delimited_frame(f, "[", "]", None, |f| length.fmt(f));
+        let brackets =
+            format_with(|f| format_delimited_frame(f, "[", "]", None, |f| length.fmt(f)));
+        format_annotations_before_brackets(f, &self.annotations(), false, &brackets);
     }
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayTypeDimension<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_empty_dimension(f, &self.annotations(), self.span);
+        format_empty_dimension(f, &self.annotations(), self.span, is_header_type(self.parent()));
     }
 }
 
-/// A dimension's type-use annotations and its `[]`, which together span `span`.
+/// A dimension's type-use annotations and its `[]`, which together span `span`,
+/// as [`format_annotations_before_brackets`] prints them.
 fn format_empty_dimension<'a>(
     f: &mut JavaFormatter<'_, 'a>,
     annotations: &AstNode<'_, 'a, Vec<'a, Annotation<'a>>>,
     span: Span,
+    double: bool,
 ) {
-    format_type_annotations(f, annotations);
     let open_end = f.comments().position_after_character(
         annotations.last().map_or(span.start, |last| last.span.end),
         b'[',
     );
-    write!(
-        f,
-        [
-            "[",
-            format_dangling_comments(Span::new(open_end, span.end)).with_soft_block_indent(),
-            "]"
-        ]
-    );
+    let brackets = format_with(|f| {
+        write!(
+            f,
+            [
+                "[",
+                format_dangling_comments(Span::new(open_end, span.end)).with_soft_block_indent(),
+                "]"
+            ]
+        );
+    });
+    format_annotations_before_brackets(f, annotations, double, &brackets);
+}
+
+/// A dimension's type-use `annotations`, then its `brackets`. The comments
+/// between the last annotation and the `[` stay before the `[`, which a space
+/// divides from them on their line. When one ends its line, they and the
+/// brackets are indented as a wrapped line, twice when `double` is set, as in
+/// a return type.
+fn format_annotations_before_brackets<'a>(
+    f: &mut JavaFormatter<'_, 'a>,
+    annotations: &AstNode<'_, 'a, Vec<'a, Annotation<'a>>>,
+    double: bool,
+    brackets: &impl Format<'a, JavaFormatContext<'a>>,
+) {
+    let Some(last) = annotations.iter().last() else {
+        brackets.fmt(f);
+        return;
+    };
+    format_inline_nodes(f, annotations.iter().take(annotations.len() - 1));
+    let end = last.span.end;
+    format_content_without_comments_after(&last, end, f);
+    let spaced = !comment_ends_line_before_opener(end, f);
+    let brackets = format_with(|f| write!(f, [maybe_space(spaced), brackets]));
+    format_after_comments_before_opener_with_indent(end, b'[', &brackets, double, f);
 }
 
 /// An array type's dimensions (`int[]`), or those after a declarator's name
@@ -148,19 +176,16 @@ fn dimensions_wrap_line<'a>(
     })
 }
 
-/// Whether a comment that ends its line comes before the `[` of a dimension
-/// after the text ending at `preceding_end`, or before the `(` of one of its
-/// `annotations`.
+/// Whether a comment that ends its line comes before the `[` of a dimension,
+/// after its last annotation or, with none, after the text ending at
+/// `preceding_end`, or before the `(` of one of its `annotations`.
 fn dimension_wraps_line(
     f: &JavaFormatter<'_, '_>,
     preceding_end: u32,
     annotations: &[Annotation<'_>],
 ) -> bool {
-    if annotations.is_empty() {
-        comment_ends_line_before_opener(preceding_end, f)
-    } else {
-        annotations_wrap_line(f, annotations)
-    }
+    let bracket_after = annotations.last().map_or(preceding_end, |last| last.span.end);
+    annotations_wrap_line(f, annotations) || comment_ends_line_before_opener(bracket_after, f)
 }
 
 /// Whether a comment that ends its line comes before the `[` of one of `ty`'s
@@ -198,7 +223,8 @@ impl<'a> Dimension<'a> for ArrayTypeDimension<'a> {
 /// `dimensions` after the text ending at `preceding_end`, as
 /// [`format_dimension_after`] prints each; returns where the last one ends.
 /// Once that text has `wrapped` a line, or a dimension has, each dimension
-/// after it continues the wrapped line, unless a comment wraps its own `[`.
+/// after it continues the wrapped line, unless a comment wraps its own `[`
+/// with no annotation before it.
 fn format_dimensions<'a, D: AstNodeListElement + Dimension<'a>>(
     f: &mut JavaFormatter<'_, 'a>,
     preceding_end: u32,

@@ -1590,6 +1590,29 @@ fn a_comment_kept_before_a_dimension_indents_as_a_wrapped_line() {
     ");
 }
 
+#[test]
+fn a_comment_kept_before_an_annotated_dimension_indents_as_a_wrapped_line() {
+    let source = "class A { int @Sized // per row\n[] cells; \
+                  int rows() @Sized // per row\n[] {} \
+                  Object grid = new int @Sized // per row\n[2]; \
+                  int @Sized\n/* per row */ [] own = null; }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      int @Sized // per row
+        [] cells;
+
+      int rows() @Sized // per row
+          [] {}
+
+      Object grid = new int @Sized // per row
+        [2];
+      int @Sized
+        /* per row */ [] own = null;
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 /// A line comment after a method's name rides past the empty `()` and any `[]`
 /// up to the next comment, so a block comment before a `[` starts the next line,
 /// indented twice, as a wrapped line in a return type is.

@@ -1071,15 +1071,15 @@ fn comments_starting_a_line_after_a_type_annotation_keep_it_before_the_token() {
         ("\n\n// c\n", "@D\n{i}// c\n{i}"),
     ] {
         let kept = |indent: &str| kept.cow_replace("{i}", indent).into_owned();
-        let (two, four) = (kept("  "), kept("    "));
+        let four = kept("    ");
         for (source, expected) in [
             (
                 format!("class A {{ int @D{gap}[] x; }}"),
-                format!("class A {{\n  int {two}[] x;\n}}\n"),
+                format!("class A {{\n  int {four}[] x;\n}}\n"),
             ),
             (
                 format!("class A {{ Object x = new int @D{gap}[1]; }}"),
-                format!("class A {{\n  Object x = new int {two}[1];\n}}\n"),
+                format!("class A {{\n  Object x = new int {four}[1];\n}}\n"),
             ),
             (
                 format!("class A {{ List<@D{gap}?> x; }}"),
