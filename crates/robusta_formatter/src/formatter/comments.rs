@@ -61,8 +61,9 @@ use crate::source_text::{self, SourceTextExt as _};
 struct MovedLineComment {
     /// Where the code the comment moved behind ends.
     end: u32,
-    /// Where the line the comment rides continues: `end`, or the end of a
-    /// dropped separator that the code replaces.
+    /// Where the line the comment rides continues: `end`, the end of a
+    /// dropped separator that the code replaces, or the end of the code before
+    /// the `;` ending at `end`.
     line_end: u32,
     comment: Comment,
 }
@@ -665,7 +666,7 @@ impl<'a> Comments<'a, '_> {
 }
 
 // Moved line comment state (cursor-based)
-impl Comments<'_, '_> {
+impl<'c> Comments<'_, 'c> {
     /// Record that a line comment moved behind the code ending at `end`: the
     /// `;` that ends a statement or declaration, what follows a method or
     /// constructor's name on its line, or a postfix operator. The comments
@@ -688,25 +689,23 @@ impl Comments<'_, '_> {
     }
 
     /// How many pending comments on the line of the line comment moved behind
-    /// `end` start a line of their own, as [`Self::separated_line_after`]
-    /// counts them. Where no declaration can follow, a lone `///` line may join
-    /// the moved comment.
+    /// `end` start a line of their own, as [`Self::separated_line`] counts
+    /// them. Where no declaration can follow, a lone `///` line may join the
+    /// moved comment.
     pub(crate) fn line_after_moved_comment(&self, end: u32, declaration_may_follow: bool) -> usize {
-        let Some(MovedLineComment { line_end, comment: moved, .. }) =
-            self.moved_line_comment_behind(end)
-        else {
+        let Some(moved) = self.moved_line_comment_behind(end) else {
             return 0;
         };
-        let count = self.separated_line_after(line_end);
+        let count = Self::separated_line(self.moved_comment_line(moved));
         if count != 1 || declaration_may_follow {
             return count;
         }
         let line = self.unprinted_comments()[0];
         let next = self.inner.get(self.printed_count + 1);
-        let body = moved.content_span(self.source.as_str());
+        let body = moved.comment.content_span(self.source.as_str());
         // Keep a Markdown run whole and a lint directive's rule list intact.
         let joins = line.is_line()
-            && (moved.is_documentation()
+            && (moved.comment.is_documentation()
                 || !next.is_some_and(|&next| self.is_next_markdown_line(line, next)))
             && parse_lint_disable_directive(self.source.text_for(&body).trim_start()).is_none();
         usize::from(!joins)
@@ -717,18 +716,33 @@ impl Comments<'_, '_> {
     /// operator after a postfix operator, or past a line break.
     pub(crate) fn code_follows_moved_comment(&self, end: u32) -> bool {
         self.moved_line_comment_behind(end).is_some_and(|moved| {
-            let pending = self.unprinted_comments();
-            pending.first().is_some_and(|next| next.span.start >= moved.line_end)
-                && self.source.comments_on_line_after(pending, moved.line_end).is_empty()
+            self.unprinted_comments().first().is_some_and(|next| next.span.start >= moved.line_end)
+                && self.moved_comment_line(moved).is_empty()
         })
     }
 
-    /// How many pending comments follow `end` on its line when a line comment
-    /// moved behind `end` cannot take them: one of them is a documentation
-    /// comment, which would become part of it, or the first is a block comment,
-    /// which starts the next line instead. Otherwise `0`.
-    fn separated_line_after(&self, end: u32) -> usize {
-        let comments = self.source.comments_on_line_after(self.unprinted_comments(), end);
+    /// The pending comments on the line that `moved` rides from its
+    /// `line_end`, past the `;` ending at its `end` where that is on the line.
+    fn moved_comment_line(&self, moved: MovedLineComment) -> &'c [Comment] {
+        let pending = self.unprinted_comments();
+        let line = self.source.comments_on_line_after(pending, moved.line_end);
+        let from = line.last().map_or(moved.line_end, |comment| comment.span.end);
+        if from >= moved.end
+            || !self.source.all_characters_match(from, moved.end, |byte| {
+                is_horizontal_whitespace(byte) || byte == b';'
+            })
+        {
+            return line;
+        }
+        let after = self.source.comments_on_line_after(&pending[line.len()..], moved.end);
+        &pending[..line.len() + after.len()]
+    }
+
+    /// How many of `comments`, on the line of a moved line comment, start a
+    /// line of their own because the comment cannot take them: one of them is
+    /// a documentation comment, which would become part of it, or the first is
+    /// a block comment, which starts the next line instead. Otherwise `0`.
+    fn separated_line(comments: &[Comment]) -> usize {
         let separated = comments.first().is_some_and(Comment::is_block)
             || comments.iter().any(Comment::is_documentation);
         if separated { comments.len() } else { 0 }

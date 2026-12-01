@@ -49,6 +49,9 @@ pub struct FormatContentWithSemicolon<'b, T> {
     /// Whether a documentation comment after the `;` takes the comments on its
     /// line with it to lead what follows the node.
     documentation_comments_lead_next: bool,
+    /// The line comment printed last in the content that rides past it behind
+    /// the `;`.
+    riding_comment: Option<Comment>,
 }
 
 impl<'b, T> FormatContentWithSemicolon<'b, T> {
@@ -60,7 +63,18 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
             separator_end: None,
             keeps_documentation_comments: true,
             documentation_comments_lead_next: false,
+            riding_comment: None,
         }
+    }
+
+    /// For a method or annotation interface element whose name's line comment
+    /// rides past its empty `()` behind the `;`: the comments after the
+    /// content on its line follow the `;` as if written after it, so a block
+    /// comment starts the next line (`int a // c` + `() /* d */;` prints
+    /// `int a(); // c` and `/* d */` below it).
+    pub fn with_riding_comment(mut self, comment: Option<Comment>) -> Self {
+        self.riding_comment = comment;
+        self
     }
 
     /// For a `;` no declaration can follow, as one ending a module directive
@@ -146,6 +160,23 @@ where
                 comments =
                     trailing_comments_to_move_behind_semicolon(f, content_end, self.node_end);
             }
+        }
+        // The riding comment ends the line unless a documentation comment kept
+        // before the `;` printed after it. The trailing pass prints the
+        // comments after the content as those after the `;`.
+        if let Some(riding) = self.riding_comment
+            && f.comments().printed_comments().last() == Some(&riding)
+        {
+            ";".fmt(f);
+            let span = Span::new(self.content_end, self.node_end);
+            let line_end =
+                if f.comments().has_comment_in_span(span) { span.start } else { span.end };
+            f.context_mut().comments_mut().mark_line_comment_moved_behind(
+                self.node_end,
+                line_end,
+                &riding,
+            );
+            return;
         }
         let after = f.comments().comments_trailing_on_line_after(self.node_end);
         let comment_follows = !after.is_empty()
