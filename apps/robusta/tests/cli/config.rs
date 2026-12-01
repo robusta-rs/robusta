@@ -166,6 +166,7 @@ fn yaml_null_values_follow_each_fields_omission_policy() {
             "indent-style",
             "indent-width",
             "after-closing-brace",
+            "chain-break-after",
             "import-order",
             "javadoc",
             "text-blocks",
@@ -434,6 +435,9 @@ lint:
       indent-style: space
       indent-width: 2
       after-closing-brace: same-line
+      chain-break-after:
+      - stream
+      - parallelStream
       import-order:
         sections:
         - module

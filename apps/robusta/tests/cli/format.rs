@@ -716,6 +716,42 @@ fn format_uses_configured_text_blocks_and_their_overrides() {
 }
 
 #[test]
+fn format_uses_configured_chain_break_after_and_its_overrides() {
+    let source = "class Example {\n  Object f() {\n    return request.headers().firstValue(\"Authorization\").orElseThrow();\n  }\n}\n";
+    let temp = TempProject::new();
+    temp.write(
+        "robusta.yaml",
+        "format:\n  line-width: 50\n  chain-break-after: [\"head*\"]\n  overrides:\n    - files: [\"legacy/**\"]\n      options:\n        chain-break-after: []\n",
+    );
+    temp.write("src/Example.java", source);
+    temp.write("legacy/Example.java", source);
+
+    let output = robusta_in_dir(&["format", "--fix"], &temp.dir);
+
+    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
+    assert!(output.stderr.is_empty(), "{}", stderr(&output));
+    insta::assert_snapshot!(std::fs::read_to_string(temp.dir.join("src/Example.java")).unwrap(), @r#"
+    class Example {
+      Object f() {
+        return request.headers()
+          .firstValue("Authorization")
+          .orElseThrow();
+      }
+    }
+    "#);
+    insta::assert_snapshot!(std::fs::read_to_string(temp.dir.join("legacy/Example.java")).unwrap(), @r#"
+    class Example {
+      Object f() {
+        return request
+          .headers()
+          .firstValue("Authorization")
+          .orElseThrow();
+      }
+    }
+    "#);
+}
+
+#[test]
 fn format_uses_configured_import_order_groups() {
     let temp = TempJava::new(
         r"import static z.Tools.z;

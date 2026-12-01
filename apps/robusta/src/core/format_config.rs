@@ -34,6 +34,11 @@ pub struct FormatConfig {
     /// Where `else`, `catch`, and `finally` go after a closing brace. Default: `same-line`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub after_closing_brace: Option<AfterClosingBraceConfig>,
+    /// Method names whose first call in a broken method chain ends the chain's
+    /// first line, where that line fits. In a name, `*` matches any run of
+    /// characters. Default: `["stream", "parallelStream"]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chain_break_after: Option<Vec<String>>,
     /// Order imports are emitted in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub import_order: Option<ImportOrderConfig>,

@@ -397,6 +397,32 @@ format:
     }
 
     #[test]
+    fn parse_options_applies_chain_break_after_and_rejects_names_no_method_has() {
+        let defaults = ["stream", "parallelStream"];
+        for (source, expected) in [
+            ("", &defaults[..]),
+            ("format:\n  chain-break-after: null\n", &defaults),
+            ("format:\n  chain-break-after: []\n", &[]),
+            (
+                "format:\n  chain-break-after: [\"*\", \"to*\", \"*1\", \"record\", \"$\"]\n",
+                &["*", "to*", "*1", "record", "$"],
+            ),
+        ] {
+            let options = parse_options(source).expect("config should parse");
+            assert_eq!(options.chain_break_after, expected, "{source:?}");
+        }
+
+        for name in ["", "stream()", "str?am", "1*", "class", "true", "_"] {
+            let error = parse_options(&format!("format:\n  chain-break-after: [{name:?}]\n"))
+                .expect_err("a name no method has should fail");
+            assert_eq!(
+                error.to_string(),
+                format!("invalid format.chain-break-after: {name:?} matches no method name")
+            );
+        }
+    }
+
+    #[test]
     fn parse_options_rejects_unknown_after_closing_brace_values() {
         let error = parse_options("format:\n  after-closing-brace: next-line\n")
             .expect_err("unknown placement should fail");

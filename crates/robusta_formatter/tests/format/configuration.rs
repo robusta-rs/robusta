@@ -538,6 +538,90 @@ fn text_blocks_setting_ends_text_before_a_moved_closing_delimiter_with_a_backsla
 }
 
 #[test]
+fn chain_break_after_names_the_calls_that_end_a_chains_first_line() {
+    let source = "class C { \
+                  Object a() { return orders.stream().filter(order -> order.isOpen()).toList(); } \
+                  Object b() { return request.headers().firstValue(\"Authorization\").orElseThrow(); } \
+                  Object c() { return order.toBuilder().customer(customer).region(region).build(); } }";
+    let options = |names: &[&str]| Options {
+        line_width: line_width(54),
+        chain_break_after: names.iter().map(ToString::to_string).collect(),
+        ..Options::default()
+    };
+
+    assert_snapshot!(format_stable_with_options(source, &options(&[])), @r#"
+    class C {
+      Object a() {
+        return orders
+          .stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object b() {
+        return request
+          .headers()
+          .firstValue("Authorization")
+          .orElseThrow();
+      }
+
+      Object c() {
+        return order
+          .toBuilder()
+          .customer(customer)
+          .region(region)
+          .build();
+      }
+    }
+    "#);
+    assert_snapshot!(format_stable_with_options(source, &options(&["*"])), @r#"
+    class C {
+      Object a() {
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object b() {
+        return request.headers()
+          .firstValue("Authorization")
+          .orElseThrow();
+      }
+
+      Object c() {
+        return order.toBuilder()
+          .customer(customer)
+          .region(region)
+          .build();
+      }
+    }
+    "#);
+    assert_snapshot!(format_stable_with_options(source, &options(&["to*", "head*"])), @r#"
+    class C {
+      Object a() {
+        return orders
+          .stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object b() {
+        return request.headers()
+          .firstValue("Authorization")
+          .orElseThrow();
+      }
+
+      Object c() {
+        return order.toBuilder()
+          .customer(customer)
+          .region(region)
+          .build();
+      }
+    }
+    "#);
+}
+
+#[test]
 fn default_options_snapshot_pins_every_formatter_policy() {
     assert_eq!(
         Options::default(),
@@ -546,6 +630,7 @@ fn default_options_snapshot_pins_every_formatter_policy() {
             indent_style: IndentStyle::Space,
             indent_width: indent_width(2),
             after_closing_brace: AfterClosingBrace::SameLine,
+            chain_break_after: vec!["stream".to_string(), "parallelStream".to_string()],
             import_order: ImportOrder::default(),
             javadoc: None,
             text_blocks: false,

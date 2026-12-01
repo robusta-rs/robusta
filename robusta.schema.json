@@ -76,6 +76,14 @@
           ],
           "markdownDescription": "Where `else`, `catch`, and `finally` go after a closing brace. Default: `same-line`."
         },
+        "chain-break-after": {
+          "description": "Method names whose first call in a broken method chain ends the chain's\nfirst line, where that line fits. In a name, `*` matches any run of\ncharacters. Default: `[\"stream\", \"parallelStream\"]`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "markdownDescription": "Method names whose first call in a broken method chain ends the chain's\nfirst line, where that line fits. In a name, `*` matches any run of\ncharacters. Default: `[\"stream\", \"parallelStream\"]`."
+        },
         "import-order": {
           "description": "Order imports are emitted in.",
           "allOf": [
@@ -193,6 +201,14 @@
             }
           ],
           "markdownDescription": "Where `else`, `catch`, and `finally` go after a closing brace. Default: `same-line`."
+        },
+        "chain-break-after": {
+          "description": "Method names whose first call in a broken method chain ends the chain's\nfirst line, where that line fits. In a name, `*` matches any run of\ncharacters. Default: `[\"stream\", \"parallelStream\"]`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "markdownDescription": "Method names whose first call in a broken method chain ends the chain's\nfirst line, where that line fits. In a name, `*` matches any run of\ncharacters. Default: `[\"stream\", \"parallelStream\"]`."
         },
         "ignore-patterns": {
           "description": "Java files to skip when formatting, besides those the top-level\n`ignore-patterns` skips.\n\nA `!` pattern re-includes only a path an earlier entry in this list\nskipped.",

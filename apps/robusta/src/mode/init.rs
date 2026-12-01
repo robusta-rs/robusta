@@ -21,6 +21,8 @@ format:
   indent-width: 2
   # Placement of else, catch, and finally: same-line or new-line.
   after-closing-brace: same-line
+  # Calls that end a broken method chain's first line; * matches any characters.
+  chain-break-after: ["stream", "parallelStream"]
   # Import-kind sections followed by package-prefix groups.
   import-order:
     sections: [module, type, static]

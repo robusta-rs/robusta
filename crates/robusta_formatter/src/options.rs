@@ -12,6 +12,10 @@ pub struct Options {
     pub indent_width: IndentWidth,
     /// Where `else`, `catch`, and `finally` go after a closing brace.
     pub after_closing_brace: AfterClosingBrace,
+    /// Method names, in which `*` matches any run of characters, whose first
+    /// call in a broken method chain ends the chain's first line where that
+    /// line fits.
+    pub chain_break_after: Vec<String>,
     /// Import-kind section order plus package-prefix ordering within type
     /// and static sections. Imports are sorted by dotted name within each
     /// matched group; non-empty groups are separated by one blank line.
@@ -99,6 +103,7 @@ impl Default for Options {
             indent_style: IndentStyle::Space,
             indent_width: IndentWidth::default(),
             after_closing_brace: AfterClosingBrace::SameLine,
+            chain_break_after: vec!["stream".to_string(), "parallelStream".to_string()],
             import_order: ImportOrder::default(),
             javadoc: None,
             text_blocks: false,

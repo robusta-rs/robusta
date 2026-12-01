@@ -2,6 +2,8 @@ use robusta_ast::Comment;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;
 
+use crate::identifier::keyword_kind;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum TokenKind {
@@ -150,6 +152,12 @@ pub enum TokenKind {
 }
 
 impl TokenKind {
+    /// The kind the lexer gives the word `text`: a keyword's, or
+    /// [`TokenKind::Identifier`].
+    pub fn match_keyword(text: &str) -> Self {
+        keyword_kind(text.as_bytes()).unwrap_or(Self::Identifier)
+    }
+
     /// Whether the token is one of the contextual keywords of JLS §3.9 — a word
     /// the lexer classifies, but which still stands as an ordinary identifier
     /// everywhere the specification does not restrict it.

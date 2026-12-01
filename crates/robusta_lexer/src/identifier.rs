@@ -58,7 +58,7 @@ impl Lexer<'_> {
     }
 }
 
-fn keyword_kind(text: &[u8]) -> Option<TokenKind> {
+pub fn keyword_kind(text: &[u8]) -> Option<TokenKind> {
     Some(match text {
         b"package" => TokenKind::Package,
         b"_" => TokenKind::Underscore,

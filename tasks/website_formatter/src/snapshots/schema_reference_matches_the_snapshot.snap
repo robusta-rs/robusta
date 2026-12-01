@@ -55,6 +55,16 @@ Where `else`, `catch`, and `finally` go after a closing brace. Default: `same-li
 puts it on a new line.
 
 
+### format.chain-break-after
+
+type: `string[]`
+
+
+Method names whose first call in a broken method chain ends the chain's
+first line, where that line fits. In a name, `*` matches any run of
+characters. Default: `["stream", "parallelStream"]`.
+
+
 ### format.ignore-patterns
 
 type: `string[]`

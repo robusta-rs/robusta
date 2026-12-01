@@ -35,6 +35,7 @@ robusta_parser = { workspace = true }
 robusta_span = { workspace = true }
 robusta_syntax = { workspace = true }
 
+fast-glob = { workspace = true }
 markdown = { workspace = true }
 rustc-hash = { workspace = true }
 smallvec = { workspace = true }
