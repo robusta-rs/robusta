@@ -317,6 +317,14 @@ fn documentation_comments_stay_before_a_terminator_a_declaration_could_follow() 
             "enum E { A, /** Stray. */\n; void m() {} }",
             "enum E {\n  A /** Stray. */;\n\n  void m() {}\n}\n",
         ),
+        // The dropped `,` takes its line break with it.
+        ("enum E { A, B\n, /** a */ // b\n; }", "enum E {\n  A,\n  B /** a */; // b\n}\n"),
+        ("enum E { A, B\n, /** a */ /* c */ ; }", "enum E {\n  A,\n  B /** a */; /* c */\n}\n"),
+        // So does a `++` that moves before the line comment it followed.
+        (
+            "class A { void f() { k // c\n++ /** d */ /* e */ ; } }",
+            "class A {\n  void f() {\n    k++ // c\n    /** d */; /* e */\n  }\n}\n",
+        ),
         ("enum E { A,\n/**/;\nE() {} }", "enum E {\n  A\n  /**/;\n\n  E() {}\n}\n"),
         ("enum E { A /// e\n, B }", "enum E {\n  A /// e\n  ,\n  B,\n}\n"),
         // After the `,`, it documents the next constant, so the `,` stays first.

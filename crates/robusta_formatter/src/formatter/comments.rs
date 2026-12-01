@@ -393,7 +393,9 @@ impl<'c> Comments<'_, 'c> {
 
     /// The pending comments from `from` to `upto` up to the last
     /// documentation comment, and past the comments on its line when the run
-    /// reaches a line after `from`.
+    /// reaches a line after `from`. A break before code among them, such as
+    /// the trailing `,` that an enum's `;` replaces, does not count, since that
+    /// code does not print there.
     pub(crate) fn documentation_comment_run(&self, from: u32, upto: u32) -> &'c [Comment] {
         let comments = self.unprinted_comments();
         &comments[..self.documentation_run_len(comments, from, upto)]
@@ -408,7 +410,10 @@ impl<'c> Comments<'_, 'c> {
             return 0;
         };
         let mut count = last + 1;
-        if self.source.contains_newline_between(from, comments[last].span.end) {
+        if self
+            .all_comments_in_range(from, comments[last].span.end)
+            .any(|comment| comment.preceded_by_newline() || comment.is_multiline_block())
+        {
             while count < run
                 && !self.source.contains_newline_between(
                     comments[count - 1].span.end,
