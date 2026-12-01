@@ -1003,6 +1003,20 @@ for (;; a // first
 b++) {}
 values[a // first
 ++ /* block */] = 1;
+b = a // first
+++ * // second
+1;
+b = a /// first
+++ + /// second
+1;
+b = a // first
+++ ? // second
+1 : 2;
+b = c ? a // first
+++ : // second
+2;
+b = a // first
+++ /* block */ ? 1 : 2;
 } }";
     assert_snapshot!(fmt(source), @"
     class A {
@@ -1039,6 +1053,25 @@ values[a // first
           a++ // first
           /* block */
         ] = 1;
+        b =
+          a++ // first
+          // second
+          * 1;
+        b =
+          a++ /// first
+          /// second
+          + 1;
+        b = a++ // first
+          // second
+          ? 1
+          : 2;
+        b = c
+          ? a++ // first
+          // second
+          : 2;
+        b = a++ // first
+          ? /* block */ 1
+          : 2;
       }
     }
     ");
