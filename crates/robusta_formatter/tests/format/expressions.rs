@@ -311,7 +311,8 @@ fn comments_before_an_assignment_operator_trail_the_left_side_or_lead_the_right(
 
 /// A line comment written against the left side starts where the left side
 /// ends, not after it, so the layout does not count it as riding past the
-/// operator: a literal right side stays on the line. The comment before a
+/// operator: a literal right side stays on the line. A block comment after it
+/// leads the right side, before the operator as after it. The comment before a
 /// cast's `)` breaks the operand either way.
 #[test]
 fn line_comments_glued_to_the_left_side_do_not_ride_past_the_operator() {
@@ -322,6 +323,8 @@ fn line_comments_glued_to_the_left_side_do_not_ride_past_the_operator() {
         = 1;
         a// c
         += 1;
+        a// c
+        /* d */ = 1;
         x = (T// c
         ) y;
     } }";
@@ -332,6 +335,8 @@ fn line_comments_glued_to_the_left_side_do_not_ride_past_the_operator() {
           b;
         a = 1; // c
         a += 1; // c
+        a = // c
+          /* d */ 1;
         x = (
           T // c
         ) y;

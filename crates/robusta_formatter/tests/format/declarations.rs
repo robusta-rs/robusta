@@ -1263,6 +1263,33 @@ fn an_element_name_line_comment_goes_where_a_method_name_comment_goes() {
     check_contract_at_widths_and_modes(source);
 }
 
+/// A line comment that rides past an element's `()` ends the line of its left
+/// side, so the comments before `default` lead the value, as after a line
+/// comment written after the `()`.
+#[test]
+fn comments_before_default_follow_a_riding_element_name_comment() {
+    let source = "@interface A { int a // q\n() /* b */ default 1; \
+                  int[] c // q\n()[] /** d */ default {}; \
+                  int e // q\n() /* f */ default /* g */ 1; }";
+    let written_after = "@interface A { int a() // q\n/* b */ default 1; \
+                         int[] c()[] // q\n/** d */ default {}; \
+                         int e() // q\n/* f */ default /* g */ 1; }";
+    assert_eq!(fmt(source), fmt(written_after));
+    assert_snapshot!(fmt(source), @"
+    @interface A {
+      int a() default // q
+        /* b */ 1;
+
+      int[] c()[] default // q
+        /** d */ {};
+
+      int e() default // q
+        /* f */ /* g */ 1;
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 #[test]
 fn comment_before_record_type_parameters_respects_the_component_break() {
     let source = "record Sample // note\n<T>(T firstLongName, T anotherLongName, T thirdLongName) \
