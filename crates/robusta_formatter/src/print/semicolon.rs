@@ -5,6 +5,7 @@ use crate::formatter::trivia::{
     FormatTrailingComments, format_comment_slice_before_token, format_documentation_comments_before,
 };
 use crate::print::postfix_operator_keeps_line;
+use crate::utils::expression::rightmost;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use robusta_ast::{Comment, Expression};
 use robusta_span::{GetSpan, Span};
@@ -122,14 +123,15 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
         &pending[..comments.len() + line.len()]
     }
 
-    /// Moves a line comment between a postfix operand and its operator behind
-    /// the `;`: `k // c` + `++;` prints `k++; // c`.
+    /// Moves a line comment between a postfix operand and its operator ending
+    /// `expression` behind the `;`: `k // c` + `++;` prints `k++; // c`, and
+    /// `b = c ? 1 : k // c` + `++;` prints `b = c ? 1 : k++; // c`.
     pub fn with_postfix_comments(
         mut self,
         expression: &Expression<'_>,
         f: &JavaFormatter<'_, '_>,
     ) -> Self {
-        if let Expression::Update(update) = expression
+        if let Expression::Update(update) = rightmost(expression)
             && !update.prefix
             && let Some(comment) = f.comments().comments_before(self.content_end).last()
             && comment.is_line()

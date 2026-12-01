@@ -70,10 +70,17 @@ fn format_type_and_declarators<'a>(
         let declarators = format_with(|f| format_on_wrapped_line(wrapped, declarators, f));
         write!(f, [group(&format_args!(ty, declarators))]);
     });
-    match node_end {
-        Some(node_end) => FormatContentWithSemicolon::new(&content, content_end, node_end).fmt(f),
-        None => content.fmt(f),
+    let Some(node_end) = node_end else {
+        content.fmt(f);
+        return;
+    };
+    let mut format = FormatContentWithSemicolon::new(&content, content_end, node_end);
+    if let Some(init) = declarators.last().and_then(|last| last.init.as_ref())
+        && let Some(init) = init.as_expression()
+    {
+        format = format.with_postfix_comments(init, f);
     }
+    format.fmt(f);
 }
 
 impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, VariableDeclarator<'a>>> {

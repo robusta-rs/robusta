@@ -2,8 +2,8 @@ use robusta_ast::{Comment, SwitchItem};
 use robusta_span::{GetSpan, Span};
 
 use crate::formatter::trivia::{
-    format_documentation_comments_before, format_leading_comments, format_line_after_moved_comment,
-    format_trailing_comments,
+    FormatTrailingComments, format_documentation_comments_before, format_leading_comments,
+    format_line_after_moved_comment, format_trailing_comments,
 };
 use crate::formatter::{JavaFormatter, prelude::*};
 use crate::print::FormatWrite;
@@ -238,7 +238,9 @@ fn format_trailing_comments_before_separator(
 /// end of its parent. So do those after code that follows the node, such as
 /// the binary operator after a postfix one. A node that ends its parent
 /// leaves them to that parent. Unless `declaration_may_follow`, a lone
-/// `///` line may join instead.
+/// `///` line may join instead. The outermost node ending where a line comment
+/// moved behind a postfix operator prints the comments up to it first, as
+/// written after that operator.
 pub fn format_node_trailing_comments(
     enclosing_span: Span,
     mut span: Span,
@@ -246,6 +248,13 @@ pub fn format_node_trailing_comments(
     declaration_may_follow: bool,
     f: &mut JavaFormatter<'_, '_>,
 ) {
+    if f.comments().moved_line_comment_pending(span.end) {
+        if span.end >= enclosing_span.end {
+            return;
+        }
+        FormatTrailingComments::Comments(f.comments().comments_before(span.end)).fmt(f);
+        f.context_mut().comments_mut().mark_moved_line_comment_printed();
+    }
     let comments = f.comments();
     let count = comments.line_after_moved_comment(span.end, declaration_may_follow);
     if (count > 0 || comments.code_follows_moved_comment(span.end))
