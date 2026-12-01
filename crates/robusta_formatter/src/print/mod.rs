@@ -56,6 +56,7 @@ use crate::ast_nodes::{AstNode, AstNodes};
 use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::conditional::should_extra_indent;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
+use crate::utils::member_chain::closes_on_own_line;
 use crate::utils::statement_body::{
     FormatStatementBody, StatementContinuation, format_continuation_keyword, format_head_body,
     write_comments_after_unbraced_body, write_comments_before_opener,
@@ -64,7 +65,7 @@ use crate::utils::statement_body::{
 };
 use crate::utils::{is_header_condition, keyword_end};
 use robusta_ast::*;
-use robusta_formatter_core::{FormatElement, FormatElements, format_args, write};
+use robusta_formatter_core::{FormatElement, FormatElements, GroupId, format_args, write};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::UnaryOp;
 use robusta_syntax::unicode_escape::SourceBytes;
@@ -584,11 +585,14 @@ impl AstNode<'_, '_, ParenthesizedExpression<'_>> {
 /// A condition that can break keeps the parentheses on its first and last
 /// tokens. One that cannot breaks inside them instead, as does one after a
 /// line comment on the `(`'s line.
+///
+/// Returns the id of the group around the condition when the `)` starts its
+/// line after nothing but closing brackets wherever that group breaks.
 pub fn format_header_condition<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     header_start: u32,
     condition: &AstNode<'_, 'ast, Expression<'ast>>,
-) {
+) -> Option<GroupId> {
     let condition_span = condition.span();
     let close_end = f.comments().position_after_character(condition_span.end, b')');
     let trailing = format_trailing_comments(Span::new(header_start, close_end), condition_span, 0);
@@ -600,8 +604,10 @@ pub fn format_header_condition<'ast>(
     });
     if format_after_opening_paren_comment(f, condition_span.start, &after_comment) {
         ")".fmt(f);
-        return;
+        return None;
     }
+    let has_trailing_comment =
+        f.comments().all_comments_in_range(condition_span.end, close_end).next().is_some();
     // The leading comments are formatted apart, so their breaks do not count
     // as the condition's.
     let leading = f.format_to_vec(|f| {
@@ -610,17 +616,28 @@ pub fn format_header_condition<'ast>(
     let formatted = f
         .format_to_vec(|f| format_content_without_comments_after(condition, condition_span.end, f));
     let can_break = may_break(&formatted);
-    let content = format_once(move |f| {
-        for element in leading.into_iter().chain(formatted) {
+    let closes = !has_trailing_comment && (!can_break || closes_on_own_line(condition, f));
+    let id = closes.then(|| f.state().group_id("header_condition"));
+    let leading = format_once(move |f| {
+        for element in leading {
             f.write_element(element);
         }
-        trailing.fmt(f);
+    });
+    let formatted = format_once(move |f| {
+        for element in formatted {
+            f.write_element(element);
+        }
     });
     if can_break {
-        write!(f, [content, line_suffix_boundary(), ")"]);
+        // Only the condition's own breaks, not a leading comment's, put its
+        // closing brackets on their line.
+        let condition = group(&formatted).with_group_id(id);
+        write!(f, [leading, condition, trailing, line_suffix_boundary(), ")"]);
     } else {
-        write!(f, [group(&soft_block_indent(&content)), ")"]);
+        let content = format_once(|f| write!(f, [leading, formatted, trailing]));
+        write!(f, [group(&soft_block_indent(&content)).with_group_id(id), ")"]);
     }
+    id
 }
 
 /// Whether `elements` hold a line break or a choice of layouts, such as
@@ -703,8 +720,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, WhileStatement<'a>> {
         let content = format_once(|f| {
             "while".fmt(f);
             space().fmt(f);
-            format_header_condition(f, node.span.start, &self.condition());
-            FormatStatementBody::new(&self.body()).fmt(f);
+            let closing_brackets = format_header_condition(f, node.span.start, &self.condition());
+            FormatStatementBody::new(&self.body()).after_closing_brackets(closing_brackets).fmt(f);
         });
         group(&content).fmt(f);
     }
@@ -873,9 +890,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, IfStatement<'a>> {
         let content = format_once(|f| {
             "if".fmt(f);
             space().fmt(f);
-            format_header_condition(f, node.span.start, &self.condition());
+            let closing_brackets = format_header_condition(f, node.span.start, &self.condition());
             let then_branch = self.then_branch();
-            let consequent = FormatStatementBody::new(&then_branch);
+            let consequent =
+                FormatStatementBody::new(&then_branch).after_closing_brackets(closing_brackets);
             if node.else_branch.is_some() {
                 consequent.format_before_continuation(StatementContinuation::Else, f);
             } else {
@@ -969,8 +987,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForStatement<'a>> {
                     let _ = write_trailing_comments_before(cursor, b')', f);
                 }
             });
-            write!(f, [group(&format_args!(comments, soft_block_indent(&clauses))), ")"]);
-            FormatStatementBody::new(&self.body()).fmt(f);
+            // The `)` starts its line after the clauses wherever they break.
+            let id = f.state().group_id("for_head");
+            let clauses = soft_block_indent(&clauses);
+            write!(f, [group(&format_args!(comments, clauses)).with_group_id(Some(id)), ")"]);
+            FormatStatementBody::new(&self.body()).after_closing_brackets(Some(id)).fmt(f);
         });
         group(&content).fmt(f);
     }

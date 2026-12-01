@@ -537,8 +537,7 @@ fn for_header_clauses_keep_comments_before_their_separators() {
           i++, j++
           /* a
      b */ /* c */
-        )
-          x();
+        ) x();
         for (
           /* init */;
           /* condition */;

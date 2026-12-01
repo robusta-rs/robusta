@@ -445,14 +445,12 @@ fn own_line_block_comments_after_control_open_parens_keep_their_line() {
           /* a
          b */
           a
-        )
-          x();
+        ) x();
         while (
           /* c
          d */
           a
-        )
-          x();
+        ) x();
         switch (
           /* e
          f */

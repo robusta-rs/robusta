@@ -14,7 +14,7 @@ use robusta_ast::{
     AnnotationInterfaceBody, AnnotationInterfaceMember, Block, ClassBody, ClassMember, Comment,
     EnumBody, InterfaceBody, InterfaceMember, Statement,
 };
-use robusta_formatter_core::write;
+use robusta_formatter_core::{GroupId, format_args, write};
 use robusta_span::{GetSpan, Span};
 
 /// Print `node` without its trailing pass, then its trailing comments bounded
@@ -449,6 +449,7 @@ pub fn write_comments_after_unbraced_body(
 pub struct FormatStatementBody<'a, 'b> {
     body: &'b AstNode<'b, 'a, Statement<'a>>,
     force_space: bool,
+    closing_brackets: Option<GroupId>,
 }
 
 #[derive(Clone, Copy)]
@@ -459,13 +460,20 @@ pub enum StatementContinuation {
 
 impl<'a, 'b> FormatStatementBody<'a, 'b> {
     pub fn new(body: &'b AstNode<'b, 'a, Statement<'a>>) -> Self {
-        Self { body, force_space: false }
+        Self { body, force_space: false, closing_brackets: None }
     }
 
     /// Prevents that the body is formatted on its own line and indented by one
     /// level and instead gets separated by a space.
     pub fn with_forced_space(mut self, forced: bool) -> Self {
         self.force_space = forced;
+        self
+    }
+
+    /// Keeps an unbraced body after the header's closing brackets, which start
+    /// their line wherever the group `id` breaks, rather than below them.
+    pub fn after_closing_brackets(mut self, id: Option<GroupId>) -> Self {
+        self.closing_brackets = id;
         self
     }
 
@@ -518,8 +526,21 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for FormatStatementBody<'a, '_> {
                 self.body.fmt(f);
             }
             _ => format_unbraced_body(self.body.span().end, f, |f| {
+                let closing_brackets =
+                    self.closing_brackets.filter(|_| !f.comments().has_comment_before(body_start));
                 if self.force_space {
                     write!(f, [space(), self.body]);
+                } else if let Some(id) = closing_brackets {
+                    let Some(body) = f.intern(self.body) else { return };
+                    let body = format_with(|f| f.write_element(body.clone()));
+                    write!(
+                        f,
+                        [
+                            if_group_breaks(&format_args!(space(), body)).with_group_id(Some(id)),
+                            if_group_fits_on_line(&soft_line_indent_or_space(&body))
+                                .with_group_id(Some(id)),
+                        ]
+                    );
                 } else {
                     write!(f, [soft_line_indent_or_space(self.body)]);
                 }

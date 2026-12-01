@@ -2221,6 +2221,190 @@ fn short_lines_keep_the_operator_after_them() {
 }
 
 #[test]
+fn short_lines_keep_the_unbraced_body_after_them() {
+    // The design's example at a width of 40 past the method body's indent.
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    let examples = ["class A {
+  void m() {
+    if (isShippable(
+      order.customer(),
+      order.region()
+    )) return ship(order);
+  }
+}
+"];
+    assert_examples_print_as_shown(&examples, &options);
+}
+
+#[test]
+fn an_unbraced_loop_body_follows_the_closing_brackets_of_its_header() {
+    let source = "class A { void m() { \
+                  while (isShippable(order.customer(), order.region())) ship(order); \
+                  for (int i = 0; isShippable(order.customer(), i); i++) ship(order); \
+                  for (Order order : ordersFor(customer.region(), today, carrier)) ship(order); \
+                  while (customerIsShippableForTheRegionOfTheOrder) ship(order); \
+                  while (customerIsShippable && regionIsShippable) ship(order); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        while (isShippable(
+          order.customer(),
+          order.region()
+        )) ship(order);
+        for (
+          int i = 0;
+          isShippable(order.customer(), i);
+          i++
+        ) ship(order);
+        for (Order order :
+            ordersFor(
+              customer.region(),
+              today,
+              carrier
+            ))
+          ship(order);
+        while (
+          customerIsShippableForTheRegionOfTheOrder
+        ) ship(order);
+        while (customerIsShippable
+            && regionIsShippable)
+          ship(order);
+      }
+    }
+    ");
+}
+
+#[test]
+fn an_unbraced_body_after_closing_brackets_breaks_on_their_line() {
+    let source = "class A { void m() { \
+                  if (isShippable(order.customer(), order.region())) return shipTo(order, customer, region, today); \
+                  if (isShippable(order.customer(), order.region())) return shipEverythingToTheCustomer; \
+                  if (isShippable(order.customer(), order.region())) return ship(order); else hold(order); \
+                  if (ready) if (isShippable(order.customer(), order.region())) ship(order); else hold(order); \
+                  if (isShippable(order.customer(), order.region())) { return ship(order); } } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        if (isShippable(
+          order.customer(),
+          order.region()
+        )) return shipTo(
+          order,
+          customer,
+          region,
+          today
+        );
+        if (isShippable(
+          order.customer(),
+          order.region()
+        )) return shipEverythingToTheCustomer;
+        if (isShippable(
+          order.customer(),
+          order.region()
+        )) return ship(order);
+        else hold(order);
+        if (ready)
+          if (isShippable(
+            order.customer(),
+            order.region()
+          )) ship(order);
+          else hold(order);
+        if (isShippable(
+          order.customer(),
+          order.region()
+        )) {
+          return ship(order);
+        }
+      }
+    }
+    ");
+}
+
+#[test]
+fn only_comments_before_an_unbraced_body_keep_it_below_closing_brackets() {
+    let source = "class A { void m() { \
+                  if (isShippable(order.customer(), order.region())) // ready\n return ship(order); \
+                  if (isShippable(order.customer(), order.region()))\n// ready\n return ship(order); \
+                  if (isShippable(order.customer(), order.region())) /* ready */ return ship(order); \
+                  if (isShippable(order.customer(), order.region()) /* ready */) return ship(order); \
+                  if (isShippable(order.customer(), order.region())) return ship(order); // shipped\n \
+                  if (isShippable(order.customer(), order.region())) return ship(order) /* shipped */; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        if (isShippable(
+          order.customer(),
+          order.region()
+        ))
+          // ready
+          return ship(order);
+        if (isShippable(
+          order.customer(),
+          order.region()
+        ))
+          // ready
+          return ship(order);
+        if (isShippable(
+          order.customer(),
+          order.region()
+        ))
+          /* ready */ return ship(order);
+        if (isShippable(
+          order.customer(),
+          order.region()
+        ) /* ready */)
+          return ship(order);
+        if (isShippable(
+          order.customer(),
+          order.region()
+        )) return ship(order); // shipped
+        if (isShippable(
+          order.customer(),
+          order.region()
+        )) return ship(order); /* shipped */
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
+fn a_comment_that_breaks_the_header_leaves_the_unbraced_body_below() {
+    let source = "class A { void m() { \
+                  if (\n// ready\nisShippable(order)) return ship(order); \
+                  while (/* ready\n now */ isShippable(order)) ship(order); \
+                  while (/* ready\n now */ isShippable(order.customer(), order.region())) ship(order); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        if (
+        // ready
+        isShippable(order))
+          return ship(order);
+        while (/* ready
+     now */ isShippable(order))
+          ship(order);
+        while (/* ready
+     now */ isShippable(
+          order.customer(),
+          order.region()
+        )) ship(order);
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn an_operand_no_wider_than_the_operator_indent_keeps_the_operator() {
     let source = "class A { void m() { \
                   record(ab + \"is not a supported\" + \"shipping method\" + region()); \
