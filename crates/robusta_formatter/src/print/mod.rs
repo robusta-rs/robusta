@@ -434,32 +434,89 @@ fn format_wrapped_continuation<'a>(
     }
 }
 
-/// A declared name after its type, moved to an indented line only when it
-/// does not fit after the type. `name` is the name and the rest of its line,
-/// such as a declarator's `= value`. Comments before the name lead it.
+/// Where a declared name moves to an indented line below its type.
+#[derive(Clone, Copy)]
+enum NameBreak {
+    /// Where the name does not fit after the type, up to the next break.
+    IfNotFits,
+    /// Where the name does not fit after the type, with the rest of the line
+    /// measured flat, as [`format_wrapped_continuation`] measures it.
+    IfNotFitsFlat,
+    /// Nowhere, after a type that [keeps the name](keyword_width_keeps_name).
+    Never,
+}
+
+/// A declared name after its type, moved to an indented line as `name_break`
+/// says. `name` is the name and the rest of its line, such as a declarator's
+/// `= value`. Comments before the name lead it.
 fn format_name_after_type<'a>(
     name_start: u32,
     name: &impl Format<'a, JavaFormatContext<'a>>,
+    name_break: NameBreak,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    format_name_after_type_with_indent(name_start, name, false, false, f);
+    format_name_after_type_with_indent(name_start, name, name_break, false, f);
 }
 
 /// [`format_name_after_type`], indenting a moved name twice when `double` is
 /// set, so a method name does not line up with the body below it.
-/// `measure_flat` is as [`format_wrapped_continuation`] takes it.
 fn format_name_after_type_with_indent<'a>(
     name_start: u32,
     name: &impl Format<'a, JavaFormatContext<'a>>,
-    measure_flat: bool,
+    name_break: NameBreak,
     double: bool,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     if comments_move_name(f.comments().comments_before(name_start)) {
         format_separated_name(name_start, double, name, f);
-    } else {
-        format_wrapped_continuation(soft_line_break_or_space(), name, measure_flat, double, f);
+        return;
     }
+    let measure_flat = match name_break {
+        NameBreak::IfNotFits => false,
+        NameBreak::IfNotFitsFlat => true,
+        NameBreak::Never => return write!(f, [space(), name]),
+    };
+    format_wrapped_continuation(soft_line_break_or_space(), name, measure_flat, double, f);
+}
+
+/// Whether `ty`, starting its line, [keeps the name](keyword_width_keeps_name)
+/// after it there: a primitive type, with any `[]` after it, and no
+/// annotation.
+fn keyword_type_keeps_name(
+    ty: &Type<'_>,
+    name_start: u32,
+    double: bool,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    keyword_type_width(ty).is_some_and(|width| {
+        keyword_width_keeps_name(width, ty.span().start, name_start, double, f)
+    })
+}
+
+fn keyword_type_width(ty: &Type<'_>) -> Option<usize> {
+    match ty {
+        Type::Primitive(ty) if ty.annotations.is_empty() => Some(ty.kind.as_str().len()),
+        Type::Array(array) if array.dims.iter().all(|dim| dim.annotations.is_empty()) => {
+            keyword_type_width(&array.element).map(|width| width + "[]".len() * array.dims.len())
+        }
+        _ => None,
+    }
+}
+
+/// Whether a type `width` wide that holds no identifier, such as `void`,
+/// keeps the name after it on its line. No wider than the name's indent past
+/// it, the type alone would be a short line, and joined with the name the
+/// line holds no other identifier or literal, so it stays even where it does
+/// not fit. A comment between them moves the name as after any type.
+fn keyword_width_keeps_name(
+    width: usize,
+    type_start: u32,
+    name_start: u32,
+    double: bool,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    let indent = usize::from(f.options().indent_width.value()) << usize::from(double);
+    width <= indent && f.comments().all_comments_in_range(type_start, name_start).next().is_none()
 }
 
 /// Whether one of the comments before a name starts or ends a line, which
