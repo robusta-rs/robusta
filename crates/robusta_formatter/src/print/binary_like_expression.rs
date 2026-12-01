@@ -3,10 +3,11 @@
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::format_hoisted_leading_comments;
-use crate::utils::is_header_condition;
+use crate::utils::member_chain::closes_on_own_line;
+use crate::utils::{is_header_condition, starts_line};
 use robusta_allocator::Allocator;
 use robusta_ast::{BinaryExpression, Comment, Expression, InstanceofExpression};
-use robusta_formatter_core::{format_args, write};
+use robusta_formatter_core::{GroupId, text_width, write};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::BinaryOp;
 use robusta_syntax::precedence::{GetPrecedence, Precedence};
@@ -127,29 +128,208 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
             innermost = left;
             depth += 1;
         }
-        let left = innermost.left();
-        let left = group(&left);
-        let right_sides =
-            format_once(|f| format_right_sides(innermost, depth, is_header_condition, f));
+        let operands = Operands {
+            innermost,
+            depth,
+            inside_condition: is_header_condition,
+            indents: false,
+            starts_line: false,
+            is_followed: false,
+        };
 
         // The parentheses of a member's object or a prefix operator's operand
         // group and indent it: `(a + b).c`, `!(a || b)`.
         if (parent.is_parenthesized_member_object() || parent.is_parenthesized_unary_operand())
             && !is_header_condition
         {
-            write!(f, [left, right_sides]);
+            write!(f, [operands]);
         } else if should_not_indent_if_parent_indents(parent)
             || should_indent_if_parent_inlines(parent)
         {
-            write!(f, [group(&format_args!(left, right_sides))]);
+            write!(f, [group(&operands)]);
         } else if is_header_condition || takes_whole_indent(parent) {
-            write!(
-                f,
-                [group(&wrapped_indent(is_header_condition, &format_args!(left, right_sides)))]
-            );
+            write!(f, [group(&wrapped_indent(is_header_condition, &operands))]);
         } else {
-            write!(f, [group(&format_args!(left, indent(&right_sides)))]);
+            let starts_line = starts_line(parent, self.span());
+            let is_followed = is_followed_by_operator(parent, self.span());
+            write!(f, [group(&Operands { indents: true, starts_line, is_followed, ..operands })]);
         }
+    }
+}
+
+/// The operands of a chain of binary expressions that [`should_flatten`]
+/// joins, from its innermost one up `depth` levels to its root.
+#[derive(Clone, Copy)]
+struct Operands<'a, 'b> {
+    innermost: BinaryLikeExpression<'a, 'b>,
+    depth: usize,
+    /// Whether the chain is a header's condition, where `&&` and `||` break together.
+    inside_condition: bool,
+    /// Whether the operators indent past the first operand, so that closing
+    /// brackets that start a line keep the operator after them.
+    indents: bool,
+    /// Whether the first operand starts its line, so that a short one keeps the
+    /// operator after it where that fits.
+    starts_line: bool,
+    /// Whether an operator outside the chain starts a line after it.
+    is_followed: bool,
+}
+
+impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
+    fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
+        let left = self.innermost.left();
+        let mut left_id = None;
+        let line = if !self.indents {
+            OperatorLine::Break
+        } else if closes_on_own_line(&left, f) {
+            let id = f.state().group_id("binary_left");
+            left_id = Some(id);
+            OperatorLine::AfterBrackets(id)
+        } else if self.starts_line && is_short_operand(&left, f) {
+            OperatorLine::Joins
+        } else {
+            OperatorLine::Break
+        };
+        write!(f, [group(&left).with_group_id(left_id)]);
+        let right_sides = format_once(|f| self.format_right_sides(line, f));
+        if self.indents {
+            write!(f, [indent(&right_sides)]);
+        } else {
+            write!(f, [right_sides]);
+        }
+    }
+}
+
+impl<'a> Operands<'a, '_> {
+    /// Writes the right sides, the first one after `line`.
+    fn format_right_sides(&self, mut line: OperatorLine, f: &mut JavaFormatter<'_, 'a>) {
+        let mut current = self.innermost;
+        line = self.format_right_side(current, line, self.depth > 0, f);
+        for level in 1..=self.depth {
+            let BinaryLikeExpression::Binary(binary) = current else { unreachable!() };
+            // A flattened left side prints without its wrapper; the root's wrapper prints its own.
+            binary.format_trailing_comments(f);
+            current = match binary.parent() {
+                AstNodes::BinaryExpression(parent) => BinaryLikeExpression::Binary(parent),
+                _ => unreachable!(),
+            };
+            line = self.format_right_side(current, line, level < self.depth, f);
+        }
+    }
+
+    /// Writes the operator of `binary` after `line`, and its right side, grouped
+    /// on their own unless a neighbor is the same kind of binary expression:
+    /// `a + b + c` breaks at every operator together, while the operands of
+    /// `a + b` stay together. Returns the line before the next operator, which
+    /// `has_next` tells there is.
+    fn format_right_side(
+        &self,
+        binary: BinaryLikeExpression<'a, '_>,
+        line: OperatorLine,
+        has_next: bool,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) -> OperatorLine {
+        let left_end = binary.left().span().end;
+        let right_start = binary.right_span().start;
+        let has_comment =
+            f.comments().all_comments_in_range(left_end, right_start).next().is_some();
+        let line = if has_comment { OperatorLine::Break } else { line };
+        // Closing brackets that end the right side keep the next operator too.
+        let closes = match binary {
+            BinaryLikeExpression::Binary(binary) => {
+                self.indents && has_next && closes_on_own_line(&binary.rhs(), f)
+            }
+            BinaryLikeExpression::Instanceof(_) => false,
+        };
+        let right_id = closes.then(|| f.state().group_id("binary_right"));
+        // A joined right side's lines indent from the joined line only where
+        // no later operator line would then share their indent.
+        let dedents = if has_next { closes } else { !self.is_followed };
+        let operator_and_right = format_once(|f| match binary {
+            BinaryLikeExpression::Binary(binary) => {
+                let right = binary.rhs();
+                let right = format_with(|f| {
+                    if right_id.is_some() {
+                        write!(f, [group(&right).with_group_id(right_id)]);
+                    } else {
+                        right.fmt(f);
+                    }
+                });
+                let span = binary.rhs.span();
+                line.write_operator_and_operand(binary.op.as_str(), &right, span, dedents, f);
+            }
+            BinaryLikeExpression::Instanceof(instanceof) => {
+                let right = instanceof.rhs();
+                let span = instanceof.rhs.span();
+                line.write_operator_and_operand("instanceof", &right, span, dedents, f);
+            }
+        });
+
+        let is_right_same_kind = match binary {
+            BinaryLikeExpression::Binary(node) => binary.is_same_kind(&node.rhs),
+            BinaryLikeExpression::Instanceof(_) => false,
+        };
+        let should_group = !(binary.has_same_kind_parent()
+            || binary.is_same_kind(&binary.left())
+            || is_right_same_kind
+            || (self.inside_condition && binary.is_logical()));
+
+        if should_group {
+            // A line comment printed between the sides breaks the line before the operator,
+            // as does one moved behind a postfix operator ending the left side.
+            let should_break = f.comments().moved_line_comment_at(left_end).is_some()
+                || f.comments()
+                    .printed_comments()
+                    .iter()
+                    .rev()
+                    .take_while(|comment| {
+                        left_end < comment.span.start && right_start > comment.span.end
+                    })
+                    .any(Comment::is_line);
+            write!(f, [group(&operator_and_right).should_expand(should_break)]);
+        } else {
+            write!(f, [operator_and_right]);
+        }
+        right_id.map_or(OperatorLine::Break, OperatorLine::AfterBrackets)
+    }
+}
+
+/// Whether `expression` is an identifier or a literal no wider than the
+/// indent of the operator line after it, which it then keeps.
+fn is_short_operand(expression: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
+    let is_atom = match expression {
+        Expression::StringLiteral(literal) => !literal.is_text_block(),
+        Expression::Identifier(_)
+        | Expression::IntLiteral(_)
+        | Expression::FloatLiteral(_)
+        | Expression::CharLiteral(_)
+        | Expression::BooleanLiteral(_)
+        | Expression::NullLiteral(_) => true,
+        _ => false,
+    };
+    let indent_width = f.options().indent_width;
+    is_atom
+        && text_width(f.source_text().text_for(expression), indent_width)
+            <= u32::from(indent_width.value())
+}
+
+/// Whether an operator of an enclosing binary, `instanceof`, or conditional
+/// expression comes after the expression at `span`, which then does not end
+/// that expression.
+fn is_followed_by_operator(parent: &AstNodes<'_, '_>, span: Span) -> bool {
+    match parent {
+        AstNodes::BinaryExpression(binary) => {
+            binary.lhs.span() == span || is_followed_by_operator(binary.parent(), binary.span)
+        }
+        AstNodes::InstanceofExpression(_) => true,
+        AstNodes::ConditionalExpression(conditional) => {
+            conditional.when_false.span() != span
+                || is_followed_by_operator(conditional.parent(), conditional.span)
+        }
+        AstNodes::ParenthesizedExpression(parenthesized) => {
+            is_followed_by_operator(parenthesized.parent(), parenthesized.span)
+        }
+        _ => false,
     }
 }
 
@@ -217,71 +397,81 @@ fn should_indent_if_parent_inlines(parent: &AstNodes<'_, '_>) -> bool {
     )
 }
 
-/// Writes the right sides from the innermost one back up `depth` levels to the chain's root.
-fn format_right_sides<'a>(
-    mut current: BinaryLikeExpression<'a, '_>,
-    depth: usize,
-    inside_condition: bool,
-    f: &mut JavaFormatter<'_, 'a>,
-) {
-    format_right_side(current, inside_condition, f);
-    for _ in 0..depth {
-        let BinaryLikeExpression::Binary(binary) = current else { unreachable!() };
-        // A flattened left side prints without its wrapper; the root's wrapper prints its own.
-        binary.format_trailing_comments(f);
-        current = match binary.parent() {
-            AstNodes::BinaryExpression(parent) => BinaryLikeExpression::Binary(parent),
-            _ => unreachable!(),
-        };
-        format_right_side(current, inside_condition, f);
-    }
+/// The line break or space before an operator that starts its line, where
+/// the expression breaks, unless the line before is a short line.
+#[derive(Clone, Copy)]
+pub enum OperatorLine {
+    /// A line break where the expression breaks.
+    Break,
+    /// A space where the group of the operand before breaks, whose closing
+    /// brackets then start their line, and otherwise [`Self::Break`].
+    AfterBrackets(GroupId),
+    /// A space where the operator and the code after it up to the next line
+    /// break fit on the line of the short operand before it.
+    Joins,
 }
 
-/// Writes the operator and right side of `binary`, grouped on their own unless
-/// a neighbor is the same kind of binary expression: `a + b + c` breaks at
-/// every operator together, while the operands of `a + b` stay together.
-fn format_right_side<'a>(
-    binary: BinaryLikeExpression<'a, '_>,
-    inside_condition: bool,
-    f: &mut JavaFormatter<'_, 'a>,
-) {
-    let operator_and_right = format_once(|f| match binary {
-        BinaryLikeExpression::Binary(binary) => {
-            format_operator_and_break(binary.op.as_str(), binary.rhs.span(), f);
-            binary.rhs().fmt(f);
+impl OperatorLine {
+    /// Writes the line, `operator`, and `operand`. Where the operator joins
+    /// the line before and `dedents`, the operand's own wrapped lines indent
+    /// from that line, so a `dedent` takes back the indent that the operator
+    /// lines add. Otherwise they keep that indent, past the operator lines.
+    pub fn write_operator_and_operand<'a>(
+        self,
+        operator: &'static str,
+        operand: &dyn Format<'a, JavaFormatContext<'a>>,
+        operand_span: Span,
+        dedents: bool,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        match self {
+            Self::Break => {
+                format_operator_and_break(operator, operand_span, f);
+                operand.fmt(f);
+            }
+            Self::AfterBrackets(id) if !dedents => {
+                write!(
+                    f,
+                    [
+                        if_group_breaks(&space()).with_group_id(Some(id)),
+                        if_group_fits_on_line(&soft_line_break_or_space()).with_group_id(Some(id)),
+                        operator,
+                        space(),
+                        operand
+                    ]
+                );
+            }
+            Self::AfterBrackets(id) => {
+                let Some(operand) = f.intern(operand) else { return };
+                let operand = format_with(|f| f.write_element(operand.clone()));
+                let joined =
+                    format_with(|f| write!(f, [space(), operator, space(), dedent(&operand)]));
+                let own_line = format_with(|f| {
+                    write!(f, [soft_line_break_or_space(), operator, space(), operand]);
+                });
+                write!(
+                    f,
+                    [
+                        if_group_breaks(&joined).with_group_id(Some(id)),
+                        if_group_fits_on_line(&own_line).with_group_id(Some(id)),
+                    ]
+                );
+            }
+            Self::Joins => {
+                let id = f.state().group_id("short_operand_line");
+                write!(
+                    f,
+                    [group(&soft_line_break_or_space()).with_group_id(Some(id)), operator, space()]
+                );
+                if dedents {
+                    // The `indent` returns the operand to the operator lines'
+                    // indent where the operator starts its line after all.
+                    write!(f, [dedent(&indent_if_group_breaks(&operand, id))]);
+                } else {
+                    operand.fmt(f);
+                }
+            }
         }
-        BinaryLikeExpression::Instanceof(instanceof) => {
-            format_operator_and_break("instanceof", instanceof.rhs.span(), f);
-            instanceof.rhs().fmt(f);
-        }
-    });
-
-    let is_right_same_kind = match binary {
-        BinaryLikeExpression::Binary(node) => binary.is_same_kind(&node.rhs),
-        BinaryLikeExpression::Instanceof(_) => false,
-    };
-    let should_group = !(binary.has_same_kind_parent()
-        || binary.is_same_kind(&binary.left())
-        || is_right_same_kind
-        || (inside_condition && binary.is_logical()));
-
-    if should_group {
-        // A line comment printed between the sides breaks the line before the operator,
-        // as does one moved behind a postfix operator ending the left side.
-        let left_end = binary.left().span().end;
-        let right_start = binary.right_span().start;
-        let should_break = f.comments().moved_line_comment_at(left_end).is_some()
-            || f.comments()
-                .printed_comments()
-                .iter()
-                .rev()
-                .take_while(|comment| {
-                    left_end < comment.span.start && right_start > comment.span.end
-                })
-                .any(Comment::is_line);
-        write!(f, [group(&operator_and_right).should_expand(should_break)]);
-    } else {
-        write!(f, [operator_and_right]);
     }
 }
 

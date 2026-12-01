@@ -4,7 +4,7 @@ use insta::assert_snapshot;
 use robusta_formatter::Options;
 
 use crate::fixtures::{
-    assert_examples_print_as_shown, format_source as fmt,
+    assert_examples_print_as_shown, check_contract_at_widths_and_modes, format_source as fmt,
     format_source_with_options as fmt_with_options, format_stable, format_stable_with_options,
     indent_width, line_width,
 };
@@ -587,8 +587,7 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
             firstExtremelyLongOperandName > 0
               || secondExtremelyLongOperandName > 0
               || thirdOperandNameXXXX > 0
-          )
-            ? c
+          ) ? c
             : d
         );
         j = cond
@@ -617,15 +616,13 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
           firstExtremelyLongOperandName > 0
           && secondExtremelyLongOperandName > 0
           && thirdExtremelyLongOperandNameXX > 0
-        )
-          ? c
+        ) ? c
           : d;
         o = (
           isBinary
             ? argType.erasure().isEquivalentTo(parameters[i].erasure())
             : argType.isEquivalentTo(parameters[i])
-        )
-          ? ACCURATE_MATCH
+        ) ? ACCURATE_MATCH
           : IMPOSSIBLE_MATCH;
         return firstExtremelyLongOperandName
           + secondExtremelyLongOperandName
@@ -666,8 +663,7 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
                     firstExtremelyLongOperandName > 0
                         || secondExtremelyLongOperandName > 0
                         || thirdOperandNameXXXX > 0
-                )
-                    ? c
+                ) ? c
                     : d
             );
             j = cond
@@ -696,15 +692,13 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
                 firstExtremelyLongOperandName > 0
                 && secondExtremelyLongOperandName > 0
                 && thirdExtremelyLongOperandNameXX > 0
-            )
-                ? c
+            ) ? c
                 : d;
             o = (
                 isBinary
                     ? argType.erasure().isEquivalentTo(parameters[i].erasure())
                     : argType.isEquivalentTo(parameters[i])
-            )
-                ? ACCURATE_MATCH
+            ) ? ACCURATE_MATCH
                 : IMPOSSIBLE_MATCH;
             return firstExtremelyLongOperandName
                 + secondExtremelyLongOperandName
@@ -1820,8 +1814,7 @@ fn binary_chains_break_at_every_operator_while_one_operator_keeps_its_sides_toge
             secondArgumentIsLonger,
             thirdArgumentXxxxxxxxxxxxx,
             fourthArgument
-          )
-            + bbbb
+          ) + bbbb
             + cccc
         );
         call(
@@ -1839,8 +1832,7 @@ fn binary_chains_break_at_every_operator_while_one_operator_keeps_its_sides_toge
             secondArgumentForIt,
             thirdArgumentForItXxxxxxxx,
             fourthArgumentX
-          )
-            * (bbbb + cccc)
+          ) * (bbbb + cccc)
         );
         boolean h = c
           ? firstExtremelyLongOperandName
@@ -2192,6 +2184,398 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
         }
     }
     ");
+}
+
+#[test]
+fn short_lines_keep_the_operator_after_them() {
+    // The design's examples at a width of 40 past the method body's indent.
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    let examples = [r#"class A {
+  void m() {
+    return isShippable(
+      order.customer(),
+      order.region()
+    ) ? ship(order)
+      : hold(order);
+    throw new IllegalStateException(
+      id + " is not a supported "
+        + "shipping method for "
+        + region()
+    );
+    log.warn(
+      id
+        + " is not a supported carrier now!"
+        + region()
+    );
+    query(
+      "" + "SELECT total "
+        + "FROM orders "
+        + "WHERE region = "
+        + region
+    );
+  }
+}
+"#];
+    assert_examples_print_as_shown(&examples, &options);
+}
+
+#[test]
+fn an_operand_no_wider_than_the_operator_indent_keeps_the_operator() {
+    let source = "class A { void m() { \
+                  record(ab + \"is not a supported\" + \"shipping method\" + region()); \
+                  record(abc + \"is not a supported\" + \"shipping method\" + region()); \
+                  record(0 + firstOrderCountForRegion + secondOrderCountForRegion); \
+                  record(ab + computeTotalFor(order.customer(), order.region()) + tax(order)); \
+                  record(ab /* id */ + \"is not a supported\" + \"shipping method\" + region()); \
+                  return ab + \"is not a supported\" + \"shipping method\" + region(); \
+                  total = ab + \"is not a supported\" + \"shipping method\" + region(); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        record(
+          ab + "is not a supported"
+            + "shipping method"
+            + region()
+        );
+        record(
+          abc
+            + "is not a supported"
+            + "shipping method"
+            + region()
+        );
+        record(
+          0 + firstOrderCountForRegion
+            + secondOrderCountForRegion
+        );
+        record(
+          ab + computeTotalFor(
+            order.customer(),
+            order.region()
+          ) + tax(order)
+        );
+        record(
+          ab /* id */
+            + "is not a supported"
+            + "shipping method"
+            + region()
+        );
+        return ab
+          + "is not a supported"
+          + "shipping method"
+          + region();
+        total =
+          ab
+          + "is not a supported"
+          + "shipping method"
+          + region();
+      }
+    }
+    "#);
+    // With an indent of four, a name of three characters keeps the operator,
+    // and one of five does not.
+    let source = "class A { void m() { \
+                  record(abc + \"is not a supported\" + \"shipping method\" + region()); \
+                  record(abcde + \"is not a supported\" + \"shipping method\" + region()); } }";
+    let options =
+        Options { line_width: line_width(48), indent_width: indent_width(4), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+        void m() {
+            record(
+                abc + "is not a supported"
+                    + "shipping method"
+                    + region()
+            );
+            record(
+                abcde
+                    + "is not a supported"
+                    + "shipping method"
+                    + region()
+            );
+        }
+    }
+    "#);
+}
+
+#[test]
+fn closing_brackets_that_start_a_line_keep_the_operator_after_them() {
+    let source = "class A { void m() { \
+                  record(computeTotalFor(order.customer(), order.region()) + shippingCostFor(order) + tax(order)); \
+                  record(order.computeTotalFor(order.customer(), order.region()) + shippingCostFor(order) + tax(order)); \
+                  record(computeTotalFor(order.customer(), order.region()) + shippingCostFor(order.customer(), order.region()) + tax(order)); \
+                  record(new Total(order.customer(), order.region()) instanceof Shipped); \
+                  record((isShippableNow(order) || isShippableLater(order)) && isPaid(order) && isPacked(order)); \
+                  record(order.lines().filter(line -> line.isOpenAndShippable()).count() + shippingCostFor(order) + tax(order)); \
+                  record(order.first(order.customer()).total(order.region()) + shippingCostFor(order) + tax(order)); \
+                  record(computeTotalFor(order.customer(), order.region()) /* total */ + shippingCostFor(order) + tax(order)); \
+                  record(computeTotalFor(order.customer(), order.region()) // total\n+ shippingCostFor(order) + tax(order)); \
+                  total = computeTotalFor(order.customer(), order.region()) + shippingCostFor(order) + tax(order); \
+                  return computeTotalFor(order.customer(), order.region()) + shippingCostFor(order) + tax(order); \
+                  if (computeTotalFor(order.customer(), order.region()) + shippingCostFor(order) > limit) {} } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        record(
+          computeTotalFor(
+            order.customer(),
+            order.region()
+          ) + shippingCostFor(order)
+            + tax(order)
+        );
+        record(
+          order.computeTotalFor(
+            order.customer(),
+            order.region()
+          ) + shippingCostFor(order)
+            + tax(order)
+        );
+        record(
+          computeTotalFor(
+            order.customer(),
+            order.region()
+          ) + shippingCostFor(
+            order.customer(),
+            order.region()
+          ) + tax(order)
+        );
+        record(
+          new Total(
+            order.customer(),
+            order.region()
+          ) instanceof Shipped
+        );
+        record(
+          (isShippableNow(order)
+            || isShippableLater(order))
+            && isPaid(order)
+            && isPacked(order)
+        );
+        record(
+          order
+            .lines()
+            .filter(line ->
+              line.isOpenAndShippable()
+            )
+            .count()
+            + shippingCostFor(order)
+            + tax(order)
+        );
+        record(
+          order
+            .first(order.customer())
+            .total(order.region())
+            + shippingCostFor(order)
+            + tax(order)
+        );
+        record(
+          computeTotalFor(
+            order.customer(),
+            order.region()
+          ) /* total */
+            + shippingCostFor(order)
+            + tax(order)
+        );
+        record(
+          computeTotalFor(
+            order.customer(),
+            order.region()
+          ) // total
+            + shippingCostFor(order)
+            + tax(order)
+        );
+        total =
+          computeTotalFor(
+            order.customer(),
+            order.region()
+          )
+          + shippingCostFor(order)
+          + tax(order);
+        return computeTotalFor(
+            order.customer(),
+            order.region()
+          )
+          + shippingCostFor(order)
+          + tax(order);
+        if (computeTotalFor(
+              order.customer(),
+              order.region()
+            ) + shippingCostFor(order)
+            > limit) {}
+      }
+    }
+    ");
+}
+
+#[test]
+fn closing_brackets_that_start_a_line_keep_the_question_mark_after_them() {
+    let source = "class A { void m() { \
+                  record(isShippable(order.customer(), order.region()) ? ship(order) : hold(order)); \
+                  record(order.isShippable(order.customer(), order.region()) ? ship(order) : hold(order)); \
+                  var x = isShippable(order.customer(), order.region()) ? shipTheOrderTo(order.customer(), order.region()) : hold(order); \
+                  var y = isShippable(order.customer(), order.region()) /* ready */ ? ship(order) : hold(order); \
+                  var z = order.lines().filter(line -> line.isOpenAndShippable()).isEmpty() ? ship(order) : hold(order); \
+                  if (isShippable(order.customer(), order.region()) ? ship(order) : hold(order)) {} } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        record(
+          isShippable(
+            order.customer(),
+            order.region()
+          ) ? ship(order)
+            : hold(order)
+        );
+        record(
+          order.isShippable(
+            order.customer(),
+            order.region()
+          ) ? ship(order)
+            : hold(order)
+        );
+        var x = isShippable(
+          order.customer(),
+          order.region()
+        ) ? shipTheOrderTo(
+            order.customer(),
+            order.region()
+          )
+          : hold(order);
+        var y = isShippable(
+          order.customer(),
+          order.region()
+        ) /* ready */
+          ? ship(order)
+          : hold(order);
+        var z = order
+          .lines()
+          .filter(line ->
+            line.isOpenAndShippable()
+          )
+          .isEmpty()
+          ? ship(order)
+          : hold(order);
+        if (isShippable(
+              order.customer(),
+              order.region()
+            )
+            ? ship(order)
+            : hold(order)) {}
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_joined_operand_keeps_its_lines_past_the_operator_lines_after_it() {
+    let source = "class A { void m() { \
+                  record(ab + firstFactorForIt * secondFactorForIt + thirdOperandXxxx); \
+                  record(computeTotalFor(order.customer(), order.region()) + firstFactorForIt * secondFactorForIt + third); \
+                  record(\"\" + order.lines().filter(line -> line.isOpenAndShippable()).count() + more); \
+                  record(\"\" + values[computeIndexFor(order.customer(), order.region())] + more); \
+                  record(ab + computeTotalFor(order.customer(), order.region()) > limitForIt); \
+                  record(isShippable(order.customer(), order.region()) ? flag ? shipTheOrder(order) : holdIt(order) : hold(order)); \
+                  record(ab + (firstOperandName * secondOperandName * thirdOperandName)); } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        record(
+          ab + firstFactorForIt
+              * secondFactorForIt
+            + thirdOperandXxxx
+        );
+        record(
+          computeTotalFor(
+            order.customer(),
+            order.region()
+          ) + firstFactorForIt
+              * secondFactorForIt
+            + third
+        );
+        record(
+          "" + order
+              .lines()
+              .filter(line ->
+                line.isOpenAndShippable()
+              )
+              .count()
+            + more
+        );
+        record(
+          "" + values[
+              computeIndexFor(
+                order.customer(),
+                order.region()
+              )
+            ]
+            + more
+        );
+        record(
+          ab + computeTotalFor(
+              order.customer(),
+              order.region()
+            )
+            > limitForIt
+        );
+        record(
+          isShippable(
+            order.customer(),
+            order.region()
+          ) ? flag
+              ? shipTheOrder(order)
+              : holdIt(order)
+            : hold(order)
+        );
+        record(
+          ab + (firstOperandName
+            * secondOperandName
+            * thirdOperandName)
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
+fn a_short_operand_keeps_the_operator_before_a_text_block() {
+    let source = "class A { void m() { record(\"\" + \"\"\"\n    text\n    \"\"\"); \
+                  record(\"\" + \"\"\"\n    text\n    \"\"\" + more); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        record(
+          "" + """
+            text
+            """
+        );
+        record(
+          "" + """
+            text
+            """
+            + more
+        );
+      }
+    }
+    "#);
+    // With `text_blocks`, the opening `"""` follows the operator the same way.
+    let text_blocks = Options { text_blocks: true, ..options.clone() };
+    assert_eq!(
+        format_stable_with_options(source, &text_blocks),
+        format_stable_with_options(source, &options)
+    );
 }
 
 #[test]
