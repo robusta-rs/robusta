@@ -304,6 +304,25 @@ fn a_lazy_line_after_a_line_ending_in_a_pipe_starts_its_block() {
 }
 
 #[test]
+fn a_line_that_opens_a_container_after_a_line_ending_in_a_pipe_starts_its_block() {
+    assert_eq!(read("b|\n- #\n|a|\n|-|"), "root[paragraph, list[item[other]], table]");
+    assert_eq!(read("|b|\n1. #\n|a|\n|-|"), "root[paragraph, list[item[other]], table]");
+    assert_eq!(read("b|\n> #\n\n|a|\n|-|"), "root[paragraph, quote[other], table]");
+    assert_eq!(
+        read("> b|\n> - #\n> |a|\n> |-|"),
+        "root[quote[paragraph, list[item[other]], table]]"
+    );
+    assert_eq!(
+        read("- b|\n  - #\n\n|a|\n|-|"),
+        "root[list[item[paragraph, list[item[other]]]], table]"
+    );
+    // HTML after the container reads as HTML too.
+    assert_eq!(read("b|\n- #\n<pre\nx"), "root[paragraph, list[item[other]], other]");
+    // A list that cannot interrupt the paragraph continues it.
+    assert_eq!(read("- a\n\nb|\n2) |c|"), "root[list[item[paragraph]], paragraph]");
+}
+
+#[test]
 fn a_link_reference_definition_heads_no_table() {
     assert_eq!(read("[a]: b\n|-|"), "root[other, paragraph]");
     assert_eq!(read("[a]: b\n:-"), "root[other, paragraph]");
