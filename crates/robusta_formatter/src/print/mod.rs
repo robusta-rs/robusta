@@ -274,25 +274,55 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UpdateExpression<'a>> {
             return;
         }
         let target_end = target.span().end;
-        if matches!(self.parent(), AstNodes::ExpressionStatement(_) | AstNodes::SwitchRule(_))
-            && f.comments().has_comment_in_span(Span::new(target_end, self.span.end))
-            || postfix_operator_keeps_line(self.inner(), f)
-        {
+        let in_place =
+            matches!(self.parent(), AstNodes::ExpressionStatement(_) | AstNodes::SwitchRule(_))
+                && f.comments().has_comment_in_span(Span::new(target_end, self.span.end))
+                || postfix_operator_keeps_line(self.inner(), f);
+        let line = f
+            .comments()
+            .all_comments_in_range(target_end, self.span.end)
+            .find(|comment| comment.is_line())
+            .copied();
+        if in_place {
             format_content_without_comments_after(&target, target_end, f);
             let comments = f.comments().comments_before(self.span.end);
             write_comments_between_blocks(comments, f);
+        } else if let Some(line) = line {
+            format_content_without_comments_after(&target, line.span.start, f);
         } else {
             target.fmt(f);
         }
         self.op.as_str().fmt(f);
+        // A line comment on a line of its own leads what follows, as it would
+        // after the operator.
+        if !in_place && line.is_some_and(|line| !line.preceded_by_newline()) {
+            format_comments_behind_postfix_operator(self.span.end, f);
+        }
+    }
+}
+
+/// Prints the comments from the line comment trailing a postfix operand,
+/// up to its operator ending at `end`, behind the operator: `a // c` + `++`
+/// prints `a++ // c`. They trail the update expression as if written after
+/// it, so the expression around them breaks. The comments after the operator
+/// on its line cannot join them, nor, when none follows the operator, those
+/// after the `;` or `,` that moves with it.
+fn format_comments_behind_postfix_operator(end: u32, f: &mut JavaFormatter<'_, '_>) {
+    let comments = f.comments().comments_before(end);
+    FormatTrailingComments::Comments(comments).fmt(f);
+    if let Some(line) = comments.iter().rfind(|comment| comment.is_line()) {
+        let pending = f.comments().unprinted_comments();
+        let line_end = separator_after_postfix_operator(end, f)
+            .filter(|_| f.source_text().comments_on_line_after(pending, end).is_empty())
+            .unwrap_or(end);
+        f.context_mut().comments_mut().mark_line_comment_moved_behind(end, line_end, line);
     }
 }
 
 /// Whether a postfix operator keeps its line after a line comment between it
 /// and its operand. Moved in front of that comment, it would bring another
 /// line comment onto that line: one trailing the operator, or one trailing the
-/// `;` or `,` after it, which moves with it unless a comment on a line of its
-/// own separates them.
+/// `;` or `,` after it, which moves with it.
 pub fn postfix_operator_keeps_line(
     update: &UpdateExpression<'_>,
     f: &JavaFormatter<'_, '_>,
@@ -307,16 +337,26 @@ pub fn postfix_operator_keeps_line(
     }
     let ends_with_line_comment =
         |end| comments.comments_trailing_on_line_after(end).last().is_some_and(Comment::is_line);
-    let next = comments.token_start_after(update.span.end);
+    ends_with_line_comment(update.span.end)
+        || separator_after_postfix_operator(update.span.end, f).is_some_and(ends_with_line_comment)
+}
+
+/// The end of the `;` or `,` after the postfix operator ending at `end`, which
+/// moves with the operator unless a comment that starts or ends a line
+/// separates them.
+fn separator_after_postfix_operator(end: u32, f: &JavaFormatter<'_, '_>) -> Option<u32> {
+    let comments = f.comments();
+    let next = comments.token_start_after(end);
     let is_separator = |byte| matches!(byte, b';' | b',');
-    let separator_end = SourceBytes::new(&f.source_text().as_str()[next as usize..])
+    SourceBytes::new(&f.source_text().as_str()[next as usize..])
         .next_with_escapes(is_separator)
         .filter(|&(byte, _)| is_separator(byte))
         .filter(|_| {
-            !comments.all_comments_in_range(update.span.end, next).any(Comment::preceded_by_newline)
+            !comments
+                .all_comments_in_range(end, next)
+                .any(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
         })
-        .map(|(_, length)| next + u32::try_from(length).unwrap());
-    ends_with_line_comment(update.span.end) || separator_end.is_some_and(ends_with_line_comment)
+        .map(|(_, length)| next + u32::try_from(length).unwrap())
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BinaryExpression<'a>> {
