@@ -5,7 +5,7 @@ use robusta_ast::AstKind;
 use robusta_ast_visit::Visit;
 use robusta_semantic::{ScopeId, SymbolId, SymbolKind};
 
-use crate::util::build;
+use crate::util::{build, shadowed_variable};
 
 #[test]
 fn semantic_builds_scopes_and_resolves_reads() {
@@ -271,7 +271,7 @@ fn a_local_after_the_try_block_does_not_shadow_its_resource() {
             .iter()
             .find(|symbol| symbol.kind() == SymbolKind::LocalVariable)
             .expect("a local");
-        assert_eq!(local.shadows(), None, "{source}");
+        assert_eq!(shadowed_variable(semantic.scoping(), local), None, "{source}");
     }
 }
 
@@ -374,7 +374,7 @@ fn resolve_shadowing_links_to_the_ancestor_declaration() {
         .find(|(_, symbol)| symbol.name() == "value" && symbol.kind() == SymbolKind::Parameter)
         .map(|(_, symbol)| symbol)
         .expect("parameter symbol");
-    assert_eq!(parameter.shadows(), Some(field));
+    assert_eq!(shadowed_variable(scoping, parameter), Some(field));
 }
 
 #[test]

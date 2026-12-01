@@ -2,7 +2,7 @@ use robusta_allocator::Allocator;
 use robusta_ast::{AstKind, ImportKind};
 use robusta_semantic::{Reference, ReferenceKind, Symbol, SymbolKind};
 
-use crate::util::build;
+use crate::util::{build, shadowed_variable};
 
 #[test]
 fn methods_of_one_name_share_a_binding() {
@@ -255,7 +255,7 @@ fn compact_constructor_parameters_shadow_record_components() {
             .find(|(_, symbol)| symbol.name() == name && symbol.kind() == SymbolKind::Parameter)
             .expect("implicit parameter");
         assert_eq!(parameter.name_span(), component.name_span());
-        assert_eq!(parameter.shadows(), Some(component_id));
+        assert_eq!(shadowed_variable(scoping, parameter), Some(component_id));
         let AstKind::RecordComponent(declaration) = nodes.kind(component.declaration_node_id())
         else {
             panic!("the component symbol belongs to the record component");

@@ -22,12 +22,6 @@ fn relationship_indexes_keep_declaration_and_source_order() {
     let scoping = built.semantic.scoping();
 
     for scope_id in scoping.scopes.indices() {
-        let expected: Vec<_> = scoping
-            .scopes
-            .iter_enumerated()
-            .filter_map(|(id, child)| (child.parent_id() == Some(scope_id)).then_some(id))
-            .collect();
-        assert_eq!(scoping.scope_children(scope_id), expected);
         for (&name, candidates) in &*scoping.cell.borrow_dependent().bindings[scope_id] {
             let expected: Vec<_> = scoping
                 .symbols_enumerated()

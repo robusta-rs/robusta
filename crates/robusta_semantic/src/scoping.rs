@@ -34,7 +34,6 @@ impl fmt::Debug for ScopingCell<'_> {
 
 #[derive(Debug)]
 pub struct ScopingInner<'cell> {
-    scope_children: ArenaVec<'cell, ArenaVec<'cell, ScopeId>>,
     symbol_parts: ArenaVec<'cell, ArenaVec<'cell, Span>>,
     resolved_references: ArenaVec<'cell, ArenaVec<'cell, ReferenceId>>,
     pub(crate) bindings: IndexVec<ScopeId, ScopeBindings<'cell>>,
@@ -70,23 +69,12 @@ fn relationship_lists<'cell, T: Copy + 'cell>(
 impl<'cell> ScopingInner<'cell> {
     fn new(allocator: &'cell Allocator) -> Self {
         Self {
-            scope_children: ArenaVec::new_in(&allocator),
             symbol_parts: ArenaVec::new_in(&allocator),
             resolved_references: ArenaVec::new_in(&allocator),
             bindings: IndexVec::new(),
             symbol_redeclarations: ArenaHashMap::new_in(allocator),
             declaration_symbols: ArenaHashMap::new_in(allocator),
         }
-    }
-
-    fn index_scopes(&mut self, allocator: &'cell Allocator, scopes: &IndexVec<ScopeId, Scope>) {
-        self.scope_children = relationship_lists(
-            allocator,
-            scopes.len(),
-            scopes
-                .iter_enumerated()
-                .filter_map(|(id, scope)| scope.parent_id.map(|parent| (parent.index(), id))),
-        );
     }
 
     fn index_symbols(
@@ -194,7 +182,7 @@ impl SymbolKind {
         self.is_local_variable() || matches!(self, Self::Parameter | Self::CatchParameter)
     }
 
-    pub(crate) const fn is_variable(self) -> bool {
+    pub const fn is_variable(self) -> bool {
         matches!(
             self,
             Self::Field
@@ -223,7 +211,6 @@ pub struct Symbol<'a> {
     pub(crate) scope_id: ScopeId,
     pub(crate) declaration_node_id: NodeId,
     pub(crate) is_private: bool,
-    pub(crate) shadows: Option<SymbolId>,
 }
 
 impl<'a> Symbol<'a> {
@@ -255,10 +242,6 @@ impl<'a> Symbol<'a> {
     /// Whether every declaration of the symbol is private.
     pub const fn is_private(&self) -> bool {
         self.is_private
-    }
-
-    pub const fn shadows(&self) -> Option<SymbolId> {
-        self.shadows
     }
 }
 
@@ -382,11 +365,6 @@ impl<'a> Scoping<'a> {
 
     pub fn reference(&self, id: ReferenceId) -> &Reference<'a> {
         &self.references[id]
-    }
-
-    /// Child scopes in source order.
-    pub fn scope_children(&self, id: ScopeId) -> &[ScopeId] {
-        &self.cell.borrow_dependent().scope_children[id.index()]
     }
 
     /// The parts of its scope where a symbol's simple name refers to it, in source order.
@@ -522,12 +500,6 @@ impl<'a> Scoping<'a> {
 
     pub(crate) fn create_reference(&mut self, reference: Reference<'a>) -> ReferenceId {
         self.references.push(reference)
-    }
-
-    pub(crate) fn index_scopes(&mut self) {
-        self.cell.with_dependent_mut(|(allocator, _), inner| {
-            inner.index_scopes(allocator, &self.scopes);
-        });
     }
 
     pub(crate) fn index_symbols(&mut self, parts: &[(SymbolId, Span)]) {

@@ -85,11 +85,9 @@ impl<'a> SemanticBuilder<'a> {
     pub fn build(mut self, unit: &'a CompilationUnit<'a>) -> SemanticBuilderReturn<'a> {
         self.visit_compilation_unit(unit);
 
-        self.scoping.index_scopes();
         self.scoping.index_symbols(&self.symbol_parts);
         self.end_pattern_scopes();
         self.check_redeclarations();
-        self.link_shadowing();
         self.resolve_all_references();
         self.scoping.index_references();
         let semantic = Semantic {
@@ -192,7 +190,6 @@ impl<'a> SemanticBuilder<'a> {
             scope_id,
             declaration_node_id: self.current_node_id,
             is_private: false,
-            shadows: None,
         });
         self.symbol_parts.extend(parts.iter().map(|&part| (symbol_id, part)));
         Some(symbol_id)
@@ -276,27 +273,6 @@ impl<'a> SemanticBuilder<'a> {
                     })
                     .map(|(id, _)| id)
             })
-    }
-
-    fn link_shadowing(&mut self) {
-        for symbol_id in self.scoping.symbols.indices() {
-            let symbol = &self.scoping.symbols[symbol_id];
-            if symbol.kind.is_variable() {
-                let shadows = self.shadowed_variable(symbol);
-                self.scoping.symbols[symbol_id].shadows = shadows;
-            }
-        }
-    }
-
-    /// The latest same-name variable in the nearest enclosing scope that has one.
-    fn shadowed_variable(&self, symbol: &Symbol<'a>) -> Option<SymbolId> {
-        self.scoping.scope_ancestors(symbol.scope_id).skip(1).find_map(|scope_id| {
-            self.scoping
-                .symbols_for_name(scope_id, symbol.name)
-                .filter(|(_, candidate)| candidate.kind.is_variable())
-                .last()
-                .map(|(id, _)| id)
-        })
     }
 
     fn resolve_all_references(&mut self) {
