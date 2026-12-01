@@ -7,7 +7,7 @@ use markdown::mdast::{AlignKind, Heading, Node, Table, TableCell};
 use robusta_formatter_core::IndentWidth;
 use robusta_javadoc::markdown::{
     code_gap, columns, indented_range, is_delimiter_row, parse, quote_content, remove_margin,
-    setext, span,
+    sections, setext, span,
 };
 use robusta_javadoc::{Structure, TagForm, markdown_reflow_start};
 
@@ -31,7 +31,7 @@ fn normalize(content: &str, structure: &Structure, capitalize: bool) -> Option<S
     if !has_markup(content) {
         return None;
     }
-    let sections = sections(content, structure);
+    let sections = sections(content, structure.tags());
     // Tags are not Markdown, so no rule edits inside one.
     let mut protected = structure
         .literal_ranges()
@@ -62,27 +62,6 @@ fn normalize(content: &str, structure: &Structure, capitalize: bool) -> Option<S
     apply(content, &mut edits)
         .map(|normalized| remove_margin(&normalized))
         .filter(|normalized| normalized != content)
-}
-
-/// The description and each block tag, from the start of its line, which javadoc reads as
-/// separate Markdown. javadoc reads a section to the end of its last non-empty line, so a
-/// block open there ends with that line, whitespace included.
-pub(super) fn sections(content: &str, structure: &Structure) -> Vec<Range<usize>> {
-    let mut starts = vec![0];
-    starts.extend(
-        structure
-            .tags()
-            .iter()
-            .filter(|tag| tag.form() == TagForm::Block)
-            .map(|tag| content[..tag.range().start].rfind('\n').map_or(0, |newline| newline + 1)),
-    );
-    starts.push(content.len());
-    starts
-        .windows(2)
-        .map(|bounds| {
-            bounds[0]..bounds[0] + content[bounds[0]..bounds[1]].trim_end_matches('\n').len()
-        })
-        .collect()
 }
 
 /// The `ranges` that start in `section`, relative to it and cut at its end.

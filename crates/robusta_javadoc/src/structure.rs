@@ -4,7 +4,7 @@ use markdown::mdast::Node;
 use robusta_syntax::identifier::{identifier_name, is_horizontal_whitespace_char};
 
 use crate::html::{HtmlBlock, block_tag_at, find_block_tag, preformatted_end, starts_preformatted};
-use crate::markdown::{code_text, is_delimiter_row, span};
+use crate::markdown::{code_text, is_delimiter_row, sections, span};
 use crate::parser::javadoc_tag::{Tag, parse_tags, type_parameter_tag_len};
 use crate::{Javadoc, JavadocKind};
 
@@ -258,7 +258,7 @@ impl Structure {
         let (markdown, ranges) = parse_markdown_ranges(content);
         let tags = parse_tags(content, &ranges);
         Self {
-            blocks: markdown_blocks(content, markdown.as_ref()),
+            blocks: markdown_blocks(content, markdown.as_ref(), &tags),
             tags,
             literals: ranges,
             has_ignorable_names: matches!(identifier_name(content), Cow::Owned(_)),
@@ -338,21 +338,33 @@ fn normalized_content(document: Javadoc<'_>) -> (String, bool) {
 }
 
 /// Build Markdown blocks from the reflowable and preserved source ranges.
-fn markdown_blocks(content: &str, markdown: Option<&MarkdownParse>) -> Vec<Block> {
+fn markdown_blocks(content: &str, markdown: Option<&MarkdownParse>, tags: &[Tag]) -> Vec<Block> {
     let Some(markdown) = markdown else {
         return content.split('\n').map(|line| Block::PreservedLine(line.to_string())).collect();
     };
 
     let mut builder = Builder::new(JavadocKind::Markdown);
-    // The blank lines after the last text are outside every block but code.
-    let text_end =
-        content.trim_end_matches(|ch| ch == '\n' || is_horizontal_whitespace_char(ch)).len();
-    // javadoc reads the description and each block tag as separate Markdown, in which
-    // whitespace after the last line is text only in code.
+    // javadoc reads the description and each block tag as separate Markdown, each to the end of
+    // its last non-empty line, so the empty lines after one are outside every block, even where
+    // a list or fence read across the sections would hold them. Whitespace before them is text
+    // only in code.
+    let sections = sections(content, tags)
+        .into_iter()
+        .map(|section| {
+            let text = content[section.clone()]
+                .trim_end_matches(|ch| ch == '\n' || is_horizontal_whitespace_char(ch));
+            (section.start + text.len(), section)
+        })
+        .collect::<Vec<_>>();
+    let mut index = 0;
     let mut section_end = None;
     let mut line_start = 0usize;
     for line in content.split('\n') {
         let line_end = line_start + line.len();
+        while sections.get(index + 1).is_some_and(|(_, next)| next.start <= line_start) {
+            index += 1;
+        }
+        let (text_end, section) = &sections[index];
         if range_contains_line(&markdown.ranges.reflowable, line_start, line_end) {
             if block_tag_start(content, line_start, line_end, &[]).is_some() {
                 trim_trailing_whitespace(&mut builder.blocks, section_end);
@@ -363,7 +375,8 @@ fn markdown_blocks(content: &str, markdown: Option<&MarkdownParse>) -> Vec<Block
             builder.physical_space();
         } else if line.trim_matches(is_horizontal_whitespace_char).is_empty()
             && !range_contains_line(&markdown.ranges.preserved, line_start, line_end)
-            || line_start > text_end
+            || line_start > section.end
+            || line_start > *text_end
                 && !range_contains_line(&markdown.literal_ranges, line_start, line_end)
         {
             builder.blank();
@@ -1172,6 +1185,8 @@ mod tests {
         assert_eq!(preserved("```\nb  \n```  "), ["```", "b  ", "```"]);
         assert_eq!(preserved("a\n\n    code\n      "), ["    code", ""]);
         assert_eq!(preserved("# h  \n@param x y\n\n    code  "), ["# h", "    code  "]);
+        assert_eq!(preserved("- a  \n\n\n\n@param x y"), ["- a"]);
+        assert_eq!(preserved("1. ```\n   b\n\n\n@param x y"), ["1. ```", "   b"]);
         assert!(!ends_in_code("```\nb\n```"));
         assert!(ends_in_code("a\n\n    code"));
     }

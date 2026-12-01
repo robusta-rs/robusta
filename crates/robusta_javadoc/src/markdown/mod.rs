@@ -5,6 +5,8 @@ use markdown::{
     mdast::{Code, Node},
 };
 
+use crate::{Tag, TagForm};
+
 mod repair;
 
 /// Parse the content of a Markdown comment, with container code recovered.
@@ -19,6 +21,26 @@ pub fn parse(content: &str) -> Option<Node> {
     let mut root = repair::parse(content, &options)?;
     recover(&mut root, content);
     Some(root)
+}
+
+/// The description and each block tag in `tags`, from the start of its line.
+///
+/// javadoc reads each as separate Markdown, to the end of its last non-empty line, so a block
+/// open there ends with that line, whitespace included.
+pub fn sections(content: &str, tags: &[Tag]) -> Vec<Range<usize>> {
+    let mut starts = vec![0];
+    starts.extend(
+        tags.iter()
+            .filter(|tag| tag.form() == TagForm::Block)
+            .map(|tag| content[..tag.range().start].rfind('\n').map_or(0, |newline| newline + 1)),
+    );
+    starts.push(content.len());
+    starts
+        .windows(2)
+        .map(|bounds| {
+            bounds[0]..bounds[0] + content[bounds[0]..bounds[1]].trim_end_matches('\n').len()
+        })
+        .collect()
 }
 
 // markdown-rs can split one container code block into code, paragraphs, or definitions.

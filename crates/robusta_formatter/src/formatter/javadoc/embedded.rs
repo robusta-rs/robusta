@@ -5,7 +5,9 @@ use markdown::mdast::Node;
 use robusta_allocator::Allocator;
 use robusta_ast::{ClassMember, Comment, CompilationUnitContent, TypeDeclaration};
 use robusta_formatter_core::{Format, SourceText, text_width};
-use robusta_javadoc::markdown::{block_end, continuation_prefix, parse, remove_margin, span};
+use robusta_javadoc::markdown::{
+    block_end, continuation_prefix, parse, remove_margin, sections, span,
+};
 use robusta_javadoc::{Javadoc, JavadocKind, Structure, balanced_inline_end};
 
 use crate::ast_nodes::{AstNode, AstNodes};
@@ -13,7 +15,7 @@ use crate::formatter::trivia::FormatTrailingComments;
 use crate::formatter::{Comments, JavaFormatterExt as _, javadoc::JavadocDeclarations};
 use crate::{LineEnding, LineWidth, Options};
 
-use super::markdown::{ranges_in, sections};
+use super::markdown::ranges_in;
 
 /// What formatting the snippets of one comment shares.
 #[derive(Clone, Copy)]
@@ -162,7 +164,7 @@ fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind)
         }
     }
     if kind == JavadocKind::Markdown {
-        for section in sections(content, &structure) {
+        for section in sections(content, structure.tags()) {
             let text = &content[section.clone()];
             let Some(root) = parse(text) else {
                 continue;
