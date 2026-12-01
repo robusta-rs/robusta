@@ -810,8 +810,8 @@ fn a_lone_simple_type_argument_splits_only_when_no_other_break_fits() {
 
     class A {
       <
-        FirstTypeParameterNameThatIsVeryVeryVeryLong extends
-          Comparable<FirstTypeParameterNameThatIsVeryVeryVeryLong>,
+        FirstTypeParameterNameThatIsVeryVeryVeryLong
+          extends Comparable<FirstTypeParameterNameThatIsVeryVeryVeryLong>,
         SecondTypeParameterNameThatIsAlsoQuiteLongToForceIt
       > void f() {
         run();
@@ -1028,12 +1028,15 @@ fn method_and_element_names_break_from_their_type_only_when_they_do_not_fit() {
 
       @interface B {
         LongTypeName
-            longElementName() default
-              x;
+            longElementName()
+                default x;
 
         LongTypeName
-            longElementName() default
-              {first, second};
+            longElementName()
+                default {
+                  first,
+                  second,
+                };
       }
     }
     ");
@@ -1070,8 +1073,8 @@ fn comments_before_a_method_or_element_name_keep_their_lines() {
             /* c */ longElementName();
 
         LongTypeName // line
-            longElementName() default
-              x;
+            longElementName()
+                default x;
       }
     }
     ");
@@ -2125,8 +2128,8 @@ fn a_keyword_type_no_wider_than_the_name_indent_keeps_the_name() {
       @interface B {
         long shouldRejectAnOrderWithoutLine();
 
-        int
-            shouldRejectAnOrderWithoutLine() default 1;
+        int shouldRejectAnOrderWithoutLine()
+            default 1;
       }
     }
     ");

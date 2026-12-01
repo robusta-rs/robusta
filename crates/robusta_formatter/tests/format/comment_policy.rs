@@ -1598,23 +1598,23 @@ fn multiline_terminator_comments_preserve_configured_contracts() {
 }
 
 #[test]
-fn annotation_element_default_comments_lay_out_as_an_assignment() {
+fn annotation_element_default_comments_lay_out_as_a_throws_clause() {
     for (source, expected) in [
-        ("int f() // c\ndefault 1;", "int f() default // c\n    1;"),
-        ("int f()\n// c\ndefault 1;", "int f() default\n    // c\n    1;"),
-        ("int f()\n/* c */\ndefault 1;", "int f() default\n    /* c */\n    1;"),
+        ("int f() // c\ndefault 1;", "int f() // c\n      default 1;"),
+        ("int f()\n// c\ndefault 1;", "int f()\n      // c\n      default 1;"),
+        ("int f()\n/* c */\ndefault 1;", "int f()\n      /* c */\n      default 1;"),
         ("int f() /* c */\ndefault 1;", "int f() /* c */ default 1;"),
-        ("int f() /* a\n b */\ndefault 1;", "int f() /* a\n b */ default 1;"),
-        ("int f() default // c\n1;", "int f() default // c\n    1;"),
-        ("int f() default\n// c\n1;", "int f() default\n    // c\n    1;"),
-        ("int f() /* a */ // b\ndefault 1;", "int f() /* a */ default // b\n    1;"),
-        ("int[] f() // c\ndefault {1};", "int[] f() default // c\n    {1};"),
-        ("@B\nint f() // c\ndefault 1;", "@B\n  int f() default // c\n    1;"),
-        // In front of `// c`, `default` would bring `// d` onto that line.
-        ("int f() // c\ndefault // d\n1;", "int f() // c\n    default // d\n    1;"),
-        ("int f() // c\ndefault /// d\n1;", "int f() // c\n    default /// d\n    1;"),
-        // A block comment ending the line leads the value, so nothing joins `// c`.
-        ("int f() // c\ndefault /* d */\n1;", "int f() default // c\n    /* d */\n    1;"),
+        ("int f() /* a\n b */\ndefault 1;", "int f() /* a\n b */\n      default 1;"),
+        ("int f() default // c\n1;", "int f()\n      default // c\n      1;"),
+        ("int f() default\n// c\n1;", "int f()\n      default\n      // c\n      1;"),
+        ("int f() /* a */ // b\ndefault 1;", "int f() /* a */ // b\n      default 1;"),
+        ("int[] f() // c\ndefault {1};", "int[] f() // c\n      default {1};"),
+        ("@B\nint f() // c\ndefault 1;", "@B\n  int f() // c\n      default 1;"),
+        ("int f() // c\ndefault // d\n1;", "int f() // c\n      default // d\n      1;"),
+        ("int f() // c\ndefault /// d\n1;", "int f() // c\n      default /// d\n      1;"),
+        ("int f() // c\ndefault /* d */\n1;", "int f() // c\n      default /* d */ 1;"),
+        // A comment spanning lines before the `(` breaks the header, as a method's.
+        ("int f /* a\n b */ // c\n() default 1;", "int f /* a\n b */() // c\n      default 1;"),
     ] {
         let source = format!("@interface A {{ {source} }}");
         assert_eq!(fmt(&source), format!("@interface A {{\n  {expected}\n}}\n"));

@@ -5,34 +5,27 @@ use std::iter;
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::{
-    FormatTrailingComments, comments_before_break, format_trailing_comments,
-    is_alignable_block_comment,
+    FormatTrailingComments, comments_before_break, is_alignable_block_comment,
 };
 use crate::print::array_dimension::{
     array_type_dimensions_wrap_line, format_array_type_dimensions,
 };
-use crate::print::method::{
-    element_name_comment_past_parameters, format_element_name_through_dimensions,
-};
 use crate::print::text_block::breaks_before_text_block;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::member_chain::MemberChain;
-use crate::utils::statement_body::format_on_wrapped_line_with_indent;
+use crate::utils::statement_body::format_on_wrapped_line;
 use robusta_ast::{
-    AnnotationInterfaceElementDeclaration, AssignmentExpression, AssignmentTarget, Comment,
-    ElementValuePair, Expression, IdentifierReference, VariableDeclarator,
+    AssignmentExpression, AssignmentTarget, Comment, ElementValuePair, Expression,
+    IdentifierReference, VariableDeclarator,
 };
 use robusta_formatter_core::{FormatElements, format_args, text_width, write};
-use robusta_span::{GetSpan, Span};
+use robusta_span::GetSpan;
 
 #[derive(Clone, Copy)]
 pub enum AssignmentLike<'a, 'b> {
     VariableDeclarator(&'b AstNode<'b, 'a, VariableDeclarator<'a>>),
     AssignmentExpression(&'b AstNode<'b, 'a, AssignmentExpression<'a>>),
     ElementValuePair(&'b AstNode<'b, 'a, ElementValuePair<'a>>),
-    AnnotationInterfaceElementDeclaration(
-        &'b AstNode<'b, 'a, AnnotationInterfaceElementDeclaration<'a>>,
-    ),
 }
 
 /// How an assignment-like breaks.
@@ -100,33 +93,18 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                     u32::from(f.options().indent_width.value() + MIN_OVERLAP_FOR_BREAK);
                 text_width(name.name, f.options().indent_width) < text_width_for_break
             }
-            // The element prints its modifiers and type.
-            Self::AnnotationInterfaceElementDeclaration(element) => {
-                format_element_name_through_dimensions(element, f);
-                false
-            }
         }
     }
 
-    /// The comments before the operator that stay on the left side. An element's `)` or `]`
-    /// has no node, so its trailing pass runs here, stopping at `default`. None stays after the
-    /// name's line comment that rides past the `()`: it ends the left side's line, so they lead
-    /// the right side.
+    /// The comments before the operator that stay on the left side.
     fn write_left_trailing_comments(&self, f: &mut JavaFormatter<'_, 'a>) {
-        let left_end = self.left_end(f);
-        if let Self::AnnotationInterfaceElementDeclaration(element) = self {
-            if element_name_comment_past_parameters(element, f).is_none() {
-                format_trailing_comments(element.span, Span::empty(left_end), self.right_start())
-                    .fmt(f);
-            }
-        } else {
-            let comments = left_trailing_comments(left_end, b'=', f);
-            // A multi-line block ending the line moves to its own line above the right side.
-            if !comments.last().is_some_and(|comment| {
-                comment.is_multiline_block() && comment.followed_by_newline()
-            }) {
-                FormatTrailingComments::Comments(comments).fmt(f);
-            }
+        let comments = left_trailing_comments(self.left_end(), b'=', f);
+        // A multi-line block ending the line moves to its own line above the right side.
+        if !comments
+            .last()
+            .is_some_and(|comment| comment.is_multiline_block() && comment.followed_by_newline())
+        {
+            FormatTrailingComments::Comments(comments).fmt(f);
         }
     }
 
@@ -136,19 +114,14 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     /// line. Block comments that end it lead the right side instead, as after
     /// any line comment the left side's line ends with.
     fn keeps_operator_line(&self, operator_end: u32, f: &JavaFormatter<'_, 'a>) -> bool {
-        let left_end = self.left_end(f);
-        // `default` starts with the first `d` after the left side, and every
-        // assignment operator ends with its only `=`.
-        let operator =
-            if let Self::AnnotationInterfaceElementDeclaration(_) = self { b'd' } else { b'=' };
-        let last_before_operator = left_trailing_comments(left_end, operator, f)
+        let left_end = self.left_end();
+        let last_before_operator = left_trailing_comments(left_end, b'=', f)
             .iter()
             .rfind(|comment| comment.span.end < operator_end);
         // The line comment must be the last before the operator: one on a line
         // of its own after it would stay between them.
         last_before_operator.is_some_and(Comment::is_line)
-            && f.comments().comments_before_character(left_end, operator).last()
-                == last_before_operator
+            && f.comments().comments_before_character(left_end, b'=').last() == last_before_operator
             && f.comments()
                 .comments_trailing_on_line_after(operator_end)
                 .last()
@@ -158,7 +131,6 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     fn operator(&self) -> &'static str {
         match self {
             Self::AssignmentExpression(assignment) => assignment.op.as_str(),
-            Self::AnnotationInterfaceElementDeclaration(_) => "default",
             _ => "=",
         }
     }
@@ -168,7 +140,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     }
 
     /// End of the left-hand side, before the operator and any comments around it.
-    pub fn left_end(&self, f: &JavaFormatter<'_, 'a>) -> u32 {
+    pub fn left_end(&self) -> u32 {
         match self {
             Self::VariableDeclarator(declarator) => declarator
                 .dims
@@ -176,24 +148,12 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                 .map_or(declarator.name.span.end, |dimension| dimension.span.end),
             Self::AssignmentExpression(assignment) => assignment.target.span().end,
             Self::ElementValuePair(pair) => pair.name.span.end,
-            Self::AnnotationInterfaceElementDeclaration(element) => {
-                element.post_paren_dimensions.last().map_or_else(
-                    || f.comments().position_after_character(element.name.span.end, b')'),
-                    |dimension| dimension.span.end,
-                )
-            }
         }
     }
 
-    /// The line comment the left side printed last, which ends its line: after it, or after an
-    /// element's name, riding past the `()`.
+    /// The line comment the left side printed last, which ends its line.
     fn riding_comment(&self, f: &JavaFormatter<'_, 'a>) -> Option<Comment> {
-        if let Self::AnnotationInterfaceElementDeclaration(element) = self
-            && let Some(comment) = element_name_comment_past_parameters(element, f)
-        {
-            return Some(comment);
-        }
-        f.comments().printed_line_comment_after(self.left_end(f))
+        f.comments().printed_line_comment_after(self.left_end())
     }
 
     /// Whether a comment that ends its line comes before the `[` of one of the
@@ -204,29 +164,18 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             Self::VariableDeclarator(declarator) => {
                 array_type_dimensions_wrap_line(f, declarator.name.span.end, &declarator.dims)
             }
-            Self::AnnotationInterfaceElementDeclaration(element) => {
-                let comments = f.comments();
-                let open_end = comments.position_after_character(element.name.span.end, b'(');
-                let close_end = comments.position_after_character(open_end, b')');
-                array_type_dimensions_wrap_line(f, close_end, &element.post_paren_dimensions)
-            }
             _ => false,
         }
     }
 
     fn operator_end(&self, f: &JavaFormatter<'_, 'a>) -> u32 {
-        let left_end = self.left_end(f);
-        // `default` ends with its only `t`, and every assignment operator with
-        // its only `=`.
-        let last =
-            if let Self::AnnotationInterfaceElementDeclaration(_) = self { b't' } else { b'=' };
-        f.comments().position_after_character(left_end, last)
+        // Every assignment operator ends with its only `=`.
+        f.comments().position_after_character(self.left_end(), b'=')
     }
 
     fn has_only_left_hand_side(&self) -> bool {
         match self {
             Self::VariableDeclarator(declarator) => declarator.init.is_none(),
-            Self::AnnotationInterfaceElementDeclaration(element) => element.default_value.is_none(),
             _ => false,
         }
     }
@@ -283,12 +232,6 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             }
             Self::AssignmentExpression(assignment) => assignment.value().fmt(f),
             Self::ElementValuePair(pair) => pair.value().fmt(f),
-            Self::AnnotationInterfaceElementDeclaration(element) => {
-                element
-                    .default_value()
-                    .expect("only the left side is written without a default")
-                    .fmt(f);
-            }
         }
     }
 
@@ -329,9 +272,6 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             }
             Self::AssignmentExpression(assignment) => assignment.value.span().start,
             Self::ElementValuePair(pair) => pair.value.span().start,
-            Self::AnnotationInterfaceElementDeclaration(element) => {
-                element.default_value.as_ref().map_or(element.span.end, |value| value.span().start)
-            }
         }
     }
 
@@ -343,9 +283,6 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             }
             Self::AssignmentExpression(assignment) => Some(assignment.value()),
             Self::ElementValuePair(pair) => pair.value().as_expression(),
-            Self::AnnotationInterfaceElementDeclaration(element) => {
-                element.default_value().and_then(|value| value.as_expression())
-            }
         }
     }
 
@@ -619,7 +556,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
         });
         f.context_mut().comments_mut().restore_view_limit(view_limit);
         let left_may_break = formatted_left.may_directly_break();
-        let left_end = self.left_end(f);
+        let left_end = self.left_end();
         let riding_comment = self.riding_comment(f);
         let operator_line_run = self.operator_line_run(operator_end, f);
         // A line comment on the operator's line, before it (printed by the left side) or after
@@ -739,10 +676,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
         });
         let inner_content = format_once(|f| {
             write!(f, [group(&left)]);
-            // After an annotation interface element's `()`, as after a method's, the
-            // wrapped line is indented twice.
-            let double = matches!(self, Self::AnnotationInterfaceElementDeclaration(_));
-            format_on_wrapped_line_with_indent(wrapped, double, &rest, f);
+            format_on_wrapped_line(wrapped, &rest, f);
         });
 
         match layout {

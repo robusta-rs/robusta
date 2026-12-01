@@ -6,9 +6,9 @@ use crate::formatter::separated::format_delimited_frame;
 use crate::formatter::trivia::{
     format_dangling_comments, format_hoisted_leading_comments, format_leading_comments,
 };
-use crate::print::FormatWrite;
 use crate::print::annotations::format_type_annotations;
 use crate::print::intersection_type::{format_additional_bound, format_type_bounds};
+use crate::print::{FormatWrite, format_wrapped_continuation};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use robusta_ast::{
     ClassType, TypeArgument, TypeArguments, TypeParameter, TypeParameters, WildcardBound,
@@ -213,49 +213,44 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TypeParameter<'a>> {
         self.name().fmt(f);
         if let Some(first) = self.bounds.first() {
             let type_declaration = is_type_declaration(self.parent().parent());
-            write!(
-                f,
-                [
-                    group(&wrapped_indent(type_declaration, &soft_line_break_or_space()))
-                        .measure_flat(),
-                    "extends"
-                ]
-            );
-            if type_declaration {
-                let bounds = format_once(|f| format_type_declaration_bounds(f, self));
-                write!(
-                    f,
-                    [group(&wrapped_indent(
-                        true,
-                        &format_args!(
-                            line_suffix_boundary(),
-                            soft_line_break_or_space(),
-                            format_leading_comments(first.span()),
-                            wrapped_indent(true, &bounds)
-                        )
-                    ))]
-                );
-                return;
+            // A line comment after the name ends the line after `extends`, so
+            // the line breaks there rather than before the keyword.
+            let name_comment =
+                f.comments().printed_line_comment_after(self.name.span.end).is_some();
+            // Otherwise the first bound stays after `extends`, unless a comment
+            // spanning or ending a line stands between them.
+            let comment_breaks = name_comment
+                || f.comments()
+                    .comments_before(first.span().start)
+                    .iter()
+                    .any(|comment| comment.followed_by_newline() || comment.is_multiline_block());
+            let clause = format_once(|f| {
+                write!(f, ["extends", line_suffix_boundary()]);
+                let bounds = format_once(|f| {
+                    if type_declaration {
+                        let bounds = format_once(|f| format_type_declaration_bounds(f, self));
+                        write!(
+                            f,
+                            [format_leading_comments(first.span()), wrapped_indent(true, &bounds)]
+                        );
+                    } else {
+                        format_type_bounds(f, self.bounds().iter());
+                    }
+                });
+                if comment_breaks {
+                    let bounds = format_once(|f| write!(f, [hard_line_break(), bounds]));
+                    wrapped_indent(type_declaration, &bounds).fmt(f);
+                } else {
+                    write!(f, [space(), bounds]);
+                }
+            });
+            if name_comment {
+                write!(f, [space(), clause]);
+            } else {
+                // The bounds move with `extends` when the line breaks before it.
+                let separator = soft_line_break_or_space();
+                format_wrapped_continuation(separator, &clause, false, type_declaration, f);
             }
-            // A comment on a line of its own stays there, so the bound follows it.
-            let has_own_line_comment =
-                f.comments().has_leading_own_line_comment(first.span().start);
-            let group_id = f.state().group_id("bounds");
-            write!(
-                f,
-                [
-                    group(&indent(&format_args!(
-                        line_suffix_boundary(),
-                        soft_line_break_or_space()
-                    )))
-                    .with_group_id(Some(group_id))
-                    .should_expand(has_own_line_comment),
-                    indent_if_group_breaks(
-                        &format_with(|f| format_type_bounds(f, self.bounds().iter())),
-                        group_id
-                    )
-                ]
-            );
         }
     }
 }

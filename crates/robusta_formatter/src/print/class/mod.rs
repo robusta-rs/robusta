@@ -23,9 +23,9 @@ use crate::utils::statement_body::{
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
-    AnnotationInterfaceDeclaration, BindingIdentifier, ClassDeclaration, Comment, EnumConstant,
-    EnumDeclaration, InitializerBlock, InterfaceDeclaration, Modifier, RecordDeclaration,
-    RecordHeader, Type, TypeName, TypeParameters,
+    AnnotationInterfaceDeclaration, BindingIdentifier, ClassDeclaration, Comment, ElementValue,
+    EnumConstant, EnumDeclaration, InitializerBlock, InterfaceDeclaration, Modifier,
+    RecordDeclaration, RecordHeader, Type, TypeName, TypeParameters,
 };
 use robusta_formatter_core::{GroupId, format_args, write};
 use robusta_span::GetSpan;
@@ -356,6 +356,7 @@ enum FormatDeclarationEntries<'parent, 'ast> {
     Types(AstNode<'parent, 'ast, Vec<'ast, Type<'ast>>>),
     Superclass(Option<AstNode<'parent, 'ast, Type<'ast>>>),
     Names(AstNode<'parent, 'ast, Vec<'ast, TypeName<'ast>>>),
+    Value(Option<AstNode<'parent, 'ast, ElementValue<'ast>>>),
 }
 
 impl FormatDeclarationEntries<'_, '_> {
@@ -364,6 +365,7 @@ impl FormatDeclarationEntries<'_, '_> {
             Self::Types(entries) => entries.len(),
             Self::Superclass(entry) => usize::from(entry.is_some()),
             Self::Names(entries) => entries.len(),
+            Self::Value(entry) => usize::from(entry.is_some()),
         }
     }
 
@@ -372,6 +374,7 @@ impl FormatDeclarationEntries<'_, '_> {
             Self::Types(entries) => entries.first().map(|entry| entry.span().start),
             Self::Superclass(entry) => entry.map(|entry| entry.span().start),
             Self::Names(entries) => entries.first().map(|entry| entry.span().start),
+            Self::Value(entry) => entry.map(|entry| entry.span().start),
         }
     }
 
@@ -381,6 +384,7 @@ impl FormatDeclarationEntries<'_, '_> {
             Self::Types(entries) => entries.last().map(|entry| entry.span().end),
             Self::Superclass(entry) => entry.map(|entry| entry.span().end),
             Self::Names(entries) => entries.last().map(|entry| entry.span().end),
+            Self::Value(entry) => entry.map(|entry| entry.span().end),
         }
     }
 }
@@ -408,6 +412,12 @@ impl<'parent, 'ast> FormatDeclarationClause<'parent, 'ast> {
         entries: AstNode<'parent, 'ast, Vec<'ast, TypeName<'ast>>>,
     ) -> Self {
         Self { keyword, entries: FormatDeclarationEntries::Names(entries) }
+    }
+
+    /// An annotation interface element's `default` value, laid out as a
+    /// `throws` clause.
+    pub const fn default_value(entry: Option<AstNode<'parent, 'ast, ElementValue<'ast>>>) -> Self {
+        Self { keyword: "default", entries: FormatDeclarationEntries::Value(entry) }
     }
 }
 
@@ -651,6 +661,9 @@ fn format_declaration_entry<'ast>(
         }
         FormatDeclarationEntries::Names(entries) => {
             format_clause_entry(f, &entries.get(index).expect("clause name"), claim_trailing);
+        }
+        FormatDeclarationEntries::Value(entry) => {
+            format_clause_entry(f, &entry.expect("default value"), claim_trailing);
         }
     }
 }

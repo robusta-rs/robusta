@@ -112,19 +112,15 @@ fn type_parameter_bounds_in_a_type_declaration_fill_after_extends() {
     let options = Options { line_width: line_width(100), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @"
     class Fill<
-        K extends
-            Comparable<K> & java.io.Serializable & Cloneable
-                & VeryLongInterfaceNameForTheBoundsProbeNumberOne
-                & VeryLongInterfaceNameForTheBoundsProbeNumberTwo,
+        K extends Comparable<K> & java.io.Serializable & Cloneable
+            & VeryLongInterfaceNameForTheBoundsProbeNumberOne
+            & VeryLongInterfaceNameForTheBoundsProbeNumberTwo,
         V> {}
 
     class Split<
-            K extends
-                VeryLongBoundNameForTheProbeWithArguments<
-                        FirstArgumentTypeNameWithAVeryLongName,
-                        SecondArgumentTypeName,
-                        ThirdArgumentType>
-                    & Serializable,
+            K extends VeryLongBoundNameForTheProbeWithArguments<
+                    FirstArgumentTypeNameWithAVeryLongName, SecondArgumentTypeName, ThirdArgumentType>
+                & Serializable,
             V>
         extends Base {}
     ");
@@ -227,8 +223,8 @@ fn only_type_declaration_headers_take_the_header_list_layout() {
     class A<T> {
       <
         VeryLongMethodTypeParameterNameNumberOne,
-        VeryLongMethodTypeParameterNameNumberTwo extends
-          Comparable<VeryLongMethodTypeParameterNameNumberTwo>
+        VeryLongMethodTypeParameterNameNumberTwo
+          extends Comparable<VeryLongMethodTypeParameterNameNumberTwo>
       > void m() {}
 
       Map<

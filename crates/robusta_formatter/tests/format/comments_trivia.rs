@@ -537,11 +537,10 @@ fn own_line_block_comments_after_bound_and_clause_separators_keep_their_line() {
     let source = "class A<T extends B &\n    /* a\n     b */\n    C> implements B,\n    /* c\n     d */\n    C {}";
     assert_snapshot!(fmt(source), @"
     class A<
-            T extends
-                B
-                    /* a
+            T extends B
+                /* a
          b */
-                    & C>
+                & C>
         implements B,
             /* c
          d */
@@ -1742,7 +1741,8 @@ fn the_code_after_a_dimension_kept_after_a_comment_continues_its_wrapped_line() 
     @interface Shape {
       int sides()
           // per face
-          [] default {
+          []
+          default {
             firstFaceSideCount,
             secondFaceSideCount,
             thirdFaceSideCount,
@@ -1800,23 +1800,19 @@ fn the_header_after_a_return_type_dimension_kept_after_a_comment_continues_its_w
 
     @interface Shape {
       String // per face
-          [] names() default {
-            firstFaceName,
-            secondFaceName,
-            thirdFaceName,
-            fourthFaceName,
-            fifthFaceName,
-            sixth,
-          };
+          [] names()
+              default {
+                firstFaceName,
+                secondFaceName,
+                thirdFaceName,
+                fourthFaceName,
+                fifthFaceName,
+                sixth,
+              };
 
       List // per edge
-          <String> edges() default {
-            firstEdgeName,
-            secondEdgeName,
-            thirdEdgeName,
-            fourthEdgeName,
-            fifthEdge,
-          };
+          <String> edges()
+              default {firstEdgeName, secondEdgeName, thirdEdgeName, fourthEdgeName, fifthEdge};
 
       Class // per face
           <?> // then per edge
@@ -2048,13 +2044,8 @@ fn the_code_after_an_annotation_after_a_keyword_modifier_kept_after_a_comment_co
 
       @interface Columns {
         public @Size // headings
-          (5) String[] value() default {
-            northHeading,
-            eastHeading,
-            southHeading,
-            westHeading,
-            centreHeading,
-          };
+          (5) String[] value()
+              default {northHeading, eastHeading, southHeading, westHeading, centreHeading};
       }
     }
     ");
@@ -2464,13 +2455,14 @@ fn block_comment_ending_an_annotation_element_type_line_moves_the_name() {
       int /* c */ a() default 1;
 
       int /* c */
-          sides()[] default {
-            firstFaceSideCount,
-            secondFaceSideCount,
-            thirdFaceSideCount,
-            fourthFaceSideCount,
-            fifth,
-          };
+          sides()[]
+              default {
+                firstFaceSideCount,
+                secondFaceSideCount,
+                thirdFaceSideCount,
+                fourthFaceSideCount,
+                fifth,
+              };
     }
 
     class B {
