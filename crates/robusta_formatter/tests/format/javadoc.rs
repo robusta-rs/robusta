@@ -3645,6 +3645,20 @@ fn markdown_ordered_markers_before_underindented_prose_normalize_on_the_first_pa
 }
 
 #[test]
+fn markdown_list_after_paragraph_text_that_is_a_lone_quote_marker_gets_a_blank_line() {
+    let options = settings(JavadocOptions::default());
+    let source =
+        format!("{}class Example {{}}\n", markdown_comment("x y\n\t>\n -        >~~~text"));
+    assert_eq!(
+        format_stable_with_options(&source, &options),
+        format!(
+            "{}class Example {{}}\n",
+            markdown_comment("x y >\n\n - ```\n      >~~~text\n   ```")
+        ),
+    );
+}
+
+#[test]
 fn nested_markdown_code_keeps_its_literal_text_and_blank_lines() {
     for capitalize_descriptions in [false, true] {
         let options = settings(JavadocOptions { capitalize_descriptions, ..Default::default() });

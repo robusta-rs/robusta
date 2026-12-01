@@ -112,6 +112,9 @@ fn a_list_that_interrupts_a_paragraph_starts_after_a_blank_line() {
     assert_eq!(normalized("Text\n01. a"), "Text\n\n1. a");
     assert_eq!(normalized("- Text\n  001) a"), "- Text\n  1. a");
     assert_eq!(normalized("- a\n  - b"), "- a\n  - b");
+    // A `>` indented as paragraph text is not a blank quote line.
+    assert_eq!(normalized("Text\n\t>\n- a"), "Text\n\t>\n\n- a");
+    assert_eq!(normalized("Text\n    >\n1) a"), "Text\n    >\n\n1. a");
     // After a list, markdown-rs reads these lines as lists, and javadoc does not.
     for kept in [
         "- a\n\nText\n2)  b\n    1) c",
