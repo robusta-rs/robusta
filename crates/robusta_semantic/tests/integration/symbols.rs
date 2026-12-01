@@ -1,0 +1,676 @@
+use robusta_allocator::Allocator;
+use robusta_ast::AstKind;
+use robusta_semantic::{Reference, ReferenceKind, Scoping, Symbol, SymbolId, SymbolKind};
+use robusta_span::Span;
+
+use crate::util::{build, build_with_errors};
+
+/// The names in `example`, inside `source`, by the role they have: bindings,
+/// references, and names that are never looked up.
+fn names_by_role<'a>(source: &'a str, example: &str) -> [Vec<&'a str>; 3] {
+    let start = u32::try_from(source.find(example).expect("the example")).unwrap();
+    let span = Span::sized(start, u32::try_from(example.len()).unwrap());
+    let allocator = Allocator::new();
+    let semantic = build(&allocator, source);
+    let mut roles = [Vec::new(), Vec::new(), Vec::new()];
+    for node in semantic.nodes().iter() {
+        let (role, name) = match node.kind() {
+            AstKind::BindingIdentifier(name) => {
+                assert!(name.symbol_id.get().is_some(), "{source}: {}", name.name);
+                (0, name.span)
+            }
+            AstKind::IdentifierReference(name) => {
+                assert!(name.reference_id.get().is_some(), "{source}: {}", name.name);
+                (1, name.span)
+            }
+            AstKind::IdentifierName(name) => (2, name.span),
+            _ => continue,
+        };
+        if span.contains_inclusive(name) {
+            roles[role].push(name.source_text(source));
+        }
+    }
+    roles
+}
+
+#[test]
+fn names_have_the_role_their_position_gives_them() {
+    let none: [&str; 0] = [];
+    for (source, example, bindings, references, names) in [
+        (
+            "class C { void m() { System.out.println(x); } }",
+            "System.out.println(x)",
+            &none[..],
+            &["System", "x"][..],
+            &["out", "println"][..],
+        ),
+        (
+            "class C { Object f = String::valueOf; }",
+            "String::valueOf",
+            &none,
+            &["String"],
+            &["valueOf"],
+        ),
+        (
+            "class C { void m() { Map.Entry<K, V> e; } }",
+            "Map.Entry<K, V> e",
+            &["e"],
+            &["Map", "K", "V"],
+            &["Entry"],
+        ),
+        ("class C { Object f = o.new Inner(); }", "o.new Inner()", &none, &["o"], &["Inner"]),
+        (
+            "@SuppressWarnings(value = \"unused\") class C {}",
+            "@SuppressWarnings(value = \"unused\")",
+            &none,
+            &["SuppressWarnings"],
+            &["value"],
+        ),
+        (
+            "class Outer { class Inner { Inner(Outer Outer.this) {} } }",
+            "Inner(Outer Outer.this) {}",
+            &none,
+            &["Outer"],
+            &["Inner", "Outer"],
+        ),
+        (
+            "import java.util.Map.Entry;",
+            "import java.util.Map.Entry;",
+            &["Entry"],
+            &none,
+            &["java", "util", "Map", "Entry"],
+        ),
+        ("class C { void m() { this.<T>f(); } }", "this.<T>f()", &none, &["T"], &["f"]),
+        (
+            "class C { java.util.@A Map<K>.Entry<V> f; }",
+            "java.util.@A Map<K>.Entry<V> f",
+            &["f"],
+            &["java", "A", "K", "V"],
+            &["util", "Map", "Entry"],
+        ),
+        (
+            "class C { void m() { outer: while (true) break outer; } }",
+            "outer: while (true) break outer;",
+            &none,
+            &none,
+            &none,
+        ),
+        ("class C { C() {} }", "C() {}", &none, &none, &["C"]),
+        ("record R(int a) { R { } }", "R { }", &none, &none, &["R"]),
+        (
+            r"class C { int f = Sys\u0074em.\u006fut; }",
+            r"Sys\u0074em.\u006fut",
+            &none,
+            &[r"Sys\u0074em"],
+            &[r"\u006fut"],
+        ),
+    ] {
+        let [found_bindings, found_references, found_names] = names_by_role(source, example);
+        assert_eq!(found_bindings, bindings, "{source}");
+        assert_eq!(found_references, references, "{source}");
+        assert_eq!(found_names, names, "{source}");
+    }
+}
+
+#[test]
+fn a_member_name_is_not_looked_up() {
+    let source = "class C { int out; void println() {} C() {} \
+        void m(C c) { c.out = 1; c.println(); this.out++; Object f = c::println; g(); } }";
+    let allocator = Allocator::new();
+    let semantic = build(&allocator, source);
+    let references = semantic
+        .scoping()
+        .references()
+        .iter()
+        .map(|reference| (reference.name(), reference.kind()))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        references,
+        [
+            ("C", ReferenceKind::Type),
+            ("c", ReferenceKind::Read),
+            ("c", ReferenceKind::Read),
+            ("Object", ReferenceKind::Type),
+            ("c", ReferenceKind::Read),
+            ("g", ReferenceKind::Method),
+        ]
+    );
+    let names = semantic.scoping().symbols().iter().map(Symbol::name).collect::<Vec<_>>();
+    assert_eq!(names, ["C", "out", "println", "m", "c", "f"]);
+}
+
+#[test]
+fn a_variable_is_written_only_as_the_operand_of_an_assignment_or_update() {
+    use ReferenceKind::{Read, ReadWrite, Write};
+    for (statement, kinds) in [
+        ("a = b;", &[("a", Write), ("b", Read)][..]),
+        ("a += b;", &[("a", ReadWrite), ("b", Read)]),
+        ("a = b = c;", &[("a", Write), ("b", Write), ("c", Read)]),
+        ("a = (b += c);", &[("a", Write), ("b", ReadWrite), ("c", Read)]),
+        ("a++; b--;", &[("a", ReadWrite), ("b", ReadWrite)]),
+        ("++a; --b;", &[("a", ReadWrite), ("b", ReadWrite)]),
+        ("a = -b + ~c;", &[("a", Write), ("b", Read), ("c", Read)]),
+        ("(a)++; --((b));", &[("a", ReadWrite), ("b", ReadWrite)]),
+        ("(a) = b; ((a)) += c;", &[("a", Write), ("b", Read), ("a", ReadWrite), ("c", Read)]),
+        (
+            "(x.f) = a; (y[b]) += c;",
+            &[("x", Read), ("a", Read), ("y", Read), ("b", Read), ("c", Read)],
+        ),
+        ("(a = b).hashCode();", &[("a", Write), ("b", Read)]),
+        ("x.f = a; x.f++;", &[("x", Read), ("a", Read), ("x", Read)]),
+        ("y[a] = b; y[c]++;", &[("y", Read), ("a", Read), ("b", Read), ("y", Read), ("c", Read)]),
+        ("y[a = b] = c;", &[("y", Read), ("a", Write), ("b", Read), ("c", Read)]),
+        ("a = a + 1;", &[("a", Write), ("a", Read)]),
+        ("this.f = a; (this.f) += b;", &[("a", Read), ("b", Read)]),
+    ] {
+        let source = format!(
+            "class C {{ int f; void m(Integer a, int b, int c, C x, int[] y) {{ {statement} }} }}"
+        );
+        let allocator = Allocator::new();
+        let semantic = build(&allocator, &source);
+        let found = semantic
+            .scoping()
+            .references()
+            .iter()
+            .filter(|reference| reference.kind() != ReferenceKind::Type)
+            .filter(|reference| reference.kind() != ReferenceKind::Method)
+            .map(|reference| (reference.name(), reference.kind()))
+            .collect::<Vec<_>>();
+        assert_eq!(found, kinds, "{statement}");
+    }
+}
+
+#[test]
+fn an_annotation_element_value_is_looked_up_as_a_variable() {
+    let source = "import a.X; class C { static final int X = 1; @B(X) @D(X.y) int z; }";
+    let allocator = Allocator::new();
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+    let references = scoping
+        .references()
+        .iter()
+        .map(|reference| {
+            (
+                reference.name(),
+                reference.kind(),
+                reference.symbol_id().map(|symbol| scoping.symbol(symbol).kind()),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        references,
+        [
+            ("B", ReferenceKind::Type, None),
+            ("X", ReferenceKind::Read, Some(SymbolKind::Field)),
+            ("D", ReferenceKind::Type, None),
+            ("X", ReferenceKind::Read, Some(SymbolKind::Field)),
+        ]
+    );
+}
+
+#[test]
+fn a_type_name_is_looked_up_as_a_type() {
+    use ReferenceKind::{Read, Type};
+    for (source, kinds) in [
+        ("sealed interface I permits J, k.L {}", &[("J", Type), ("k", Type)][..]),
+        (
+            "module m { uses a.S; provides S with T, b.U; }",
+            &[("a", Type), ("S", Type), ("T", Type), ("b", Type)],
+        ),
+        (
+            "class C { Object f = D.this; @e.A(x) List<@B(y) String> g; }",
+            &[
+                ("Object", Type),
+                ("D", Type),
+                ("e", Type),
+                ("x", Read),
+                ("List", Type),
+                ("B", Type),
+                ("y", Read),
+                ("String", Type),
+            ],
+        ),
+    ] {
+        let allocator = Allocator::new();
+        let semantic = build(&allocator, source);
+        let found = semantic
+            .scoping()
+            .references()
+            .iter()
+            .map(|reference| (reference.name(), reference.kind()))
+            .collect::<Vec<_>>();
+        assert_eq!(found, kinds, "{source}");
+    }
+}
+
+/// The first local variable `scoping` declares.
+fn first_local<'s, 'a>(scoping: &'s Scoping<'a>) -> (SymbolId, &'s Symbol<'a>) {
+    scoping
+        .symbols_enumerated()
+        .find(|(_, symbol)| symbol.kind() == SymbolKind::LocalVariable)
+        .expect("a local variable")
+}
+
+#[test]
+fn escaped_identifiers_share_their_cooked_symbol_identity() {
+    for (declaration, reference, cooked) in [
+        (r"f\u006fo", "foo", "foo"),
+        ("foo", r"f\u006fo", "foo"),
+        (r"\u0066oo", r"f\uuuu006fo", "foo"),
+        (r"\uD835\uDC82", "𝒂", "𝒂"),
+        ("𝒂", r"\uD835\uDC82", "𝒂"),
+        (r"rec\u006frd", "record", "record"),
+    ] {
+        let source =
+            format!("class A {{ int f() {{ int {declaration} = 1; return {reference}; }} }}");
+        let allocator = Allocator::new();
+        let semantic = build(&allocator, &source);
+        let scoping = semantic.scoping();
+        let (symbol_id, symbol) = first_local(scoping);
+        assert_eq!(symbol.name(), cooked, "{source}");
+        assert_eq!(symbol.name_span().source_text(&source), declaration);
+        assert!(scoping.symbol_is_read(symbol_id), "{source}");
+        let references = scoping.references_for_symbol(symbol_id).collect::<Vec<_>>();
+        assert_eq!(references.len(), 1, "{source}");
+        assert_eq!(references[0].name(), cooked);
+        assert_eq!(references[0].span().source_text(&source), reference);
+        let identifiers = semantic
+            .nodes()
+            .iter()
+            .filter_map(|node| match node.kind() {
+                AstKind::BindingIdentifier(binding)
+                    if binding.span.source_text(&source) == declaration =>
+                {
+                    Some(binding.name)
+                }
+                AstKind::IdentifierReference(name)
+                    if name.span.source_text(&source) == reference =>
+                {
+                    Some(name.name)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(identifiers, [cooked, cooked]);
+    }
+}
+
+#[test]
+fn identifier_ignorable_spellings_share_names_and_preserve_spans() {
+    for ch in [
+        '\u{0000}', '\u{0008}', '\u{000e}', '\u{001b}', '\u{007f}', '\u{0085}', '\u{009f}',
+        '\u{00ad}', '\u{200c}', '\u{2060}', '\u{feff}',
+    ]
+    .into_iter()
+    .chain(['\u{1d173}', '\u{e0001}'])
+    {
+        let escaped = ch
+            .encode_utf16(&mut [0; 2])
+            .iter()
+            .map(|unit| format!("\\u{unit:04x}"))
+            .collect::<Vec<_>>()
+            .concat();
+        for spelling in [format!("coun{ch}t"), format!("coun{escaped}t")] {
+            for (declaration, reference) in [(&spelling[..], "count"), ("count", &spelling[..])] {
+                for (use_site, kind) in [
+                    (format!("return {reference};"), ReferenceKind::Read),
+                    (format!("{reference} = 1; return 0;"), ReferenceKind::Write),
+                ] {
+                    let source =
+                        format!("class A {{ int f() {{ int {declaration} = 1; {use_site} }} }}");
+                    let allocator = Allocator::new();
+                    let semantic = build(&allocator, &source);
+                    let scoping = semantic.scoping();
+                    let (id, symbol) = first_local(scoping);
+                    assert_eq!(symbol.name(), "count");
+                    assert_eq!(symbol.name_span().source_text(&source), declaration);
+                    let references: Vec<_> = scoping.references_for_symbol(id).collect();
+                    assert_eq!(references.len(), 1, "{source:?}");
+                    assert_eq!(references[0].name(), "count");
+                    assert_eq!(references[0].span().source_text(&source), reference);
+                    assert_eq!(references[0].kind(), kind);
+                    assert_eq!(scoping.symbol_is_read(id), kind.is_read());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn identifier_identity_preserves_shadowing_and_unicode_distinctions() {
+    let source = r"class A { int coun\u200Ct; void f(int count) { count++; } }";
+    let allocator = Allocator::new();
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+    let (field, _) = scoping
+        .symbols_enumerated()
+        .find(|(_, symbol)| symbol.kind() == SymbolKind::Field)
+        .unwrap();
+    let (parameter, symbol) = scoping
+        .symbols_enumerated()
+        .find(|(_, symbol)| symbol.kind() == SymbolKind::Parameter)
+        .unwrap();
+    assert_eq!(symbol.shadows(), Some(field));
+    assert!(scoping.symbol_is_read(parameter));
+    assert!(!scoping.symbol_is_read(field));
+
+    for (declaration, reference) in
+        [("Á", "A\u{0301}"), ("a", "α"), ("count", "coun\u{034f}t"), ("count", "coun\u{fe0f}t")]
+    {
+        let source =
+            format!("class A {{ int f() {{ int {declaration} = 1; return {reference}; }} }}");
+        let allocator = Allocator::new();
+        let semantic = build(&allocator, &source);
+        let scoping = semantic.scoping();
+        let (id, symbol) = first_local(scoping);
+        assert_eq!(symbol.name(), declaration);
+        assert!(!scoping.symbol_is_read(id));
+        assert!(
+            scoping
+                .references()
+                .iter()
+                .find(|r| r.name() == reference)
+                .unwrap()
+                .symbol_id()
+                .is_none()
+        );
+    }
+}
+
+#[test]
+fn escaped_imports_and_type_references_share_the_cooked_qualified_name() {
+    for source in [
+        r"import java.ut\u0069l.L\u0069st; class A { List field; }",
+        r"import java.util.List; class A { L\u0069st field; }",
+    ] {
+        let allocator = Allocator::new();
+        let semantic = build(&allocator, source);
+        let unit = semantic.nodes().compilation_unit();
+        assert_eq!(unit.imports()[0].name.dotted(), "java.util.List");
+        let scoping = semantic.scoping();
+        let (symbol_id, symbol) = scoping
+            .symbols_enumerated()
+            .find(|(_, symbol)| matches!(symbol.kind(), SymbolKind::Import(_)))
+            .expect("import symbol");
+        assert_eq!(symbol.name(), "List");
+        assert!(scoping.symbol_is_referenced(symbol_id));
+    }
+}
+
+#[test]
+fn receiver_parameters_declare_no_symbol() {
+    let allocator = Allocator::new();
+    let source = "class A { void f(A this, int value) {} class B { B(A A.this) {} } }";
+    let semantic = build(&allocator, source);
+    let parameters = semantic
+        .scoping()
+        .symbols_enumerated()
+        .filter(|(_, symbol)| symbol.kind() == SymbolKind::Parameter)
+        .map(|(_, symbol)| symbol.name())
+        .collect::<Vec<_>>();
+    assert_eq!(parameters, ["value"]);
+}
+
+#[test]
+fn qualified_super_qualifiers_name_types() {
+    let allocator = Allocator::new();
+    let source = "interface I { default void m() {} } class A implements I { \
+        void f() { int I = 0; Runnable r = I.super::m; I.super.m(); } }";
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+
+    let kinds = scoping
+        .references()
+        .iter()
+        .filter(|reference| reference.name() == "I")
+        .map(Reference::kind)
+        .collect::<Vec<_>>();
+    // `implements I`, `I.super::m`, and `I.super.m()`.
+    assert_eq!(kinds, [ReferenceKind::Type; 3]);
+    let (local, _) = first_local(scoping);
+    assert!(!scoping.symbol_is_referenced(local));
+}
+
+#[test]
+fn references_for_symbol_yields_only_that_symbols_references_in_source_order() {
+    let allocator = Allocator::new();
+    let source = "class A { int value; void f(int value) { use(value); value = value + 1; } void g() { use(value); } }";
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+
+    let parameter = scoping
+        .symbols_enumerated()
+        .find(|(_, symbol)| symbol.name() == "value" && symbol.kind() == SymbolKind::Parameter)
+        .map(|(symbol_id, _)| symbol_id)
+        .expect("parameter symbol");
+    let references = scoping.references_for_symbol(parameter).collect::<Vec<_>>();
+
+    assert_eq!(references.len(), 3);
+    assert_eq!(
+        references.iter().map(|reference| reference.kind()).collect::<Vec<_>>(),
+        [ReferenceKind::Read, ReferenceKind::Write, ReferenceKind::Read]
+    );
+    assert!(references.iter().all(|reference| reference.symbol_id() == Some(parameter)));
+    assert!(references.windows(2).all(|pair| pair[0].span().start < pair[1].span().start));
+}
+
+#[test]
+fn semantic_records_shadowing_and_write_only_references() {
+    let allocator = Allocator::new();
+    let source = "class A { int value; void f(int value) { int stale; stale = 1; } }";
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+
+    assert!(
+        scoping
+            .symbols()
+            .iter()
+            .any(|symbol| symbol.kind() == SymbolKind::Parameter && symbol.shadows().is_some())
+    );
+    let stale = scoping
+        .symbols_enumerated()
+        .find(|(_, symbol)| symbol.name() == "stale")
+        .map(|(symbol_id, _)| symbol_id)
+        .expect("stale symbol");
+    assert!(!scoping.symbol_is_read(stale));
+}
+
+#[test]
+fn resolve_breaks_priority_ties_toward_the_earliest_declaration() {
+    // Both imports have the same priority, so the first one wins.
+    let allocator = Allocator::new();
+    let source = "import static p.A.f; import static p.B.f; class C { void g() { f(); } }";
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+
+    let imports: Vec<SymbolId> = scoping
+        .symbols_enumerated()
+        .filter(|(_, symbol)| symbol.name() == "f")
+        .map(|(symbol_id, _)| symbol_id)
+        .collect();
+    assert_eq!(imports.len(), 2);
+    let earliest = imports[0];
+
+    let call = scoping
+        .references()
+        .iter()
+        .find(|reference| reference.name() == "f")
+        .expect("call reference");
+    assert_eq!(call.symbol_id(), Some(earliest));
+}
+
+/// The names the class with `members` redeclares, in source order.
+fn redeclared_names(members: &str) -> Vec<String> {
+    let source = format!("class A {{ {members} }}");
+    let allocator = Allocator::new();
+    build_with_errors(&allocator, &source)
+        .diagnostics
+        .iter()
+        .map(|diagnostic| diagnostic.labels[1].span().source_text(&source).to_owned())
+        .collect()
+}
+
+#[test]
+fn a_local_or_parameter_redeclared_in_its_scope_is_an_error() {
+    for (members, expected) in [
+        ("void m() { int x = 1; int x = 2; }", &["x"][..]),
+        ("void m() { int x = 1, x = 2; }", &["x"]),
+        ("void m(int p) { int p = 0; }", &["p"]),
+        ("void m(int p) { { int p = 0; } }", &["p"]),
+        ("void m(int a, int a) {}", &["a"]),
+        ("void m() { try {} catch (RuntimeException e) { int e = 0; } }", &["e"]),
+        ("void m(int p) { Runnable r = () -> { int p = 0; }; }", &["p"]),
+        ("void m(int p) { IntUnaryOperator f = p -> p; }", &["p"]),
+        ("void m() { IntBinaryOperator f = (a, a) -> a; }", &["a"]),
+        ("void m() { IntUnaryOperator x = x -> 1; }", &["x"]),
+        ("void m(Object o) { if (o instanceof String s) { String s = \"\"; } }", &["s"]),
+        ("void m(Object o) { if (!(o instanceof String s)) return; String s = \"\"; }", &["s"]),
+        (
+            "void m(Object o, Object t) { if (o instanceof String s && t instanceof String s) {} }",
+            &["s"],
+        ),
+        ("void m() { for (int i = 0; i < 1; i++) { int i = 0; } }", &["i"]),
+        ("void m(List<String> l) { for (String s : l) { String s = \"\"; } }", &["s"]),
+        ("void m() throws Exception { try (AutoCloseable r = null) { int r = 0; } }", &["r"]),
+        ("void m(int k) { switch (k) { case 1: int x = 1; break; case 2: int x = 2; } }", &["x"]),
+        ("record R(int x) { R { int x = 0; } }", &["x"]),
+        ("void m(int x) { int x = 0; int x = 1; }", &["x", "x"]),
+        // A class declared in the scope may reuse the name (JLS 6.4).
+        ("void m() { int x = 0; class L { void f() { int x = 1; } } }", &[]),
+        ("void m(int x) { new Object() { int x; void f(int x) { int y = x; } }; }", &[]),
+        ("void m(int x) { new Object() { IntUnaryOperator f = x -> x; }; }", &[]),
+        ("record R(int x) { void f() { int x = 0; } }", &[]),
+        ("int x; void m() { int x = 0; }", &[]),
+        ("void m(int x) {} void n(int x) {}", &[]),
+        ("void m() { { int x = 0; } { int x = 0; } }", &[]),
+        ("void m() { for (int i = 0; i < 1; i++) {} for (int i = 0; i < 1; i++) {} }", &[]),
+        ("void m(List<String> l) { for (String s : l) {} String s = \"\"; }", &[]),
+        ("void m(List<String> l) { for (String s : l.stream().map(s -> s).toList()) {} }", &[]),
+        ("void m() throws Exception { try (AutoCloseable r = null) {} int r = 0; }", &[]),
+        (
+            "void m() { try {} catch (IllegalStateException e) {} catch (RuntimeException e) {} }",
+            &[],
+        ),
+        ("void m() { try {} catch (RuntimeException e) {} int e = 0; }", &[]),
+        ("void m() { Runnable a = () -> { int y = 0; }; Runnable b = () -> { int y = 0; }; }", &[]),
+        ("void m() { Runnable r = () -> { int y = 0; }; int y = 0; }", &[]),
+        ("void m() { { int x = 0; } IntUnaryOperator f = x -> x; }", &[]),
+        ("void m() { int _ = 1; int _ = 2; }", &[]),
+        (
+            "void m(int k) { switch (k) { case 1 -> { int x = 0; } default -> { int x = 0; } } }",
+            &[],
+        ),
+        ("void m(Object o) { if (o instanceof String s) {} if (o instanceof Integer s) {} }", &[]),
+        ("void m(Object o) { if (o instanceof String s) {} else { String s = \"\"; } }", &[]),
+        (
+            "void m(Object o) { if (!(o instanceof String s)) { o.hashCode(); } String s = \"\"; }",
+            &[],
+        ),
+        ("void m(Object o) { while (!(o instanceof String s)) { break; } String s = \"\"; }", &[]),
+        (
+            "void m(Object o) { switch (o) { case String s -> {} case Integer s -> {} default -> {} } }",
+            &[],
+        ),
+        (
+            "void m(Object o) { switch (o) { case String s: break; case Integer s: break; default: } }",
+            &[],
+        ),
+    ] {
+        assert_eq!(redeclared_names(members), expected, "{members}");
+    }
+}
+
+#[test]
+fn a_pattern_variable_declared_twice_in_one_condition_is_an_error() {
+    for (condition, expected) in [
+        ("a instanceof String s || b instanceof Integer s", &["s"][..]),
+        ("!(a instanceof String s) && !(b instanceof Integer s)", &["s"]),
+        ("(!(a instanceof String s)) && ((!(b instanceof Integer s)))", &["s"]),
+        ("(a instanceof String s && c) || b instanceof Integer s", &["s"]),
+        ("a instanceof String s || b instanceof Integer s && c", &["s"]),
+        ("!(!(a instanceof String s) && !(b instanceof Integer s))", &["s"]),
+        ("!(!(a instanceof String s) || c) || b instanceof Integer s", &["s"]),
+        ("a instanceof String s ? c : b instanceof Integer s", &["s"]),
+        ("a instanceof String s ? c : !(b instanceof Integer s)", &["s"]),
+        ("!(a instanceof String s) ? b instanceof Integer s : c", &["s"]),
+        ("!(a instanceof String s) ? !(b instanceof Integer s) : c", &["s"]),
+        ("c ? a instanceof String s : b instanceof Integer s", &["s"]),
+        ("c ? !(a instanceof String s) : !(b instanceof Integer s)", &["s"]),
+        ("c ? a instanceof String s : b instanceof Integer s && c", &["s"]),
+        ("a instanceof P(int x, int x)", &["x"]),
+        ("a instanceof R(Q(int x), int x)", &["x"]),
+        ("a instanceof S(int x, Q(int x))", &["x"]),
+        ("a instanceof P(int x, int y) || b instanceof Q(int x)", &["x"]),
+        ("!(a instanceof P(int x, int y)) && !(b instanceof Q(int x))", &["x"]),
+        ("a instanceof String s || b instanceof P(int s, int s)", &["s", "s"]),
+        // One variable is in scope at the other (JLS 6.4).
+        ("a instanceof String s && b instanceof Integer s", &["s"]),
+        ("!(a instanceof String s) || !(b instanceof Integer s)", &["s"]),
+        ("a instanceof String s ? b instanceof Integer s : c", &["s"]),
+        ("!(a instanceof String s) ? c : b instanceof Integer s", &["s"]),
+        // The operands introduce the name differently, or not at all.
+        ("!(a instanceof String s) && b instanceof Integer s", &[]),
+        ("a instanceof String s || !(b instanceof Integer s)", &[]),
+        ("(a instanceof String s || c) || b instanceof Integer s", &[]),
+        ("a instanceof String s || (c || b instanceof Integer s)", &[]),
+        ("!(a instanceof String s || c) && !(b instanceof Integer s)", &[]),
+        ("c ? a instanceof String s : !(b instanceof Integer s)", &[]),
+        ("c ? a instanceof String s : (c ? c : b instanceof Integer s)", &[]),
+        ("(a instanceof String s) == (b instanceof Integer s)", &[]),
+        ("a instanceof P(int _, int _)", &[]),
+        ("a instanceof String s && s.isEmpty()", &[]),
+        ("!(a instanceof String s) || s.isEmpty()", &[]),
+    ] {
+        let members = format!("boolean m(Object a, Object b, boolean c) {{ return {condition}; }}");
+        assert_eq!(redeclared_names(&members), expected, "{condition}");
+    }
+    for (members, expected) in [
+        (
+            "void m(Object o, Object t) { if (o instanceof String s || t instanceof Integer s) {} }",
+            &["s"][..],
+        ),
+        (
+            "void m(Object o, Object t) { while (t instanceof String s || o instanceof Q(int s)) {} }",
+            &["s"],
+        ),
+        ("void m(Object o) { switch (o) { case P(int x, int x) -> {} default -> {} } }", &["x"]),
+        (
+            "void m(Object o, Object t) { switch (o) { case String u when t instanceof String s || t instanceof Integer s -> {} default -> {} } }",
+            &["s"],
+        ),
+        (
+            "Predicate<Object> m(Object t) { return o -> o instanceof String s || t instanceof Integer s; }",
+            &["s"],
+        ),
+        ("void m(Object a, Object b) { f(a instanceof String s, b instanceof Integer s); }", &[]),
+        (
+            "void m(int x) { int x = 0; } boolean n(Object a, Object b) { return a instanceof String s || b instanceof Integer s; }",
+            &["x", "s"],
+        ),
+        (
+            "boolean m(Object a, Object b) { String s = \"\"; return a instanceof String s || b instanceof Integer s; }",
+            &["s", "s"],
+        ),
+    ] {
+        assert_eq!(redeclared_names(members), expected, "{members}");
+    }
+}
+
+#[test]
+fn a_redeclaration_labels_both_declarations() {
+    let source = "class A { int m() { int x = 1; int x = 2; return x; } }";
+    let allocator = Allocator::new();
+    let diagnostics = build_with_errors(&allocator, source).diagnostics;
+    let [diagnostic] = &diagnostics[..] else { panic!("{diagnostics:?}") };
+    assert_eq!(diagnostic.message, "Identifier `x` has already been declared");
+    let labels: Vec<_> = diagnostic
+        .labels
+        .iter()
+        .map(|label| (label.span().start, label.label().unwrap_or_default()))
+        .collect();
+    assert_eq!(
+        labels,
+        [(24, "`x` has already been declared here"), (35, "It can not be redeclared here")]
+    );
+    assert_eq!(diagnostic.primary_span(), Span::new(24, 25));
+}
