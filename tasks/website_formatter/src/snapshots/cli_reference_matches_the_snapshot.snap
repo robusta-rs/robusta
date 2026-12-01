@@ -56,7 +56,7 @@ Verify Java formatting and lints; optionally preview or apply fixes.
 - **`    --ignore-path`**=_`PATH`_ &mdash; 
   Path to an additional gitignore-syntax file. Can be specified multiple times.
 - **`    --ignore-pattern`**=_`PAT`_ &mdash; 
-  Gitignore-syntax pattern to exclude, resolved from the working directory. Quote it so the shell does not expand it. These patterns are ordered and outrank `--ignore-path` files: the last one to match decides, and a leading `!` reincludes. Can be specified multiple times.
+  Gitignore-syntax pattern to exclude, resolved from the working directory. Quote it so the shell does not expand it. These patterns are ordered: the last one to match decides, and a leading `!` reincludes what an earlier one excluded. Can be specified multiple times.
 
 
 
@@ -161,7 +161,7 @@ Verify Java formatting; optionally preview or apply changes.
 - **`    --ignore-path`**=_`PATH`_ &mdash; 
   Path to an additional gitignore-syntax file. Can be specified multiple times.
 - **`    --ignore-pattern`**=_`PAT`_ &mdash; 
-  Gitignore-syntax pattern to exclude, resolved from the working directory. Quote it so the shell does not expand it. These patterns are ordered and outrank `--ignore-path` files: the last one to match decides, and a leading `!` reincludes. Can be specified multiple times.
+  Gitignore-syntax pattern to exclude, resolved from the working directory. Quote it so the shell does not expand it. These patterns are ordered: the last one to match decides, and a leading `!` reincludes what an earlier one excluded. Can be specified multiple times.
 
 
 
@@ -255,7 +255,7 @@ Print the resolved configuration for the current directory as YAML.
 - **`    --ignore-path`**=_`PATH`_ &mdash; 
   Path to an additional gitignore-syntax file. Can be specified multiple times.
 - **`    --ignore-pattern`**=_`PAT`_ &mdash; 
-  Gitignore-syntax pattern to exclude, resolved from the working directory. Quote it so the shell does not expand it. These patterns are ordered and outrank `--ignore-path` files: the last one to match decides, and a leading `!` reincludes. Can be specified multiple times.
+  Gitignore-syntax pattern to exclude, resolved from the working directory. Quote it so the shell does not expand it. These patterns are ordered: the last one to match decides, and a leading `!` reincludes what an earlier one excluded. Can be specified multiple times.
 
 
 

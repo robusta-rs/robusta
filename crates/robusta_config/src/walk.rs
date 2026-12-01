@@ -1,4 +1,5 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/d1dbd7187a33c743ba7ec7d6210fc4c09ad1e960/crates/oxc_config/src/walk.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/apps/oxfmt/src/core/global_ignore.rs
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,20 +18,18 @@ pub const PRUNED_TRAVERSAL_DIRS: &[&str] = &[".git", ".hg", ".jj", ".sl", ".svn"
 /// The run's explicit exclusions: `--ignore-path` files and `--ignore-pattern`
 /// arguments.
 ///
-/// Each ignore file uses gitignore syntax rooted at the directory containing
-/// that file, and the files compose as a union: a path ignored by any of them
-/// is ignored overall. The command-line patterns form one further ordered
-/// gitignore layer rooted at the invocation directory. That layer is consulted
-/// first and its decision is final, so a later pattern overrides an earlier
-/// one and a `!` pattern re-includes a path an `--ignore-path` file excluded.
-/// As in Git, reinclusion cannot reach below an excluded directory, because
-/// the walk never descends into one.
+/// Each ignore file is a gitignore list rooted at the directory containing
+/// that file, and the command-line patterns together form one more list rooted
+/// at the invocation directory. A path is ignored when any list ignores it, so
+/// a `!` pattern re-includes only a path an earlier pattern of its own list
+/// excluded. As in Git, reinclusion cannot reach below a directory its list
+/// excludes, because the walk never descends into one.
 ///
 /// The repository's own `.gitignore` and `.git/info/exclude` are applied by the
 /// walk rather than through this matcher, so a `!` pattern narrows what this
 /// matcher excludes and never widens the walk past a Git ignore.
 ///
-/// That layer is a gitignore matcher rather than one of the ignore crate's
+/// The pattern list is a gitignore matcher rather than one of the ignore crate's
 /// overrides, whose polarity is reversed: raw patterns given to an override
 /// builder mean the opposite of what they say, and negating each one to
 /// compensate would leave a user's own leading `!` as a literal character.
@@ -39,8 +38,7 @@ pub const PRUNED_TRAVERSAL_DIRS: &[&str] = &[".git", ".hg", ".jj", ".sl", ".svn"
 /// with no ignore files and rooted at the configuration directory.
 #[derive(Clone, Debug, Default)]
 pub struct IgnoreMatcher {
-    files: Arc<[Gitignore]>,
-    patterns: Option<Arc<Gitignore>>,
+    matchers: Arc<[Gitignore]>,
 }
 
 impl IgnoreMatcher {
@@ -57,17 +55,15 @@ impl IgnoreMatcher {
     /// Returns an I/O error describing the first invalid ignore path or
     /// pattern.
     pub fn new(paths: &[PathBuf], patterns: &[String], root: &Path) -> io::Result<Self> {
-        if paths.is_empty() && patterns.is_empty() {
-            return Ok(Self::default());
+        let mut matchers = Self::load_files(paths, root)?;
+        if !patterns.is_empty() {
+            matchers.push(Self::compile_patterns(patterns, root)?);
         }
-        Ok(Self {
-            files: Self::load_files(paths, root)?,
-            patterns: Self::compile_patterns(patterns, root)?,
-        })
+        Ok(Self { matchers: Arc::from(matchers) })
     }
 
-    fn load_files(paths: &[PathBuf], root: &Path) -> io::Result<Arc<[Gitignore]>> {
-        let mut matchers = Vec::with_capacity(paths.len());
+    fn load_files(paths: &[PathBuf], root: &Path) -> io::Result<Vec<Gitignore>> {
+        let mut matchers = Vec::with_capacity(paths.len() + 1);
         for path in paths {
             let absolute = normalize_absolute_path(path, root);
             let metadata = std::fs::metadata(&absolute).map_err(|err| {
@@ -105,16 +101,13 @@ impl IgnoreMatcher {
             })?;
             matchers.push(matcher);
         }
-        Ok(Arc::from(matchers))
+        Ok(matchers)
     }
 
     /// Compile the command-line patterns into one matcher, once per run, so
     /// the traversal filter and the explicit-path check share it instead of
     /// rebuilding the glob set per candidate path.
-    fn compile_patterns(patterns: &[String], root: &Path) -> io::Result<Option<Arc<Gitignore>>> {
-        if patterns.is_empty() {
-            return Ok(None);
-        }
+    fn compile_patterns(patterns: &[String], root: &Path) -> io::Result<Gitignore> {
         let mut builder = GitignoreBuilder::new(root);
         for pattern in patterns {
             gitignore::add_line(&mut builder, pattern).map_err(|error| {
@@ -124,13 +117,12 @@ impl IgnoreMatcher {
                 )
             })?;
         }
-        let matcher = builder.build().map_err(|error| {
+        builder.build().map_err(|error| {
             io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!("failed to build ignore patterns: {error}"),
             )
-        })?;
-        Ok(Some(Arc::new(matcher)))
+        })
     }
 
     /// Whether traversal from `root` would exclude the file at `path`,
@@ -154,19 +146,41 @@ impl IgnoreMatcher {
             })
     }
 
-    /// Return whether a path is excluded by the run's ignore files or patterns.
+    /// Return whether any of the run's ignore files or its pattern list
+    /// excludes a path.
+    ///
+    /// With `check_ancestors`, a path below a directory that a list excludes
+    /// is excluded too, even if the same list re-includes the path itself. A
+    /// walk descends top-down and prunes excluded directories, so it checks
+    /// only the path itself.
     pub fn is_ignored(&self, path: &Path, is_dir: bool, check_ancestors: bool) -> bool {
-        if check_ancestors && (self.patterns.is_some() || !self.files.is_empty()) {
-            return self.is_ignored(path, is_dir, false)
-                || path.ancestors().skip(1).any(|parent| self.is_ignored(parent, true, false));
-        }
-        if let Some(patterns) = &self.patterns
-            && let Some(ignored) = gitignore::decision(patterns, path, is_dir)
-        {
-            return ignored;
-        }
-        self.files.iter().any(|matcher| gitignore::decision(matcher, path, is_dir) == Some(true))
+        self.matchers.iter().any(|matcher| {
+            if check_ancestors {
+                matches_with_ancestors(matcher, path, is_dir)
+            } else {
+                is_ignored_by(matcher, path, is_dir)
+            }
+        })
     }
+}
+
+/// Whether one list excludes a path, or a directory above it below the list's
+/// root.
+///
+/// As in Git, a negated pattern cannot re-include a path below a directory its
+/// list excludes, which gives the same result as a top-down walk.
+fn matches_with_ancestors(matcher: &Gitignore, path: &Path, is_dir: bool) -> bool {
+    let root = matcher.path();
+    is_ignored_by(matcher, path, is_dir)
+        || path
+            .ancestors()
+            .skip(1)
+            .take_while(|ancestor| *ancestor != root && ancestor.starts_with(root))
+            .any(|ancestor| is_ignored_by(matcher, ancestor, true))
+}
+
+fn is_ignored_by(matcher: &Gitignore, path: &Path, is_dir: bool) -> bool {
+    gitignore::decision(matcher, path, is_dir) == Some(true)
 }
 
 fn normalize_absolute_path(path: &Path, root: &Path) -> PathBuf {
@@ -447,7 +461,7 @@ mod tests {
     }
 
     #[test]
-    fn command_line_patterns_decide_over_ignore_files() {
+    fn command_line_negations_leave_ignore_file_matches_skipped() {
         let temp = tempfile::tempdir().expect("create temp directory");
         let kept = temp.path().join("vendor/Kept.java");
         let excluded = temp.path().join("vendor/Excluded.java");
@@ -463,7 +477,7 @@ mod tests {
 
         let files = collect_java_files(temp.path(), &matcher, 1).expect("walk should succeed");
 
-        assert_eq!(files, vec![kept]);
+        assert!(files.is_empty(), "{files:?}");
     }
 
     #[test]
@@ -530,10 +544,14 @@ mod tests {
         let ignore_path = root.join("robusta.ignore");
         std::fs::write(&ignore_path, "sub/\n").expect("write ignore file");
         let patterns = [String::from("*"), String::from("!vendor/"), String::from("!vendor/**")];
+        let matcher = IgnoreMatcher::new(&[], &patterns, temp.path()).expect("compile patterns");
+        assert!(!matcher.is_ignored(&root.join("sub/X.java"), false, true));
+
+        // Each list checks ancestors on its own: the pattern list's `!` does
+        // not cancel the ignore file's `sub/`.
         let matcher = IgnoreMatcher::new(&[ignore_path], &patterns, temp.path())
             .expect("compile ignore inputs");
-
-        assert!(!matcher.is_ignored(&root.join("sub/X.java"), false, true));
+        assert!(matcher.is_ignored(&root.join("sub/X.java"), false, true));
         let outside =
             temp.path().parent().expect("temporary directory has parent").join("Outside.java");
         assert!(!matcher.is_ignored(&outside, false, true));
