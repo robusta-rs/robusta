@@ -44,3 +44,32 @@ pub fn is_header_condition(parent: &AstNodes<'_, '_>, span: Span) -> bool {
         _ => false,
     }
 }
+
+/// Whether the expression at `span` starts its line wherever it breaks: as a
+/// statement, a lambda's or switch rule's body, an argument, an array
+/// initializer's element, or the first operand of one.
+pub fn starts_line(parent: &AstNodes<'_, '_>, span: Span) -> bool {
+    match parent {
+        AstNodes::BinaryExpression(binary) if binary.lhs.span() == span => {
+            starts_line(binary.parent(), binary.span)
+        }
+        AstNodes::InstanceofExpression(instanceof) if instanceof.operand.span() == span => {
+            starts_line(instanceof.parent(), instanceof.span)
+        }
+        AstNodes::ConditionalExpression(conditional) if conditional.condition.span() == span => {
+            starts_line(conditional.parent(), conditional.span)
+        }
+        AstNodes::ExpressionStatement(_)
+        | AstNodes::LambdaExpression(_)
+        | AstNodes::SwitchRule(_)
+        | AstNodes::MethodCall(_)
+        | AstNodes::ClassInstanceCreation(_)
+        | AstNodes::EnumConstant(_)
+        | AstNodes::ArrayInitializer(_) => true,
+        AstNodes::QualifiedClassInstanceCreation(creation) => creation.qualifier.span() != span,
+        AstNodes::ConstructorInvocation(invocation) => {
+            invocation.qualifier.as_ref().is_none_or(|qualifier| qualifier.span() != span)
+        }
+        _ => false,
+    }
+}

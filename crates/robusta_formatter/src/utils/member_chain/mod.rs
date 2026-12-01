@@ -6,20 +6,20 @@ pub mod simple_argument;
 pub use chain_member::MemberChainSegment;
 
 use crate::JavaLabels;
-use crate::ast_nodes::{AstNode, AstNodes};
+use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::print::call_like_expression::arguments::{arguments_grouped_layout, is_function_like};
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
 use crate::source_text::{character_end, line_breaks};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::is_header_condition;
+use crate::utils::{is_header_condition, starts_line};
 use fast_glob::glob_match;
 use robusta_allocator::Vec;
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{
     FormatElement, FormatElements, GroupId, IndentWidth, LabelId, best_fitting, text_width, write,
 };
-use robusta_span::{GetSpan, Span};
+use robusta_span::GetSpan;
 use simple_argument::SimpleArgument;
 use smallvec::SmallVec;
 use std::ops::Range;
@@ -382,35 +382,6 @@ pub fn merges_first_group(
     }
 }
 
-/// Whether the chain at `span` starts its line wherever it breaks: as a
-/// statement, a lambda's or switch rule's body, an argument, an array
-/// initializer's element, or the first operand of one.
-fn starts_line(parent: &AstNodes<'_, '_>, span: Span) -> bool {
-    match parent {
-        AstNodes::BinaryExpression(binary) if binary.lhs.span() == span => {
-            starts_line(binary.parent(), binary.span)
-        }
-        AstNodes::InstanceofExpression(instanceof) if instanceof.operand.span() == span => {
-            starts_line(instanceof.parent(), instanceof.span)
-        }
-        AstNodes::ConditionalExpression(conditional) if conditional.condition.span() == span => {
-            starts_line(conditional.parent(), conditional.span)
-        }
-        AstNodes::ExpressionStatement(_)
-        | AstNodes::LambdaExpression(_)
-        | AstNodes::SwitchRule(_)
-        | AstNodes::MethodCall(_)
-        | AstNodes::ClassInstanceCreation(_)
-        | AstNodes::EnumConstant(_)
-        | AstNodes::ArrayInitializer(_) => true,
-        AstNodes::QualifiedClassInstanceCreation(creation) => creation.qualifier.span() != span,
-        AstNodes::ConstructorInvocation(invocation) => {
-            invocation.qualifier.as_ref().is_none_or(|qualifier| qualifier.span() != span)
-        }
-        _ => false,
-    }
-}
-
 /// A capitalized name, or one of only `_` and `$`, which likely names a factory.
 fn is_factory(name: &str) -> bool {
     let mut bytes = name.bytes();
@@ -563,25 +534,30 @@ impl<'a> MemberChain<'_, 'a> {
         }
         if let Some(previous) = start.checked_sub(1) {
             return match self.segments[previous] {
-                MemberChainSegment::Method(call, _) => closes_on_own_line(&call.args(), f),
+                MemberChainSegment::Method(call, _) => arguments_close_on_own_line(&call.args(), f),
                 _ => false,
             };
         }
-        if let Some(call) = self.head.as_method_call() {
-            closes_on_own_line(&call.args(), f)
-        } else if let Some(creation) = self.head.as_class_instance_creation() {
-            creation.body.as_ref().map_or_else(
-                || closes_on_own_line(&creation.args(), f),
-                |body| !body.members.is_empty(),
-            )
-        } else if let Some(creation) = self.head.as_qualified_class_instance_creation() {
-            creation.body.as_ref().map_or_else(
-                || closes_on_own_line(&creation.args(), f),
-                |body| !body.members.is_empty(),
-            )
-        } else {
-            self.head.as_parenthesized().is_some_and(|head| head.breaks_inside())
+        closes_on_own_line(&self.head, f)
+    }
+
+    /// Whether the chain cannot break before its only call: the head is a
+    /// name, and no comment or blank line separates the members.
+    fn breaks_only_in_its_call(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        let mut head = self.head.inner();
+        while let Expression::FieldAccess(access) = head {
+            head = &access.target;
         }
+        let separated =
+            self.has_comment || self.tail.iter().any(|&start| self.needs_empty_line(start, f));
+        matches!(
+            head,
+            Expression::Identifier(_)
+                | Expression::This(_)
+                | Expression::QualifiedThis(_)
+                | Expression::ClassLiteral(_)
+        ) && self.calls().nth(1).is_none()
+            && !self.layout.can_break(separated)
     }
 
     /// Format `segments[start..end]`, each followed by the comments before the
@@ -602,10 +578,37 @@ pub fn head_takes_member_accesses(head: &Expression<'_>) -> bool {
     !matches!(head, Expression::MethodCall(_))
 }
 
+/// Whether `expression` ends with closing brackets that start their line
+/// whenever it breaks, so the code after them can follow them: those of a
+/// call or class instance creation, with nothing before them that breaks
+/// instead, or parentheses that break inside.
+pub fn closes_on_own_line<'a>(
+    expression: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> bool {
+    if let Some(call) = expression.as_method_call() {
+        arguments_close_on_own_line(&call.args(), f)
+            && (call.member().is_none()
+                || MemberChain::new(f, call.in_arena(f.allocator())).breaks_only_in_its_call(f))
+    } else if let Some(creation) = expression.as_class_instance_creation() {
+        creation.body.as_ref().map_or_else(
+            || arguments_close_on_own_line(&creation.args(), f),
+            |body| !body.members.is_empty(),
+        )
+    } else if let Some(creation) = expression.as_qualified_class_instance_creation() {
+        creation.body.as_ref().map_or_else(
+            || arguments_close_on_own_line(&creation.args(), f),
+            |body| !body.members.is_empty(),
+        )
+    } else {
+        expression.as_parenthesized().is_some_and(|expression| expression.breaks_inside())
+    }
+}
+
 /// Whether the `)` after `args` starts its line when they break: not after a
 /// text block's closing delimiter, nor after a grouped first argument, whose
 /// closing line keeps the other arguments.
-fn closes_on_own_line<'a>(
+fn arguments_close_on_own_line<'a>(
     args: &AstNode<'_, 'a, Vec<'a, Expression<'a>>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
