@@ -47,11 +47,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodDeclaration<'a>> {
         let header_end = format_signature(f, &signature);
         if let Some(body) = &signature.body {
             signature.format_body(body, f);
+            signature.mark_name_comment_moved_behind(f);
         } else {
             // The header, already printed, is the content before the `;`.
-            FormatContentWithSemicolon::new(&(), header_end, method.span.end).fmt(f);
+            FormatContentWithSemicolon::new(&(), header_end, method.span.end)
+                .with_riding_comment(signature.name_comment_past_end(f))
+                .fmt(f);
         }
-        signature.mark_name_comment_moved_behind(f);
     }
 }
 
@@ -137,8 +139,8 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
 
     /// [`line_comment_follows`] on the header's line, which ends after the `{`
     /// of a body that holds statements, or else at the declaration's end,
-    /// where a `///` comment that [`Self::mark_name_comment_moved_behind`]
-    /// sends there does not count.
+    /// where a `///` comment behind the line comment that
+    /// [`Self::name_comment_past_end`] finds riding there does not count.
     fn line_comment_follows(&self, comment: &Comment, f: &JavaFormatter<'_, '_>) -> bool {
         let brace_end = self
             .body
@@ -203,12 +205,16 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
         format_head_body(body, f);
     }
 
-    /// Record [`Self::name_comment_past_parameters`] as moved behind the
-    /// declaration where [`Self::ends_after_empty_parameters`].
+    /// [`Self::name_comment_past_parameters`] where
+    /// [`Self::ends_after_empty_parameters`], so it rides past the declaration's
+    /// end.
+    fn name_comment_past_end(&self, f: &JavaFormatter<'_, '_>) -> Option<Comment> {
+        self.ends_after_empty_parameters().then(|| self.name_comment_past_parameters(f)).flatten()
+    }
+
+    /// Record [`Self::name_comment_past_end`] as moved behind the declaration.
     fn mark_name_comment_moved_behind(&self, f: &mut JavaFormatter<'_, '_>) {
-        if self.ends_after_empty_parameters()
-            && let Some(comment) = self.name_comment_past_parameters(f)
-        {
+        if let Some(comment) = self.name_comment_past_end(f) {
             f.context_mut()
                 .comments_mut()
                 .mark_line_comment_moved_behind(self.end, self.end, &comment);
@@ -534,15 +540,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
             // annotation among the modifiers wraps, as a method's does.
             format_on_wrapped_line(wrapped, &group(&format_args!(ty, name)), f);
         });
-        FormatContentWithSemicolon::new(&content, content_end, self.span.end).fmt(f);
+        format_content_without_comments_after(&content, content_end, f);
         // The name's line comment that rides past the `()` and any `default`
         // value moves behind the `;`, as a method's does.
-        if let Some(comment) = element_name_comment_past_parameters(self, f) {
-            f.context_mut().comments_mut().mark_line_comment_moved_behind(
-                self.span.end,
-                self.span.end,
-                &comment,
-            );
-        }
+        FormatContentWithSemicolon::new(&(), content_end, self.span.end)
+            .with_riding_comment(element_name_comment_past_parameters(self, f))
+            .fmt(f);
     }
 }

@@ -1290,6 +1290,35 @@ fn comments_before_default_follow_a_riding_element_name_comment() {
     check_contract_at_widths_and_modes(source);
 }
 
+/// A line comment that rides past a method's or element's `()` behind the `;`
+/// takes the comments before the `;` behind it, as written after the `;`: a
+/// block comment starts the next line and leads the next member, or ends the
+/// body with the comments after the `;`.
+#[test]
+fn comments_before_the_semicolon_follow_a_riding_name_comment() {
+    let members = "int a // q\n() /* b */;\nint z(); \
+                   int[] c // q\n()[] /* d */; /* e */\nint y(); \
+                   int f // q\n() /* g */; /* h */";
+    let written_after = "int a // q\n(); /* b */\nint z(); \
+                         int[] c // q\n()[]; /* d */ /* e */\nint y(); \
+                         int f // q\n(); /* g */ /* h */";
+    for kind in ["interface", "@interface"] {
+        let source = format!("{kind} A {{ {members} }}");
+        assert_eq!(fmt(&source), fmt(&format!("{kind} A {{ {written_after} }}")));
+        check_contract_at_widths_and_modes(&source);
+    }
+    let source = "@interface A { int a // q\n() default 1 /* b */;\nint z(); }";
+    assert_snapshot!(fmt(source), @"
+    @interface A {
+      int a() default 1; // q
+
+      /* b */
+      int z();
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 #[test]
 fn comment_before_record_type_parameters_respects_the_component_break() {
     let source = "record Sample // note\n<T>(T firstLongName, T anotherLongName, T thirdLongName) \
