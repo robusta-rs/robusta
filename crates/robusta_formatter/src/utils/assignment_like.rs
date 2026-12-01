@@ -11,7 +11,9 @@ use crate::formatter::trivia::{
 use crate::print::array_dimension::{
     array_type_dimensions_wrap_line, format_array_type_dimensions,
 };
-use crate::print::method::format_element_name_through_dimensions;
+use crate::print::method::{
+    element_name_comment_past_parameters, format_element_name_through_dimensions,
+};
 use crate::print::text_block::breaks_before_text_block;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::member_chain::MemberChain;
@@ -107,12 +109,16 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     }
 
     /// The comments before the operator that stay on the left side. An element's `)` or `]`
-    /// has no node, so its trailing pass runs here, stopping at `default`.
+    /// has no node, so its trailing pass runs here, stopping at `default`. None stays after the
+    /// name's line comment that rides past the `()`: it ends the left side's line, so they lead
+    /// the right side.
     fn write_left_trailing_comments(&self, f: &mut JavaFormatter<'_, 'a>) {
         let left_end = self.left_end(f);
         if let Self::AnnotationInterfaceElementDeclaration(element) = self {
-            format_trailing_comments(element.span, Span::empty(left_end), self.right_start())
-                .fmt(f);
+            if element_name_comment_past_parameters(element, f).is_none() {
+                format_trailing_comments(element.span, Span::empty(left_end), self.right_start())
+                    .fmt(f);
+            }
         } else {
             let comments = left_trailing_comments(left_end, b'=', f);
             // A multi-line block ending the line moves to its own line above the right side.
@@ -179,6 +185,17 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
+    /// The line comment the left side printed last, which ends its line: after it, or after an
+    /// element's name, riding past the `()`.
+    fn riding_comment(&self, f: &JavaFormatter<'_, 'a>) -> Option<Comment> {
+        if let Self::AnnotationInterfaceElementDeclaration(element) = self
+            && let Some(comment) = element_name_comment_past_parameters(element, f)
+        {
+            return Some(comment);
+        }
+        f.comments().printed_line_comment_after(self.left_end(f))
+    }
+
     /// Whether a comment that ends its line comes before the `[` of one of the
     /// left side's dimensions, so the operator and the right side continue a
     /// wrapped line.
@@ -221,7 +238,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     /// riding line comment lead the right side.
     fn operator_line_run(&self, operator_end: u32, f: &JavaFormatter<'_, 'a>) -> &'a [Comment] {
         let comments = f.comments();
-        let has_riding_comment = comments.printed_line_comment_after(self.left_end(f)).is_some();
+        let has_riding_comment = self.riding_comment(f).is_some();
         let leading = comments.comments_before(self.right_start());
         // A block comment that starts a line before code counts as on the operator's line, where
         // the fallback for a line too long prints it. One before the operator moves after it,
@@ -602,7 +619,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
         f.context_mut().comments_mut().restore_view_limit(view_limit);
         let left_may_break = formatted_left.may_directly_break();
         let left_end = self.left_end(f);
-        let riding_comment = f.comments().printed_line_comment_after(left_end);
+        let riding_comment = self.riding_comment(f);
         let operator_line_run = self.operator_line_run(operator_end, f);
         // A line comment on the operator's line, before it (printed by the left side) or after
         // it (the run): the pending `line_suffix` must be followed by the break.
@@ -619,7 +636,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
                         comment.span.start > left_end
                             || f.comments().unprinted_comments().first().is_some_and(|next| {
                                 next.is_block()
-                                    && next.span.start >= operator_end
+                                    && next.span.start >= left_end
                                     && next.span.end <= self.right_start()
                             })
                     });

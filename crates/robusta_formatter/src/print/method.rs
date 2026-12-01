@@ -489,7 +489,7 @@ fn element_comments_follow_paren(
 
 /// The line comment that ends the line of an element's name and rides past
 /// its `()`, as [`Signature::name_comment_past_parameters`] finds a method's.
-fn element_name_comment_past_parameters(
+pub fn element_name_comment_past_parameters(
     element: &AstNode<'_, '_, AnnotationInterfaceElementDeclaration<'_>>,
     f: &JavaFormatter<'_, '_>,
 ) -> Option<Comment> {
