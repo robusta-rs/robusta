@@ -879,6 +879,63 @@ fn a_type_name_line_comment_keeps_its_line_rather_than_join_another() {
     check_contract_at_widths_and_modes(source);
 }
 
+/// A line comment that ends the line of a record's name, or of its type
+/// parameters, rides past the record header, as after a method's name. Where
+/// the rest of the header's line holds another line comment, it moves after
+/// the `(`, as a method's does, or keeps the `<` on the next line, as a
+/// class's does.
+#[test]
+fn a_record_name_line_comment_rides_past_the_header_or_keeps_its_line() {
+    use crate::fixtures::format_source_with_options;
+    use robusta_formatter::{JavadocOptions, Options};
+
+    let source = "record Only // only\n(int a) {}\n\
+                  record Empty // only\n() {}\n\
+                  record Mark // only\n() /* kept */ {}\n\
+                  record Tail // only\n() {} /* next */\n\
+                  record Box // only\n<T>(T a) {}\n\
+                  record Pair // first\n(int a) {} // second\n\
+                  record Cell // first\n<T>(T a) {} // second\n\
+                  record Slot<T> // first\n(T a) {} // second\n\
+                  record Bin // first\n<T>(T a) implements I {} // second\n\
+                  record Note /// documents a\n(int a) {}\n";
+    let javadoc = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    assert_eq!(format_source_with_options(source, &javadoc), fmt(source));
+    assert_snapshot!(fmt(source), @"
+    record Only(int a) {} // only
+
+    record Empty() {} // only
+
+    record Mark() { // only
+      /* kept */
+    }
+
+    record Tail() {} // only
+
+    /* next */
+    record Box<T>(T a) {} // only
+
+    record Pair( // first
+      int a
+    ) {} // second
+
+    record Cell // first
+        <T>(T a) {} // second
+
+    record Slot<T>( // first
+      T a
+    ) {} // second
+
+    record Bin<T>(T a) // first
+        implements I {} // second
+
+    record Note( /// documents a
+      int a
+    ) {}
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 /// A postfix operator moves in front of the line comment after its operand,
 /// unless a line comment trails it or the `;` or `,` that would move with it.
 #[test]

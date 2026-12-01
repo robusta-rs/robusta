@@ -1,10 +1,10 @@
+pub mod body;
+
 use crate::ast_nodes::AstNode;
-use crate::ast_nodes::impls::ast_nodes::format_node_trailing_comments;
 use crate::formatter::prelude::*;
 use crate::formatter::separated::argument_list_end;
 use crate::formatter::trivia::{
-    documentation_comment_ends_line, format_documentation_comments_before, format_leading_comments,
-    format_trailing_comments,
+    documentation_comment_ends_line, format_documentation_comments_before,
 };
 use crate::print::FormatWrite;
 use crate::print::annotations::{
@@ -12,25 +12,23 @@ use crate::print::annotations::{
     stacked_modifiers_wrap_line,
 };
 use crate::print::call_like_expression::arguments::format_arguments;
-use crate::print::parameters::format_record_header;
-use crate::print::semicolon::FormatContentWithSemicolon;
+use crate::print::parameters::{
+    comments_follow_paren, format_record_header, line_comment_follows, line_comment_past_parameters,
+};
 use crate::print::type_parameters::format_type_declaration_parameters;
-use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
-    Body, format_braced_body, format_head_body, format_on_wrapped_line,
-    write_comments_before_opener, write_comments_between_blocks,
-    write_same_line_comments_before_opener,
+    Body, format_head_body, format_on_wrapped_line, write_comments_before_opener,
+    write_comments_between_blocks, write_same_line_comments_before_opener,
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
-    AnnotationInterfaceBody, AnnotationInterfaceDeclaration, AnnotationInterfaceMember,
-    BindingIdentifier, ClassBody, ClassDeclaration, ClassMember, Comment, EnumBody, EnumConstant,
-    EnumDeclaration, InitializerBlock, InterfaceBody, InterfaceDeclaration, InterfaceMember,
-    Modifier, RecordDeclaration, RecordHeader, Type, TypeName, TypeParameters,
+    AnnotationInterfaceDeclaration, BindingIdentifier, ClassDeclaration, Comment, EnumConstant,
+    EnumDeclaration, InitializerBlock, InterfaceDeclaration, Modifier, RecordDeclaration,
+    RecordHeader, Type, TypeName, TypeParameters,
 };
 use robusta_formatter_core::{GroupId, format_args, write};
-use robusta_span::{GetSpan, Span};
+use robusta_span::GetSpan;
 use std::cell::Cell;
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ClassDeclaration<'a>> {
@@ -47,12 +45,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ClassDeclaration<'a>> {
     }
 }
 
-impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ClassBody<'a>> {
-    fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_type_body(f, self.span, &self.members());
-    }
-}
-
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, InterfaceDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
@@ -66,19 +58,28 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, InterfaceDeclaration<'a>> {
     }
 }
 
-impl<'a> FormatWrite<'a> for AstNode<'_, 'a, InterfaceBody<'a>> {
-    fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_type_body(f, self.span, &self.members());
-    }
-}
-
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, RecordDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         let clauses = [FormatDeclarationClause::types("implements", self.interfaces())];
-        FormatTypeHead::new("record", self.modifiers(), self.name(), self.type_params())
-            .format_header(f, &clauses, Some(self.header()), &node.body);
+        let head = FormatTypeHead::new("record", self.modifiers(), self.name(), self.type_params());
+        head.format_header(f, &clauses, Some(self.header()), &node.body);
+        // A line comment that rides past an empty `()` moves behind the `{`, so
+        // the comments before the `{` move with it, and then behind the `}` of an
+        // empty body, as after a method's `()`.
+        if let Some(comment) = head.comment_past_empty_record_header(f, node) {
+            let brace_end = f.comments().position_after_character(node.body.span.start, b'{');
+            f.context_mut()
+                .comments_mut()
+                .mark_line_comment_moved_behind(brace_end, brace_end, &comment);
+        }
         format_head_body(&self.body(), f);
+        if node.body.members.is_empty()
+            && let Some(comment) = head.comment_past_empty_record_header(f, node)
+        {
+            let end = node.span.end;
+            f.context_mut().comments_mut().mark_line_comment_moved_behind(end, end, &comment);
+        }
     }
 }
 
@@ -90,12 +91,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceDeclaration<'a>>
     }
 }
 
-impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceBody<'a>> {
-    fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_type_body(f, self.span, &self.members());
-    }
-}
-
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
@@ -104,86 +99,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumDeclaration<'a>> {
             .format_header(f, &clauses, None, &node.body);
         format_head_body(&self.body(), f);
     }
-}
-
-impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumBody<'a>> {
-    fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        let node = self.inner();
-        let body_semicolon = node.has_body_semicolon.then(|| {
-            let constants_end = node.constants.last().map_or_else(
-                || f.comments().position_after_character(node.span.start, b'{'),
-                |constant| constant.span().end,
-            );
-            let end = f.comments().position_after_character(constants_end, b';');
-            Span::new(end - 1, end)
-        });
-        let first_member = node.members.first().map_or(0, |member| member.span().start);
-        format_braced_body(f, node.is_empty(), node.span, |f| {
-            write_blank_line_at_body_start(node.span, f);
-            let mut join = f.join_nodes_with_hardline();
-            let constants = self.constants();
-            for (index, constant) in constants.iter().enumerate() {
-                let is_last = index + 1 == constants.len();
-                let entry = format_with(|f| match body_semicolon {
-                    // The constant's trailing comments follow the body's `;`.
-                    Some(semicolon) if is_last => {
-                        FormatContentWithSemicolon::new(
-                            &constant,
-                            constant.span().end,
-                            semicolon.end,
-                        )
-                        .replacing_separator(trailing_comma_end(
-                            constant.span().end,
-                            semicolon.end,
-                            f,
-                        ))
-                        .fmt(f);
-                        format_node_trailing_comments(
-                            node.span,
-                            Span::new(constant.span().start, semicolon.end),
-                            first_member,
-                            true,
-                            f,
-                        );
-                    }
-                    _ if is_last => write!(f, [constant, if_group_breaks(&token(","))]),
-                    _ => {
-                        constant.fmt(f);
-                        ",".fmt(f);
-                    }
-                });
-                join.entry(constant.span(), &entry);
-            }
-
-            // The enum body's `;` has no node to carry its comments.
-            if node.constants.is_empty()
-                && let Some(semicolon) = body_semicolon
-            {
-                let entry = format_with(|f| {
-                    format_leading_comments(semicolon).fmt(f);
-                    ";".fmt(f);
-                    format_trailing_comments(node.span, semicolon, first_member).fmt(f);
-                });
-                join.entry(semicolon, &entry);
-            }
-
-            join_type_members(&mut join, &self.members());
-        });
-    }
-}
-
-/// Where the trailing `,` after the constants ending at `constants_end` ends,
-/// if the constants have one before the body's `;` ending at `semicolon_end`.
-/// Only that `,` can come between them (JLS §8.9.1).
-fn trailing_comma_end(
-    constants_end: u32,
-    semicolon_end: u32,
-    f: &JavaFormatter<'_, '_>,
-) -> Option<u32> {
-    let next = f.comments().token_start_after(constants_end);
-    // From the `;` itself, the range holds only the `;`.
-    source_text::character_end(f.source_text().slice_range(next, semicolon_end), b',')
-        .map(|end| next + u32::try_from(end).unwrap())
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumConstant<'a>> {
@@ -267,7 +182,7 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
         let empty_body = body.is_empty();
         let body_starts_with_declaration = body.starts_with_declaration();
         let name_end = self.name.span.end;
-        let params_end = self.type_params.as_ref().map_or(name_end, |params| params.span.end);
+        let params_end = self.end();
         let head_end = record_header.as_ref().map_or(params_end, |header| header.span.end);
         let first_clause = clauses.iter().find_map(|clause| clause.entries.first_start());
         let has_clauses = first_clause.is_some();
@@ -293,32 +208,19 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
         // documentation comment on the name's line would come to document the body's
         // first declaration.
         let documentation_rides = name_line.iter().any(Comment::is_documentation);
-        let grouped = record_header.is_none()
-            && (has_clauses || documentation_rides && body_starts_with_declaration)
+        let grouped = (has_clauses
+            || record_header.is_none() && documentation_rides && body_starts_with_declaration)
             && (name_has_suffix || params_have_suffix);
         let heritage = grouped.then(|| f.state().group_id("heritage"));
         // Without a clause, a `//` comment after the name keeps the `<` on the
-        // next line where the rest of the header's line, through the `{` of a
-        // body with members or comments, would bring another `//` comment
-        // behind it.
+        // next line where the rest of the header's line would bring another
+        // `//` comment behind it.
         let params_start_line = self.type_params.is_some()
             && !has_clauses
-            && record_header.is_none()
             && name_line.last().is_some_and(|comment| {
-                let comments = f.comments();
-                let body_span = body.span();
-                let breaks = !empty_body
-                    || comments
-                        .all_comments_in_range(body_span.start, body_span.end)
-                        .next()
-                        .is_some();
-                let brace_end =
-                    breaks.then(|| comments.position_after_character(body_span.start, b'{'));
                 comment.is_line()
                     && !comment.is_documentation()
-                    && comments
-                        .line_comment_after_on_line(comment, brace_end, body_span.end)
-                        .is_some()
+                    && header_line_comment_follows(comment, body, f)
             });
         // After a `///` comment that ends the name's line, or a line comment
         // that keeps the `<` on the next line, the `<` is indented twice, as a
@@ -354,9 +256,7 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
                         }
                     }
                     components = record_header.as_ref().and_then(|header| {
-                        if name_has_suffix {
-                            line_suffix_boundary().fmt(f);
-                        }
+                        self.format_comments_before_record_header(f, header, body);
                         format_record_header(f, header)
                     });
                 });
@@ -380,6 +280,70 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
             header.fmt(f);
         }
     }
+
+    /// The comments between a record's name, or its type parameters, and the
+    /// `(` of its header, unless they move after the `(`, as before a method's
+    /// `(`. A line comment that ends their line otherwise rides past the
+    /// header.
+    fn format_comments_before_record_header(
+        &self,
+        f: &mut JavaFormatter<'_, 'ast>,
+        header: &AstNode<'_, 'ast, RecordHeader<'ast>>,
+        body: &impl Body,
+    ) {
+        let start = self.end();
+        let paren = header.span.start;
+        if comments_follow_paren(start, paren, f, |last| header_line_comment_follows(last, body, f))
+        {
+            return;
+        }
+        match &self.type_params {
+            Some(params) => params.format_trailing_comments(f),
+            None => self.name.format_trailing_comments(f),
+        }
+        format_documentation_comments_before(start, paren, f);
+        write_comments_between_blocks(f.comments().comments_before(paren), f);
+    }
+
+    /// The line comment printed last, ending the line of a record's name or of
+    /// its type parameters, when it rides past the empty `()` of `record`, with
+    /// no clause after them.
+    fn comment_past_empty_record_header(
+        &self,
+        f: &JavaFormatter<'_, '_>,
+        record: &RecordDeclaration<'_>,
+    ) -> Option<Comment> {
+        let (start, paren) = (self.end(), record.header.span.start);
+        if !record.header.components.is_empty()
+            || !record.interfaces.is_empty()
+            || comments_follow_paren(start, paren, f, |last| {
+                header_line_comment_follows(last, &record.body, f)
+            })
+        {
+            return None;
+        }
+        line_comment_past_parameters(start, paren, f)
+    }
+
+    /// The end of the name, or of the type parameters after it.
+    fn end(&self) -> u32 {
+        self.type_params.as_ref().map_or(self.name.span.end, |params| params.span.end)
+    }
+}
+
+/// [`line_comment_follows`] on a type header's line, which ends after the `{`
+/// of a body with members or comments, or else at the body's end.
+fn header_line_comment_follows(
+    comment: &Comment,
+    body: &impl Body,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    let comments = f.comments();
+    let body_span = body.span();
+    let breaks = !body.is_empty()
+        || comments.all_comments_in_range(body_span.start, body_span.end).next().is_some();
+    let brace_end = breaks.then(|| comments.position_after_character(body_span.start, b'{'));
+    line_comment_follows(comment, brace_end, body_span.end, false, f)
 }
 
 /// The first of `comments` that stay on the line of the code before them.
@@ -699,75 +663,5 @@ where
         entry.fmt(f);
     } else {
         format_content_without_comments_after(entry, entry.span().end, f);
-    }
-}
-
-/// A type body member. Fields alone keep a source gap between them.
-pub trait TypeMember: GetSpan + crate::ast_nodes::AstNodeListElement {
-    fn is_field(&self) -> bool;
-}
-
-impl TypeMember for ClassMember<'_> {
-    fn is_field(&self) -> bool {
-        matches!(self, Self::Field(_))
-    }
-}
-
-impl TypeMember for InterfaceMember<'_> {
-    fn is_field(&self) -> bool {
-        matches!(self, Self::Constant(_))
-    }
-}
-
-impl TypeMember for AnnotationInterfaceMember<'_> {
-    fn is_field(&self) -> bool {
-        matches!(self, Self::Field(_))
-    }
-}
-
-/// Format the braces at `span` around a type body's members.
-fn format_type_body<'parent, 'a: 'parent, M: TypeMember + 'a>(
-    f: &mut JavaFormatter<'_, 'a>,
-    span: Span,
-    members: &AstNode<'parent, 'a, Vec<'a, M>>,
-) where
-    AstNode<'parent, 'a, M>: Format<'a, JavaFormatContext<'a>>,
-{
-    format_braced_body(f, members.is_empty(), span, |f| {
-        write_blank_line_at_body_start(span, f);
-        join_type_members(&mut f.join_nodes_with_hardline(), members);
-    });
-}
-
-/// Keep one blank line at the start of the type body at `span` where the
-/// source has one after its `{`, or after the line comment kept on the `{`'s
-/// line. Other bodies drop it.
-fn write_blank_line_at_body_start(span: Span, f: &mut JavaFormatter<'_, '_>) {
-    let brace_end = f.comments().position_after_character(span.start, b'{');
-    let start = f
-        .comments()
-        .printed_line_comment_after(brace_end)
-        .map_or(brace_end, |comment| comment.span.end);
-    if f.source_text().lines_after_skipping_terminators(start, None) > 1 {
-        empty_line().fmt(f);
-    }
-}
-
-/// Separate members, preserving source gaps only between fields.
-pub fn join_type_members<'parent, 'a: 'parent, M: TypeMember + 'a>(
-    join: &mut JoinNodesBuilder<'_, '_, 'a, Line>,
-    members: &AstNode<'parent, 'a, Vec<'a, M>>,
-) where
-    AstNode<'parent, 'a, M>: Format<'a, JavaFormatContext<'a>>,
-{
-    let mut previous_was_field = false;
-    for member in members {
-        let is_field = member.is_field();
-        if previous_was_field && is_field {
-            join.entry(member.span(), &member);
-        } else {
-            join.entry_with_empty_line(true, &member);
-        }
-        previous_was_field = is_field;
     }
 }

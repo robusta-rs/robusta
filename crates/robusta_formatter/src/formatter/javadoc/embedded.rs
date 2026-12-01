@@ -353,7 +353,7 @@ fn format_snippet(context: SnippetContext<'_>, code: &str, margin: usize) -> Opt
             let class = AstNode::new(class.as_ref(), AstNodes::Dummy);
             let mut join = f.join_nodes_with_hardline();
             if suffix == "\n}" {
-                crate::print::class::join_type_members(&mut join, &class.body().members());
+                crate::print::class::body::join_type_members(&mut join, &class.body().members());
             } else {
                 let ClassMember::Method(method) = &class.inner().body.members[0] else {
                     unreachable!()
