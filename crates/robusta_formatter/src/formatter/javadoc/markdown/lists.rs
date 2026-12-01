@@ -23,13 +23,20 @@ impl Normalizer<'_> {
             return scope;
         };
         let content = self.content;
-        // The start of the list's line when no blank line comes before it. A blank line that
-        // ends an open fence is not one when the fence gets its closing fence after it.
+        // The start of the list's line when no blank line comes before it. A `>` ending the
+        // paragraph before is its text, not an empty quote line. A blank line that ends an open
+        // fence is not one when the fence gets its closing fence after it.
         let line_start = content[..range.start].rfind('\n').and_then(|newline| {
             let before = &siblings[index.checked_sub(1)?];
             let before_end = span(before)?.end;
             let previous_start = content[..newline].rfind('\n').map_or(0, |newline| newline + 1);
-            let blank = quote_content(&content[previous_start..newline]).trim().is_empty()
+            let previous = &content[previous_start..newline];
+            let previous = if matches!(before, Node::Paragraph(_)) {
+                previous
+            } else {
+                quote_content(previous)
+            };
+            let blank = previous.trim().is_empty()
                 && (before_end <= previous_start
                     || !last_code(before)
                         .and_then(span)
