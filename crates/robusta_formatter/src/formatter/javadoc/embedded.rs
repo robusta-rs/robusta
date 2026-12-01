@@ -13,6 +13,8 @@ use crate::formatter::trivia::FormatTrailingComments;
 use crate::formatter::{Comments, JavaFormatterExt as _, javadoc::JavadocDeclarations};
 use crate::{LineEnding, LineWidth, Options};
 
+use super::markdown::{ranges_in, sections};
+
 /// What formatting the snippets of one comment shares.
 #[derive(Clone, Copy)]
 struct SnippetContext<'a> {
@@ -159,10 +161,19 @@ fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind)
             }
         }
     }
-    if kind == JavadocKind::Markdown
-        && let Some(root) = parse(content)
-    {
-        code_blocks(context, &root, content, structure.literal_ranges(), &mut edits);
+    if kind == JavadocKind::Markdown {
+        for section in sections(content, &structure) {
+            let text = &content[section.clone()];
+            let Some(root) = parse(text) else {
+                continue;
+            };
+            let first = edits.len();
+            let literals = ranges_in(structure.literal_ranges(), &section);
+            code_blocks(context, &root, text, &literals, &mut edits);
+            for (range, _) in &mut edits[first..] {
+                *range = range.start + section.start..range.end + section.start;
+            }
+        }
     }
     edits.retain(|(range, text)| content[range.clone()] != *text);
     if edits.is_empty() {
