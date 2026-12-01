@@ -8,16 +8,18 @@ pub use chain_member::MemberChainSegment;
 use crate::JavaLabels;
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
-use crate::print::call_like_expression::arguments::is_function_like;
+use crate::print::call_like_expression::arguments::{arguments_grouped_layout, is_function_like};
+use crate::print::lambda_expression::GroupedCallArgumentLayout;
 use crate::source_text::{character_end, line_breaks};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
 use fast_glob::glob_match;
+use robusta_allocator::Vec;
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{
-    FormatElement, FormatElements, IndentWidth, LabelId, best_fitting, text_width, write,
+    FormatElement, FormatElements, GroupId, IndentWidth, LabelId, best_fitting, text_width, write,
 };
-use robusta_span::GetSpan;
+use robusta_span::{GetSpan, Span};
 use simple_argument::SimpleArgument;
 use smallvec::SmallVec;
 use std::ops::Range;
@@ -89,7 +91,7 @@ impl<'p, 'a> MemberChain<'p, 'a> {
             merges_first_group(
                 head.inner(),
                 first.has_comment(f),
-                matches!(root.parent(), AstNodes::ExpressionStatement(_)),
+                starts_line(root.parent(), root.span()),
                 f.options().indent_width,
             )
         });
@@ -184,6 +186,89 @@ impl<'p, 'a> MemberChain<'p, 'a> {
 /// A group of members, formatted once for every layout that prints it.
 type Group<'a> = Option<FormatElement<'a>>;
 
+fn write_group<'a>(f: &mut JavaFormatter<'_, 'a>, group: &Group<'a>) {
+    if let Some(group) = group {
+        f.write_element(group.clone());
+    }
+}
+
+/// The groups after a broken chain's head, each on a line of its own, as in
+/// Oxc only the members after the head indent.
+struct TailLines<'t, 'a> {
+    tail: &'t [Group<'a>],
+    /// Whether a blank line comes before each group.
+    empty_lines: &'t [bool],
+    /// Whether each group can follow the brackets that close the call before
+    /// it: [`MemberChain::follows_call`], without a blank line before it.
+    follows_call: SmallVec<[bool; 4]>,
+    /// The groups before `rest` end the first line where it fits.
+    rest: usize,
+    /// Whether the groups take a header condition's double indent.
+    dart: bool,
+}
+
+impl<'a> TailLines<'_, 'a> {
+    fn write_lines(&self, f: &mut JavaFormatter<'_, 'a>, groups: Range<usize>, line: Line) {
+        for index in groups {
+            if self.empty_lines[index] {
+                write!(f, [empty_line()]);
+            } else {
+                write!(f, [line]);
+            }
+            write_group(f, &self.tail[index]);
+        }
+    }
+
+    /// Write the groups from `start` to `rest`, which join the line before
+    /// them where they fit.
+    fn write_first_line(&self, f: &mut JavaFormatter<'_, 'a>, start: usize) {
+        let groups = format_with(|f| self.write_lines(f, start..self.rest, soft_line_break()));
+        wrapped_indent(self.dart, &groups).fmt(f);
+    }
+
+    /// Write the groups from `start` on lines of their own.
+    fn write_own_lines(&self, f: &mut JavaFormatter<'_, 'a>, start: usize) {
+        let groups =
+            format_with(|f| self.write_lines(f, start..self.tail.len(), hard_line_break()));
+        wrapped_indent(self.dart, &groups).fmt(f);
+    }
+
+    /// Write the groups from `start` after the head or group `previous`. When
+    /// `previous` breaks, its closing brackets end up alone on their line, so
+    /// group `start` follows them instead of starting a further-indented line.
+    fn write_after_brackets(&self, f: &mut JavaFormatter<'_, 'a>, start: usize, previous: GroupId) {
+        let attached = format_with(|f| {
+            let id = f.state().group_id("member_chain_group");
+            let group_content = format_with(|f| write_group(f, &self.tail[start]));
+            write!(f, [group(&group_content).with_group_id(Some(id))]);
+            if self.follows_call.get(start + 1) == Some(&true) {
+                self.write_after_brackets(f, start + 1, id);
+            } else {
+                self.write_rest(f, start + 1);
+            }
+        });
+        let own_lines = format_with(|f| self.write_rest(f, start));
+        write!(
+            f,
+            [
+                if_group_breaks(&attached).with_group_id(Some(previous)),
+                if_group_fits_on_line(&own_lines).with_group_id(Some(previous)),
+            ]
+        );
+    }
+
+    /// Write the groups from `start` as a chain writes them after its head.
+    fn write_rest(&self, f: &mut JavaFormatter<'_, 'a>, start: usize) {
+        if start == self.tail.len() {
+            return;
+        }
+        if start < self.rest {
+            write!(f, [group(&format_with(|f| self.write_first_line(f, start)))]);
+        }
+        self.write_own_lines(f, start.max(self.rest));
+    }
+}
+
 fn will_break(group: &Group<'_>) -> bool {
     group.as_ref().is_some_and(FormatElement::will_break)
 }
@@ -273,12 +358,13 @@ impl MemberGroups {
 
 /// Whether a chain's first group prints on its head's line, as in Oxc: after
 /// `this`, a factory name such as `Stream` or `$`, a field with a factory
-/// name, or a name no wider than an indent that starts a statement. A comment
-/// before the group's member keeps it off.
+/// name, or a name no wider than an indent where the chain starts its line, so
+/// the name does not stand alone above its first call. A comment before the
+/// group's member keeps it off.
 pub fn merges_first_group(
     head: &Expression<'_>,
     has_comment: bool,
-    starts_statement: bool,
+    starts_line: bool,
     indent_width: IndentWidth,
 ) -> bool {
     if has_comment {
@@ -288,10 +374,39 @@ pub fn merges_first_group(
         Expression::This(_) | Expression::QualifiedThis(_) => true,
         Expression::Identifier(name) => {
             is_factory(name.name)
-                || (starts_statement
+                || (starts_line
                     && text_width(name.name, indent_width) <= u32::from(indent_width.value()))
         }
         Expression::FieldAccess(access) => is_factory(access.name.name),
+        _ => false,
+    }
+}
+
+/// Whether the chain at `span` starts its line wherever it breaks: as a
+/// statement, a lambda's or switch rule's body, an argument, an array
+/// initializer's element, or the first operand of one.
+fn starts_line(parent: &AstNodes<'_, '_>, span: Span) -> bool {
+    match parent {
+        AstNodes::BinaryExpression(binary) if binary.lhs.span() == span => {
+            starts_line(binary.parent(), binary.span)
+        }
+        AstNodes::InstanceofExpression(instanceof) if instanceof.operand.span() == span => {
+            starts_line(instanceof.parent(), instanceof.span)
+        }
+        AstNodes::ConditionalExpression(conditional) if conditional.condition.span() == span => {
+            starts_line(conditional.parent(), conditional.span)
+        }
+        AstNodes::ExpressionStatement(_)
+        | AstNodes::LambdaExpression(_)
+        | AstNodes::SwitchRule(_)
+        | AstNodes::MethodCall(_)
+        | AstNodes::ClassInstanceCreation(_)
+        | AstNodes::EnumConstant(_)
+        | AstNodes::ArrayInitializer(_) => true,
+        AstNodes::QualifiedClassInstanceCreation(creation) => creation.qualifier.span() != span,
+        AstNodes::ConstructorInvocation(invocation) => {
+            invocation.qualifier.as_ref().is_none_or(|qualifier| qualifier.span() != span)
+        }
         _ => false,
     }
 }
@@ -366,11 +481,6 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             .map(|(&start, end)| f.intern(&format_once(|f| self.format_group(f, start, end))))
             .collect();
 
-        let write_group = |f: &mut JavaFormatter<'_, 'a>, group: &Group<'a>| {
-            if let Some(group) = group {
-                f.write_element(group.clone());
-            }
-        };
         let format_one_line = format_with(|f| {
             write_group(f, &head);
             for group in &tail {
@@ -379,34 +489,33 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
         });
 
         let root = *self.segments.last().expect("a chain ends with its root call");
-        let dart = is_header_condition(root.parent(), root.span());
-        let rest = self.first_line_end(f).map_or(0, |end| end + 1);
-        let write_lines = |f: &mut JavaFormatter<'_, 'a>, groups: Range<usize>, line: Line| {
-            for index in groups {
-                if empty_lines[index] {
-                    write!(f, [empty_line()]);
-                } else {
-                    write!(f, [line]);
-                }
-                write_group(f, &tail[index]);
-            }
+        let lines = TailLines {
+            tail: &tail,
+            empty_lines: &empty_lines,
+            follows_call: (0..tail.len())
+                .map(|index| !empty_lines[index] && self.follows_call(index, f))
+                .collect(),
+            rest: self.first_line_end(f).map_or(0, |end| end + 1),
+            dart: is_header_condition(root.parent(), root.span()),
         };
-        let format_first_line = format_with(|f| write_lines(f, 0..rest, soft_line_break()));
-        let format_tail = format_with(|f| write_lines(f, rest..tail.len(), hard_line_break()));
-        // As in Oxc, only the members after the head indent.
         let format_expanded = format_with(|f| {
-            if rest > 0 {
+            if lines.follows_call.first() == Some(&true) {
+                let id = f.state().group_id("member_chain_head");
+                write!(f, [group(&format_with(|f| write_group(f, &head))).with_group_id(Some(id))]);
+                lines.write_after_brackets(f, 0, id);
+            } else if lines.rest > 0 {
                 // The groups that end the first line join the head where the
                 // whole line fits.
                 let first_line = format_with(|f| {
                     write_group(f, &head);
-                    wrapped_indent(dart, &format_first_line).fmt(f);
+                    lines.write_first_line(f, 0);
                 });
                 write!(f, [group(&first_line)]);
+                lines.write_own_lines(f, lines.rest);
             } else {
                 write_group(f, &head);
+                lines.write_own_lines(f, 0);
             }
-            wrapped_indent(dart, &format_tail).fmt(f);
         });
 
         let format_content = format_with(|f| {
@@ -444,6 +553,37 @@ impl<'a> MemberChain<'_, 'a> {
         (!separated).then_some(end)
     }
 
+    /// Whether tail group `index` can follow the closing brackets of the call
+    /// that ends the head or the group before it, or of a parenthesized head:
+    /// they can start a line, and no comment comes before the group.
+    fn follows_call(&self, index: usize, f: &JavaFormatter<'_, 'a>) -> bool {
+        let start = self.tail[index];
+        if self.segments[start].has_comment(f) {
+            return false;
+        }
+        if let Some(previous) = start.checked_sub(1) {
+            return match self.segments[previous] {
+                MemberChainSegment::Method(call, _) => closes_on_own_line(&call.args(), f),
+                _ => false,
+            };
+        }
+        if let Some(call) = self.head.as_method_call() {
+            closes_on_own_line(&call.args(), f)
+        } else if let Some(creation) = self.head.as_class_instance_creation() {
+            creation.body.as_ref().map_or_else(
+                || closes_on_own_line(&creation.args(), f),
+                |body| !body.members.is_empty(),
+            )
+        } else if let Some(creation) = self.head.as_qualified_class_instance_creation() {
+            creation.body.as_ref().map_or_else(
+                || closes_on_own_line(&creation.args(), f),
+                |body| !body.members.is_empty(),
+            )
+        } else {
+            self.head.as_parenthesized().is_some_and(|head| head.breaks_inside())
+        }
+    }
+
     /// Format `segments[start..end]`, each followed by the comments before the
     /// next member that stay on its side.
     fn format_group(&self, f: &mut JavaFormatter<'_, 'a>, start: usize, end: usize) {
@@ -460,6 +600,19 @@ impl<'a> MemberChain<'_, 'a> {
 /// they do unless the head is itself a call.
 pub fn head_takes_member_accesses(head: &Expression<'_>) -> bool {
     !matches!(head, Expression::MethodCall(_))
+}
+
+/// Whether the `)` after `args` starts its line when they break: not after a
+/// text block's closing delimiter, nor after a grouped first argument, whose
+/// closing line keeps the other arguments.
+fn closes_on_own_line<'a>(
+    args: &AstNode<'_, 'a, Vec<'a, Expression<'a>>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> bool {
+    args.last().is_some_and(|last| !f.source_text().text_for(last).ends_with("\"\"\""))
+        && !(args.len() == 2
+            && arguments_grouped_layout(args, f)
+                .is_some_and(GroupedCallArgumentLayout::is_grouped_first))
 }
 
 /// Whether the chain head is a single token that no layout can shorten.

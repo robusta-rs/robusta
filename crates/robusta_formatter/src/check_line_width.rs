@@ -248,7 +248,7 @@ impl ClosedSelectors<'_> {
         }
     }
 
-    fn collect_chain(&mut self, mut member: AstKind<'_>, starts_statement: bool) {
+    fn collect_chain(&mut self, mut member: AstKind<'_>, starts_line: bool) {
         // The member accesses after the last call print around its chain.
         loop {
             let object = match member {
@@ -314,7 +314,7 @@ impl ClosedSelectors<'_> {
         let merges = merges_first_group(
             head,
             self.has_comment_between(head.span().end, start),
-            starts_statement,
+            starts_line,
             self.indent_width,
         );
         let mut separated =
@@ -351,6 +351,11 @@ impl ClosedSelectors<'_> {
 
 impl<'a> Visit<'a> for ClosedSelectors<'_> {
     fn enter_node(&mut self, kind: AstKind<'a>) {
+        for_each_line_start(kind, |expression| {
+            if let Expression::MethodCall(call) = first_operand(expression) {
+                self.collect_chain(AstKind::MethodCall(call), true);
+            }
+        });
         match kind {
             AstKind::QualifiedThis(node) => self.close_after(node.qualifier.span().end),
             AstKind::QualifiedSuper(node) => self.close_after(node.qualifier.span().end),
@@ -363,11 +368,6 @@ impl<'a> Visit<'a> for ClosedSelectors<'_> {
                     self.close_after(qualifier.span().end);
                 }
             }
-            AstKind::ExpressionStatement(statement) => {
-                if let Expression::MethodCall(call) = &statement.expression {
-                    self.collect_chain(AstKind::MethodCall(call), true);
-                }
-            }
             AstKind::FieldAccess(_) | AstKind::MethodCall(_) | AstKind::ArrayAccess(_)
                 if !self.seen.contains(&kind.span()) =>
             {
@@ -375,6 +375,48 @@ impl<'a> Visit<'a> for ClosedSelectors<'_> {
             }
             _ => {}
         }
+    }
+}
+
+/// Call `each` with every expression in `kind` that starts its line wherever
+/// it breaks, as the chain printer reads its parent: a statement's
+/// expression, a lambda's or switch rule's body, an argument, or an array
+/// initializer's element.
+fn for_each_line_start<'a>(kind: AstKind<'a>, each: impl FnMut(&'a Expression<'a>)) {
+    let expressions: &'a [Expression<'a>] = match kind {
+        AstKind::ExpressionStatement(statement) => std::slice::from_ref(&statement.expression),
+        AstKind::LambdaExpression(lambda) => {
+            lambda.body.as_expression().map_or(&[], std::slice::from_ref)
+        }
+        AstKind::SwitchRule(rule) => rule.body.as_expression().map_or(&[], std::slice::from_ref),
+        AstKind::MethodCall(call) => &call.args,
+        AstKind::ClassInstanceCreation(creation) => &creation.args,
+        AstKind::QualifiedClassInstanceCreation(creation) => &creation.args,
+        AstKind::ConstructorInvocation(invocation) => &invocation.args,
+        AstKind::EnumConstant(constant) => constant.args.as_deref().unwrap_or_default(),
+        AstKind::ArrayInitializer(initializer) => {
+            initializer
+                .elements
+                .iter()
+                .filter_map(|element| element.as_expression())
+                .for_each(each);
+            return;
+        }
+        _ => return,
+    };
+    expressions.iter().for_each(each);
+}
+
+/// The operand that starts `expression`, as the chain printer reads a first
+/// operand's parent.
+fn first_operand<'a>(mut expression: &'a Expression<'a>) -> &'a Expression<'a> {
+    loop {
+        expression = match expression {
+            Expression::Binary(binary) => &binary.lhs,
+            Expression::Instanceof(instanceof) => &instanceof.operand,
+            Expression::Conditional(conditional) => &conditional.condition,
+            _ => return expression,
+        };
     }
 }
 
@@ -568,6 +610,10 @@ mod tests {
             ("this.a.b.c(d)", vec![true, true, false]),
             ("this.a /* c */ .b.c(d)", vec![true, true, true]),
             ("f(a.b(), c.d())", vec![false, false]),
+            ("f(a.b().c().d())", vec![false, true, true]),
+            ("f(x -> a.b().c().d())", vec![false, true, true]),
+            ("f(a.b().c().d() + e)", vec![false, true, true]),
+            ("f(e + a.b().c().d())", vec![true, true, true]),
             ("new C(a.b()).c()", vec![false, false]),
             ("(a.b()).c()", vec![false, false]),
             ("a.b.C.class", vec![true, true, false]),

@@ -4,8 +4,9 @@ use insta::assert_snapshot;
 use robusta_formatter::Options;
 
 use crate::fixtures::{
-    format_source as fmt, format_source_with_options as fmt_with_options, format_stable,
-    format_stable_with_options, indent_width, line_width,
+    assert_examples_print_as_shown, format_source as fmt,
+    format_source_with_options as fmt_with_options, format_stable, format_stable_with_options,
+    indent_width, line_width,
 };
 
 #[test]
@@ -462,7 +463,7 @@ fn a_comment_before_a_chains_next_line_keeps_its_stream_call_apart() {
 }
 
 #[test]
-fn a_chain_whose_head_breaks_keeps_its_stream_call_apart() {
+fn a_chain_whose_head_breaks_puts_its_stream_call_after_the_bracket() {
     let source = "class C { \
                   Object a() { return findOrders(customerIdentifier, regionIdentifier).stream().filter(order -> order.isOpen()).toList(); } \
                   Object b() { return load(key, k -> { return fetch(k); }).stream().filter(order -> order.isOpen()).toList(); } \
@@ -474,8 +475,7 @@ fn a_chain_whose_head_breaks_keeps_its_stream_call_apart() {
         return findOrders(
           customerIdentifier,
           regionIdentifier
-        )
-          .stream()
+        ).stream()
           .filter(order -> order.isOpen())
           .toList();
       }
@@ -483,8 +483,7 @@ fn a_chain_whose_head_breaks_keeps_its_stream_call_apart() {
       Object b() {
         return load(key, k -> {
           return fetch(k);
-        })
-          .stream()
+        }).stream()
           .filter(order -> order.isOpen())
           .toList();
       }
@@ -1895,7 +1894,7 @@ fn a_left_operand_that_does_not_flatten_keeps_its_own_group() {
 }
 
 #[test]
-fn a_chains_first_call_joins_only_a_this_factory_or_short_statement_head() {
+fn a_chains_first_call_joins_only_a_this_factory_or_short_head_that_starts_its_line() {
     let source = "class C { void f() { \
                   Object a = items.values().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(); \
                   Object b = Stream.of(firstValue).filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries); \
@@ -2036,14 +2035,231 @@ fn a_chain_breaks_when_its_head_breaks() {
           public void run() {
             work();
           }
-        }
-          .toString()
+        }.toString()
           .trim();
         Object t = """
           text
           """
           .strip()
           .trim();
+      }
+    }
+    "#);
+}
+
+#[test]
+fn short_lines_keep_the_next_call_of_their_chain() {
+    // The design's examples at a width of 40 past the method body's indent.
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    let examples = ["class A {
+  void m() {
+    assertThat(
+      totalFor(order, customer, region)
+    ).isPositive()
+      .isEqualTo(expected);
+    assertThat(
+      totalFor(order, customer, region)
+    ).isBetween(
+      lowestExpectedTotal,
+      highestExpectedTotal
+    ).isEqualTo(expected);
+    var totals = orders.map(o ->
+      o.lines()
+        .filter(line -> line.isOpen())
+        .count()
+    );
+  }
+}
+"];
+    assert_examples_print_as_shown(&examples, &options);
+}
+
+#[test]
+fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
+    let source = "class C { Object f() { \
+                  totals = orders.map(ab -> ab.lines().filter(line -> line.isOpen()).count()); \
+                  totals = orders.map(abcd -> abcd.lines().filter(line -> line.isOpen()).count()); \
+                  record(ab.lines().filter(line -> line.isOpen()).count(), orderCountForTheRegion); \
+                  new Summary(ab.lines().filter(line -> line.isOpen()).count(), orderCountForRegion); \
+                  Object[] all = { ab.lines().filter(line -> line.isOpen()).count(), orderCountForRegion }; \
+                  record(ab.lines().filter(line -> line.isOpen()).count() + orderCountForTheRegion); \
+                  record(ab.lines().filter(line -> line.isOpen()).isEmpty() ? firstOrderCount : orderCount); \
+                  record(orderCountForTheRegion + ab.lines().filter(line -> line.isOpen()).count()); \
+                  totals = orders.map(ab -> ab // lines\n.lines().filter(line -> line.isOpen()).count()); \
+                  switch (kind) { case OPEN -> ab.lines().filter(line -> line.isOpen()).forEach(line -> line.ship()); default -> {} } \
+                  totals = ab.lines().filter(line -> line.isOpen()).filter(line -> line.isShipped()).count(); \
+                  return ab.lines().filter(line -> line.isOpen()).filter(line -> line.isShipped()).count(); } }";
+    let options =
+        Options { line_width: line_width(60), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      Object f() {
+        totals = orders.map(ab ->
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .count()
+        );
+        totals = orders.map(abcd ->
+          abcd
+            .lines()
+            .filter(line -> line.isOpen())
+            .count()
+        );
+        record(
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .count(),
+          orderCountForTheRegion
+        );
+        new Summary(
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .count(),
+          orderCountForRegion
+        );
+        Object[] all = {
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .count(),
+          orderCountForRegion,
+        };
+        record(
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .count() + orderCountForTheRegion
+        );
+        record(
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .isEmpty()
+            ? firstOrderCount
+            : orderCount
+        );
+        record(
+          orderCountForTheRegion
+            + ab
+              .lines()
+              .filter(line -> line.isOpen())
+              .count()
+        );
+        totals = orders.map(ab ->
+          ab // lines
+            .lines()
+            .filter(line -> line.isOpen())
+            .count()
+        );
+        switch (kind) {
+          case OPEN ->
+            ab.lines()
+              .filter(line -> line.isOpen())
+              .forEach(line -> line.ship());
+          default -> {}
+        }
+        totals = ab
+          .lines()
+          .filter(line -> line.isOpen())
+          .filter(line -> line.isShipped())
+          .count();
+        return ab
+          .lines()
+          .filter(line -> line.isOpen())
+          .filter(line -> line.isShipped())
+          .count();
+      }
+    }
+    ");
+    // A name as wide as a four-column indent keeps its first call.
+    let source = "class C { void f() { \
+                  totals = orders.map(abcd -> abcd.lines().filter(line -> line.isOpen()).count()); \
+                  totals = orders.map(abcde -> abcde.lines().filter(line -> line.isOpen()).count()); } }";
+    let options =
+        Options { line_width: line_width(60), indent_width: indent_width(4), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+        void f() {
+            totals = orders.map(abcd ->
+                abcd.lines()
+                    .filter(line -> line.isOpen())
+                    .count()
+            );
+            totals = orders.map(abcde ->
+                abcde
+                    .lines()
+                    .filter(line -> line.isOpen())
+                    .count()
+            );
+        }
+    }
+    ");
+}
+
+#[test]
+fn closing_brackets_keep_the_next_call_of_their_chain() {
+    let source = "class C { void f() { \
+                  assertThat(totalFor(order, customer, region)).isBetween(lowestTotal, highestTotal).isEqualTo(expected).describedAs(totalDescription); \
+                  assertThat(totalFor(order, customer, region)) // total\n.isPositive().isEqualTo(expected); \
+                  assertThat(totalFor(order, customer, region))\n// total\n.isPositive().isEqualTo(expected); \
+                  assertThat(totals).isNotEmpty().containsExactly(firstExpectedTotal, secondExpectedTotal).isSorted(); \
+                  newRequestBuilder().withHeader(authorizationHeader).withBody(requestBodyForOrders).build(); \
+                  assertThat(\"\"\"\n        total\n        \"\"\").isNotEmpty().isEqualTo(expected); \
+                  new Thread() { public void run() { work(); } }.start().join(); \
+                  metastore = ((MetastoreConnector) runner.coordinator()).injector().getInstance(Metastore.class); \
+                  schedule(() -> { work(); }, 500).thenRun(next).join(); } }";
+    let options = Options { line_width: line_width(40), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class C {
+      void f() {
+        assertThat(
+          totalFor(order, customer, region)
+        ).isBetween(
+          lowestTotal,
+          highestTotal
+        ).isEqualTo(expected)
+          .describedAs(totalDescription);
+        assertThat(
+          totalFor(order, customer, region)
+        ) // total
+          .isPositive()
+          .isEqualTo(expected);
+        assertThat(
+          totalFor(order, customer, region)
+        )
+          // total
+          .isPositive()
+          .isEqualTo(expected);
+        assertThat(totals)
+          .isNotEmpty()
+          .containsExactly(
+            firstExpectedTotal,
+            secondExpectedTotal
+          )
+          .isSorted();
+        newRequestBuilder()
+          .withHeader(authorizationHeader)
+          .withBody(requestBodyForOrders)
+          .build();
+        assertThat("""
+          total
+          """)
+          .isNotEmpty()
+          .isEqualTo(expected);
+        new Thread() {
+          public void run() {
+            work();
+          }
+        }.start()
+          .join();
+        metastore = (
+          (MetastoreConnector)
+            runner.coordinator()
+        ).injector()
+          .getInstance(Metastore.class);
+        schedule(() -> {
+          work();
+        }, 500)
+          .thenRun(next)
+          .join();
       }
     }
     "#);
@@ -2134,7 +2350,7 @@ fn an_index_after_a_call_starts_a_group_unless_it_is_an_integer() {
 }
 
 #[test]
-fn chains_after_a_parenthesized_head_break_before_every_call() {
+fn chains_after_a_parenthesized_head_break_before_every_later_call() {
     let source = "class C { void f() { \
                   Object z = (\"prefix-for-the-binding-name-\" + this.parent1.type.resolvedType.name \
                   + anotherVeryLong).aaaaaaaaaaa().bbbbbbbbbbbbbbbbbb().cccccccccccc(); \
@@ -2153,14 +2369,12 @@ fn chains_after_a_parenthesized_head_break_before_every_call() {
           "prefix-for-the-binding-name-"
           + this.parent1.type.resolvedType.name
           + anotherVeryLong
-        )
-          .aaaaaaaaaaa()
+        ).aaaaaaaaaaa()
           .bbbbbbbbbbbbbbbbbb()
           .cccccccccccc();
         Object w = (
           (Foo) this.parent1.type.resolvedType.someMember.fallbackTypeNameXYfallbackTypeNameXY
-        )
-          .aaaaaaaaaaa()
+        ).aaaaaaaaaaa()
           .bbbbbbbbbbbbbbbbbb()
           .cccccccccccc();
         Object y = ("prefix-binding-" + this.parent1.type.resolvedType.name + anotherVeryLong)
