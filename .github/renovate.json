@@ -1,20 +1,26 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "extends": ["helpers:pinGitHubActionDigestsToSemver"],
-  "timezone": "Asia/Bangkok",
-  "schedule": ["before 10am on monday"],
-  "automerge": true,
-  "automergeType": "pr",
-  "automergeSchedule": ["at any time"],
-  "updateNotScheduled": false,
-  "prHourlyLimit": 3,
-  "enabledManagers": ["github-actions"],
+  "extends": ["github>Boshen/renovate", "helpers:pinGitHubActionDigestsToSemver"],
+  "ignorePaths": [
+    "jvm/gradle-plugin/src/functionalTest/resources/fixtures/**",
+    "jvm/maven-plugin/src/functionalTest/resources/**"
+  ],
+  "ignoreDeps": [
+    "allocator-api2",
+    "org.apache.maven.resolver:maven-resolver-api",
+    "org.apache.maven:maven-core",
+    "org.apache.maven:maven-plugin-api"
+  ],
   "packageRules": [
     {
-      "groupName": "github actions",
-      "matchManagers": ["github-actions"],
-      "rangeStrategy": "auto",
-      "minimumReleaseAge": "3 days"
+      "matchManagers": ["gradle", "gradle-wrapper"],
+      "updatePinnedDependencies": true
+    },
+    {
+      "matchDatasources": ["java-version"],
+      "matchDepNames": ["java-jdk"],
+      "matchDepTypes": ["uses-with"],
+      "enabled": false
     }
   ]
 }
