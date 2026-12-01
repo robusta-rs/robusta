@@ -235,8 +235,10 @@ fn format_trailing_comments_before_separator(
 /// it, if any. The comments on the line of a line comment moved behind the
 /// node that cannot join it start lines of their own, as if written there:
 /// they go to whatever follows the node in its parent, or follow it at the
-/// end of its parent. A node that ends its parent leaves them to that parent.
-/// Unless `declaration_may_follow`, a lone `///` line may join instead.
+/// end of its parent. So do those after code that follows the node, such as
+/// the binary operator after a postfix one. A node that ends its parent
+/// leaves them to that parent. Unless `declaration_may_follow`, a lone
+/// `///` line may join instead.
 pub fn format_node_trailing_comments(
     enclosing_span: Span,
     mut span: Span,
@@ -244,17 +246,18 @@ pub fn format_node_trailing_comments(
     declaration_may_follow: bool,
     f: &mut JavaFormatter<'_, '_>,
 ) {
-    let count = f.comments().line_after_moved_comment(span.end, declaration_may_follow);
-    if count > 0 {
-        if following_start != 0 && following_start < enclosing_span.end {
-            following_start = f
-                .comments()
-                .unprinted_comments()
-                .first()
-                .map_or(following_start, |it| it.span.start);
-        } else if span.end < enclosing_span.end {
-            span.end = format_line_after_moved_comment(count, f);
-        }
+    let comments = f.comments();
+    let count = comments.line_after_moved_comment(span.end, declaration_may_follow);
+    if (count > 0 || comments.code_follows_moved_comment(span.end))
+        && following_start != 0
+        && following_start < enclosing_span.end
+    {
+        following_start = comments
+            .unprinted_comments()
+            .first()
+            .map_or(following_start, |it| it.span.start.min(following_start));
+    } else if count > 0 && span.end < enclosing_span.end {
+        span.end = format_line_after_moved_comment(count, f);
     }
     format_trailing_comments(enclosing_span, span, following_start).fmt(f);
 }

@@ -712,6 +712,17 @@ impl Comments<'_, '_> {
         usize::from(!joins)
     }
 
+    /// Whether a line comment moved behind `end` and the next pending comment
+    /// follows the code it moved behind past more code, such as the binary
+    /// operator after a postfix operator, or past a line break.
+    pub(crate) fn code_follows_moved_comment(&self, end: u32) -> bool {
+        self.moved_line_comment_behind(end).is_some_and(|moved| {
+            let pending = self.unprinted_comments();
+            pending.first().is_some_and(|next| next.span.start >= moved.line_end)
+                && self.source.comments_on_line_after(pending, moved.line_end).is_empty()
+        })
+    }
+
     /// How many pending comments follow `end` on its line when a line comment
     /// moved behind `end` cannot take them: one of them is a documentation
     /// comment, which would become part of it, or the first is a block comment,
