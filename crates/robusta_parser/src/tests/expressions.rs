@@ -643,9 +643,10 @@ fn parses_class_literals() {
                  array = int[][].class; \
                  none = void.class; \
                  name = java.util.Map.Entry.class.getName(); \
+                 objects = Object[].class; \
              } }",
     );
-    assert_eq!(statements.len(), 4);
+    assert_eq!(statements.len(), 5);
 
     let Expression::ClassLiteral(string_literal) = assignment_value(&statements[0]) else {
         panic!("expected a class literal");
@@ -669,6 +670,11 @@ fn parses_class_literals() {
         panic!("expected a chained call");
     };
     assert!(matches!(get_name.target(), Some(Expression::ClassLiteral(_))));
+
+    let Expression::ClassLiteral(objects_literal) = assignment_value(&statements[4]) else {
+        panic!("expected a named array class literal");
+    };
+    assert!(matches!(&objects_literal.ty, MethodResult::Array(_)));
 }
 
 #[test]
@@ -1785,9 +1791,10 @@ fn type_shaped_method_reference_targets_parse_as_types() {
     let allocator = Allocator::new();
     let (statements, _) = first_method_statements(
         &allocator,
-        "class A { void f() { r = java.util.List<String>::size; s = int[]::new; } }",
+        "class A { void f() { r = java.util.List<String>::size; s = int[]::new; \
+         t = String[]::clone; } }",
     );
-    assert_eq!(statements.len(), 2);
+    assert_eq!(statements.len(), 3);
 
     let reference = method_reference_assignment(&statements[0]);
     let Some(named) = reference.target.as_class_type() else {
@@ -1799,6 +1806,10 @@ fn type_shaped_method_reference_targets_parse_as_types() {
     let reference = method_reference_assignment(&statements[1]);
     assert!(matches!(&reference.target, MethodReferenceTarget::Array(_)));
     assert!(reference.name.is_none());
+
+    let reference = method_reference_assignment(&statements[2]);
+    assert!(matches!(&reference.target, MethodReferenceTarget::Array(_)));
+    assert_eq!(reference.name.as_ref().unwrap().name, "clone");
 }
 
 #[test]

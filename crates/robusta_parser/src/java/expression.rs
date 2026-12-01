@@ -496,15 +496,17 @@ impl<'a> Parser<'a> {
                 self.method_reference_rest(MethodReferenceTarget::from(ty))
             }
             kind if kind.is_identifier() => {
-                if self.at_class_literal() {
-                    return self.class_literal();
-                }
-                if self.at_type_method_reference() {
-                    let ty = self.ty()?;
-                    return self.method_reference_rest(MethodReferenceTarget::from(ty));
-                }
-                if self.at_qualified_this_or_super(stop_before_constructor_super) {
-                    return self.qualified_this_or_super();
+                if self.at_name_with_type_suffix() {
+                    if self.at_class_literal() {
+                        return self.class_literal();
+                    }
+                    if self.at_type_method_reference() {
+                        let ty = self.ty()?;
+                        return self.method_reference_rest(MethodReferenceTarget::from(ty));
+                    }
+                    if self.at_qualified_this_or_super(stop_before_constructor_super) {
+                        return self.qualified_this_or_super();
+                    }
                 }
                 let name = self.identifier_reference("a name")?;
                 let name = self.alloc(name);
@@ -525,6 +527,18 @@ impl<'a> Parser<'a> {
             }
             _ => Err(diagnostics::message("expected an expression", self.cur().span)),
         }
+    }
+
+    /// Whether a dotted name is followed by `.`, `<`, `[` or `@`.
+    /// Other names cannot start a class literal, a type method-reference
+    /// target or a qualified `this` or `super`.
+    fn at_name_with_type_suffix(&self) -> bool {
+        self.qualified_name_end_from(0).is_some_and(|end| {
+            matches!(
+                self.nth_kind(end),
+                TokenKind::Dot | TokenKind::Lt | TokenKind::LBracket | TokenKind::At
+            )
+        })
     }
 
     /// Whether a dotted name ends in `.this` or `.super`, which makes it a type
