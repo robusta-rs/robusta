@@ -40,12 +40,11 @@ impl<'source> Suppressions<'source> {
             .iter()
             .flat_map(|comment| parse_comment_suppression(source, *comment))
             .collect::<Vec<_>>();
-        entries.extend(semantic.nodes().iter().flat_map(|node| match node.kind() {
-            AstKind::Annotation(annotation) => {
-                parse_annotation_suppression(semantic, node, annotation)
+        for node in semantic.nodes().iter() {
+            if let AstKind::Annotation(annotation) = node.kind() {
+                entries.extend(parse_annotation_suppression(semantic, node, annotation));
             }
-            _ => Vec::new(),
-        }));
+        }
         Self::from_entries(entries)
     }
 
