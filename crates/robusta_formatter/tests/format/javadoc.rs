@@ -2257,6 +2257,76 @@ fn markdown_javadoc_separates_the_description_from_block_tags() {
 }
 
 #[test]
+fn markdown_description_ending_in_a_container_keeps_one_blank_line_before_block_tags() {
+    let source = concat!(
+        "class A {\n",
+        "/// - first\n",
+        "///\n",
+        "///\n",
+        "///\n",
+        "/// @param x the value\n",
+        "void a(int x) {}\n",
+        "/// 1. first\n",
+        "///\n",
+        "///\n",
+        "/// @param x the value\n",
+        "void b(int x) {}\n",
+        "/// - ```\n",
+        "///   ```\n",
+        "///\n",
+        "///\n",
+        "/// @param x the value\n",
+        "void c(int x) {}\n",
+        "/// 0001. a\n",
+        "/// \tc\n",
+        "/// 0001. ```\n",
+        "///\n",
+        "///\n",
+        "/// @param x the value\n",
+        "void d(int x) {}\n",
+        "/// > quoted\n",
+        "///\n",
+        "///\n",
+        "/// @param x the value\n",
+        "void e(int x) {}\n",
+        "}\n",
+    );
+
+    assert_snapshot!(format_stable_with_options(source, &settings(JavadocOptions::default())), @"
+    class A {
+      /// - first
+      ///
+      /// @param x the value
+      void a(int x) {}
+
+      /// 1. first
+      ///
+      /// @param x the value
+      void b(int x) {}
+
+      /// - ```
+      ///   ```
+      ///
+      /// @param x the value
+      void c(int x) {}
+
+      /// 0001. a
+      /// 	c
+      /// 0001. ```
+      ///       ```
+      ///
+      /// @param x the value
+      void d(int x) {}
+
+      /// > quoted
+      ///
+      /// @param x the value
+      void e(int x) {}
+    }
+    ");
+}
+
+#[test]
 fn markdown_javadoc_normalizes_its_markup() {
     let source = concat!(
         "class A {\n",
