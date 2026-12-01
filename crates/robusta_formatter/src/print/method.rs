@@ -3,7 +3,6 @@ use crate::ast_nodes::impls::ast_nodes::{
     format_child_trailing_comments, format_node_leading_comments,
 };
 use crate::formatter::prelude::*;
-use crate::formatter::separated::format_empty_parentheses;
 use crate::formatter::trivia::{comments_before_break, format_documentation_comments_before};
 use crate::print::annotations::{
     format_modifiers_stacked, stacked_modifiers_wrap_line, type_starts_line,
@@ -11,7 +10,7 @@ use crate::print::annotations::{
 use crate::print::array_dimension::{format_array_type_dimensions_with_indent, type_wraps_line};
 use crate::print::class::{FormatDeclarationClause, format_declaration_header};
 use crate::print::parameters::{
-    comments_follow_paren, format_parameter_list, line_comment_follows,
+    comments_follow_paren, format_empty_parameters, format_parameter_list, line_comment_follows,
     line_comment_past_parameters,
 };
 use crate::print::semicolon::FormatContentWithSemicolon;
@@ -19,7 +18,6 @@ use crate::print::{
     FormatWrite, NameBreak, comments_move_name, format_name_after_type_with_indent,
     keyword_type_keeps_name, keyword_width_keeps_name,
 };
-use crate::utils::assignment_like::{AssignmentLike, stays_after_operator};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
     format_head_body, format_on_wrapped_line, format_on_wrapped_line_with_indent,
@@ -434,15 +432,7 @@ where
         .unwrap_or(params_end);
     let clause = FormatDeclarationClause::types("throws", signature.throws);
     format_declaration_header(f, head_end, clause, |f| {
-        // A comment spanning lines before the `(` breaks the header whether the
-        // list prints it or the name already has, before a line comment or as a
-        // documentation comment.
-        if f.comments()
-            .all_comments_in_range(name_end, params_start)
-            .any(Comment::is_multiline_block)
-        {
-            expand_parent().fmt(f);
-        }
+        expand_after_multiline_comment(f, name_end, params_start);
         if comments_stay {
             write_comments_between_blocks(f.comments().comments_before(params_start), f);
         }
@@ -453,6 +443,15 @@ where
         }
         list
     })
+}
+
+/// A comment spanning lines between a method's or element's name and its `(`
+/// breaks the header whether the list prints it or the name already has,
+/// before a line comment or as a documentation comment.
+fn expand_after_multiline_comment(f: &mut JavaFormatter<'_, '_>, name_end: u32, paren: u32) {
+    if f.comments().all_comments_in_range(name_end, paren).any(Comment::is_multiline_block) {
+        expand_parent().fmt(f);
+    }
 }
 
 /// A method's or element's obsolete dimensions after its `()` ending at
@@ -475,11 +474,12 @@ fn format_dimensions_after_parameters<'a>(
     format_array_type_dimensions_with_indent(f, params_end, dimensions, false, true);
 }
 
-/// An annotation interface element's name, `()` and dimensions, the left side
-/// of its `default`. The comments between the name and the `(` go where a
+/// An annotation interface element's name, `()` and dimensions, then its
+/// `default` clause. The comments between the name and the `(` go where a
 /// method's go, as [`format_name_through_throws`] prints them.
-pub fn format_element_name_through_dimensions<'a>(
+fn format_element_name_through_default<'a>(
     element: &AstNode<'_, 'a, AnnotationInterfaceElementDeclaration<'a>>,
+    head_end: u32,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     let name = element.name();
@@ -487,15 +487,23 @@ pub fn format_element_name_through_dimensions<'a>(
     let paren = element_paren(element, f);
     format_content_without_comments_after(&name, name_end, f);
     // Otherwise the parentheses print the comments after their `(`.
-    if !element_comments_follow_paren(element, paren, f) {
+    let comments_stay = !element_comments_follow_paren(element, paren, f);
+    if comments_stay {
         format_child_trailing_comments(&element.as_ast_nodes(), name.span, paren, f);
         format_documentation_comments_before(name_end, paren, f);
-        write_comments_between_blocks(f.comments().comments_before(paren), f);
     }
-    let close_end = f.comments().position_after_character(paren + 1, b')');
-    format_empty_parentheses(f, Span::new(paren + 1, close_end));
-    let comment = element_name_comment_past_parameters(element, f);
-    format_dimensions_after_parameters(f, comment, close_end, &element.post_paren_dimensions());
+    let clause = FormatDeclarationClause::default_value(element.default_value());
+    format_declaration_header(f, head_end, clause, |f| {
+        expand_after_multiline_comment(f, name_end, paren);
+        if comments_stay {
+            write_comments_between_blocks(f.comments().comments_before(paren), f);
+        }
+        let close_end = f.comments().position_after_character(paren + 1, b')');
+        let parentheses = format_empty_parameters(f, Span::new(paren + 1, close_end));
+        let comment = element_name_comment_past_parameters(element, f);
+        format_dimensions_after_parameters(f, comment, close_end, &element.post_paren_dimensions());
+        parentheses
+    });
 }
 
 /// The start of an annotation interface element's `()`.
@@ -523,7 +531,7 @@ fn element_comments_follow_paren(
 
 /// The line comment that ends the line of an element's name and rides past
 /// its `()`, as [`Signature::name_comment_past_parameters`] finds a method's.
-pub fn element_name_comment_past_parameters(
+fn element_name_comment_past_parameters(
     element: &AstNode<'_, '_, AnnotationInterfaceElementDeclaration<'_>>,
     f: &JavaFormatter<'_, '_>,
 ) -> Option<Comment> {
@@ -536,15 +544,13 @@ pub fn element_name_comment_past_parameters(
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        let element = AssignmentLike::AnnotationInterfaceElementDeclaration(self);
-        let content_end = self
-            .default_value
-            .as_ref()
-            .map_or_else(|| element.left_end(f), |default_value| default_value.span().end);
-        // The type stays outside the assignment layout, so a broken `default`
-        // value stays one level below a moved name. The name continues the
-        // line of the type's moved type arguments or dimensions. Both are
-        // indented twice, as a method's are.
+        let head_end = self.post_paren_dimensions.last().map_or_else(
+            || f.comments().position_after_character(self.name.span.end, b')'),
+            |dimension| dimension.span.end,
+        );
+        let content_end = self.default_value.as_ref().map_or(head_end, |value| value.span().end);
+        // The name continues the line of the type's moved type arguments or
+        // dimensions. Both are indented twice, as a method's are.
         let content = format_once(|f| {
             format_modifiers_stacked(f, &self.modifiers());
             let wrapped = stacked_modifiers_wrap_line(f, &self.modifiers);
@@ -552,17 +558,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
             let ty = format_with(|f| {
                 format_content_without_comments_after(&self.ty(), self.ty.span().end, f);
             });
-            // Outside the assignment's group, a comment that ends the type's
-            // line breaks it when the name moves, as before a declarator.
+            // The `default` clause wraps as a method's `throws` clause does.
             let name = format_with(|f| {
                 format_node_leading_comments(&self.as_ast_nodes(), name_start, f);
-                element.fmt(f);
+                format_element_name_through_default(self, head_end, f);
             });
-            // A number or `boolean` default stays on the name's line, which
-            // then holds more than the name.
-            let default_value = self.default_value.as_ref().and_then(|value| value.as_expression());
             let name_break = if type_starts_line(f, &self.modifiers, true)
-                && !stays_after_operator(default_value)
                 && keyword_type_keeps_name(&self.ty, name_start, true, f)
             {
                 NameBreak::Never

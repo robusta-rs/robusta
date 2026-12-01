@@ -286,6 +286,70 @@ fn comments_after_a_clause_keyword_lead_its_first_entry() {
     }
 }
 
+/// A bound stays after `extends`: the line breaks before the keyword where
+/// the parameter does not fit, and otherwise inside the bound. A bound that
+/// moves with `extends` is indented past its line.
+#[test]
+fn a_type_parameter_bound_stays_with_extends() {
+    let source = "class Registry<P extends TypeThatIsLongerThanTheLine> {} \
+                  class Cache<K extends Map<String, List<Integer>>> {} \
+                  class Sorted<T extends Comparable<T> & Serializable & Cloneable> {} \
+                  class Ranked<SortedElement extends Comparable<? super SortedElement> \
+                  & Serializable> {} \
+                  class Holder { <P extends TypeThatIsLongerThanTheLine> void put() {} \
+                  <K extends Map<String, List<Integer>>> void get() {} \
+                  <SortedElement extends Comparable<? super SortedElement> & Serializable> \
+                  void sort() {} }";
+    let options = Options { line_width: line_width(32), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class Registry<
+        P
+            extends TypeThatIsLongerThanTheLine
+        > {}
+
+    class Cache<
+        K extends Map<
+                String,
+                List<Integer>>> {}
+
+    class Sorted<
+        T extends Comparable<T>
+            & Serializable
+            & Cloneable> {}
+
+    class Ranked<
+        SortedElement
+            extends Comparable<
+                    ? super
+                        SortedElement
+                    >
+                & Serializable> {}
+
+    class Holder {
+      <
+        P
+          extends TypeThatIsLongerThanTheLine
+      > void put() {}
+
+      <
+        K extends Map<
+          String,
+          List<Integer>
+        >
+      > void get() {}
+
+      <
+        SortedElement
+          extends Comparable<
+            ? super SortedElement
+          >
+            & Serializable
+      > void sort() {}
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 #[test]
 fn type_parameter_breaks_before_extends_when_the_name_and_keyword_do_not_fit() {
     let source = "class C<FirstTypeParameterIsQuiteLong extends Bound> extends Base {} \
@@ -419,8 +483,48 @@ fn declaration_clauses_keep_the_keyword_with_the_first_entry() {
         "void settle()
     throws InsufficientFundsForTransferException {}
 ",
+        "@interface Retry {
+  int maximumAttemptsBeforeGivingUp()
+      default DEFAULT_MAXIMUM_ATTEMPTS;
+}
+",
     ];
     assert_examples_print_as_shown(&examples, &options);
+}
+
+/// An element's `default` keeps its value, starts a new line where the
+/// clause does not fit, and the value breaks after it as it does anywhere.
+#[test]
+fn an_annotation_element_default_wraps_as_a_throws_clause() {
+    let source = "@interface Retry { \
+                  String[] retryOn() default {\"IllegalStateException\", \"IllegalArgumentException\"}; \
+                  Limit limit() default @Limit(maximum = DEFAULT_MAXIMUM, unit = TimeUnit.SECONDS); \
+                  int delayInMilliseconds() default INITIAL_DELAY * BACKOFF_MULTIPLIER * BACKOFF_MULTIPLIER; \
+                  int attempts() default 3; }";
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    @interface Retry {
+      String[] retryOn()
+          default {
+            "IllegalStateException",
+            "IllegalArgumentException",
+          };
+
+      Limit limit()
+          default @Limit(
+            maximum = DEFAULT_MAXIMUM,
+            unit = TimeUnit.SECONDS
+          );
+
+      int delayInMilliseconds()
+          default INITIAL_DELAY
+            * BACKOFF_MULTIPLIER
+            * BACKOFF_MULTIPLIER;
+
+      int attempts() default 3;
+    }
+    "#);
+    check_contract_at_widths_and_modes(source);
 }
 
 #[test]
@@ -1263,28 +1367,27 @@ fn an_element_name_line_comment_goes_where_a_method_name_comment_goes() {
     check_contract_at_widths_and_modes(source);
 }
 
-/// A line comment that rides past an element's `()` ends the line of its left
-/// side, so the comments before `default` lead the value, as after a line
-/// comment written after the `()`.
+/// A line comment that rides past an element's `()` ends its line, and the
+/// comments before `default` stay before the keyword, as before a method's
+/// `throws`.
 #[test]
 fn comments_before_default_follow_a_riding_element_name_comment() {
     let source = "@interface A { int a // q\n() /* b */ default 1; \
                   int[] c // q\n()[] /** d */ default {}; \
                   int e // q\n() /* f */ default /* g */ 1; }";
-    let written_after = "@interface A { int a() // q\n/* b */ default 1; \
-                         int[] c()[] // q\n/** d */ default {}; \
-                         int e() // q\n/* f */ default /* g */ 1; }";
-    assert_eq!(fmt(source), fmt(written_after));
     assert_snapshot!(fmt(source), @"
     @interface A {
-      int a() default // q
-        /* b */ 1;
+      int a() // q
+          /* b */
+          default 1;
 
-      int[] c()[] default // q
-        /** d */ {};
+      int[] c()[] // q
+          /** d */
+          default {};
 
-      int e() default // q
-        /* f */ /* g */ 1;
+      int e() // q
+          /* f */
+          default /* g */ 1;
     }
     ");
     check_contract_at_widths_and_modes(source);
@@ -1673,7 +1776,7 @@ fn comments_before_the_first_varargs_annotation_lead_it() {
 }
 
 #[test]
-fn annotation_element_default_value_wraps_after_default_when_it_does_not_fit() {
+fn annotation_element_default_wraps_as_a_throws_clause_when_it_does_not_fit() {
     let source = r#"@interface A {
   String message() default "{org.example.validation.constraints.SomeVeryLongConstraintWithAnEvenLongerName.message}";
   String[] names() default {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"};
@@ -1681,13 +1784,11 @@ fn annotation_element_default_value_wraps_after_default_when_it_does_not_fit() {
 }"#;
     assert_snapshot!(fmt(source), @r#"
     @interface A {
-      String message() default
-        "{org.example.validation.constraints.SomeVeryLongConstraintWithAnEvenLongerName.message}";
+      String message()
+          default "{org.example.validation.constraints.SomeVeryLongConstraintWithAnEvenLongerName.message}";
 
-      String[] names() default {
-        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-      };
+      String[] names()
+          default {"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"};
 
       long count() default 1;
     }
@@ -1696,7 +1797,7 @@ fn annotation_element_default_value_wraps_after_default_when_it_does_not_fit() {
 }
 
 #[test]
-fn type_parameter_bound_wraps_after_extends_when_it_does_not_fit() {
+fn type_parameter_bound_wraps_before_extends_when_it_does_not_fit() {
     let source = "class A<TypeParameterWithAnEvenLongerNameThanItNeeds extends \
                   org.example.verylongpackagename.anotherpackagename.SomeVeryLongTypeName> {\n  \
                   <TypeParameterWithAnEvenLongerNameThanItNeeds extends \
@@ -1704,11 +1805,11 @@ fn type_parameter_bound_wraps_after_extends_when_it_does_not_fit() {
                   f() {}\n}";
     assert_snapshot!(fmt(source), @"
     class A<
-        TypeParameterWithAnEvenLongerNameThanItNeeds extends
-            org.example.verylongpackagename.anotherpackagename.SomeVeryLongTypeName> {
+        TypeParameterWithAnEvenLongerNameThanItNeeds
+            extends org.example.verylongpackagename.anotherpackagename.SomeVeryLongTypeName> {
       <
-        TypeParameterWithAnEvenLongerNameThanItNeeds extends
-          org.example.verylongpackagename.anotherpackagename.SomeVeryLongTypeName
+        TypeParameterWithAnEvenLongerNameThanItNeeds
+          extends org.example.verylongpackagename.anotherpackagename.SomeVeryLongTypeName
       > void f() {}
     }
     ");

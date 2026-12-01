@@ -392,8 +392,8 @@ fn documentation_comments_glued_to_the_left_side_stay_before_the_semicolon() {
       int b;
 
       @interface C {
-        int c() default 1 /// D
-        ;
+        int c() /// D
+            default 1;
 
         int d();
       }

@@ -58,10 +58,11 @@ fn empty_annotation_arrays_drop_the_optional_comma_and_keep_comments() {
                   @A(value = {/* before */, // after\n}) int f; }";
     assert_snapshot!(fmt(source), @"
     @interface A {
-      int[] value() default {
-        /* before */
-        /* after */
-      };
+      int[] value()
+          default {
+            /* before */
+            /* after */
+          };
     }
 
     class C {
@@ -136,7 +137,7 @@ fn annotation_element_default_comments_follow_configured_contracts() {
 }
 
 #[test]
-fn a_markdown_comment_before_an_annotation_default_does_not_break_the_header() {
+fn a_markdown_comment_before_an_annotation_default_ends_the_header_line() {
     use crate::fixtures::{format_stable_with_options, line_width};
     use robusta_formatter::{JavadocOptions, Options};
 
@@ -145,7 +146,7 @@ fn a_markdown_comment_before_an_annotation_default_does_not_break_the_header() {
         let options = Options { line_width: line_width(30), javadoc, ..Options::default() };
         assert_eq!(
             format_stable_with_options(source, &options),
-            "@interface Ann {\n  int count() default 2 /// first\n  ;\n}\n"
+            "@interface Ann {\n  int count() /// first\n      default 2;\n}\n"
         );
     }
 }
@@ -170,12 +171,11 @@ fn type_bound_comments_stay_before_their_ampersands() {
     let source = "class A<T extends B\n/* first */\n& C\n// second\n& D> {}";
     assert_snapshot!(fmt(source), @"
     class A<
-        T extends
-            B
-                /* first */
-                & C
-                // second
-                & D> {}
+        T extends B
+            /* first */
+            & C
+            // second
+            & D> {}
     ");
 }
 

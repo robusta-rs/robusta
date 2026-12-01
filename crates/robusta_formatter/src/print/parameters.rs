@@ -147,7 +147,7 @@ pub fn line_comment_past_parameters(
 /// so a clause after them can follow a `)` the comment puts on its own line.
 ///
 /// Returns that group, which parentheses without a comment do not have.
-fn format_empty_parameters(f: &mut JavaFormatter<'_, '_>, span: Span) -> Option<GroupId> {
+pub fn format_empty_parameters(f: &mut JavaFormatter<'_, '_>, span: Span) -> Option<GroupId> {
     let parentheses = format_with(|f| format_empty_parentheses(f, span));
     if !f.comments().has_comment_before(span.end) {
         parentheses.fmt(f);

@@ -291,10 +291,6 @@ pub fn format_node_leading_comments<'a>(
         AstNodes::ArrayDimension(parent) => {
             parent.annotations.last().is_none_or(|last| start >= last.span.end)
         }
-        // A default value after its `default`.
-        AstNodes::AnnotationInterfaceElementDeclaration(parent) => {
-            parent.default_value.as_ref().is_some_and(|value| start >= value.span().start)
-        }
         // The declarator's name and dimensions come before its `=`.
         AstNodes::VariableDeclarator(parent) => {
             parent.init.as_ref().is_some_and(|init| start >= init.span().start)
