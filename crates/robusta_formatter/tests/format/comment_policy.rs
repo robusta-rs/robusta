@@ -1136,6 +1136,86 @@ b = a // first
 }
 
 #[test]
+fn a_line_comment_moved_behind_a_postfix_operator_trails_the_expression_it_ends() {
+    let source = "class A { int e = c ? 1 : a // first
+++;
+int g = a // first
+++ /* block */
+; // second
+int f(int a, int b, boolean c) {
+b = x * a // first
+++ + 1;
+b = c ? 1 : a // first
+++;
+call(c ? 1 : a // first
+++, b);
+var l = () -> a // first
+++;
+int d = -a // first
+++;
+assert c : a // first
+++;
+b = a // first
+++ /* block */
+; // second
+int h = a // first
+++ /* block */
+; // second
+b = (x * a // first
+++);
+if (b == x * a // first
+++) {}
+for (;; b = x * a // first
+++, b++) {}
+call(x + a // first
+++ /* block */);
+return c ? 1 : a // first
+++;
+} }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      int e = c ? 1 : a++; // first
+      int g = a++ // first
+      ; /* block */ // second
+
+      int f(int a, int b, boolean c) {
+        b =
+          x * a++ // first
+          + 1;
+        b = c ? 1 : a++; // first
+        call(
+          c ? 1 : a++, // first
+          b
+        );
+        var l = () -> a++; // first
+        int d = -a++; // first
+        assert c : a++; // first
+        b = a++ // first
+        ; /* block */ // second
+        int h = a++ // first
+        ; /* block */ // second
+        b = (x * a++ // first
+        );
+        if (b == x * a++ // first
+        ) {}
+        for (
+          ;
+          ;
+          b = x * a++, // first
+            b++
+        ) {}
+        call(
+          x + a++ // first
+          /* block */
+        );
+        return c ? 1 : a++; // first
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn a_line_comment_after_a_body_brace_does_not_break_its_header() {
     use crate::fixtures::{format_source_with_options, line_width};
     use robusta_formatter::Options;

@@ -301,22 +301,24 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UpdateExpression<'a>> {
     }
 }
 
-/// Prints the comments from the line comment trailing a postfix operand,
-/// up to its operator ending at `end`, behind the operator: `a // c` + `++`
-/// prints `a++ // c`. They trail the update expression as if written after
-/// it, so the expression around them breaks. The comments after the operator
-/// on its line cannot join them, nor, when none follows the operator, those
-/// after the `;` or `,` that moves with it.
+/// Moves the comments from the line comment trailing a postfix operand, up
+/// to its operator ending at `end`, behind the operator: `a // c` + `++`
+/// prints `a++ // c`. They stay pending for the outermost expression ending
+/// there, which prints them as its trailing comments, as if written after the
+/// operator. The comments after the operator on its line cannot join them,
+/// nor, when none follows the operator, those after the `;` or `,` that moves
+/// with it.
 fn format_comments_behind_postfix_operator(end: u32, f: &mut JavaFormatter<'_, '_>) {
     let comments = f.comments().comments_before(end);
-    FormatTrailingComments::Comments(comments).fmt(f);
-    if let Some(line) = comments.iter().rfind(|comment| comment.is_line()) {
-        let pending = f.comments().unprinted_comments();
-        let line_end = separator_after_postfix_operator(end, f)
-            .filter(|_| f.source_text().comments_on_line_after(pending, end).is_empty())
-            .unwrap_or(end);
-        f.context_mut().comments_mut().mark_line_comment_moved_behind(end, line_end, line);
-    }
+    let Some(line) = comments.iter().rfind(|comment| comment.is_line()) else {
+        FormatTrailingComments::Comments(comments).fmt(f);
+        return;
+    };
+    let pending = &f.comments().unprinted_comments()[comments.len()..];
+    let line_end = separator_after_postfix_operator(end, f)
+        .filter(|_| f.source_text().comments_on_line_after(pending, end).is_empty())
+        .unwrap_or(end);
+    f.context_mut().comments_mut().mark_line_comment_pending_behind(end, line_end, line);
 }
 
 /// Whether a postfix operator keeps its line after a line comment between it

@@ -35,7 +35,10 @@ pub fn format_keyword_expression_statement<'ast>(
     });
     let content_end =
         value.map_or_else(|| keyword_end(f, span.start, keyword), |value| value.span().end);
-    let format = FormatContentWithSemicolon::new(&content, content_end, span.end);
+    let mut format = FormatContentWithSemicolon::new(&content, content_end, span.end);
+    if let Some(value) = value {
+        format = format.with_postfix_comments(value.inner(), f);
+    }
     // The `;` of a switch rule's `throw` ends the rule (JLS 14.11.1).
     if matches!(statement.parent(), AstNodes::SwitchRule(_)) {
         format.moving_documentation_comments().fmt(f);

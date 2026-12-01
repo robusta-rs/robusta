@@ -23,8 +23,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssertStatement<'a>> {
                 self.condition().fmt(f);
             }
         });
-        let content_end = node.message.as_ref().unwrap_or(&node.condition).span().end;
-        FormatContentWithSemicolon::new(&content, content_end, node.span.end).fmt(f);
+        let last = node.message.as_ref().unwrap_or(&node.condition);
+        FormatContentWithSemicolon::new(&content, last.span().end, node.span.end)
+            .with_postfix_comments(last, f)
+            .fmt(f);
     }
 }
 
