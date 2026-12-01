@@ -2327,6 +2327,69 @@ fn markdown_description_ending_in_a_container_keeps_one_blank_line_before_block_
 }
 
 #[test]
+fn markdown_block_tags_are_spaced_and_ordered_whatever_the_description_before_them() {
+    let source = concat!(
+        "class A {\n",
+        "/// Text.\n",
+        "/// @return the {@link Y}\n",
+        "/// @param x the value\n",
+        "int a(int x) {}\n",
+        "/// - item\n",
+        "/// @return z\n",
+        "/// @author me\n",
+        "int b() {}\n",
+        "/// Text.\n",
+        "/// @exception E when `x`\n",
+        "/// @param x the value\n",
+        "void c(int x) {}\n",
+        "}\n",
+    );
+
+    assert_snapshot!(format_stable_with_options(source, &settings(JavadocOptions::default())), @"
+    class A {
+      /// Text.
+      ///
+      /// @param x the value
+      /// @return the {@link Y}
+      int a(int x) {}
+
+      /// - item
+      ///
+      /// @author me
+      /// @return z
+      int b() {}
+
+      /// Text.
+      ///
+      /// @param x the value
+      /// @throws E when `x`
+      void c(int x) {}
+    }
+    ");
+}
+
+#[test]
+fn markdown_block_tag_indentation_does_not_indent_its_markdown() {
+    let source = concat!(
+        "class A {\n",
+        "/// Text.\n",
+        "///     @return x\n",
+        "///     more\n",
+        "int a() {}\n",
+        "}\n",
+    );
+
+    assert_snapshot!(format_stable_with_options(source, &settings(JavadocOptions::default())), @"
+    class A {
+      /// Text.
+      ///
+      /// @return x more
+      int a() {}
+    }
+    ");
+}
+
+#[test]
 fn markdown_javadoc_normalizes_its_markup() {
     let source = concat!(
         "class A {\n",

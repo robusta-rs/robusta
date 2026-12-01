@@ -23,24 +23,24 @@ pub fn parse(content: &str) -> Option<Node> {
     Some(root)
 }
 
-/// The description and each block tag in `tags`, from the start of its line.
+/// The description and each block tag in `tags`, a block tag from its `@`.
 ///
 /// javadoc reads each as separate Markdown, to the end of its last non-empty line, so a block
-/// open there ends with that line, whitespace included.
+/// open there ends with that line, whitespace included. The spaces before a block tag do not
+/// indent its Markdown.
 pub fn sections(content: &str, tags: &[Tag]) -> Vec<Range<usize>> {
-    let mut starts = vec![0];
-    starts.extend(
-        tags.iter()
-            .filter(|tag| tag.form() == TagForm::Block)
-            .map(|tag| content[..tag.range().start].rfind('\n').map_or(0, |newline| newline + 1)),
-    );
-    starts.push(content.len());
-    starts
-        .windows(2)
-        .map(|bounds| {
-            bounds[0]..bounds[0] + content[bounds[0]..bounds[1]].trim_end_matches('\n').len()
-        })
-        .collect()
+    let mut sections = Vec::new();
+    let mut start = 0;
+    for tag in tags.iter().filter(|tag| tag.form() == TagForm::Block) {
+        let line_start = content[..tag.range().start].rfind('\n').map_or(0, |newline| newline + 1);
+        sections.push(start..line_start);
+        start = tag.range().start;
+    }
+    sections.push(start..content.len());
+    for section in &mut sections {
+        section.end = section.start + content[section.clone()].trim_end_matches('\n').len();
+    }
+    sections
 }
 
 // markdown-rs can split one container code block into code, paragraphs, or definitions.
