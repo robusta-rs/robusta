@@ -3,7 +3,7 @@ use crate::formatter::prelude::*;
 use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
 use crate::print::annotations::format_annotations_stacked;
-use crate::print::class::join_type_members;
+use crate::print::class::body::join_type_members;
 use crate::print::semicolon::FormatContentWithSemicolon;
 use robusta_allocator::Vec;
 use robusta_ast::{

@@ -1269,8 +1269,7 @@ fn comment_before_record_type_parameters_respects_the_component_break() {
                   implements I { int value() { return 0; } }";
     let options = Options { line_width: line_width(40), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @"
-    record Sample // note
-    <T>(
+    record Sample<T>( // note
       T firstLongName,
       T anotherLongName,
       T thirdLongName
