@@ -6,7 +6,6 @@ use crate::{
     generators::{Generator, define_generator},
     output::Output,
     schema::{Def, EnumDef, FieldDef, Schema, StructDef, StructOrEnum, TypeDef},
-    utils::snake_case,
 };
 
 use super::{
@@ -152,7 +151,7 @@ fn generate_impl(output: &mut String, item: StructOrEnum<'_>, schema: &Schema) {
                 let _ = writeln!(
                     output,
                     "pub fn as_{}(&self) -> Option<AstNode<'parent, 'a, {}>> {{ match self.inner {{ {} => Some(AstNode {{ inner: {value}, parent: self.parent, following_span_start: self.following_span_start }}), {fallback} => None }} }}",
-                    snake_case(&variant.name),
+                    variant.snake_name(),
                     source(ty, schema),
                     enum_pattern(item, variant),
                 );

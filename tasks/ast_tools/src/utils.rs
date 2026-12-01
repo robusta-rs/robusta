@@ -1,5 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/tasks/ast_tools/src/utils.rs
 
+use convert_case::{Case, Casing};
 use phf_codegen::Map as PhfMapGen;
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
@@ -17,16 +18,27 @@ pub fn number_lit<N: Into<u64>>(n: N) -> LitInt {
 /// Convert type name to snake case.
 ///
 /// e.g. `ExpressionStatement` -> `expression_statement`.
+///
+/// Fixup `convert_case`'s output which inserts underscores between letters and digits.
+/// e.g. `v_8_intrinsic_expression` -> `v8_intrinsic_expression`.
 #[must_use]
-pub fn snake_case(name: &str) -> String {
-    let mut output = String::new();
-    for (index, ch) in name.chars().enumerate() {
-        if ch.is_uppercase() && index > 0 {
-            output.push('_');
+pub fn snake_case(s: &str) -> String {
+    let s = s.to_case(Case::Snake);
+    let bytes = s.as_bytes();
+    let mut result = String::with_capacity(s.len());
+    for (i, &byte) in bytes.iter().enumerate() {
+        // Skip underscores between a letter and a digit
+        if byte == b'_'
+            && i > 0
+            && i + 1 < bytes.len()
+            && bytes[i - 1].is_ascii_alphabetic()
+            && bytes[i + 1].is_ascii_digit()
+        {
+            continue;
         }
-        output.extend(ch.to_lowercase());
+        result.push(byte as char);
     }
-    output
+    result
 }
 
 /// Get the plural of a type name.

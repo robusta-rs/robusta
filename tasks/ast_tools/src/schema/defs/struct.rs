@@ -1,8 +1,9 @@
+use convert_case::{Case, Casing};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::Ident;
 
-use crate::utils::{pluralize, snake_case};
+use crate::utils::pluralize;
 
 use super::{
     super::{
@@ -42,7 +43,7 @@ pub struct StructDef {
 impl StructDef {
     /// Get plural type name in snake case.
     pub fn plural_snake_name(&self) -> String {
-        snake_case(&self.plural_name.clone().unwrap_or_else(|| pluralize(&self.name)))
+        self.plural_name.clone().unwrap_or_else(|| pluralize(&self.name)).to_case(Case::Snake)
     }
 
     /// Get iterator over the fields the walk visits, in source order.

@@ -1,5 +1,6 @@
 use std::{iter::FusedIterator, slice};
 
+use convert_case::{Case, Casing};
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::Ident;
@@ -44,7 +45,7 @@ pub struct EnumDef {
 impl EnumDef {
     /// Get plural type name in snake case.
     pub fn plural_snake_name(&self) -> String {
-        snake_case(&self.plural_name.clone().unwrap_or_else(|| pluralize(&self.name)))
+        self.plural_name.clone().unwrap_or_else(|| pluralize(&self.name)).to_case(Case::Snake)
     }
 
     /// Get iterator over all this enum's variants, including inherited.
@@ -105,6 +106,11 @@ pub struct VariantDef {
 }
 
 impl VariantDef {
+    /// Get variant name in snake case.
+    pub fn snake_name(&self) -> String {
+        snake_case(&self.name)
+    }
+
     /// Get variant name as an [`Ident`].
     ///
     /// [`Ident`]: struct@Ident

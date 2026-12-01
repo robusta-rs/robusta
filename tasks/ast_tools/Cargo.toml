@@ -18,6 +18,7 @@ test = false
 doctest = false
 
 [dependencies]
+convert_case = { workspace = true }
 cow-utils = { workspace = true }
 lazy-regex = { workspace = true }
 oxc_index = { workspace = true }

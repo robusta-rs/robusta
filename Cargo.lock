@@ -1016,6 +1016,7 @@ dependencies = [
 name = "robusta_ast_tools"
 version = "0.1.0"
 dependencies = [
+ "convert_case",
  "cow-utils",
  "lazy-regex",
  "oxc_index",
