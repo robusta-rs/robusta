@@ -57,15 +57,15 @@ mimalloc-safe = { workspace = true, features = ["skip_collect_on_exit"] }
 
 [target.'cfg(all(target_os = "linux", not(target_arch = "arm"), not(target_arch = "aarch64"), not(target_arch = "riscv64")))'.dependencies]
 mimalloc-safe = { workspace = true, features = [
-    "skip_collect_on_exit",
-    "local_dynamic_tls",
+  "skip_collect_on_exit",
+  "local_dynamic_tls",
 ] }
 
 [target.'cfg(all(target_os = "linux", target_arch = "aarch64"))'.dependencies]
 mimalloc-safe = { workspace = true, features = [
-    "skip_collect_on_exit",
-    "local_dynamic_tls",
-    "no_opt_arch",
+  "skip_collect_on_exit",
+  "local_dynamic_tls",
+  "no_opt_arch",
 ] }
 
 [dev-dependencies]
