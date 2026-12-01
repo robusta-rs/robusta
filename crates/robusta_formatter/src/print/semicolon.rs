@@ -101,6 +101,27 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
         self
     }
 
+    /// The comments after `content_end` that print behind the `;`. A dropped
+    /// separator that starts a later line moves in front of the comments on
+    /// its line before it drops, so they join the run: `B` + `, // c` + `;`
+    /// prints `B; // c`, as `B, // c` + `;` does. After a line comment ending
+    /// the content's line, they follow the `;` instead.
+    fn comments_to_move<'a>(&self, content_end: u32, f: &JavaFormatter<'_, 'a>) -> &'a [Comment] {
+        let comments = trailing_comments_to_move_behind_semicolon(f, content_end, self.node_end);
+        let Some(separator_end) = self.separator_end else {
+            return comments;
+        };
+        if comments.last().is_some_and(Comment::is_line) {
+            return comments;
+        }
+        let pending = f.comments().comments_after(content_end);
+        let line = f.comments().end_of_line_comments_after(separator_end);
+        if line.is_empty() || line.first() != pending.get(comments.len()) {
+            return comments;
+        }
+        &pending[..comments.len() + line.len()]
+    }
+
     /// Moves a line comment between a postfix operand and its operator behind
     /// the `;`: `k // c` + `++;` prints `k++; // c`.
     pub fn with_postfix_comments(
@@ -143,8 +164,7 @@ where
             return;
         }
         let before_continuation = f.context().continuation_body_end == Some(self.node_end);
-        let mut comments =
-            trailing_comments_to_move_behind_semicolon(f, self.content_end, self.node_end);
+        let mut comments = self.comments_to_move(self.content_end, f);
         // Keep own-line documentation and runs with multiline blocks in place.
         let moves_markdown = before_continuation
             && comments
@@ -157,8 +177,7 @@ where
             let content_end =
                 format_documentation_comments_before(self.content_end, self.node_end, f);
             if content_end != self.content_end {
-                comments =
-                    trailing_comments_to_move_behind_semicolon(f, content_end, self.node_end);
+                comments = self.comments_to_move(content_end, f);
             }
         }
         // The riding comment ends the line unless a documentation comment kept
