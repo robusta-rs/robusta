@@ -12,6 +12,7 @@ use crate::print::call_like_expression::arguments::is_function_like;
 use crate::source_text::{character_end, line_breaks};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
+use fast_glob::glob_match;
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{
     FormatElement, FormatElements, IndentWidth, LabelId, best_fitting, text_width, write,
@@ -19,6 +20,7 @@ use robusta_formatter_core::{
 use robusta_span::GetSpan;
 use simple_argument::SimpleArgument;
 use smallvec::SmallVec;
+use std::ops::Range;
 
 /// Format the chain that ends at `root`, the call whose `write` called this.
 ///
@@ -378,19 +380,32 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
 
         let root = *self.segments.last().expect("a chain ends with its root call");
         let dart = is_header_condition(root.parent(), root.span());
-        let format_tail = format_with(|f| {
-            for (group, &empty_line_before) in tail.iter().zip(&empty_lines) {
-                if empty_line_before {
+        let rest = self.first_line_end(f).map_or(0, |end| end + 1);
+        let write_lines = |f: &mut JavaFormatter<'_, 'a>, groups: Range<usize>, line: Line| {
+            for index in groups {
+                if empty_lines[index] {
                     write!(f, [empty_line()]);
                 } else {
-                    write!(f, [hard_line_break()]);
+                    write!(f, [line]);
                 }
-                write_group(f, group);
+                write_group(f, &tail[index]);
             }
-        });
+        };
+        let format_first_line = format_with(|f| write_lines(f, 0..rest, soft_line_break()));
+        let format_tail = format_with(|f| write_lines(f, rest..tail.len(), hard_line_break()));
         // As in Oxc, only the members after the head indent.
         let format_expanded = format_with(|f| {
-            write_group(f, &head);
+            if rest > 0 {
+                // The groups that end the first line join the head where the
+                // whole line fits.
+                let first_line = format_with(|f| {
+                    write_group(f, &head);
+                    wrapped_indent(dart, &format_first_line).fmt(f);
+                });
+                write!(f, [group(&first_line)]);
+            } else {
+                write_group(f, &head);
+            }
             wrapped_indent(dart, &format_tail).fmt(f);
         });
 
@@ -409,6 +424,26 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
 }
 
 impl<'a> MemberChain<'_, 'a> {
+    /// The tail group that ends the first line when the chain breaks: the one
+    /// with the chain's first call that `chain_break_after` names. There is
+    /// none when that call is on the head's line already or in the last group,
+    /// or a comment comes before a member up to the next line's first one.
+    fn first_line_end(&self, f: &JavaFormatter<'_, 'a>) -> Option<usize> {
+        let patterns = &f.options().chain_break_after;
+        let is_named = |name: &str| patterns.iter().any(|pattern| glob_match(pattern, name));
+        if matches!(self.head.inner(), Expression::MethodCall(call) if is_named(call.name())) {
+            return None;
+        }
+        let call = self.segments.iter().position(|segment| {
+            matches!(segment, MemberChainSegment::Method(_, member) if is_named(member.name.name))
+        })?;
+        let end = self.tail.partition_point(|&start| start <= call).checked_sub(1)?;
+        let next = *self.tail.get(end + 1)?;
+        let separated =
+            self.segments[self.tail[0]..=next].iter().any(|segment| segment.has_comment(f));
+        (!separated).then_some(end)
+    }
+
     /// Format `segments[start..end]`, each followed by the comments before the
     /// next member that stay on its side.
     fn format_group(&self, f: &mut JavaFormatter<'_, 'a>, start: usize, end: usize) {

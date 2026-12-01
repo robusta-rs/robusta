@@ -1,6 +1,8 @@
 use std::path::Path;
 
 use robusta_formatter::{ImportOrder, IndentWidth, LineWidth};
+use robusta_lexer::TokenKind;
+use robusta_syntax::identifier::{IdentifierPart, identifier_part, is_identifier_start};
 
 use super::super::format_config::FormatConfig;
 use super::to_robusta_formatter::to_import_order;
@@ -11,6 +13,7 @@ use crate::config_loader::ConfigError;
 pub struct ValidatedOptions {
     pub line_width: Option<LineWidth>,
     pub indent_width: Option<IndentWidth>,
+    pub chain_break_after: Option<Vec<String>>,
     pub import_order: Option<ImportOrder>,
 }
 
@@ -18,7 +21,8 @@ pub struct ValidatedOptions {
 ///
 /// # Errors
 ///
-/// Returns an error if a width is out of range or the import order is invalid.
+/// Returns an error if a width is out of range, a `chain-break-after` entry
+/// matches no method name, or the import order is invalid.
 pub fn validate(
     config: &FormatConfig,
     path: Option<&Path>,
@@ -36,6 +40,12 @@ pub fn validate(
             .map(indent_width)
             .transpose()
             .map_err(|message| invalid("indent-width", message))?,
+        chain_break_after: config
+            .chain_break_after
+            .as_deref()
+            .map(chain_break_after)
+            .transpose()
+            .map_err(|message| invalid("chain-break-after", message))?,
         import_order: to_import_order(config, path)?,
     })
 }
@@ -62,4 +72,27 @@ pub fn indent_width(value: usize) -> Result<IndentWidth, String> {
     width.ok_or_else(|| {
         format!("must be between {} and {}; got {value}", IndentWidth::MIN, IndentWidth::MAX)
     })
+}
+
+/// Check that each `chain-break-after` entry matches some method name.
+///
+/// # Errors
+///
+/// Returns the first entry that no method name can match.
+pub fn chain_break_after(names: &[String]) -> Result<Vec<String>, String> {
+    match names.iter().find(|name| !matches_some_method_name(name)) {
+        Some(name) => Err(format!("{name:?} matches no method name")),
+        None => Ok(names.to_vec()),
+    }
+}
+
+/// Whether some method name matches `pattern`, in which `*` matches any run of
+/// characters: its other characters are identifier characters, the first of
+/// them can start one, and a name without `*` is no keyword.
+fn matches_some_method_name(pattern: &str) -> bool {
+    let mut chars = pattern.chars().filter(|&ch| ch != '*');
+    let starts =
+        pattern.starts_with('*') || pattern.chars().next().is_some_and(is_identifier_start);
+    let parts = chars.all(|ch| matches!(identifier_part(ch), Some(IdentifierPart::Significant)));
+    starts && parts && (pattern.contains('*') || TokenKind::match_keyword(pattern).is_identifier())
 }

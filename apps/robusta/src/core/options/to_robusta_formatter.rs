@@ -18,7 +18,7 @@ use crate::config_loader::ConfigError;
 ///
 /// `validated` holds the gate's results, so this cannot fail.
 pub fn to_robusta_formatter(config: &FormatConfig, validated: ValidatedOptions) -> Options {
-    let ValidatedOptions { line_width, indent_width, import_order } = validated;
+    let ValidatedOptions { line_width, indent_width, chain_break_after, import_order } = validated;
     let mut options = Options::default();
 
     if let Some(width) = line_width {
@@ -38,6 +38,9 @@ pub fn to_robusta_formatter(config: &FormatConfig, validated: ValidatedOptions) 
             AfterClosingBraceConfig::SameLine => AfterClosingBrace::SameLine,
             AfterClosingBraceConfig::NewLine => AfterClosingBrace::NewLine,
         };
+    }
+    if let Some(names) = chain_break_after {
+        options.chain_break_after = names;
     }
     if let Some(import_order) = import_order {
         options.import_order = import_order;

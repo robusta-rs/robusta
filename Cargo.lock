@@ -1071,6 +1071,7 @@ dependencies = [
  "robusta_config",
  "robusta_diagnostics",
  "robusta_formatter",
+ "robusta_lexer",
  "robusta_linter",
  "robusta_parser",
  "robusta_semantic",
@@ -1156,6 +1157,7 @@ name = "robusta_formatter"
 version = "0.1.0"
 dependencies = [
  "cow-utils",
+ "fast-glob",
  "insta",
  "markdown",
  "robusta_allocator",

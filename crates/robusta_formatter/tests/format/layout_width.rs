@@ -330,11 +330,171 @@ fn long_stream_chains_keep_entry_call_with_receiver() {
     assert_snapshot!(fmt(source), @"
     class C {
       DriverPropertyInfo[] f(Properties properties) {
-        return allProperties()
-          .stream()
+        return allProperties().stream()
           .filter(property -> property.isValid(properties))
           .map(property -> getDriverPropertyInfo(property, properties))
           .toArray(DriverPropertyInfo[]::new);
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_broken_chains_first_line_runs_through_its_first_stream_call() {
+    // The statements start at column 4, so the lines have the 50 columns the
+    // rule's example gives them.
+    let source = "class C { \
+                  Object a() { return orders.stream().filter(order -> order.isOpen()).map(order -> order.customer()).toList(); } \
+                  Object b() { return this.orders.values().stream().filter(order -> order.isOpen()).map(order -> order.customer()).toList(); } \
+                  Object c() { return request.headers().firstValue(\"Authorization\").map(value -> value.trim()).orElseThrow(); } \
+                  Object d() { return ordersByRegionAndShippingMethod.values().parallelStream().filter(order -> order.isOpen()).toList(); } \
+                  Object e() { return orders.stream().collect(toSet()).stream().map(order -> order.customer()).toList(); } \
+                  Object g() { return orders.stream().map(order -> order.customerWithLongName()); } \
+                  Object h() { return orders.stream().toList(); } }";
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class C {
+      Object a() {
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .map(order -> order.customer())
+          .toList();
+      }
+
+      Object b() {
+        return this.orders.values().stream()
+          .filter(order -> order.isOpen())
+          .map(order -> order.customer())
+          .toList();
+      }
+
+      Object c() {
+        return request
+          .headers()
+          .firstValue("Authorization")
+          .map(value -> value.trim())
+          .orElseThrow();
+      }
+
+      Object d() {
+        return ordersByRegionAndShippingMethod
+          .values()
+          .parallelStream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object e() {
+        return orders.stream()
+          .collect(toSet())
+          .stream()
+          .map(order -> order.customer())
+          .toList();
+      }
+
+      Object g() {
+        return orders.stream()
+          .map(order -> order.customerWithLongName());
+      }
+
+      Object h() {
+        return orders.stream().toList();
+      }
+    }
+    "#);
+}
+
+#[test]
+fn a_comment_before_a_chains_next_line_keeps_its_stream_call_apart() {
+    let source = "class C { \
+                  Object a() { return orders // open\n.stream().filter(order -> order.isOpen()).toList(); } \
+                  Object b() { return orders.stream() // open\n.filter(order -> order.isOpen()).toList(); } \
+                  Object c() { return orders./* open */stream().filter(order -> order.isOpen()).toList(); } \
+                  Object d() { return orders.stream().filter(order -> order.isOpen()) // open\n.toList(); } \
+                  Object e() { return orders\n\n.stream().filter(order -> order.isOpen()).toList(); } \
+                  Object g() { return orders /* open */ .stream().filter(order -> order.isOpen()).toList(); } }";
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      Object a() {
+        return orders // open
+          .stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object b() {
+        return orders
+          .stream() // open
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object c() {
+        return orders
+          /* open */ .stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object d() {
+        return orders.stream()
+          .filter(order -> order.isOpen()) // open
+          .toList();
+      }
+
+      Object e() {
+        return orders
+
+          .stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object g() {
+        return orders /* open */
+          .stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_chain_whose_head_breaks_keeps_its_stream_call_apart() {
+    let source = "class C { \
+                  Object a() { return findOrders(customerIdentifier, regionIdentifier).stream().filter(order -> order.isOpen()).toList(); } \
+                  Object b() { return load(key, k -> { return fetch(k); }).stream().filter(order -> order.isOpen()).toList(); } \
+                  Object c() { return this // open\n.orders.stream().filter(order -> order.isOpen()).toList(); } }";
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      Object a() {
+        return findOrders(
+          customerIdentifier,
+          regionIdentifier
+        )
+          .stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object b() {
+        return load(key, k -> {
+          return fetch(k);
+        })
+          .stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object c() {
+        return this // open
+          .orders
+          .stream()
+          .filter(order -> order.isOpen())
+          .toList();
       }
     }
     ");
@@ -1737,23 +1897,23 @@ fn a_left_operand_that_does_not_flatten_keeps_its_own_group() {
 #[test]
 fn a_chains_first_call_joins_only_a_this_factory_or_short_statement_head() {
     let source = "class C { void f() { \
-                  Object a = items.stream().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(); \
+                  Object a = items.values().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(); \
                   Object b = Stream.of(firstValue).filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries); \
                   Object c = new Foo().aaaaaaaaaaa().bbbbbbbbbbbbbbbbbb().cccccccccccc().dddddddddddddddd().eeeeeeeeeeeeeee(); \
                   Object d = this.entries().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(); \
                   Object e = Outer.this.filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(abc); \
-                  Object g = this.items.stream().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries); \
+                  Object g = this.items.values().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries); \
                   Object h = Foo.Bar.of(firstValue).filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries); \
                   Object i = super.entries().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(); \
                   Object j = ((Foo) value)[0].entries().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(); \
                   Object k = (items).values.entries().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(); \
-                  ab.stream().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).collectAll(values); \
-                  abc.stream().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).collectAll(xs); } }";
+                  ab.values().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).collectAll(values); \
+                  abc.values().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).collectAll(xs); } }";
     assert_snapshot!(format_stable(source), @"
     class C {
       void f() {
         Object a = items
-          .stream()
+          .values()
           .filterTheEntries(predicateForEntries)
           .mapEachEntry(mapperForEntries)
           .toList();
@@ -1774,7 +1934,7 @@ fn a_chains_first_call_joins_only_a_this_factory_or_short_statement_head() {
           .mapEachEntry(mapperForEntries)
           .toList(abc);
         Object g = this.items
-          .stream()
+          .values()
           .filterTheEntries(predicateForEntries)
           .mapEachEntry(mapperForEntries);
         Object h = Foo.Bar.of(firstValue)
@@ -1795,12 +1955,12 @@ fn a_chains_first_call_joins_only_a_this_factory_or_short_statement_head() {
           .filterTheEntries(predicateForEntries)
           .mapEachEntry(mapperForEntries)
           .toList();
-        ab.stream()
+        ab.values()
           .filterTheEntries(predicateForEntries)
           .mapEachEntry(mapperForEntries)
           .collectAll(values);
         abc
-          .stream()
+          .values()
           .filterTheEntries(predicateForEntries)
           .mapEachEntry(mapperForEntries)
           .collectAll(xs);
@@ -1828,7 +1988,7 @@ fn a_chain_merged_into_its_head_with_one_call_left_breaks_inside_the_arguments()
 fn the_fields_between_two_calls_break_with_the_next_call() {
     let source = "class C { void f() { \
                   Object a = foo().x.y.filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(abc); \
-                  Object b = items.stream().x.y.filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).f(); } }";
+                  Object b = items.values().x.y.filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).f(); } }";
     assert_snapshot!(format_stable(source), @"
     class C {
       void f() {
@@ -1837,7 +1997,7 @@ fn the_fields_between_two_calls_break_with_the_next_call() {
           .mapEachEntry(mapperForEntries)
           .toList(abc);
         Object b = items
-          .stream()
+          .values()
           .x.y.filterTheEntries(predicateForEntries)
           .mapEachEntry(mapperForEntries)
           .f();
