@@ -315,17 +315,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
 
-        if !left_may_break
-            && (is_left_short
-                || matches!(
-                    right_shape,
-                    Some(
-                        Expression::BooleanLiteral(_)
-                            | Expression::IntLiteral(_)
-                            | Expression::FloatLiteral(_)
-                    )
-                ))
-        {
+        if !left_may_break && (is_left_short || stays_after_operator(right_shape)) {
             return AssignmentLikeLayout::NeverBreakAfterOperator;
         }
 
@@ -405,6 +395,17 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
         right.is_some_and(|right| should_break_after_operator(right, is_left_short, f))
     }
+}
+
+/// Whether `right` stays on the operator's line after a left side that
+/// cannot break, as a number or `boolean` literal does.
+pub fn stays_after_operator(right: Option<&Expression<'_>>) -> bool {
+    matches!(
+        right,
+        Some(
+            Expression::BooleanLiteral(_) | Expression::IntLiteral(_) | Expression::FloatLiteral(_)
+        )
+    )
 }
 
 /// Checks if the function is entitled to be printed with layout [AssignmentLikeLayout::BreakAfterOperator]

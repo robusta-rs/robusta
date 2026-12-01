@@ -111,9 +111,7 @@ pub fn format_modifiers_grouped<'ast>(
 ) {
     let lead = leading_annotation_count(modifiers);
     if lead > 0 {
-        let source = f.source_text();
-        let should_expand =
-            modifiers.iter().take(lead).any(|annotation| source.ends_line(annotation.span().end));
+        let should_expand = annotation_ends_line(f, &modifiers[..lead]);
         write!(
             f,
             [group(&format_with(|f| {
@@ -127,6 +125,26 @@ pub fn format_modifiers_grouped<'ast>(
         );
     }
     format_inline_modifiers(f, modifiers.iter().skip(lead));
+}
+
+/// Whether one of the leading annotations `lead` is followed by a line break
+/// in the source.
+fn annotation_ends_line(f: &JavaFormatter<'_, '_>, lead: &[Modifier<'_>]) -> bool {
+    let source = f.source_text();
+    lead.iter().any(|annotation| source.ends_line(annotation.span().end))
+}
+
+/// Whether the type after `modifiers` starts its line: they are only
+/// annotations, which [`format_modifiers_stacked`] puts on lines of their
+/// own when `stacked` is set, and [`format_modifiers_grouped`] does where one
+/// ends its line in the source.
+pub fn type_starts_line(
+    f: &JavaFormatter<'_, '_>,
+    modifiers: &[Modifier<'_>],
+    stacked: bool,
+) -> bool {
+    leading_annotation_count(modifiers) == modifiers.len()
+        && (stacked || modifiers.is_empty() || annotation_ends_line(f, modifiers))
 }
 
 /// Annotations before the rest of a declaration, each printing its own

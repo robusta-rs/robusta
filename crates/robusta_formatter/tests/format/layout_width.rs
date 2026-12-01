@@ -2068,6 +2068,139 @@ fn short_lines_keep_the_next_call_of_their_chain() {
 }
 
 #[test]
+fn a_short_type_keeps_the_method_name_after_it() {
+    // The design's examples at a width of 40 past the class body's indent.
+    let options =
+        Options { line_width: line_width(42), indent_width: indent_width(2), ..Options::default() };
+    let examples = ["class A {
+  @Test
+  void shouldRejectAnOrderWithoutACustomer() {}
+
+  @Test
+  public void
+      shouldRejectAnOrderWithoutLines() {}
+}
+"];
+    assert_examples_print_as_shown(&examples, &options);
+}
+
+#[test]
+fn a_keyword_type_no_wider_than_the_name_indent_keeps_the_name() {
+    // `T` holds an identifier, so its name moves where the joined line does
+    // not fit, and stays where it does. `double` is wider than the moved
+    // name's indent, and the comment and modifiers leave more than the type
+    // on its line. A number `default` stays on the name's line, so that line
+    // holds more than the name.
+    let source = "class A { int shouldRejectAnOrderWithoutTheLines() {} \
+                  T shouldRejectAnOrderWithoutTheLines() {} \
+                  T rejectsAnOrder(Order order, Region region) {} \
+                  double shouldRejectAnOrderWithoutLines() {} \
+                  void /* c */ shouldRejectAnOrderWithoutLines() {} \
+                  static <T> void shouldRejectAnOrderWithoutTheLines() {} \
+                  @interface B { long shouldRejectAnOrderWithoutLine(); \
+                  int shouldRejectAnOrderWithoutLine() default 1; } }";
+    let options =
+        Options { line_width: line_width(40), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      int shouldRejectAnOrderWithoutTheLines() {}
+
+      T
+          shouldRejectAnOrderWithoutTheLines() {}
+
+      T rejectsAnOrder(
+        Order order,
+        Region region
+      ) {}
+
+      double
+          shouldRejectAnOrderWithoutLines() {}
+
+      void
+          /* c */ shouldRejectAnOrderWithoutLines() {}
+
+      static <T>
+          void shouldRejectAnOrderWithoutTheLines() {}
+
+      @interface B {
+        long shouldRejectAnOrderWithoutLine();
+
+        int
+            shouldRejectAnOrderWithoutLine() default 1;
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
+fn a_keyword_type_keeps_a_variable_name_no_wider_than_one_indent() {
+    // With a 4-column indent, `int` and `long` are no wider than a moved
+    // variable's indent, also where the parentheses of a `for` or a record
+    // pattern break before it. A number value stays after the `=`, so its
+    // line holds more than the name.
+    let source = "class A { int exceptionallyLongOrdinaryFieldNameX; \
+                  @Inject\nlong exceptionallyLongOrdinaryFieldNameX; \
+                  @Inject long exceptionallyLongOrdinaryFieldNameX; \
+                  final int exceptionallyLongOrdinaryFieldNameX; \
+                  int exceptionallyLongOrdinaryFieldNameX = 1; \
+                  int exceptionallyLongOrdinaryFieldNameX = compute(); \
+                  int exceptionallyLongOrdinaryFieldNameX, secondFieldName; \
+                  T exceptionallyLongOrdinaryFieldNameXY; \
+                  record R(int exceptionallyLongOrdinaryComponentX, int b) {} \
+                  void m(int exceptionallyLongOrdinaryParameterNam, \
+                  final int exceptionallyLongOrdinaryParameterNam, \
+                  int... exceptionallyLongOrdinaryParameterNam) { \
+                  int exceptionallyLongOrdinaryLocalNameXY; \
+                  for (int exceptionallyLongOrdinaryLocalNameX; ; ) {} \
+                  if (o instanceof P(int exceptionallyLongOrdinaryComponentN)) {} } }";
+    let options =
+        Options { line_width: line_width(40), indent_width: indent_width(4), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+        int exceptionallyLongOrdinaryFieldNameX;
+        @Inject
+        long exceptionallyLongOrdinaryFieldNameX;
+        @Inject long
+            exceptionallyLongOrdinaryFieldNameX;
+        final int
+            exceptionallyLongOrdinaryFieldNameX;
+        int
+            exceptionallyLongOrdinaryFieldNameX = 1;
+        int exceptionallyLongOrdinaryFieldNameX =
+            compute();
+        int exceptionallyLongOrdinaryFieldNameX,
+            secondFieldName;
+        T
+            exceptionallyLongOrdinaryFieldNameXY;
+
+        record R(
+            int exceptionallyLongOrdinaryComponentX,
+            int b
+        ) {}
+
+        void m(
+            int exceptionallyLongOrdinaryParameterNam,
+            final int
+                exceptionallyLongOrdinaryParameterNam,
+            int...
+                exceptionallyLongOrdinaryParameterNam
+        ) {
+            int exceptionallyLongOrdinaryLocalNameXY;
+            for (
+                int exceptionallyLongOrdinaryLocalNameX;
+                ;
+            ) {}
+            if (o
+                    instanceof P(
+                        int exceptionallyLongOrdinaryComponentN
+                    )) {}
+        }
+    }
+    ");
+}
+
+#[test]
 fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
     let source = "class C { Object f() { \
                   totals = orders.map(ab -> ab.lines().filter(line -> line.isOpen()).count()); \

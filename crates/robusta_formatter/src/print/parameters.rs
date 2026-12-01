@@ -4,7 +4,10 @@ use crate::formatter::prelude::*;
 use crate::formatter::separated::{format_empty_parentheses, format_parenthesized_frame};
 use crate::print::annotations::{format_modifiers_inline, format_type_annotations};
 use crate::print::array_dimension::format_array_type_dimensions;
-use crate::print::{FormatWrite, format_name_after_type, format_qualified_keyword};
+use crate::print::{
+    FormatWrite, NameBreak, format_name_after_type, format_qualified_keyword,
+    keyword_type_keeps_name,
+};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
     format_after_comments_before_opener, write_comments_between_blocks,
@@ -181,14 +184,14 @@ fn format_receiver_parameter<'ast>(
     format_content_without_comments_after(&receiver.ty(), receiver.ty.span().end, f);
     if let Some(qualifier) = receiver.qualifier() {
         let qualified = format_once(|f| format_qualified_keyword(f, &qualifier, "this"));
-        format_name_after_type(qualifier.span().start, &qualified, f);
+        format_name_after_type(qualifier.span().start, &qualified, NameBreak::IfNotFits, f);
     } else {
         let this_start = f.comments().position_after_character(receiver.ty.span().end, b't') - 1;
         let this = format_once(|f| {
             format_node_leading_comments(&receiver.as_ast_nodes(), this_start, f);
             "this".fmt(f);
         });
-        format_name_after_type(this_start, &this, f);
+        format_name_after_type(this_start, &this, NameBreak::IfNotFits, f);
     }
 }
 
@@ -243,6 +246,19 @@ impl<'a> Parameter<'_, 'a> {
             Self::Record(node) => node.name(),
         }
     }
+
+    /// Where the name moves below the type: never after a type with nothing
+    /// before it that [keeps the name](keyword_type_keeps_name).
+    fn name_break(&self, f: &JavaFormatter<'_, 'a>) -> NameBreak {
+        let ty = match self {
+            Self::Formal(node) => node.ty.as_ref().and_then(|ty| ty.as_type()),
+            Self::Record(node) => Some(&node.ty),
+        };
+        let keeps = self.modifiers().is_empty()
+            && !self.varargs()
+            && ty.is_some_and(|ty| keyword_type_keeps_name(ty, self.name().span.start, false, f));
+        if keeps { NameBreak::Never } else { NameBreak::IfNotFits }
+    }
 }
 
 impl<'a> Format<'a, JavaFormatContext<'a>> for Parameter<'_, 'a> {
@@ -266,7 +282,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Parameter<'_, 'a> {
             }
         });
         if type_end.is_some() {
-            format_name_after_type(name.span.start, &name_and_dims, f);
+            format_name_after_type(name.span.start, &name_and_dims, self.name_break(f), f);
         } else {
             name_and_dims.fmt(f);
         }

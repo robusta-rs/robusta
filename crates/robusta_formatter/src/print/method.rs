@@ -5,7 +5,9 @@ use crate::ast_nodes::impls::ast_nodes::{
 use crate::formatter::prelude::*;
 use crate::formatter::separated::format_empty_parentheses;
 use crate::formatter::trivia::{comments_before_break, format_documentation_comments_before};
-use crate::print::annotations::{format_modifiers_stacked, stacked_modifiers_wrap_line};
+use crate::print::annotations::{
+    format_modifiers_stacked, stacked_modifiers_wrap_line, type_starts_line,
+};
 use crate::print::array_dimension::{format_array_type_dimensions_with_indent, type_wraps_line};
 use crate::print::class::{FormatDeclarationClause, format_declaration_header};
 use crate::print::parameters::{
@@ -13,8 +15,11 @@ use crate::print::parameters::{
     line_comment_past_parameters,
 };
 use crate::print::semicolon::FormatContentWithSemicolon;
-use crate::print::{FormatWrite, comments_move_name, format_name_after_type_with_indent};
-use crate::utils::assignment_like::AssignmentLike;
+use crate::print::{
+    FormatWrite, NameBreak, comments_move_name, format_name_after_type_with_indent,
+    keyword_type_keeps_name, keyword_width_keeps_name,
+};
+use crate::utils::assignment_like::{AssignmentLike, stays_after_operator};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
     format_head_body, format_on_wrapped_line, format_on_wrapped_line_with_indent,
@@ -181,6 +186,22 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
         })
     }
 
+    /// Whether `result` [keeps the name](keyword_width_keeps_name) where it
+    /// starts its line: after annotations alone, or after type parameters,
+    /// whose line breaks before it where the name does not fit there too.
+    fn result_keeps_name(&self, result: &MethodResult<'_>, f: &JavaFormatter<'_, '_>) -> bool {
+        let name_start = self.name.span().start;
+        (self.type_params.is_some() || type_starts_line(f, &self.modifiers, true))
+            && match result {
+                MethodResult::Void(void) => {
+                    keyword_width_keeps_name("void".len(), void.span.start, name_start, true, f)
+                }
+                _ => result
+                    .as_type()
+                    .is_some_and(|ty| keyword_type_keeps_name(ty, name_start, true, f)),
+            }
+    }
+
     /// Whether an empty body or a `;` follows an empty `()` with no `throws`
     /// clause, so no line breaks between them and the `()`.
     fn ends_after_empty_parameters(&self) -> bool {
@@ -262,13 +283,20 @@ where
         format_content_without_comments_after(type_params, type_params.span.end, f);
         let mut header_end = 0;
         let rest = format_once(|f| header_end = format_name_through_throws(f, signature));
-        format_name_after_type_with_indent(name_start, &rest, false, true, f);
+        format_name_after_type_with_indent(name_start, &rest, NameBreak::IfNotFits, true, f);
         return header_end;
     };
     let mut header_end = 0;
     // Measured flat, the return type and name reach the `(`, so a break after
     // the type parameters comes before one inside the return type.
     let measure_flat = signature.type_params.is_some();
+    let name_break = if signature.result_keeps_name(&return_type, f) {
+        NameBreak::Never
+    } else if measure_flat {
+        NameBreak::IfNotFitsFlat
+    } else {
+        NameBreak::IfNotFits
+    };
     let return_type_breaks = Cell::new(false);
     let result_through_throws = format_once(|f| {
         let ty = format_once(|f| {
@@ -286,7 +314,7 @@ where
         let rest = format_once(|f| header_end = format_name_through_throws(f, signature));
         let name_start = signature.name.span().start;
         let name = format_once(|f| {
-            format_name_after_type_with_indent(name_start, &rest, measure_flat, true, f);
+            format_name_after_type_with_indent(name_start, &rest, name_break, true, f);
         });
         // The name continues the line of the return type's moved type arguments
         // or dimensions.
@@ -342,7 +370,7 @@ where
             format_name_after_type_with_indent(
                 return_type_start,
                 &result_through_throws,
-                false,
+                NameBreak::IfNotFits,
                 true,
                 f,
             );
@@ -530,8 +558,19 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
                 format_node_leading_comments(&self.as_ast_nodes(), name_start, f);
                 element.fmt(f);
             });
+            // A number or `boolean` default stays on the name's line, which
+            // then holds more than the name.
+            let default_value = self.default_value.as_ref().and_then(|value| value.as_expression());
+            let name_break = if type_starts_line(f, &self.modifiers, true)
+                && !stays_after_operator(default_value)
+                && keyword_type_keeps_name(&self.ty, name_start, true, f)
+            {
+                NameBreak::Never
+            } else {
+                NameBreak::IfNotFits
+            };
             let name = format_with(|f| {
-                format_name_after_type_with_indent(name_start, &name, false, true, f);
+                format_name_after_type_with_indent(name_start, &name, name_break, true, f);
             });
             let name = format_with(|f| {
                 format_on_wrapped_line_with_indent(type_wraps_line(f, &self.ty), true, &name, f);

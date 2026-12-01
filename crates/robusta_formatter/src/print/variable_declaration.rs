@@ -2,14 +2,14 @@
 
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
-use crate::print::FormatWrite;
 use crate::print::annotations::{
     format_modifiers_grouped, format_modifiers_inline, modifiers_wrap_line,
-    stacked_modifiers_wrap_line,
+    stacked_modifiers_wrap_line, type_starts_line,
 };
 use crate::print::array_dimension::type_wraps_line;
 use crate::print::semicolon::FormatContentWithSemicolon;
-use crate::utils::assignment_like::AssignmentLike;
+use crate::print::{FormatWrite, NameBreak, keyword_type_keeps_name};
+use crate::utils::assignment_like::{AssignmentLike, stays_after_operator};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::format_on_wrapped_line;
 use robusta_allocator::Vec;
@@ -104,8 +104,11 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, VariableD
             return;
         };
 
+        let name_start = first_declarator.span.start;
+        let type_keeps_name = type_keeps_name(self, f);
         if length == 1 {
-            super::format_name_after_type(first_declarator.span.start, &first_declarator, f);
+            let name_break = if type_keeps_name { NameBreak::Never } else { NameBreak::IfNotFits };
+            super::format_name_after_type(name_start, &first_declarator, name_break, f);
             return;
         }
 
@@ -116,8 +119,49 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, VariableD
                 write!(f, [",", format_separator, declarator]);
             }
         });
-        super::format_separated_name(first_declarator.span.start, false, &all, f);
+        if type_keeps_name {
+            write!(f, [space(), indent(&all)]);
+        } else {
+            super::format_separated_name(name_start, false, &all, f);
+        }
     }
+}
+
+/// Whether the type of a field or a local variable [keeps the
+/// name](keyword_type_keeps_name) of its first declarator where it starts its
+/// line. A number or `boolean` value stays on that line too, which then holds
+/// more than the name.
+fn type_keeps_name(
+    declarators: &AstNode<'_, '_, Vec<'_, VariableDeclarator<'_>>>,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    let (ty, starts_line) = match declarators.parent() {
+        AstNodes::FieldDeclaration(field) => {
+            (Some(&field.ty), type_starts_line(f, &field.modifiers, false))
+        }
+        AstNodes::LocalVariableDeclaration(local) => {
+            // A `for` initializer, a resource, and a record pattern's component
+            // start the line their parentheses break before, with no modifier
+            // ahead. Another type pattern follows `instanceof` or `case`.
+            let starts_line = match local.parent() {
+                AstNodes::ForStatement(_) | AstNodes::TryStatement(_) => local.modifiers.is_empty(),
+                AstNodes::TypePattern(pattern) => {
+                    local.modifiers.is_empty()
+                        && matches!(pattern.parent(), AstNodes::RecordPattern(_))
+                }
+                _ => type_starts_line(f, &local.modifiers, false),
+            };
+            (local.ty.as_type(), starts_line)
+        }
+        _ => return false,
+    };
+    let Some(first) = declarators.first() else {
+        return false;
+    };
+    let value = first.init.as_ref().and_then(|init| init.as_expression());
+    starts_line
+        && !stays_after_operator(value)
+        && ty.is_some_and(|ty| keyword_type_keeps_name(ty, first.span.start, false, f))
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, VariableDeclarator<'a>> {
