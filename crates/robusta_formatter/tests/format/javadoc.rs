@@ -1411,13 +1411,6 @@ class Fence {}
 /// -|-
 /// -|-
 class Table {}
-
-// javadoc reads a table after the list, which markdown-rs reads as a paragraph.
-/// Columns a|
-/// - # Heading
-/// | b |
-/// | - |
-class TableAfterList {}
 ";
     assert_eq!(fmt_with_options(formatted, &options), formatted);
 
@@ -3558,6 +3551,13 @@ fn markdown_javadoc_normalizes_quoted_blocks_and_block_boundaries() {
     ///   ```
     public class Probe {}
     ");
+}
+
+#[test]
+fn markdown_javadoc_pads_a_table_after_a_list_after_a_line_ending_in_a_pipe() {
+    let source = "/// Columns a|\n/// - # Heading\n/// | b |\n/// | - |\nclass A {}\n";
+    let expected = "/// Columns a|\n///\n/// - # Heading\n/// | b   |\n/// | --- |\nclass A {}\n";
+    assert_eq!(format_stable_with_options(source, &settings(JavadocOptions::default())), expected);
 }
 
 #[test]

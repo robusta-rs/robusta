@@ -198,8 +198,9 @@ fn wide_tabs(node: &Node, content: &str, repairs: &mut Vec<Repair<'_>>) {
 /// `- a\n\nb\n2. c` continues the paragraph `b`, the containers of the paragraph before the first
 /// lazy line it does not continue, or a line ending after it when they would make it an underline,
 /// or a break before the first line it reads lazily after a setext heading, the first
-/// zero-padded item it reads with the guard, or the first lazy line after a line ending in a pipe
-/// that does not continue the paragraph. Later ones wait, as that block can take them in.
+/// zero-padded item it reads with the guard, or the first line after a line ending in a pipe that
+/// opens a container or is lazy and does not continue the paragraph. Later ones wait, as that
+/// block can take them in.
 fn next_guard_repair<'a>(
     node: &Node,
     content: &'a str,
@@ -218,7 +219,7 @@ fn next_guard_repair<'a>(
         {
             return Some(repair);
         }
-        if let Some(repair) = lazy::after_head_row(node, index, content)
+        if let Some(repair) = table::after_head_row(node, index, content)
             && !repairs.contains(&repair)
         {
             return Some(repair);
