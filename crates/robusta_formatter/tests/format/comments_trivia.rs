@@ -3465,6 +3465,36 @@ fn a_block_comment_after_a_dropped_enum_comma_leads_the_first_member() {
     crate::fixtures::check_contract_at_widths_and_modes(source);
 }
 
+/// A dropped trailing `,` that starts a line moves onto the last constant's
+/// line in front of the comments after it, as in `B, // x`, before the `;`
+/// replaces it. Its line comment then stays before a `;` that a comment
+/// trails.
+#[test]
+fn comments_after_a_dropped_enum_comma_on_its_own_line_follow_the_constant() {
+    let source = "enum E { A, B\n, // x\n; /// d\nvoid f() {} }\n\
+                  enum F { A, B\n, // x\n; void f() {} }";
+    assert_snapshot!(fmt(source), @"
+    enum E {
+      A,
+      B // x
+      ; /// d
+
+      void f() {}
+    }
+
+    enum F {
+      A,
+      B; // x
+
+      void f() {}
+    }
+    ");
+    let comma_on_the_constant_line = "enum E { A, B, // x\n; /// d\nvoid f() {} }\n\
+                                      enum F { A, B, // x\n; void f() {} }";
+    assert_eq!(fmt(source), fmt(comma_on_the_constant_line));
+    crate::fixtures::check_contract_at_widths_and_modes(source);
+}
+
 /// In front of the type parameters' line comment, the constructor's name would
 /// bring the block comment after it onto that line, so the name moves to the
 /// next line, as after a return type.
