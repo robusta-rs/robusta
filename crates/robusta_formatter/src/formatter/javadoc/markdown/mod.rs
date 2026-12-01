@@ -9,7 +9,7 @@ use robusta_javadoc::markdown::{
     code_gap, columns, indented_range, is_delimiter_row, parse, quote_content, remove_margin,
     sections, setext, span,
 };
-use robusta_javadoc::{Structure, TagForm, markdown_reflow_start};
+use robusta_javadoc::{Structure, Tag, markdown_reflow_start};
 
 use super::normalize::capitalize_first;
 
@@ -39,14 +39,7 @@ fn normalize(content: &str, structure: &Structure, capitalize: bool) -> Option<S
         .filter(|range| content[range.start..].starts_with("{@"))
         .cloned()
         .collect::<Vec<_>>();
-    let mut tag_lines = sections[1..].iter();
-    for tag in structure.tags() {
-        let range = tag.range();
-        protected.push(match tag.form() {
-            TagForm::Block => tag_lines.next().expect("a section per block tag").start..range.end,
-            TagForm::Inline => range,
-        });
-    }
+    protected.extend(structure.tags().iter().map(Tag::range));
     let mut edits = Vec::new();
     for (index, section) in sections.iter().enumerate() {
         let protected = ranges_in(&protected, section);

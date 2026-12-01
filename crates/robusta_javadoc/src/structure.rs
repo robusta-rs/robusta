@@ -258,7 +258,7 @@ impl Structure {
         let (markdown, ranges) = parse_markdown_ranges(content);
         let tags = parse_tags(content, &ranges);
         Self {
-            blocks: markdown_blocks(content, markdown.as_ref(), &tags),
+            blocks: markdown_blocks(content, markdown, &tags),
             tags,
             literals: ranges,
             has_ignorable_names: matches!(identifier_name(content), Cow::Owned(_)),
@@ -338,34 +338,43 @@ fn normalized_content(document: Javadoc<'_>) -> (String, bool) {
 }
 
 /// Build Markdown blocks from the reflowable and preserved source ranges.
-fn markdown_blocks(content: &str, markdown: Option<&MarkdownParse>, tags: &[Tag]) -> Vec<Block> {
-    let Some(markdown) = markdown else {
-        return content.split('\n').map(|line| Block::PreservedLine(line.to_string())).collect();
-    };
-
-    let mut builder = Builder::new(JavadocKind::Markdown);
-    // javadoc reads the description and each block tag as separate Markdown, each to the end of
-    // its last non-empty line, so the empty lines after one are outside every block, even where
-    // a list or fence read across the sections would hold them. Whitespace before them is text
-    // only in code.
+///
+/// javadoc reads the description and each block tag in `tags` as separate Markdown, each to the
+/// end of its last non-empty line, so each section's blocks come from its own `markdown` parse,
+/// and the empty lines after one are outside every block. `markdown` parses all of `content`.
+fn markdown_blocks(content: &str, mut markdown: Option<MarkdownParse>, tags: &[Tag]) -> Vec<Block> {
     let sections = sections(content, tags)
         .into_iter()
         .map(|section| {
-            let text = content[section.clone()]
-                .trim_end_matches(|ch| ch == '\n' || is_horizontal_whitespace_char(ch));
-            (section.start + text.len(), section)
+            let text = &content[section.clone()];
+            let markdown =
+                if section.len() == content.len() { markdown.take() } else { parse_markdown(text) };
+            // Whitespace after the last text is text only in code.
+            let text_end =
+                text.trim_end_matches(|ch| ch == '\n' || is_horizontal_whitespace_char(ch));
+            (section.clone(), section.start + text_end.len(), markdown)
         })
         .collect::<Vec<_>>();
+
+    let mut builder = Builder::new(JavadocKind::Markdown);
     let mut index = 0;
     let mut section_end = None;
     let mut line_start = 0usize;
     for line in content.split('\n') {
         let line_end = line_start + line.len();
-        while sections.get(index + 1).is_some_and(|(_, next)| next.start <= line_start) {
+        while sections.get(index + 1).is_some_and(|(next, ..)| next.start <= line_end) {
             index += 1;
+            trim_trailing_whitespace(&mut builder.blocks, section_end.take());
         }
-        let (text_end, section) = &sections[index];
-        if range_contains_line(&markdown.ranges.reflowable, line_start, line_end) {
+        let (section, text_end, markdown) = &sections[index];
+        // A block tag's line starts before its section, at the spaces before the `@`.
+        let (start, end) = (line_start.saturating_sub(section.start), line_end - section.start);
+        let reflowable = markdown
+            .as_ref()
+            .is_some_and(|markdown| range_contains_line(&markdown.ranges.reflowable, start, end));
+        if line_start > section.end {
+            builder.blank();
+        } else if reflowable {
             if block_tag_start(content, line_start, line_end, &[]).is_some() {
                 trim_trailing_whitespace(&mut builder.blocks, section_end);
                 builder.begin_tag();
@@ -373,16 +382,25 @@ fn markdown_blocks(content: &str, markdown: Option<&MarkdownParse>, tags: &[Tag]
             section_end = None;
             builder.append_normal(line);
             builder.physical_space();
-        } else if line.trim_matches(is_horizontal_whitespace_char).is_empty()
-            && !range_contains_line(&markdown.ranges.preserved, line_start, line_end)
-            || line_start > section.end
-            || line_start > *text_end
-                && !range_contains_line(&markdown.literal_ranges, line_start, line_end)
+        } else if index > 0 && line_start <= section.start {
+            // A block tag opens its flow even where its paragraph keeps its lines as written.
+            builder.begin_tag();
+            builder.append_verbatim(&content[section.start..line_end]);
+            builder.flush();
+            section_end = Some(builder.blocks.len() - 1);
+        } else if let Some(markdown) = markdown
+            && (line.trim_matches(is_horizontal_whitespace_char).is_empty()
+                && !range_contains_line(&markdown.ranges.preserved, start, end)
+                || line_start > *text_end
+                    && !range_contains_line(&markdown.literal_ranges, start, end))
         {
             builder.blank();
         } else {
             builder.flush();
-            section_end = (!markdown.holds_code(line_end)).then_some(builder.blocks.len());
+            section_end = markdown
+                .as_ref()
+                .filter(|markdown| !markdown.holds_code(end))
+                .map(|_| builder.blocks.len());
             builder.blocks.push(Block::PreservedLine(line.to_string()));
         }
         line_start = line_end.saturating_add(1);
@@ -392,11 +410,15 @@ fn markdown_blocks(content: &str, markdown: Option<&MarkdownParse>, tags: &[Tag]
     builder.blocks
 }
 
-/// Drop the trailing spaces and tabs of the preserved line at `index`.
+/// Drop the trailing spaces and tabs of the preserved line, or the verbatim block tag line, at
+/// `index`.
 fn trim_trailing_whitespace(blocks: &mut [Block], index: Option<usize>) {
-    if let Some(Block::PreservedLine(line)) = index.map(|index| &mut blocks[index]) {
-        line.truncate(line.trim_end_matches([' ', '\t']).len());
-    }
+    let line = match index.map(|index| &mut blocks[index]) {
+        Some(Block::PreservedLine(line)) => line,
+        Some(Block::Flow(flow)) => flow.atoms.last_mut().expect("a block tag line"),
+        Some(Block::Blank) | None => return,
+    };
+    line.truncate(line.trim_end_matches([' ', '\t']).len());
 }
 
 /// Whether the last line of Markdown `content` is code, so that its trailing
