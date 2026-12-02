@@ -67,7 +67,7 @@ struct MovedLineComment {
     line_end: u32,
     comment: Comment,
     /// Whether the comments up to `comment` are still pending, for the
-    /// outermost node ending at `end` to print as its trailing comments.
+    /// outermost node ending at `end` to take.
     pending: bool,
 }
 
@@ -685,8 +685,8 @@ impl<'c> Comments<'_, 'c> {
     }
 
     /// [`Self::mark_line_comment_moved_behind`] for a comment not printed yet:
-    /// the outermost node ending at `end` prints the comments up to it as its
-    /// trailing comments, as if written after that code.
+    /// the outermost node ending at `end` takes the comments up to it, as if
+    /// written after that code.
     pub(crate) fn mark_line_comment_pending_behind(
         &mut self,
         end: u32,
@@ -703,8 +703,8 @@ impl<'c> Comments<'_, 'c> {
         self.moved_line_comment_behind(end).is_some_and(|moved| moved.pending)
     }
 
-    /// Records that the pending comments up to the moved line comment printed.
-    pub(crate) fn mark_moved_line_comment_printed(&mut self) {
+    /// Records that the pending comments up to the moved line comment were taken.
+    pub(crate) fn mark_moved_line_comment_taken(&mut self) {
         if let Some(moved) = &mut self.moved_line_comment {
             moved.pending = false;
         }
