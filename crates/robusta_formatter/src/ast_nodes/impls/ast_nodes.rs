@@ -52,11 +52,21 @@ pub fn format_child_trailing_comments(
     let mut following_start = following_start;
     // The `else` printer takes the comments after a then-branch, so the
     // branch ends its part of the statement, as a body ending its statement
-    // does: the comments before its `;` stay pending for after the `;`.
-    if let AstNodes::IfStatement(statement) = parent
-        && statement.else_branch.is_some()
-        && statement.then_branch.span() == span
-    {
+    // does: the comments before its `;` stay pending for after the `;`. The
+    // `while` printer takes them after a `do` body when a line comment moved
+    // behind its `;` left them before it, so they start lines outside the
+    // body's indent.
+    let continued = match parent {
+        AstNodes::IfStatement(statement) => {
+            statement.else_branch.is_some() && statement.then_branch.span() == span
+        }
+        AstNodes::DoStatement(statement) => {
+            statement.body.span() == span
+                && !f.comments().comments_after_moved_comment_before(span.end).is_empty()
+        }
+        _ => false,
+    };
+    if continued {
         enclosing_span.end = span.end;
         following_start = 0;
     }

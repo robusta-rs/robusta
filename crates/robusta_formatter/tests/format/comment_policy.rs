@@ -1047,6 +1047,8 @@ call(a // first
 ++ /* block */, b);
 if (c) a // first
 ++ /* block */; else call();
+do a // first
+++ /* block */; while (c);
 b = a /* kept */ ++ + 1;
 b = a
 // own line
@@ -1088,6 +1090,10 @@ b = a // first
         if (c) a++; // first
         /* block */
         else call();
+        do
+          a++; // first
+        /* block */
+        while (c);
         b = a /* kept */++ + 1;
         b =
           a++
