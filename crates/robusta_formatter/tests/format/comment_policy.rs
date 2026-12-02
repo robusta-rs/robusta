@@ -1221,6 +1221,73 @@ return c ? 1 : a // first
     check_contract_at_widths_and_modes(source);
 }
 
+/// A comment on a line of its own between a postfix operand and its operator
+/// leads what follows the operator, as written after it: the next operator,
+/// or the line after the `;` or `,` that moves with the operator.
+#[test]
+fn an_own_line_comment_before_a_postfix_operator_leads_what_follows_it() {
+    let source = "class A { void f(int a, int b, int x, boolean c) {
+b = a
+// test
+++ ? 1 : 2;
+b = c ? a
+// consequent
+++ : 2;
+b = x * a
+// right side
+++ + 1;
+b = c ? 1 : a
+// alternate
+++;
+call(c ? 1 : a
+// argument
+++, b);
+Runnable l = () -> a
+// body
+++;
+} }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void f(int a, int b, int x, boolean c) {
+        b = a++
+          // test
+          ? 1
+          : 2;
+        b = c
+          ? a++
+          // consequent
+          : 2;
+        b =
+          x * a++
+          // right side
+          + 1;
+        b = c ? 1 : a++;
+        // alternate
+        call(
+          c ? 1 : a++,
+          // argument
+          b
+        );
+        Runnable l = () -> a++;
+        // body
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+    for (own_line, written_after) in [
+        ("b = a\n// c\n++ ? 1 : 2;", "b = a++\n// c\n? 1 : 2;"),
+        ("b = c ? a\n// c\n++ : 2;", "b = c ? a++\n// c\n: 2;"),
+        ("b = x * a\n// c\n++ + 1;", "b = x * a++\n// c\n+ 1;"),
+        ("b = c ? 1 : a\n// c\n++;", "b = c ? 1 : a++;\n// c"),
+        ("b = a // c\n// d\n++ ? 1 : 2;", "b = a++ // c\n// d\n? 1 : 2;"),
+        ("b = a\n/* c */\n// d\n++ ? 1 : 2;", "b = a++\n/* c */\n// d\n? 1 : 2;"),
+    ] {
+        let wrap = |statement| format!("class A {{ void f() {{ {statement}\n}} }}");
+        check_contract_at_widths_and_modes(&wrap(own_line));
+        assert_eq!(fmt(&wrap(own_line)), fmt(&wrap(written_after)));
+    }
+}
+
 #[test]
 fn a_line_comment_after_a_body_brace_does_not_break_its_header() {
     use crate::fixtures::{format_source_with_options, line_width};
