@@ -56,6 +56,7 @@ use crate::ast_nodes::{AstNode, AstNodes};
 use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::braced_body::format_head_body;
 use crate::utils::conditional::should_extra_indent;
+use crate::utils::expression::end_before_postfix_comment;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::member_chain::closes_on_own_line;
 use crate::utils::statement_body::{
@@ -846,6 +847,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
             FormatLeadingComments::Comments(comments).fmt(f);
         }
         let head = format_once(|f| {
+            let iterable_span = node.iterable.span();
             format_modifiers_inline(f, &declaration.modifiers());
             let ty = declaration.ty();
             format_content_without_comments_after(&ty, ty.span().end, f);
@@ -868,11 +870,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                     true,
                     &format_once(|f| {
                         soft_line_break_or_space().fmt(f);
-                        format_content_without_comments_after(
-                            &self.iterable(),
-                            node.iterable.span().end,
-                            f,
-                        );
+                        let end = end_before_postfix_comment(&node.iterable, iterable_span.end, f);
+                        format_content_without_comments_after(&self.iterable(), end, f);
                     }),
                 )
                 .fmt(f);
@@ -880,7 +879,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
             .fmt(f);
             // The head is ungrouped, so a line suffix from these comments
             // flushes at the boundary before the `)`.
-            let iterable_span = node.iterable.span();
             let close_end = f.comments().position_after_character(iterable_span.end, b')');
             format_trailing_comments(Span::new(node.span.start, close_end), iterable_span, 0)
                 .fmt(f);
