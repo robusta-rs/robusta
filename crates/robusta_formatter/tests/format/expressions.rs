@@ -1516,8 +1516,7 @@ fn empty_array_initializers_drop_the_optional_comma_and_keep_comments() {
         /* before */
         /* after */
       };
-      int[] f = {
-        // after
+      int[] f = { // after
       };
 
       void f() {
@@ -2384,8 +2383,7 @@ fn compound_token_gap_line_comments_keep_every_internal_side() {
         return outer // generic before dot
         // generic after dot
         .new // generic after new
-        <
-          // generic after open
+        < // generic after open
           String
         > Inner();
       }
@@ -2393,8 +2391,7 @@ fn compound_token_gap_line_comments_keep_every_internal_side() {
       Object call(A receiver) {
         return receiver // before dot
           // after dot
-          .<
-            // after open
+          .< // after open
             String
           >method();
       }
@@ -2402,8 +2399,7 @@ fn compound_token_gap_line_comments_keep_every_internal_side() {
       Object reference() {
         return A // before ref
           // after ref
-          ::<
-            // after ref open
+          ::< // after ref open
             String
           >method;
       }

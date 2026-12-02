@@ -2,10 +2,10 @@
 
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
-use crate::formatter::separated::format_delimited_frame;
-use crate::formatter::trivia::{
-    format_dangling_comments, format_hoisted_leading_comments, format_leading_comments,
+use crate::formatter::separated::{
+    format_delimited_frame, format_empty_brackets, format_opening_bracket,
 };
+use crate::formatter::trivia::{format_hoisted_leading_comments, format_leading_comments};
 use crate::print::annotations::format_type_annotations;
 use crate::print::intersection_type::{format_additional_bound, format_type_bounds};
 use crate::print::{FormatWrite, format_wrapped_continuation};
@@ -19,7 +19,8 @@ use robusta_span::{GetSpan, Span};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TypeParameters<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_delimited_frame(f, "<", ">", None, |f| {
+        let open = format_opening_bracket("<", self.params[0].span.start);
+        format_delimited_frame(f, open, ">", None, |f| {
             f.join_with(&format_args!(",", soft_line_break_or_space()))
                 .entries(self.params().iter());
         });
@@ -34,9 +35,10 @@ pub fn format_type_declaration_parameters<'a>(
     has_clauses: bool,
 ) {
     let parameters = type_params.params();
-    let last = parameters.last().expect("type parameter").span;
+    let last_end = parameters.last().expect("type parameter").span.end;
     let list = format_once(|f| {
-        format_type_header_list(f, type_params.span, last, |f| {
+        let open = format_opening_bracket("<", parameters[0].span.start);
+        format_type_header_list(f, open, type_params.span, last_end, |f| {
             f.join_with(&format_args!(",", soft_line_break_or_space())).entries(parameters.iter());
         });
     });
@@ -47,20 +49,21 @@ pub fn format_type_declaration_parameters<'a>(
     }
 }
 
-/// `<`, then a list that breaks after it, stays on the next line if it fits
-/// there, and otherwise puts each item on its own line, with `>` after the last.
-/// `>` starts a line after a comment that owns its line, or where nothing before
-/// it could break to make it fit.
+/// `open`, the `<`, then a list that breaks after it, stays on the next line if
+/// it fits there, and otherwise puts each item on its own line, with `>` after
+/// the last, which ends at `last_end`. `>` starts a line after a comment that
+/// owns its line, or where nothing before it could break to make it fit.
 fn format_type_header_list<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
+    open: impl Format<'ast, JavaFormatContext<'ast>>,
     list: Span,
-    last: Span,
+    last_end: u32,
     entries: impl FnOnce(&mut JavaFormatter<'_, 'ast>),
 ) {
     let close = list.end - 1;
     let comment_owns_line = f
         .comments()
-        .all_comments_in_range(last.end, close)
+        .all_comments_in_range(last_end, close)
         .any(|&comment| comment.is_line() || comment.preceded_by_newline());
     let closing = format_with(|f| {
         if comment_owns_line {
@@ -70,26 +73,29 @@ fn format_type_header_list<'ast>(
         }
     });
     let entries = format_once(entries);
+    // `open` sits in the group, so a line comment it keeps breaks the line after it.
     write!(
         f,
-        [
-            "<",
-            group(&wrapped_indent(
+        [group(&format_args!(
+            open,
+            wrapped_indent(
                 true,
                 &format_args!(soft_line_break(), group(&format_args!(entries, closing)))
-            ))
-        ]
+            )
+        ))]
     );
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TypeArguments<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let arguments = self.args();
-        let Some(last) = arguments.last().map(GetSpan::span) else {
+        let (Some(first), Some(last)) = (arguments.first(), arguments.last()) else {
             // `<>`
-            write!(f, ["<", format_dangling_comments(self.span).with_soft_block_indent(), ">"]);
+            format_empty_brackets(f, "<", ">", self.span);
             return;
         };
+        let last = last.span();
+        let open = format_opening_bracket("<", first.span().start);
         let entries = |f: &mut JavaFormatter<'_, 'a>| {
             f.join_with(&format_args!(",", soft_line_break_or_space())).entries(arguments.iter());
         };
@@ -101,26 +107,29 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TypeArguments<'a>> {
                 // Surrounding breaks are tried first, and the list splits only if they fail.
                 write!(
                     f,
-                    [group(&format_args!("<", soft_block_indent(&format_once(entries)), ">"))
+                    [group(&format_args!(open, soft_block_indent(&format_once(entries)), ">"))
                         .last_resort()]
                 );
             } else {
-                format_delimited_frame(f, "<", ">", None, entries);
+                format_delimited_frame(f, open, ">", None, entries);
             }
             return;
         }
         let Some(components) = f.context().record_components_group() else {
-            format_type_header_list(f, self.span, last, entries);
+            format_type_header_list(f, open, self.span, last.end, entries);
             return;
         };
-        // After split components, the list wraps as any other list does.
+        // After split components, the list wraps as any other list does. Both
+        // layouts share the `<` and its comment, printed once.
+        let open = f.intern(&open).expect("a `<`");
+        let open = format_with(|f| f.write_element(open.clone()));
         let interned = f.intern(&format_once(entries)).expect("a type argument");
         let entries = format_with(|f| f.write_element(interned.clone()));
         let after_split = format_with(|f| {
-            format_delimited_frame(f, "<", ">", None, |f| entries.fmt(f));
+            format_delimited_frame(f, open, ">", None, |f| entries.fmt(f));
         });
         let otherwise = format_with(|f| {
-            format_type_header_list(f, self.span, last, |f| entries.fmt(f));
+            format_type_header_list(f, open, self.span, last.end, |f| entries.fmt(f));
         });
         write!(
             f,

@@ -412,11 +412,12 @@ pub fn documentation_comment_ends_line(comments: &[Comment]) -> bool {
         .is_some_and(|comment| comment.is_line() && comment.is_documentation())
 }
 
-/// Print a line comment on the line of the `(` just printed, before `pos`, as
-/// trailing the `(`, so it keeps that line. Returns whether there was one: the
-/// parentheses then break, with `)` on a line of its own.
-pub fn format_opening_paren_comment(pos: u32, f: &mut JavaFormatter<'_, '_>) -> bool {
-    let comments = f.comments().opening_paren_line_comment(pos);
+/// Print a line comment on the line of the opening bracket just printed,
+/// before `pos`, as trailing the bracket, so it keeps that line. Returns whether
+/// there was one: the brackets then break, with the closing one on a line of
+/// its own.
+pub fn format_opening_bracket_comment(pos: u32, f: &mut JavaFormatter<'_, '_>) -> bool {
+    let comments = f.comments().opening_bracket_line_comment(pos);
     format_trailing_comments_impl(comments, TrailingRun::Trailing, f);
     if let Some(&comment) = comments.first() {
         format_blank_line_after_bracket_comment(comment, f);
@@ -424,9 +425,9 @@ pub fn format_opening_paren_comment(pos: u32, f: &mut JavaFormatter<'_, '_>) -> 
     !comments.is_empty()
 }
 
-/// After `comment`, a line comment kept on the line of the `{` or `(` before
-/// it, keep one blank line where the source has one between it and the next
-/// comment, with no token between them, as between the comments of a run.
+/// After `comment`, a line comment kept on the line of the opening bracket
+/// before it, keep one blank line where the source has one between it and the
+/// next comment, with no token between them, as between the comments of a run.
 pub fn format_blank_line_after_bracket_comment(comment: Comment, f: &mut JavaFormatter<'_, '_>) {
     let comments = f.comments();
     if comments.unprinted_comments().first().is_some_and(|next| {

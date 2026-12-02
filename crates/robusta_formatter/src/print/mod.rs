@@ -34,7 +34,7 @@ use crate::formatter::prelude::*;
 use crate::formatter::separated::{argument_list_end, format_after_opening_paren_comment};
 use crate::formatter::trivia::{
     FormatLeadingComments, FormatTrailingComments, comments_before_break,
-    format_opening_paren_comment, format_trailing_comments,
+    format_opening_bracket_comment, format_trailing_comments,
 };
 use crate::print::annotations::{format_modifiers_inline, format_type_annotations};
 use crate::print::array_dimension::{
@@ -992,7 +992,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForStatement<'a>> {
                 |init| init.span().start,
             );
             let comments = format_with(|f| {
-                format_opening_paren_comment(init_start, f);
+                format_opening_bracket_comment(init_start, f);
             });
             let clauses = format_once(|f| {
                 // Each clause keeps the comments before its closing `;` or `)`. Those

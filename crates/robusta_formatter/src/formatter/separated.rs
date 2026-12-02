@@ -1,5 +1,5 @@
 use crate::formatter::prelude::*;
-use crate::formatter::trivia::{format_dangling_comments, format_opening_paren_comment};
+use crate::formatter::trivia::{format_dangling_comments, format_opening_bracket_comment};
 use robusta_formatter_core::{GroupId, format_args, write};
 use robusta_span::{GetSpan, Span};
 
@@ -19,20 +19,16 @@ pub fn format_delimited_frame<'ast>(
     );
 }
 
-/// [`format_delimited_frame`] in parentheses whose entries start at
-/// `entries_start`. A line comment on the `(`'s line stays there, and the
-/// frame breaks.
-pub fn format_parenthesized_frame<'ast>(
-    f: &mut JavaFormatter<'_, 'ast>,
+/// `bracket`, then a line comment on its line before `entries_start`, which
+/// stays there and breaks the group around it.
+pub fn format_opening_bracket<'ast>(
+    bracket: &'static str,
     entries_start: u32,
-    group_id: Option<GroupId>,
-    entries: impl FnOnce(&mut JavaFormatter<'_, 'ast>),
-) {
-    let open = format_with(|f| {
-        "(".fmt(f);
-        format_opening_paren_comment(entries_start, f);
-    });
-    format_delimited_frame(f, open, ")", group_id, entries);
+) -> impl Format<'ast, JavaFormatContext<'ast>> {
+    format_with(move |f| {
+        bracket.fmt(f);
+        format_opening_bracket_comment(entries_start, f);
+    })
 }
 
 /// What a `(` holds when a line comment before `content_start` stays on the
@@ -44,28 +40,38 @@ pub fn format_after_opening_paren_comment<'ast>(
     content_start: u32,
     content: &impl Format<'ast, JavaFormatContext<'ast>>,
 ) -> bool {
-    if f.comments().opening_paren_line_comment(content_start).is_empty() {
+    if f.comments().opening_bracket_line_comment(content_start).is_empty() {
         return false;
     }
     let comments = format_with(|f| {
-        format_opening_paren_comment(content_start, f);
+        format_opening_bracket_comment(content_start, f);
     });
     write!(f, [group(&format_args!(comments, soft_block_indent(&group(content))))]);
     true
 }
 
-/// Empty parentheses ending at `span.end`, which keep the comments between
-/// them, so `f(/* why */)` does not push the comment out of the parentheses.
-/// A line comment on the `(`'s line stays there, with `)` on a line of its own.
-pub fn format_empty_parentheses(f: &mut JavaFormatter<'_, '_>, span: Span) {
-    "(".fmt(f);
-    if format_opening_paren_comment(span.end, f) {
+/// Empty brackets ending at `span.end`, which keep the comments between them,
+/// so `f(/* why */)` does not push the comment out of the parentheses. A line
+/// comment on the `open` bracket's line stays there, with `close` on a line of
+/// its own.
+pub fn format_empty_brackets(
+    f: &mut JavaFormatter<'_, '_>,
+    open: &'static str,
+    close: &'static str,
+    span: Span,
+) {
+    open.fmt(f);
+    if format_opening_bracket_comment(span.end, f) {
         write!(
             f,
-            [format_dangling_comments(span).with_soft_block_indent(), line_suffix_boundary(), ")"]
+            [
+                format_dangling_comments(span).with_soft_block_indent(),
+                line_suffix_boundary(),
+                close
+            ]
         );
     } else {
-        write!(f, [format_dangling_comments(span).with_soft_block_indent(), ")"]);
+        write!(f, [format_dangling_comments(span).with_soft_block_indent(), close]);
     }
 }
 

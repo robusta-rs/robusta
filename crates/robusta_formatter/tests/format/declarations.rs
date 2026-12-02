@@ -783,8 +783,7 @@ R, I> pairs(List<I> all);
           > entries(List<I> all);
 
       <R, I>
-          Map<
-            // r
+          Map< // r
             R,
             I
           > pairs(List<I> all);

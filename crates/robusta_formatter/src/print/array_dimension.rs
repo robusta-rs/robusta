@@ -4,8 +4,10 @@ use robusta_formatter_core::{format_args, write};
 use robusta_span::{GetSpan, Span};
 
 use crate::ast_nodes::{AstNode, AstNodeListElement};
-use crate::formatter::separated::format_delimited_frame;
-use crate::formatter::{prelude::*, trivia::format_dangling_comments};
+use crate::formatter::prelude::*;
+use crate::formatter::separated::{
+    format_delimited_frame, format_empty_brackets, format_opening_bracket,
+};
 use crate::print::{
     FormatWrite,
     annotations::{annotations_wrap_line, format_inline_nodes},
@@ -39,8 +41,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayDimension<'a>> {
             format_empty_dimension(f, &self.annotations(), self.span, false);
             return;
         };
-        let brackets =
-            format_with(|f| format_delimited_frame(f, "[", "]", None, |f| length.fmt(f)));
+        let brackets = format_with(|f| {
+            let open = format_opening_bracket("[", length.span().start);
+            format_delimited_frame(f, open, "]", None, |f| length.fmt(f));
+        });
         format_annotations_before_brackets(f, &self.annotations(), false, &brackets);
     }
 }
@@ -63,16 +67,8 @@ fn format_empty_dimension<'a>(
         annotations.last().map_or(span.start, |last| last.span.end),
         b'[',
     );
-    let brackets = format_with(|f| {
-        write!(
-            f,
-            [
-                "[",
-                format_dangling_comments(Span::new(open_end, span.end)).with_soft_block_indent(),
-                "]"
-            ]
-        );
-    });
+    let brackets =
+        format_with(|f| format_empty_brackets(f, "[", "]", Span::new(open_end, span.end)));
     format_annotations_before_brackets(f, annotations, double, &brackets);
 }
 

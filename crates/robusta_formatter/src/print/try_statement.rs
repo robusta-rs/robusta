@@ -1,7 +1,9 @@
 use crate::ast_nodes::AstNode;
 use crate::formatter::builders::wrapped_indent;
 use crate::formatter::prelude::*;
-use crate::formatter::separated::{format_after_opening_paren_comment, format_parenthesized_frame};
+use crate::formatter::separated::{
+    format_after_opening_paren_comment, format_delimited_frame, format_opening_bracket,
+};
 use crate::formatter::trivia::{FormatTrailingComments, format_leading_comments};
 use crate::print::annotations::format_modifiers_inline;
 use crate::print::{FormatWrite, format_separated_name};
@@ -52,7 +54,7 @@ fn format_resource_specification<'ast>(
     let last_end = resources.last().expect("a resource specification has a resource").span().end;
     let count = resources.len();
     let first_start = resources.first().expect("a resource").span().start;
-    format_parenthesized_frame(f, first_start, None, |f| {
+    format_delimited_frame(f, format_opening_bracket("(", first_start), ")", None, |f| {
         for (index, resource) in resources.iter().enumerate() {
             if index > 0 {
                 soft_line_break_or_space().fmt(f);

@@ -97,8 +97,8 @@ pub fn can_concisely_print_array_list<'p, 'a: 'p>(
             _ => return false,
         }
     }
-    // The first element's leading pass prints a line comment before it on
-    // its own line.
+    // A line comment before the first element ends the `{`'s line or takes
+    // a line of its own.
     !comments
         .iter()
         .skip_while(|comment| comment.span.start < first_start)
