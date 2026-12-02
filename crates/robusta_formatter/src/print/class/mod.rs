@@ -3,9 +3,7 @@ pub mod body;
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::formatter::separated::argument_list_end;
-use crate::formatter::trivia::{
-    documentation_comment_ends_line, format_documentation_comments_before,
-};
+use crate::formatter::trivia::format_documentation_comments_before;
 use crate::print::FormatWrite;
 use crate::print::annotations::{
     format_modifiers_inline, format_modifiers_stacked, modifiers_wrap_line,
@@ -349,6 +347,16 @@ fn header_line_comment_follows(
 /// The first of `comments` that stay on the line of the code before them.
 fn same_line_comments(comments: &[Comment]) -> &[Comment] {
     &comments[..comments.iter().take_while(|comment| !comment.preceded_by_newline()).count()]
+}
+
+/// Whether a `///` comment ends the first line of `comments`, the comments
+/// after a declaration's name. At the end of that line it would document the
+/// declaration that follows, so the comments cannot trail the code before them
+/// as `//` comments do.
+fn documentation_comment_ends_line(comments: &[Comment]) -> bool {
+    same_line_comments(comments)
+        .last()
+        .is_some_and(|comment| comment.is_line() && comment.is_documentation())
 }
 
 #[derive(Clone, Copy)]
