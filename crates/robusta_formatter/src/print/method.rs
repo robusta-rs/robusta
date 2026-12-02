@@ -3,7 +3,9 @@ use crate::ast_nodes::impls::ast_nodes::{
     format_child_trailing_comments, format_node_leading_comments,
 };
 use crate::formatter::prelude::*;
-use crate::formatter::trivia::{comments_before_break, format_documentation_comments_before};
+use crate::formatter::trivia::{
+    FormatTrailingComments, comments_before_break, format_documentation_comments_before,
+};
 use crate::print::annotations::{
     format_modifiers_stacked, stacked_modifiers_wrap_line, type_starts_line,
 };
@@ -488,7 +490,13 @@ fn format_element_name_through_default<'a>(
     format_content_without_comments_after(&name, name_end, f);
     // Otherwise the parentheses print the comments after their `(`.
     let comments_stay = !element_comments_follow_paren(element, paren, f);
-    if comments_stay {
+    let line = f.comments().comments_before(paren);
+    if comments_stay && comments_ride_past_parameters(line) {
+        // Riding behind the `;`, the line comment ends the line there as one
+        // written before the `;` does, without breaking the group around the
+        // type and name.
+        FormatTrailingComments::Dangling(line).fmt(f);
+    } else if comments_stay {
         format_child_trailing_comments(&element.as_ast_nodes(), name.span, paren, f);
         format_documentation_comments_before(name_end, paren, f);
     }
@@ -504,6 +512,14 @@ fn format_element_name_through_default<'a>(
         format_dimensions_after_parameters(f, comment, close_end, &element.post_paren_dimensions());
         parentheses
     });
+}
+
+/// Whether `comments`, all those between an element's name and its `(`, stay
+/// on the name's line and end with the line comment that
+/// [`element_name_comment_past_parameters`] finds riding past the `()`.
+fn comments_ride_past_parameters(comments: &[Comment]) -> bool {
+    comments.last().is_some_and(|last| last.is_line() && !last.is_documentation())
+        && !comments.iter().any(Comment::preceded_by_newline)
 }
 
 /// The start of an annotation interface element's `()`.

@@ -2600,6 +2600,27 @@ fn block_comment_ending_an_annotation_element_type_line_moves_the_name() {
 }
 
 #[test]
+fn line_comment_riding_past_an_annotation_element_parentheses_keeps_the_name_on_the_type_line() {
+    let source = "@interface A { int /* c */\nvalue // q\n(); int /* c */\nlimit /* d */ // q\n() \
+                  default 1; String /* c */\nnames // q\n()[]; }\n\
+                  class B { int /* c */\nvalue // q\n; }";
+    assert_snapshot!(format_stable(source), @"
+    @interface A {
+      int /* c */ value(); // q
+
+      int /* c */ limit /* d */() default 1; // q
+
+      String /* c */ names()[]; // q
+    }
+
+    class B {
+      int /* c */ value; // q
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn block_comment_ending_a_pattern_type_line_keeps_the_name_beside_it_as_in_a_local() {
     let source = "class A { void f(Object o) { String /* c */\ns // d\n; \
                   if (o instanceof String /* c */\nt // d\n&& t.isEmpty()) {} \
