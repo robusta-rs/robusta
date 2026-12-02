@@ -1098,9 +1098,9 @@ fn own_line_documentation_comments_before_type_parameters_lead_the_first_paramet
     }
 
     class B // c
-    <
-        /// d
-        T> {
+        <
+            /// d
+            T> {
       int x;
     }
 
