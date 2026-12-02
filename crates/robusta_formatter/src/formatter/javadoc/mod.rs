@@ -406,5 +406,6 @@ fn paragraph_breaks(blocks: &[Block], kind: JavadocKind, options: JavadocOptions
         after_text = flow.html_end().is_none() && start != Some(HtmlBlock::Preformatted);
         content_end = index + 1;
     }
+    breaks[content_end] = true;
     breaks
 }

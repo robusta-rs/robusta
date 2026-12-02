@@ -1815,6 +1815,27 @@ fn description_with_dot_ends_paragraphs_but_not_tag_descriptions() {
 }
 
 #[test]
+fn description_with_dot_ends_the_paragraph_before_trailing_empty_tags() {
+    let options = settings(JavadocOptions {
+        description_with_dot: DescriptionWithDot::Always,
+        paragraph_html_tags: true,
+        ..Default::default()
+    });
+
+    for (description, expected) in [
+        (
+            " * Summary.\n * <p>\n * More details\n * <p>\n",
+            "/**\n * Summary.\n *\n * <p>More details.\n */\nclass A {}\n",
+        ),
+        (" * Summary\n * <p>\n", "/** Summary. */\nclass A {}\n"),
+        (" * Summary\n * <p>\n *\n * <p>\n", "/** Summary. */\nclass A {}\n"),
+    ] {
+        let source = format!("/**\n{description} */\nclass A {{}}\n");
+        assert_eq!(format_stable_with_options(&source, &options), expected);
+    }
+}
+
+#[test]
 fn comment_line_strategy_decides_the_single_line_form() {
     let source = concat!(
         "class A {\n",
