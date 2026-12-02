@@ -936,6 +936,65 @@ fn a_record_name_line_comment_rides_past_the_header_or_keeps_its_line() {
     check_contract_at_widths_and_modes(source);
 }
 
+/// A type name's line comment keeps its line only for a line comment the rest
+/// of the header leaves on that line: not one after a component or another
+/// comment in a record's broken `(…)`, nor a `///` comment before the `{`
+/// that a blank line ends. A line comment among the type parameters breaks
+/// the line before the `<`, which then starts the next line indented twice.
+#[test]
+fn a_type_name_line_comment_keeps_its_line_only_for_a_comment_left_on_it() {
+    use crate::fixtures::format_source_with_options;
+    use robusta_formatter::{JavadocOptions, Options};
+
+    let source = "class Box // first\n< /* inside */ // second\nT> {}\n\
+                  class Cell // first\n<\n// second\nT> {}\n\
+                  record Pair // first\n<T>( /* inside */ // second\n) {}\n\
+                  record Slot // first\n<T>(int a // second\n) {}\n\
+                  record Bin // first\n<T> /* inside */ /// second\n/// third\n() {}\n\
+                  record Mark // first\n<T>( // second\nint a) {}\n\
+                  class Note // first\n<T> /// second\n\n/// third\n{}\n";
+    let javadoc = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    assert_eq!(format_source_with_options(source, &javadoc), fmt(source));
+    assert_snapshot!(fmt(source), @"
+    class Box // first
+        <
+            /* inside */ // second
+            T> {}
+
+    class Cell // first
+        <
+            // second
+            T> {}
+
+    record Pair<T>( // first
+      /* inside */
+      // second
+    ) {}
+
+    record Slot<T>( // first
+      int a // second
+    ) {}
+
+    record Bin<T>( // first
+      /* inside */
+      /// second
+      /// third
+    ) {}
+
+    record Mark // first
+        <T>( // second
+          int a
+        ) {}
+
+    class Note<T> { // first
+      /// second
+
+      /// third
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 /// A postfix operator moves in front of the line comment after its operand,
 /// unless a line comment trails it or the `;` or `,` that would move with it.
 #[test]

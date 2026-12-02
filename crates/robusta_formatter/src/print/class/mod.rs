@@ -11,7 +11,7 @@ use crate::print::annotations::{
 };
 use crate::print::call_like_expression::arguments::format_arguments;
 use crate::print::parameters::{
-    comments_follow_paren, format_record_header, line_comment_follows, line_comment_past_parameters,
+    comments_follow_paren, format_record_header, line_comment_past_parameters,
 };
 use crate::print::type_parameters::format_type_declaration_parameters;
 use crate::utils::braced_body::{Body, format_head_body};
@@ -38,8 +38,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ClassDeclaration<'a>> {
             FormatDeclarationClause::types("implements", self.interfaces()),
             FormatDeclarationClause::names("permits", self.permits()),
         ];
-        FormatTypeHead::new("class", self.modifiers(), self.name(), self.type_params())
-            .format_header(f, &clauses, None, &node.body);
+        FormatTypeHead::new("class", self.modifiers(), self.name(), self.type_params(), &node.body)
+            .format_header(f, &clauses);
         format_head_body(&self.body(), f);
     }
 }
@@ -51,8 +51,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, InterfaceDeclaration<'a>> {
             FormatDeclarationClause::types("extends", self.extends()),
             FormatDeclarationClause::names("permits", self.permits()),
         ];
-        FormatTypeHead::new("interface", self.modifiers(), self.name(), self.type_params())
-            .format_header(f, &clauses, None, &node.body);
+        let head = FormatTypeHead::new(
+            "interface",
+            self.modifiers(),
+            self.name(),
+            self.type_params(),
+            &node.body,
+        );
+        head.format_header(f, &clauses);
         format_head_body(&self.body(), f);
     }
 }
@@ -61,8 +67,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, RecordDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         let clauses = [FormatDeclarationClause::types("implements", self.interfaces())];
-        let head = FormatTypeHead::new("record", self.modifiers(), self.name(), self.type_params());
-        head.format_header(f, &clauses, Some(self.header()), &node.body);
+        let head = FormatTypeHead {
+            record_header: Some(self.header()),
+            ..FormatTypeHead::new(
+                "record",
+                self.modifiers(),
+                self.name(),
+                self.type_params(),
+                &node.body,
+            )
+        };
+        head.format_header(f, &clauses);
         // A line comment that rides past an empty `()` moves behind the `{`, so
         // the comments before the `{` move with it, and then behind the `}` of an
         // empty body, as after a method's `()`.
@@ -84,7 +99,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, RecordDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        let head = FormatTypeHead::new("@interface", self.modifiers(), self.name(), None);
+        let node = self.inner();
+        let head =
+            FormatTypeHead::new("@interface", self.modifiers(), self.name(), None, &node.body);
         head.format_after_modifiers(f, &format_with(|f| head.format_name(f, false)));
         format_head_body(&self.body(), f);
     }
@@ -94,8 +111,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         let clauses = [FormatDeclarationClause::types("implements", self.interfaces())];
-        FormatTypeHead::new("enum", self.modifiers(), self.name(), None)
-            .format_header(f, &clauses, None, &node.body);
+        FormatTypeHead::new("enum", self.modifiers(), self.name(), None, &node.body)
+            .format_header(f, &clauses);
         format_head_body(&self.body(), f);
     }
 }
@@ -130,21 +147,25 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, InitializerBlock<'a>> {
     }
 }
 
-struct FormatTypeHead<'parent, 'ast> {
+struct FormatTypeHead<'parent, 'ast, B> {
     keyword: &'static str,
     modifiers: AstNode<'parent, 'ast, Vec<'ast, Modifier<'ast>>>,
     name: AstNode<'parent, 'ast, BindingIdentifier<'ast>>,
     type_params: Option<AstNode<'parent, 'ast, TypeParameters<'ast>>>,
+    /// A record's header, between its name or type parameters and its clauses.
+    record_header: Option<AstNode<'parent, 'ast, RecordHeader<'ast>>>,
+    body: &'parent B,
 }
 
-impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
+impl<'parent, 'ast, B: Body> FormatTypeHead<'parent, 'ast, B> {
     fn new(
         keyword: &'static str,
         modifiers: AstNode<'parent, 'ast, Vec<'ast, Modifier<'ast>>>,
         name: AstNode<'parent, 'ast, BindingIdentifier<'ast>>,
         type_params: Option<AstNode<'parent, 'ast, TypeParameters<'ast>>>,
+        body: &'parent B,
     ) -> Self {
-        Self { keyword, modifiers, name, type_params }
+        Self { keyword, modifiers, name, type_params, record_header: None, body }
     }
 
     /// The modifiers, then `rest`, the header from the keyword, which continues
@@ -175,9 +196,8 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
         &self,
         f: &mut JavaFormatter<'_, 'ast>,
         clauses: &[FormatDeclarationClause<'_, 'ast>],
-        record_header: Option<AstNode<'_, 'ast, RecordHeader<'ast>>>,
-        body: &impl Body,
     ) {
+        let (record_header, body) = (&self.record_header, self.body);
         let empty_body = body.is_empty();
         let body_starts_with_declaration = body.starts_with_declaration();
         let name_end = self.name.span.end;
@@ -212,14 +232,20 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
             && (name_has_suffix || params_have_suffix);
         let heritage = grouped.then(|| f.state().group_id("heritage"));
         // Without a clause, a `//` comment after the name keeps the `<` on the
-        // next line where the rest of the header's line would bring another
-        // `//` comment behind it.
-        let params_start_line = self.type_params.is_some()
-            && !has_clauses
+        // next line where a line comment among the type parameters, or one on
+        // a later line before them that leads the first, breaks the line before
+        // the `<` anyway, or where the rest of the header's line would bring
+        // another `//` comment behind it.
+        let params_start_line = !has_clauses
             && name_line.last().is_some_and(|comment| {
                 comment.is_line()
                     && !comment.is_documentation()
-                    && header_line_comment_follows(comment, body, f)
+                    && self.type_params.as_ref().is_some_and(|params| {
+                        f.comments()
+                            .all_comments_in_range(comment.span.end, params.span.end)
+                            .any(Comment::is_line)
+                            || self.line_comment_follows(comment, f)
+                    })
             });
         // After a `///` comment that ends the name's line, or a line comment
         // that keeps the `<` on the next line, the `<` is indented twice, as a
@@ -255,7 +281,7 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
                         }
                     }
                     components = record_header.as_ref().and_then(|header| {
-                        self.format_comments_before_record_header(f, header, body);
+                        self.format_comments_before_record_header(f, header);
                         format_record_header(f, header)
                     });
                 });
@@ -288,12 +314,10 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
         &self,
         f: &mut JavaFormatter<'_, 'ast>,
         header: &AstNode<'_, 'ast, RecordHeader<'ast>>,
-        body: &impl Body,
     ) {
         let start = self.end();
         let paren = header.span.start;
-        if comments_follow_paren(start, paren, f, |last| header_line_comment_follows(last, body, f))
-        {
+        if self.comments_follow_paren(header, f) {
             return;
         }
         match &self.type_params {
@@ -315,34 +339,69 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
         let (start, paren) = (self.end(), record.header.span.start);
         if !record.header.components.is_empty()
             || !record.interfaces.is_empty()
-            || comments_follow_paren(start, paren, f, |last| {
-                header_line_comment_follows(last, &record.body, f)
-            })
+            || self.comments_follow_paren(&record.header, f)
         {
             return None;
         }
         line_comment_past_parameters(start, paren, f)
     }
 
+    /// Whether the rest of the header's line after the line comment `comment`
+    /// holds a `//` comment, which would come behind it there, as
+    /// `Comments::line_comment_after_on_line` finds it, with the line ending
+    /// after the `{` of a body with members or comments, or else at the body's
+    /// end. A comment the header moves to a later line does not count. In a
+    /// record header, the comments after its `(`, and those that move there
+    /// from before it, break the components onto later lines, except a line
+    /// comment that comes first, which keeps the `(`'s line. A `///` comment
+    /// before the `{` that a blank line ends moves after the `{` onto a line
+    /// of its own, unless it documents the body's first declaration from
+    /// before the `{`.
+    fn line_comment_follows(&self, comment: &Comment, f: &JavaFormatter<'_, '_>) -> bool {
+        let comments = f.comments();
+        let body = self.body;
+        let body_span = body.span();
+        let breaks = !body.is_empty()
+            || comments.all_comments_in_range(body_span.start, body_span.end).next().is_some();
+        let brace_end = breaks.then(|| comments.position_after_character(body_span.start, b'{'));
+        let Some(next) = comments.line_comment_after_on_line(comment, brace_end, body_span.end)
+        else {
+            return false;
+        };
+        if let Some(header) = &self.record_header
+            && next.span.start < header.span.end
+        {
+            let paren = header.span.start;
+            let from = if next.span.start > paren {
+                paren
+            } else if self.comments_follow_paren(header, f) {
+                self.end()
+            } else {
+                return true;
+            };
+            return comments.all_comments_in_range(from, next.span.start).next().is_none()
+                && header
+                    .components
+                    .first()
+                    .is_none_or(|component| next.span.end <= component.span.start);
+        }
+        body.starts_with_declaration()
+            || comments.token_start_after(next.span.end) != body_span.start
+            || comments.line_comment_stays_after_brace(next)
+    }
+
+    /// [`comments_follow_paren`] for the comments on the line of a record's
+    /// name, or of its type parameters.
+    fn comments_follow_paren(&self, header: &RecordHeader<'_>, f: &JavaFormatter<'_, '_>) -> bool {
+        comments_follow_paren(self.end(), header.span.start, f, |last| {
+            self.line_comment_follows(last, f)
+        })
+    }
+
     /// The end of the name, or of the type parameters after it.
     fn end(&self) -> u32 {
         self.type_params.as_ref().map_or(self.name.span.end, |params| params.span.end)
     }
-}
-
-/// [`line_comment_follows`] on a type header's line, which ends after the `{`
-/// of a body with members or comments, or else at the body's end.
-fn header_line_comment_follows(
-    comment: &Comment,
-    body: &impl Body,
-    f: &JavaFormatter<'_, '_>,
-) -> bool {
-    let comments = f.comments();
-    let body_span = body.span();
-    let breaks = !body.is_empty()
-        || comments.all_comments_in_range(body_span.start, body_span.end).next().is_some();
-    let brace_end = breaks.then(|| comments.position_after_character(body_span.start, b'{'));
-    line_comment_follows(comment, brace_end, body_span.end, false, f)
 }
 
 /// The first of `comments` that stay on the line of the code before them.
