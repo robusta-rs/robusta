@@ -581,7 +581,8 @@ pub fn head_takes_member_accesses(head: &Expression<'_>) -> bool {
 /// Whether `expression` ends with closing brackets that start their line
 /// whenever it breaks, so the code after them can follow them: those of a
 /// call or class instance creation, with nothing before them that breaks
-/// instead, or parentheses that break inside.
+/// instead, or parentheses that break inside, also behind a prefix operator
+/// with no comment before its operand.
 pub fn closes_on_own_line<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -600,6 +601,10 @@ pub fn closes_on_own_line<'a>(
             || arguments_close_on_own_line(&creation.args(), f),
             |body| !body.members.is_empty(),
         )
+    } else if let Some(unary) = expression.as_unary() {
+        let operand = unary.operand();
+        f.comments().all_comments_in_range(unary.span.start, operand.span().start).next().is_none()
+            && closes_on_own_line(&operand, f)
     } else {
         expression.as_parenthesized().is_some_and(|expression| expression.breaks_inside())
     }
