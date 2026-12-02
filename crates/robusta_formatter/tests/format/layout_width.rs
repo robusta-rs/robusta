@@ -2795,6 +2795,65 @@ fn closing_brackets_that_start_a_line_keep_the_question_mark_after_them() {
 }
 
 #[test]
+fn closing_brackets_behind_a_prefix_operator_keep_the_code_after_them() {
+    let source = "class A { void m() { \
+                  if (!isShippable(order.customer(), order.region())) return ship(order); \
+                  if (!isShippable(order.customer(), order.region())) continue; \
+                  return !isShippable(order.customer(), order.region()) ? ship(order) : hold(order); \
+                  return !(order.isPaidInFull() && order.isShippableTo(region)) ? ship(order) : hold(order); \
+                  record(!isShippable(order.customer(), order.region()) && isPaid(order) && isPacked(order)); \
+                  record(isPaid(order) && !isShippable(order.customer(), order.region()) && isPacked(order)); \
+                  if (! // never\nisShippable(order.customer(), order.region())) return ship(order); } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        if (!isShippable(
+          order.customer(),
+          order.region()
+        )) return ship(order);
+        if (!isShippable(
+          order.customer(),
+          order.region()
+        )) continue;
+        return !isShippable(
+          order.customer(),
+          order.region()
+        ) ? ship(order)
+          : hold(order);
+        return !(
+          order.isPaidInFull()
+          && order.isShippableTo(region)
+        ) ? ship(order)
+          : hold(order);
+        record(
+          !isShippable(
+            order.customer(),
+            order.region()
+          ) && isPaid(order)
+            && isPacked(order)
+        );
+        record(
+          isPaid(order)
+            && !isShippable(
+              order.customer(),
+              order.region()
+            ) && isPacked(order)
+        );
+        if (! // never
+            isShippable(
+              order.customer(),
+              order.region()
+            ))
+          return ship(order);
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_joined_operand_keeps_its_lines_past_the_operator_lines_after_it() {
     let source = "class A { void m() { \
                   record(ab + firstFactorForIt * secondFactorForIt + thirdOperandXxxx); \
