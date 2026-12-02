@@ -569,7 +569,8 @@ fn offered_formats() -> String {
 /// A clean file never crosses the reporter boundary. Besides matching the
 /// reporter's observable contract, deciding that before constructing the
 /// source-backed report avoids scanning and copying source that no renderer
-/// can use.
+/// can use. For the same reason, a file that only needs formatting reports its
+/// path and status without its source.
 pub fn file_report(
     display_path: &Path,
     source: &str,
@@ -579,28 +580,25 @@ pub fn file_report(
 ) -> Option<FileReport> {
     let has_findings =
         diagnostics.iter().any(|diagnostic| filter.allows(diagnostic.diagnostic().severity));
-    if !has_findings && formatted != Some(false) {
-        return None;
+    if !has_findings {
+        return (formatted == Some(false))
+            .then(|| FileReport::new(display_path, "", formatted, Vec::new()));
     }
 
-    let findings = if has_findings {
-        let locator = SourceLocator::new(source);
-        diagnostics
-            .iter()
-            .filter(|diagnostic| filter.allows(diagnostic.diagnostic().severity))
-            .map(|diagnostic| {
-                let inner = diagnostic.diagnostic();
-                let rule = RuleInfo {
-                    id: diagnostic.rule_id().as_str(),
-                    summary: rules::find_builtin_rule(diagnostic.rule_id())
-                        .map(|rule| rule.meta().summary),
-                };
-                Finding::from_diagnostic(rule, inner.clone(), locator.range(diagnostic.span()))
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
+    let locator = SourceLocator::new(source);
+    let findings = diagnostics
+        .iter()
+        .filter(|diagnostic| filter.allows(diagnostic.diagnostic().severity))
+        .map(|diagnostic| {
+            let inner = diagnostic.diagnostic();
+            let rule = RuleInfo {
+                id: diagnostic.rule_id().as_str(),
+                summary: rules::find_builtin_rule(diagnostic.rule_id())
+                    .map(|rule| rule.meta().summary),
+            };
+            Finding::from_diagnostic(rule, inner.clone(), locator.range(diagnostic.span()))
+        })
+        .collect();
     Some(FileReport::new(display_path, source, formatted, findings))
 }
 
@@ -674,7 +672,9 @@ pub fn stale_allowance_report(
 
 #[cfg(test)]
 mod tests {
-    use robusta_linter::RuleId;
+    use robusta_allocator::Allocator;
+    use robusta_linter::{Linter, RuleConfiguration, RuleId};
+    use robusta_semantic::SemanticBuilder;
     use robusta_span::Span;
 
     use super::test_support::position;
@@ -886,6 +886,50 @@ mod tests {
         );
 
         assert!(report.is_none());
+    }
+
+    /// A buffered report outlives its file until the run's document is
+    /// rendered, so a formatting change keeps no copy of the source, whether
+    /// the file had no diagnostics or `--quiet` withheld them all.
+    #[test]
+    fn a_formatting_change_without_findings_keeps_no_source() {
+        let source = "class A { long value = 10l; }";
+        let warnings = lint_warnings(source);
+        assert_eq!(warnings.len(), 1);
+
+        for (diagnostics, filter) in [
+            (&[][..], DiagnosticFilter::new(false, false)),
+            (&warnings[..], DiagnosticFilter::new(true, false)),
+        ] {
+            let report = file_report(Path::new("A.java"), source, diagnostics, Some(false), filter)
+                .expect("a formatting change is reportable");
+
+            assert_eq!(report.path(), "A.java");
+            assert!(report.would_reformat());
+            assert!(report.findings().is_empty());
+            assert_eq!(report.source().data(), b"");
+        }
+
+        let report = file_report(
+            Path::new("A.java"),
+            source,
+            &warnings,
+            Some(false),
+            DiagnosticFilter::new(false, false),
+        )
+        .expect("a finding is reportable");
+
+        let [finding] = report.findings() else { panic!("one warning, one finding") };
+        assert_eq!(finding.range().start, position(1, 26));
+        assert_eq!(report.source().data(), source.as_bytes());
+    }
+
+    fn lint_warnings(source: &str) -> Vec<LintDiagnostic> {
+        let allocator = Allocator::new();
+        let parsed = robusta_parser::parse(&allocator, source);
+        let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
+        Linter::new([RuleConfiguration::new(&rules::UPPERCASE_LONG_SUFFIX, Severity::Warning)])
+            .lint(&semantic)
     }
 
     #[test]
