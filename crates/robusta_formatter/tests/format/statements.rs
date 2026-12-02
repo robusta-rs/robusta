@@ -1014,6 +1014,23 @@ fn comments_before_an_enhanced_for_close_paren_trail_the_iterable() {
 }
 
 #[test]
+fn a_comment_moved_behind_an_enhanced_for_iterable_trails_its_line() {
+    let source = "class A { void f() { for (int i : arr = x * a // c\n++) {} \
+                  for (int i : arr = x * a++ // c\n) {} } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void f() {
+        for (int i : arr = x * a++ // c
+        ) {}
+        for (int i : arr = x * a++ // c
+        ) {}
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn own_line_comments_before_an_enhanced_for_colon_lead_the_statement() {
     let source = "class A { void f() { for (final String value\n// a\n:\n// b\nvalues) {} } }";
     assert_snapshot!(fmt(source), @"

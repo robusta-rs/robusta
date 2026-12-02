@@ -4,11 +4,10 @@ use crate::formatter::prelude::*;
 use crate::formatter::trivia::{
     FormatTrailingComments, format_comment_slice_before_token, format_documentation_comments_before,
 };
-use crate::print::postfix_operator_keeps_line;
-use crate::utils::expression::rightmost;
+use crate::utils::expression::end_before_postfix_comment;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use robusta_ast::{Comment, Expression};
-use robusta_span::{GetSpan, Span};
+use robusta_span::Span;
 
 /// The same-line comments after `content_end` that print behind the `;`
 /// ending the node at `node_end`: `int x /* c */;` becomes `int x; /* c */`.
@@ -131,16 +130,7 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
         expression: &Expression<'_>,
         f: &JavaFormatter<'_, '_>,
     ) -> Self {
-        if let Expression::Update(update) = rightmost(expression)
-            && !update.prefix
-            && let Some(comment) = f.comments().comments_before(self.content_end).last()
-            && comment.is_line()
-            && f.comments().end_of_line_comments_after(update.target.span().end).last()
-                == Some(comment)
-            && !postfix_operator_keeps_line(update, f)
-        {
-            self.content_end = comment.span.start;
-        }
+        self.content_end = end_before_postfix_comment(expression, self.content_end, f);
         self
     }
 }

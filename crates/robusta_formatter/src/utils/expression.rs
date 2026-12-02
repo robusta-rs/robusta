@@ -1,4 +1,10 @@
 use robusta_ast::{AssignmentTarget, Expression};
+use robusta_span::GetSpan;
+
+use crate::{
+    formatter::prelude::{JavaFormatter, JavaFormatterExt},
+    print::postfix_operator_keeps_line,
+};
 
 /// The expression that starts `expression`, such as `a` in `a.b()`, `a + b`,
 /// `a ? b : c`, or `(a)`, whose parentheses stay on its first token, or
@@ -37,7 +43,7 @@ pub fn leftmost<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a
 /// The expression that ends `expression`, such as `b` in `-b`, `a + b`,
 /// `a ? c : b`, or `() -> b`, or `expression` itself when it ends with its own
 /// token.
-pub fn rightmost<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
+fn rightmost<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
     loop {
         expression = match expression {
             Expression::Unary(unary) => &unary.operand,
@@ -51,6 +57,26 @@ pub fn rightmost<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'
             },
             _ => return expression,
         };
+    }
+}
+
+/// Bounds an expression before a line comment that moves behind its final
+/// postfix operator, so the enclosing syntax prints it as a trailing comment.
+pub fn end_before_postfix_comment(
+    expression: &Expression<'_>,
+    end: u32,
+    f: &JavaFormatter<'_, '_>,
+) -> u32 {
+    if let Expression::Update(update) = rightmost(expression)
+        && !update.prefix
+        && let Some(comment) = f.comments().comments_before(end).last()
+        && comment.is_line()
+        && f.comments().end_of_line_comments_after(update.target.span().end).last() == Some(comment)
+        && !postfix_operator_keeps_line(update, f)
+    {
+        comment.span.start
+    } else {
+        end
     }
 }
 
