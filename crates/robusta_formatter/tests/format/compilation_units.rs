@@ -5,8 +5,9 @@ use insta::assert_snapshot;
 use robusta_formatter::{JavadocOptions, LineEnding, Options};
 
 use crate::fixtures::{
-    check_contract_at_widths_and_modes, format_source as fmt,
+    assert_examples_print_as_shown, check_contract_at_widths_and_modes, format_source as fmt,
     format_source_with_options as fmt_with_options, format_stable, format_stable_with_options,
+    line_width,
 };
 
 fixture_tests! {
@@ -744,13 +745,13 @@ fn comments_before_a_module_directive_keyword_keep_their_side() {
     for (gap, expected) in [
         (" /* c */ ", " /* c */ to b;"),
         (" /* c */\n", " /* c */ to b;"),
-        (" // c\n", " // c\n  to b;"),
-        ("\n// c\n", "\n  // c\n  to b;"),
-        ("\n/* c */\n", "\n  /* c */\n  to b;"),
-        ("\n/* c */ ", "\n  /* c */ to b;"),
-        ("\n/* a\n * b */\n", "\n  /* a\n   * b */\n  to b;"),
-        (" // a\n/* b */\n", " // a\n  /* b */\n  to b;"),
-        ("\n\n// c\n", "\n  // c\n  to b;"),
+        (" // c\n", " // c\n    to b;"),
+        ("\n// c\n", "\n    // c\n    to b;"),
+        ("\n/* c */\n", "\n    /* c */\n    to b;"),
+        ("\n/* c */ ", "\n    /* c */ to b;"),
+        ("\n/* a\n * b */\n", "\n    /* a\n     * b */\n    to b;"),
+        (" // a\n/* b */\n", " // a\n    /* b */\n    to b;"),
+        ("\n\n// c\n", "\n    // c\n    to b;"),
     ] {
         let source = format!("module m {{ exports a{gap}to b; }}");
         assert_eq!(fmt(&source), format!("module m {{\n  exports a{expected}\n}}\n"), "{source}");
@@ -758,6 +759,89 @@ fn comments_before_a_module_directive_keyword_keep_their_side() {
         let source = format!("module m {{ opens a{gap}to b, d; provides a.B{gap}with c.D; }}");
         check_contract_at_widths_and_modes(&source);
     }
+}
+
+#[test]
+fn module_directive_targets_take_a_line_each_where_they_do_not_fit() {
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    let examples = [
+        "module shop.app {
+  exports shop.app.internal.access to
+    shop.desktop,
+    shop.logging,
+    shop.management;
+  provides shop.spi.PaymentProvider with
+    shop.app.CardPaymentProvider,
+    shop.app.InvoicePaymentProvider;
+  opens shop.app.model to shop.desktop;
+}
+",
+        "module shop.app {
+  exports shop.app.internal.access to
+    shop.desktop.integration;
+  exports shop.app.model to shop.a, shop.b;
+}
+",
+    ];
+    assert_examples_print_as_shown(&examples, &options);
+}
+
+#[test]
+fn comments_around_module_directive_targets_keep_their_places() {
+    let source = "module shop.app {
+  exports shop.app.internal.access // why
+    to shop.desktop, shop.logging, shop.management;
+  exports shop.app.internal.access to // why
+    shop.desktop, shop.logging;
+  exports shop.app.model to /* why */ shop.desktop, shop.logging, shop.management;
+  exports shop.app.spi to shop.desktop, // first
+    shop.logging;
+  opens shop.app.view to shop.desktop /* first */, /* second */ shop.logging;
+  provides shop.spi.PaymentProvider
+  // why
+  with shop.app.CardPaymentProvider, shop.app.InvoicePaymentProvider;
+  exports shop.app.api to shop.a, shop.b // tail comment
+  ;
+  exports shop.app.internal.access to shop.desktop, shop.logging
+  // own
+  ;
+}";
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    module shop.app {
+      exports shop.app.internal.access // why
+        to
+          shop.desktop,
+          shop.logging,
+          shop.management;
+      exports shop.app.internal.access to
+        // why
+        shop.desktop,
+        shop.logging;
+      exports shop.app.model to
+        /* why */ shop.desktop,
+        shop.logging,
+        shop.management;
+      exports shop.app.spi to
+        shop.desktop, // first
+        shop.logging;
+      opens shop.app.view to
+        shop.desktop /* first */,
+        /* second */ shop.logging;
+      provides shop.spi.PaymentProvider
+        // why
+        with
+          shop.app.CardPaymentProvider,
+          shop.app.InvoicePaymentProvider;
+      exports shop.app.api to shop.a, shop.b; // tail comment
+      exports shop.app.internal.access to
+        shop.desktop,
+        shop.logging
+      // own
+      ;
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
 }
 
 #[test]
