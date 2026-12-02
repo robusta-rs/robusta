@@ -27,10 +27,7 @@ struct SnippetContext<'a> {
 /// Rewrite snippets after host layout fixes the comment's indentation.
 pub fn format_embedded(allocator: &Allocator, code: String, options: &Options) -> String {
     if options.javadoc.is_none()
-        || !(code.contains("{@snippet")
-            || code.contains("{@code")
-                && code.as_bytes().windows(4).any(|tag| tag.eq_ignore_ascii_case(b"<pre"))
-            || code.contains("///") && code.contains("```"))
+        || !(may_contain_tagged_code(&code) || code.contains("///") && code.contains("```"))
     {
         return code;
     }
@@ -53,16 +50,19 @@ pub fn format_embedded(allocator: &Allocator, code: String, options: &Options) -
             continue;
         };
         pending = &pending[count..];
+        let kind = document.kind();
+        if kind == JavadocKind::Traditional && !may_contain_tagged_code(document.text()) {
+            continue;
+        }
         let indent = comment_indent(document, &code, options);
         let columns = text_width(&indent, options.indent_width) as usize;
         let snippet_options = snippet_options(options, columns);
         if let Some(content) = format_content(
             SnippetContext { allocator, options: &snippet_options },
             &document.literal_lines().expect("literal Javadoc delimiters").join("\n"),
-            document.kind(),
+            kind,
         ) {
-            edits
-                .push((document.span(), with_margins(&content, document.kind(), &indent, options)));
+            edits.push((document.span(), with_margins(&content, kind, &indent, options)));
         }
     }
     if edits.is_empty() {
@@ -77,6 +77,12 @@ pub fn format_embedded(allocator: &Allocator, code: String, options: &Options) -
     }
     output.push_str(&code[cursor..]);
     output
+}
+
+fn may_contain_tagged_code(text: &str) -> bool {
+    text.contains("{@snippet")
+        || text.contains("{@code")
+            && text.as_bytes().windows(4).any(|tag| tag.eq_ignore_ascii_case(b"<pre"))
 }
 
 fn comment_indent<'a>(document: Javadoc<'a>, code: &'a str, options: &Options) -> Cow<'a, str> {
@@ -139,12 +145,14 @@ fn with_margins(content: &str, kind: JavadocKind, indent: &str, options: &Option
 
 /// Format parsed Java regions, keeping everything outside them intact.
 fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind) -> Option<String> {
-    if !(content.contains("{@") || kind == JavadocKind::Markdown && content.contains('`')) {
-        return None;
-    }
     let structure = match kind {
         JavadocKind::Traditional => Structure::from_traditional(content),
-        JavadocKind::Markdown => Structure::from_markdown(content),
+        JavadocKind::Markdown => {
+            if !content.contains("{@") && !content.contains('`') {
+                return None;
+            }
+            Structure::from_markdown(content)
+        }
     };
     let mut edits = Vec::new();
     for range in structure.literal_ranges() {
