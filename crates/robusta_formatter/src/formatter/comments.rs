@@ -175,9 +175,9 @@ impl<'c> Comments<'_, 'c> {
     }
 
     /// The first pending comment before `pos` when it is a line comment on the
-    /// line of a `(` printed before it: one right after the `(`, or one that
-    /// trailed the code before the `(` and moved after it. Otherwise empty.
-    pub(crate) fn opening_paren_line_comment(&self, pos: u32) -> &'c [Comment] {
+    /// line of an opening bracket printed before it: one right after it, or
+    /// one that trailed the code before a `(` and moved after. Otherwise empty.
+    pub(crate) fn opening_bracket_line_comment(&self, pos: u32) -> &'c [Comment] {
         let comments = self.comments_before(pos);
         match comments.first() {
             Some(comment) if comment.is_line() && !comment.preceded_by_newline() => &comments[..1],

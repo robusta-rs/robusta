@@ -1,6 +1,8 @@
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
-use crate::formatter::separated::{format_empty_parentheses, format_parenthesized_frame};
+use crate::formatter::separated::{
+    format_delimited_frame, format_empty_brackets, format_opening_bracket,
+};
 use crate::print::FormatWrite;
 use crate::print::array_dimension::type_wraps_line;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -24,10 +26,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, RecordPattern<'a>> {
             write_comments_before_opener(ty_end, b'(', f);
             let Some(first) = self.components.first() else {
                 let open_end = f.comments().position_after_character(ty_end, b'(');
-                format_empty_parentheses(f, Span::new(open_end, self.span.end));
+                format_empty_brackets(f, "(", ")", Span::new(open_end, self.span.end));
                 return;
             };
-            format_parenthesized_frame(f, first.span().start, None, |f| {
+            let open = format_opening_bracket("(", first.span().start);
+            format_delimited_frame(f, open, ")", None, |f| {
                 f.join_with(&format_args!(",", soft_line_break_or_space()))
                     .entries(self.components().iter());
             });

@@ -1484,11 +1484,14 @@ fn a_comment_kept_before_instanceof_type_arguments_breaks_before_the_keyword() {
 }
 
 #[test]
-fn a_line_comment_after_an_opening_parenthesis_keeps_its_line() {
+fn a_line_comment_after_an_opening_bracket_keeps_its_line() {
     let source = "class Orders {
   boolean ship() {
     audit // each order once
         (orders, refunds);
+    log // each refund once
+        ( // with its reason
+        refunds, reasons);
     ship( // fastest carrier first
         carriers, priority);
     notify(
@@ -1498,16 +1501,27 @@ fn a_line_comment_after_an_opening_parenthesis_keeps_its_line() {
         paid && !refunded) {
       close();
     }
+    Map< // by region
+        String, List<Order>> totals;
+    int[] counts = new int[ // one per shelf
+        shelves.size()];
+    String[] regions = { // in ship order
+        \"north\", \"south\"};
     return ( // settings before the zone
         lenient == other.lenient);
   }
 }";
-    assert_snapshot!(format_stable(source), @"
+    assert_snapshot!(format_stable(source), @r#"
     class Orders {
       boolean ship() {
         audit( // each order once
           orders,
           refunds
+        );
+        log( // each refund once
+          // with its reason
+          refunds,
+          reasons
         );
         ship( // fastest carrier first
           carriers,
@@ -1522,11 +1536,115 @@ fn a_line_comment_after_an_opening_parenthesis_keeps_its_line() {
         ) {
           close();
         }
+        Map< // by region
+          String,
+          List<Order>
+        > totals;
+        int[] counts = new int[ // one per shelf
+          shelves.size()
+        ];
+        String[] regions = { // in ship order
+          "north",
+          "south",
+        };
         return ( // settings before the zone
           lenient == other.lenient
         );
       }
     }
+    "#);
+}
+
+#[test]
+fn line_comments_after_angle_square_and_brace_openers_keep_their_line() {
+    let source = "class Shelf< // by kind
+    T, U> extends Base< // by size
+    T> {
+  < // any key
+      K> void put(K key) {
+    List<T> made = new ArrayList< // sized later
+        >();
+    int[] none = { // filled on load
+    };
+    int[][] grid = new int[ // rows
+        rows][ // columns
+        columns];
+    T top = items[ // newest
+        items.length - 1];
+    T first = this.< // narrowed
+        T>pick(items);
+    Map<
+        // own line
+        K, T> byKey;
+    Map< // by key
+
+        // then by value
+        K, T> sorted;
+  }
+
+  @Limits({ // per region
+      1, 2, 3})
+  int[] limits;
+  int[ // none yet
+      ] spare;
+}
+
+record Pair(String leftValueThatIsQuiteLong, String rightValueThatIsLongerStill, int countOfBothSides) implements Keyed< // by left
+    String> {}
+";
+    check_contract_at_widths_and_modes(source);
+    assert_snapshot!(format_stable(source), @"
+    class Shelf< // by kind
+            T, U>
+        extends Base< // by size
+            T> {
+      < // any key
+        K
+      > void put(K key) {
+        List<T> made = new ArrayList< // sized later
+        >();
+        int[] none = { // filled on load
+        };
+        int[][] grid = new int[ // rows
+          rows
+        ][ // columns
+          columns
+        ];
+        T top =
+          items[ // newest
+            items.length - 1
+          ];
+        T first = this.< // narrowed
+          T
+        >pick(items);
+        Map<
+          // own line
+          K,
+          T
+        > byKey;
+        Map< // by key
+
+          // then by value
+          K,
+          T
+        > sorted;
+      }
+
+      @Limits({ // per region
+        1, 2, 3,
+      })
+      int[] limits;
+      int[ // none yet
+      ] spare;
+    }
+
+    record Pair(
+      String leftValueThatIsQuiteLong,
+      String rightValueThatIsLongerStill,
+      int countOfBothSides
+    ) implements Keyed< // by left
+      String
+    > {}
     ");
 }
 

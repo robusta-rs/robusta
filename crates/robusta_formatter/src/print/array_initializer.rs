@@ -2,11 +2,10 @@
 
 use robusta_allocator::Vec;
 use robusta_ast::ArrayInitializer;
-use robusta_formatter_core::write;
 
 use crate::ast_nodes::{AstNode, AstNodeListElement};
 use crate::formatter::prelude::*;
-use crate::formatter::trivia::format_dangling_comments;
+use crate::formatter::separated::{format_empty_brackets, format_opening_bracket};
 use crate::print::FormatWrite;
 use crate::print::array_element_list::{ArrayElementList, can_concisely_print_array_list};
 
@@ -39,22 +38,15 @@ where
     AstNode<'b, 'a, T>: Format<'a, JavaFormatContext<'a>>,
 {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
-        if self.elements.is_empty() {
-            write!(
-                f,
-                [
-                    "{",
-                    format_dangling_comments(self.elements.parent().span())
-                        .with_soft_block_indent(),
-                    "}"
-                ]
-            );
+        let Some(first) = self.elements.first() else {
+            format_empty_brackets(f, "{", "}", self.elements.parent().span());
             return;
-        }
-        "{".fmt(f);
+        };
+        let open = format_opening_bracket("{", first.span().start);
         let group_id = f.state().group_id("array");
         let elements = ArrayElementList::new(self.elements, group_id, self.fill);
         group(&format_once(|f| {
+            open.fmt(f);
             indent(&elements).fmt(f);
             soft_line_break().fmt(f);
         }))

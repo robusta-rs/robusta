@@ -1,7 +1,9 @@
 use crate::ast_nodes::AstNode;
 use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
 use crate::formatter::prelude::*;
-use crate::formatter::separated::{format_empty_parentheses, format_parenthesized_frame};
+use crate::formatter::separated::{
+    format_delimited_frame, format_empty_brackets, format_opening_bracket,
+};
 use crate::print::annotations::{format_modifiers_inline, format_type_annotations};
 use crate::print::array_dimension::format_array_type_dimensions;
 use crate::print::{
@@ -40,7 +42,8 @@ pub fn format_record_header<'ast>(
         return format_empty_parameters(f, header.span);
     };
     let group_id = f.state().group_id("record_components");
-    format_parenthesized_frame(f, first.span.start, Some(group_id), |f| {
+    let open = format_opening_bracket("(", first.span.start);
+    format_delimited_frame(f, open, ")", Some(group_id), |f| {
         f.join_with(&format_args!(",", soft_line_break_or_space())).entries(components.iter());
     });
     Some(group_id)
@@ -81,7 +84,7 @@ pub fn format_parameter_list<'ast>(
         return format_empty_parameters(f, list.span);
     };
     let group_id = f.state().group_id("parameters");
-    format_parenthesized_frame(f, first_start, Some(group_id), |f| {
+    format_delimited_frame(f, format_opening_bracket("(", first_start), ")", Some(group_id), |f| {
         f.join_with(&format_args!(",", soft_line_break_or_space()))
             .entries(receiver)
             .entries(parameters.iter());
@@ -148,7 +151,7 @@ pub fn line_comment_past_parameters(
 ///
 /// Returns that group, which parentheses without a comment do not have.
 pub fn format_empty_parameters(f: &mut JavaFormatter<'_, '_>, span: Span) -> Option<GroupId> {
-    let parentheses = format_with(|f| format_empty_parentheses(f, span));
+    let parentheses = format_with(|f| format_empty_brackets(f, "(", ")", span));
     if !f.comments().has_comment_before(span.end) {
         parentheses.fmt(f);
         return None;

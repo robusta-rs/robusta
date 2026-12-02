@@ -12,8 +12,8 @@ use robusta_span::{GetSpan, Span};
 
 use crate::ast_nodes::{AstNode, AstNodeListElement};
 use crate::formatter::prelude::*;
-use crate::formatter::separated::format_empty_parentheses;
-use crate::formatter::trivia::{format_opening_paren_comment, format_trailing_comments};
+use crate::formatter::separated::{format_empty_brackets, format_opening_bracket};
+use crate::formatter::trivia::format_trailing_comments;
 use crate::print::array_element_list::can_concisely_print_array_list;
 use crate::print::lambda_expression::{
     FormatLambdaExpression, FormatLambdaExpressionOptions, FunctionCacheMode,
@@ -72,7 +72,7 @@ pub fn format_arguments<'p, 'a, T: Argument<'a>>(
 {
     let Some(first) = arguments.first() else {
         // A class body may follow the `)`.
-        format_empty_parentheses(f, Span::new(arguments.parent().span().start, close_end));
+        format_empty_brackets(f, "(", ")", Span::new(arguments.parent().span().start, close_end));
         return;
     };
 
@@ -85,7 +85,7 @@ pub fn format_arguments<'p, 'a, T: Argument<'a>>(
 
     if has_empty_line || T::is_function_composition(arguments) {
         format_all_args_broken_out(arguments, true, f);
-    } else if !f.comments().opening_paren_line_comment(first.span().start).is_empty() {
+    } else if !f.comments().opening_bracket_line_comment(first.span().start).is_empty() {
         format_all_args_broken_out(arguments, false, f);
     } else if let Some(group_layout) = T::grouped_layout(arguments, f) {
         write_grouped_arguments(arguments, group_layout, f);
@@ -148,10 +148,7 @@ fn format_all_args_broken_out<'p, 'a, T: Argument<'a>>(
     write!(
         f,
         [group(&format_args!(
-            "(",
-            format_with(|f| {
-                format_opening_paren_comment(first_start, f);
-            }),
+            format_opening_bracket("(", first_start),
             soft_block_indent(&format_once(|f| {
                 for (index, argument) in node.iter().enumerate() {
                     if index > 0 {
