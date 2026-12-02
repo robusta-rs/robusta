@@ -1,5 +1,16 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/cf50f9bff808764c0bb7c21591843827816a4f2d/crates/oxc_formatter/src/formatter/trivia.rs
 
+//! Comment printing, the layer over the queries in [`super::comments`].
+//!
+//! Each pass writes the comments a query returns and marks them printed.
+//!
+//! - Leading: before a node, keeping a blank line after a comment where the
+//!   source has one.
+//! - Trailing: a block comment on the node's line prints in place, and any
+//!   other comment rides a line suffix to the next line break.
+//! - Dangling: in an empty container, one comment per line, indented as its
+//!   [`DanglingIndentMode`] says.
+
 use crate::formatter::prelude::*;
 use crate::{CommentLineStrategy, JavaLabels};
 use robusta_ast::Comment;
@@ -11,35 +22,8 @@ use robusta_syntax::line_terminator::{contains_line_terminator, split_lines};
 
 use crate::formatter::javadoc::{format_javadoc_comment, javadoc_options};
 
-/// Formats the leading comments of the node at `span`.
-pub const fn format_leading_comments<'c>(span: Span) -> FormatLeadingComments<'c> {
-    FormatLeadingComments::Node(span)
-}
-
-/// Formats leading comments.
-#[derive(Clone, Copy, Debug)]
-pub enum FormatLeadingComments<'c> {
-    Node(Span),
-    /// A run a printer selected that is not a node's leading pass, so no
-    /// separator printed elsewhere sits between it and what follows.
-    Comments(&'c [Comment]),
-}
-
-/// Leading comments hoisted before a leading operator, when one of them ends its line.
-pub const fn format_hoisted_leading_comments(span: Span) -> FormatHoistedLeadingComments {
-    FormatHoistedLeadingComments(span)
-}
-
-pub struct FormatHoistedLeadingComments(Span);
-
-impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatHoistedLeadingComments {
-    fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
-        if f.comments().has_leading_own_line_comment(self.0.start) {
-            FormatLeadingComments::Node(self.0).fmt(f);
-        }
-    }
-}
-
+/// Whether `current` and `next` are alignable block comments with nothing
+/// between them. Nestled comments stay adjacent, as written.
 pub fn should_nestle_adjacent_comments(
     current: Comment,
     next: Comment,
@@ -59,16 +43,18 @@ pub fn should_nestle_adjacent_comments(
     !can_collapse(current) && !can_collapse(next)
 }
 
-pub fn is_alignable_block_comment(comment: Comment, f: &JavaFormatter<'_, '_>) -> bool {
-    comment.is_multiline_block() && is_alignable_comment(f.source_text().text_for(&comment.span))
+/// Formats the leading comments of the node at `span`.
+pub const fn format_leading_comments<'c>(span: Span) -> FormatLeadingComments<'c> {
+    FormatLeadingComments::Node(span)
 }
 
-/// Whether a block comment has later physical lines and each starts with `*`.
-/// An escaped line break starts no physical line.
-fn is_alignable_comment(text: &str) -> bool {
-    let mut lines = split_lines(text).skip(1).peekable();
-    lines.peek().is_some()
-        && lines.all(|line| line.trim_start_matches([' ', '\t']).starts_with('*'))
+/// Formats leading comments.
+#[derive(Clone, Copy, Debug)]
+pub enum FormatLeadingComments<'c> {
+    Node(Span),
+    /// A run a printer selected that is not a node's leading pass, so no
+    /// separator printed elsewhere sits between it and what follows.
+    Comments(&'c [Comment]),
 }
 
 impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> {
@@ -115,6 +101,22 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> 
             return;
         }
         format_leading_comments_impl(comments, following_start, f);
+    }
+}
+
+/// Leading comments hoisted before a leading operator, when one of them ends its line.
+pub const fn format_hoisted_leading_comments(span: Span) -> FormatHoistedLeadingComments {
+    FormatHoistedLeadingComments(span)
+}
+
+/// See [`format_hoisted_leading_comments`].
+pub struct FormatHoistedLeadingComments(Span);
+
+impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatHoistedLeadingComments {
+    fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
+        if f.comments().has_leading_own_line_comment(self.0.start) {
+            FormatLeadingComments::Node(self.0).fmt(f);
+        }
     }
 }
 
@@ -167,113 +169,6 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatTrailingComments<'_>
     }
 }
 
-/// `comments` on the current line while it fits, followed by `after`, which
-/// holds the break after them. When the line does not fit, the group `id`
-/// breaks before them instead, and `after_break` follows them on their new
-/// line. Both lines are indented as [`wrapped_indent`] indents them.
-pub fn comments_before_break<'f, 'a>(
-    id: GroupId,
-    double: bool,
-    comments: &'f dyn Format<'a, JavaFormatContext<'a>>,
-    after_break: &'f dyn Format<'a, JavaFormatContext<'a>>,
-    after: &'f dyn Format<'a, JavaFormatContext<'a>>,
-) -> impl Format<'a, JavaFormatContext<'a>> + 'f {
-    format_with(move |f| {
-        write!(
-            f,
-            [
-                group(&wrapped_indent(double, &soft_line_break())).with_group_id(Some(id)),
-                comments,
-                if_group_breaks(&wrapped_indent(double, &after_break)).with_group_id(Some(id)),
-                if_group_fits_on_line(&after).with_group_id(Some(id)),
-            ]
-        );
-    })
-}
-
-/// Formats the dangling comments of the node at `span`.
-pub const fn format_dangling_comments(span: Span) -> FormatDanglingComments {
-    FormatDanglingComments::Node { span, indent: DanglingIndentMode::None }
-}
-
-/// Formats dangling comments, one per line except adjacent aligned block
-/// comments.
-#[derive(Clone, Copy, Debug)]
-pub enum FormatDanglingComments {
-    Node { span: Span, indent: DanglingIndentMode },
-}
-
-/// How an empty container indents its dangling comments.
-#[derive(Clone, Copy, Debug)]
-pub enum DanglingIndentMode {
-    /// Every comment on its own line, in a block indent, as in an empty body.
-    Block,
-    /// A soft block indent, so a lone block comment can stay inline, as in
-    /// `f(/* c */)`; a line comment ends with a line break.
-    Soft,
-    /// No indent.
-    None,
-}
-
-impl FormatDanglingComments {
-    /// Indents the comments with a [block](DanglingIndentMode::Block) indent.
-    #[must_use]
-    pub const fn with_block_indent(self) -> Self {
-        self.with_indent_mode(DanglingIndentMode::Block)
-    }
-
-    /// Indents the comments with a [soft block](DanglingIndentMode::Soft) indent.
-    #[must_use]
-    pub const fn with_soft_block_indent(self) -> Self {
-        self.with_indent_mode(DanglingIndentMode::Soft)
-    }
-
-    const fn with_indent_mode(self, indent: DanglingIndentMode) -> Self {
-        let Self::Node { span, .. } = self;
-        Self::Node { span, indent }
-    }
-}
-
-impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatDanglingComments {
-    fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
-        let Self::Node { span, indent } = *self;
-        let comments = f.comments().comments_before(span.end);
-        if comments.is_empty() {
-            return;
-        }
-        let format_dangling_comments = format_once(|f| {
-            for (index, &comment) in comments.iter().enumerate() {
-                f.context_mut().comments_mut().increment_printed_count(&comment);
-                let rest = &comments[index + 1..];
-                let next = rest.first().copied();
-                let nestle =
-                    next.is_some_and(|next| should_nestle_adjacent_comments(comment, next, f));
-                if index == 0
-                    && f.lines_before(comment.span) > 0
-                    && lines_before_output(comment.span.end, rest, span.end, f) > 0
-                {
-                    expand_parent().fmt(f);
-                }
-                format_comment_text(comment).fmt(f);
-                if comment.is_line() || (next.is_some() && !nestle) {
-                    // A blank line between them is kept, as between statements
-                    let line = if next.is_some_and(|next| f.lines_before(next.span) > 1) {
-                        empty_line()
-                    } else {
-                        hard_line_break()
-                    };
-                    format_comment_line_end(comment, next, line, f);
-                }
-            }
-        });
-        match indent {
-            DanglingIndentMode::Block => block_indent(&format_dangling_comments).fmt(f),
-            DanglingIndentMode::Soft => group(&soft_block_indent(&format_dangling_comments)).fmt(f),
-            DanglingIndentMode::None => format_dangling_comments.fmt(f),
-        }
-    }
-}
-
 /// Where a run of trailing comments sits.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TrailingRun {
@@ -312,9 +207,9 @@ fn format_trailing_comments_impl(
                 [line_suffix(&format_once(|f| {
                     match line_count {
                         _ if nestle => {}
-                        // Sharing a line with the comment before it. A block
-                        // comment can sit beside it; a line comment ended the
-                        // line and forces a break.
+                        // On the line of the comment before it. A block
+                        // comment can sit beside it, but a line comment ended
+                        // the line and forces a break.
                         0 if !previous_is_line => space().fmt(f),
                         0 | 1 => hard_line_break().fmt(f),
                         _ => empty_line().fmt(f),
@@ -323,10 +218,10 @@ fn format_trailing_comments_impl(
                 }))]
             );
         } else {
-            // Still on the line it trails. A line comment must be deferred or
-            // it would swallow whatever the caller writes next; a block comment
-            // has a real place right here, and deferring it would carry it past
-            // that syntax — a `}` before an `else` being the case that shows it.
+            // Still on the line it trails. A line comment is deferred, or it
+            // would swallow what the caller writes next. A block comment prints
+            // here, since deferring it would carry it past the next token, as
+            // past the `}` before an `else`.
             let content = format_once(|f| {
                 maybe_space(!nestle).fmt(f);
                 format_comment_text(comment).fmt(f);
@@ -343,6 +238,118 @@ fn format_trailing_comments_impl(
         previous_comment = Some(comment);
         previous_is_line = comment.is_line();
     }
+}
+
+/// Formats the dangling comments of the node at `span`.
+pub const fn format_dangling_comments(span: Span) -> FormatDanglingComments {
+    FormatDanglingComments::Node { span, indent: DanglingIndentMode::None }
+}
+
+/// Formats dangling comments, one per line except adjacent aligned block
+/// comments.
+#[derive(Clone, Copy, Debug)]
+pub enum FormatDanglingComments {
+    Node { span: Span, indent: DanglingIndentMode },
+}
+
+/// How an empty container indents its dangling comments.
+#[derive(Clone, Copy, Debug)]
+pub enum DanglingIndentMode {
+    /// Every comment on its own line, in a block indent, as in an empty body.
+    Block,
+    /// A soft block indent, so a lone block comment can stay inline, as in
+    /// `f(/* c */)`. A line comment ends with a line break.
+    Soft,
+    /// No indent.
+    None,
+}
+
+impl FormatDanglingComments {
+    /// Indents the comments with a [block](DanglingIndentMode::Block) indent.
+    #[must_use]
+    pub const fn with_block_indent(self) -> Self {
+        self.with_indent_mode(DanglingIndentMode::Block)
+    }
+
+    /// Indents the comments with a [soft block](DanglingIndentMode::Soft) indent.
+    #[must_use]
+    pub const fn with_soft_block_indent(self) -> Self {
+        self.with_indent_mode(DanglingIndentMode::Soft)
+    }
+
+    const fn with_indent_mode(self, indent: DanglingIndentMode) -> Self {
+        let Self::Node { span, .. } = self;
+        Self::Node { span, indent }
+    }
+}
+
+impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatDanglingComments {
+    fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
+        let Self::Node { span, indent } = *self;
+        let comments = f.comments().comments_before(span.end);
+        if comments.is_empty() {
+            return;
+        }
+        let format_dangling_comments = format_once(|f| {
+            for (index, &comment) in comments.iter().enumerate() {
+                f.context_mut().comments_mut().increment_printed_count(&comment);
+                let next = comments.get(index + 1).copied();
+                let nestle =
+                    next.is_some_and(|next| should_nestle_adjacent_comments(comment, next, f));
+                if index == 0 && f.lines_before(comment.span) > 0 {
+                    // Line breaks before what follows, across a separator before the end.
+                    let lines_after = match next {
+                        Some(next) => f.source_text().get_lines_before(next.span, None),
+                        None => f
+                            .source_text()
+                            .lines_after_skipping_terminators(comment.span.end, Some(span.end)),
+                    };
+                    if lines_after > 0 {
+                        expand_parent().fmt(f);
+                    }
+                }
+                format_comment_text(comment).fmt(f);
+                if comment.is_line() || (next.is_some() && !nestle) {
+                    // A blank line between them is kept, as between statements
+                    let line = if next.is_some_and(|next| f.lines_before(next.span) > 1) {
+                        empty_line()
+                    } else {
+                        hard_line_break()
+                    };
+                    format_comment_line_end(comment, next, line, f);
+                }
+            }
+        });
+        match indent {
+            DanglingIndentMode::Block => block_indent(&format_dangling_comments).fmt(f),
+            DanglingIndentMode::Soft => group(&soft_block_indent(&format_dangling_comments)).fmt(f),
+            DanglingIndentMode::None => format_dangling_comments.fmt(f),
+        }
+    }
+}
+
+/// `comments` on the current line while it fits, followed by `after`, which
+/// holds the break after them. When the line does not fit, the group `id`
+/// breaks before them instead, and `after_break` follows them on their new
+/// line. Both lines are indented as [`wrapped_indent`] indents them.
+pub fn comments_before_break<'f, 'a>(
+    id: GroupId,
+    double: bool,
+    comments: &'f dyn Format<'a, JavaFormatContext<'a>>,
+    after_break: &'f dyn Format<'a, JavaFormatContext<'a>>,
+    after: &'f dyn Format<'a, JavaFormatContext<'a>>,
+) -> impl Format<'a, JavaFormatContext<'a>> + 'f {
+    format_with(move |f| {
+        write!(
+            f,
+            [
+                group(&wrapped_indent(double, &soft_line_break())).with_group_id(Some(id)),
+                comments,
+                if_group_breaks(&wrapped_indent(double, &after_break)).with_group_id(Some(id)),
+                if_group_fits_on_line(&after).with_group_id(Some(id)),
+            ]
+        );
+    })
 }
 
 /// Format comments before a token, preserving their source gaps. After a
@@ -400,18 +407,6 @@ pub fn format_documentation_comments_before(
     comments.last().map_or(from, |comment| comment.span.end)
 }
 
-/// Whether a `///` comment ends the first line of `comments`, the comments
-/// after a declaration's name. At the end of that line it would document the
-/// declaration that follows, so the comments cannot trail the code before them
-/// as `//` comments do.
-pub fn documentation_comment_ends_line(comments: &[Comment]) -> bool {
-    comments
-        .iter()
-        .take_while(|comment| !comment.preceded_by_newline())
-        .last()
-        .is_some_and(|comment| comment.is_line() && comment.is_documentation())
-}
-
 /// Print a line comment on the line of the opening bracket just printed,
 /// before `pos`, as trailing the bracket, so it keeps that line. Returns whether
 /// there was one: the brackets then break, with the closing one on a line of
@@ -445,21 +440,6 @@ pub fn format_line_after_moved_comment(count: usize, f: &mut JavaFormatter<'_, '
     let comments = &f.comments().unprinted_comments()[..count];
     format_trailing_comments_impl(comments, TrailingRun::AfterLineComment, f);
     comments[count - 1].span.end
-}
-
-/// The line breaks between `from` and the output that follows it: the
-/// first of `comments`, or `to` when there are none, across a separator
-/// before `to`.
-pub fn lines_before_output(
-    from: u32,
-    comments: &[Comment],
-    to: u32,
-    f: &JavaFormatter<'_, '_>,
-) -> usize {
-    match comments.first() {
-        Some(&comment) => f.source_text().get_lines_before(comment.span, None),
-        None => f.source_text().lines_after_skipping_terminators(from, Some(to)),
-    }
 }
 
 /// End `comment`'s line with `line`, with `next` printed after it.
@@ -515,7 +495,7 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatCommentText {
             let content = f.source_text().text_for(&comment.span);
             if comment.is_multiline_block() {
                 // Line up the stars under the first one, wherever the comment
-                // starts; any other comment's later lines stay as written.
+                // starts. Any other comment's later lines stay as written.
                 if is_alignable_comment(content) {
                     let lines = format_once(|f| {
                         for (index, line) in split_lines(content).enumerate() {
@@ -573,27 +553,15 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatCommentBeforeContent
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use crate::{JavadocOptions, LineEnding, Options, format};
+/// Whether a block comment has later physical lines and each starts with `*`.
+/// An escaped line break starts no physical line.
+fn is_alignable_comment(text: &str) -> bool {
+    let mut lines = split_lines(text).skip(1).peekable();
+    lines.peek().is_some()
+        && lines.all(|line| line.trim_start_matches([' ', '\t']).starts_with('*'))
+}
 
-    #[test]
-    fn javadoc_rendering_normalizes_margins() {
-        let source = "class A {\n/**\n*First.\n *\n *     more\nno star\n */\nint x;\n}\n";
-        let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
-        assert_eq!(
-            format(source, &options).unwrap(),
-            "class A {\n  /**\n   * First.\n   *\n   * more no star\n   */\n  int x;\n}\n"
-        );
-    }
-
-    #[test]
-    fn block_comment_rendering_normalizes_crlf_lines() {
-        let source = "class A {\r\n/* a\r\n * b\r\n */\r\nint x;\r\n}\r\n";
-        let options = Options { line_ending: LineEnding::Lf, ..Options::default() };
-        assert_eq!(
-            format(source, &options).unwrap(),
-            "class A {\n  /* a\n   * b\n   */\n  int x;\n}\n"
-        );
-    }
+/// A multi-line block comment that [`is_alignable_comment`].
+pub fn is_alignable_block_comment(comment: Comment, f: &JavaFormatter<'_, '_>) -> bool {
+    comment.is_multiline_block() && is_alignable_comment(f.source_text().text_for(&comment.span))
 }

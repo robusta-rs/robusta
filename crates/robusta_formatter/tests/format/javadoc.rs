@@ -70,6 +70,23 @@ fn javadoc_rewrites_ragged_star_margins() {
 }
 
 #[test]
+fn javadoc_joins_spaced_and_starless_lines_to_the_paragraph() {
+    let source = "class A {\n/**\n*First.\n *\n *     more\nno star\n */\nint x;\n}\n";
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      /**
+       * First.
+       *
+       * more no star
+       */
+      int x;
+    }
+    ");
+}
+
+#[test]
 fn javadoc_preserves_preformatted_indentation() {
     let source = concat!(
         "class A {\n",
