@@ -84,6 +84,21 @@ pub fn format_undelimited_list<'ast>(
     );
 }
 
+/// An undelimited list after a keyword, which ends its line when the list
+/// breaks, with each entry on a line one level deeper.
+pub fn format_list_after_keyword<'ast>(
+    f: &mut JavaFormatter<'_, 'ast>,
+    count: usize,
+    render: impl FnMut(&mut JavaFormatter<'_, 'ast>, usize),
+) {
+    write!(
+        f,
+        [group(&soft_line_indent_or_space(&format_once(|f| {
+            format_list_entries(f, count, render);
+        })))]
+    );
+}
+
 fn format_list_entries<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     count: usize,

@@ -1,10 +1,13 @@
 use crate::ast_nodes::{AstNode, AstNodeListElement};
 use crate::formatter::prelude::*;
+use crate::formatter::separated::format_list_after_keyword;
 use crate::print::FormatWrite;
 use crate::print::annotations::{format_annotations_stacked, format_inline_nodes};
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::statement_body::{format_attached_braced_body, write_comments_between_blocks};
+use crate::utils::statement_body::{
+    format_after_comments_before_opener, format_attached_braced_body,
+};
 use robusta_ast::{
     ModuleDeclaration, PackageDirective, ProvidesDirective, RequiresDirective, UsesDirective,
 };
@@ -80,6 +83,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ProvidesDirective<'a>> {
     }
 }
 
+/// The `to` or `with` after a directive's name, then its targets, which stay
+/// on the keyword's line where they fit and otherwise take a line each,
+/// indented once past the directive.
 fn format_module_targets<'parent, 'a, T: AstNodeListElement>(
     f: &mut JavaFormatter<'_, 'a>,
     targets: &AstNode<'parent, 'a, robusta_allocator::Vec<'a, T>>,
@@ -88,13 +94,15 @@ fn format_module_targets<'parent, 'a, T: AstNodeListElement>(
 ) where
     AstNode<'parent, 'a, T>: Format<'a, JavaFormatContext<'a>>,
 {
-    let comments = f.comments().comments_before_character(name_end, keyword.as_bytes()[0]);
-    write_comments_between_blocks(comments, f);
-    write!(f, [space(), keyword, space()]);
-    for (index, target) in targets.iter().enumerate() {
-        target.fmt(f);
-        if index + 1 < targets.len() {
-            write!(f, [",", line_suffix_boundary(), space()]);
-        }
-    }
+    let content = format_with(|f| {
+        write!(f, [space(), keyword]);
+        let mut iter = targets.iter();
+        format_list_after_keyword(f, targets.len(), |f, index| {
+            iter.next().expect("module directive target").fmt(f);
+            if index + 1 < targets.len() {
+                write!(f, [",", line_suffix_boundary()]);
+            }
+        });
+    });
+    format_after_comments_before_opener(name_end, keyword.as_bytes()[0], &content, f);
 }
