@@ -4,7 +4,7 @@ use crate::formatter::prelude::*;
 use crate::formatter::separated::{
     format_delimited_frame, format_empty_brackets, format_opening_bracket,
 };
-use crate::print::annotations::{format_modifiers_inline, format_type_annotations};
+use crate::print::annotations::{format_annotations_before_opener, format_modifiers_inline};
 use crate::print::array_dimension::format_array_type_dimensions;
 use crate::print::{
     FormatWrite, NameBreak, format_name_after_type, format_qualified_keyword,
@@ -303,7 +303,6 @@ pub fn format_varargs<'a>(
         format_after_comments_before_opener(type_end, b'.', &"...", f);
     } else {
         space().fmt(f);
-        format_type_annotations(f, annotations);
-        "...".fmt(f);
+        format_annotations_before_opener(f, annotations, b'.', &"...", false);
     }
 }

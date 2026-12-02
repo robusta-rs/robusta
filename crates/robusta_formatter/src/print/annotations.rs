@@ -82,6 +82,27 @@ pub fn format_type_annotations<'a>(
     format_annotation_prefix(f, annotations.iter(), None);
 }
 
+/// Print type-use annotations and an opener, with the final gap's comments
+/// handled by the opener's wrapped-line formatter.
+pub fn format_annotations_before_opener<'a>(
+    f: &mut JavaFormatter<'_, 'a>,
+    annotations: &AstNode<'_, 'a, Vec<'a, Annotation<'a>>>,
+    opener: u8,
+    code: &impl Format<'a, JavaFormatContext<'a>>,
+    double: bool,
+) {
+    let Some(last) = annotations.iter().last() else {
+        code.fmt(f);
+        return;
+    };
+    format_inline_nodes(f, annotations.iter().take(annotations.len() - 1));
+    let end = last.span.end;
+    format_content_without_comments_after(&last, end, f);
+    let spaced = !comment_ends_line_before_opener(end, f);
+    let code = format_with(|f| write!(f, [maybe_space(spaced), code]));
+    format_after_comments_before_opener_with_indent(end, opener, &code, double, f);
+}
+
 pub fn format_modifiers_stacked<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     modifiers: &AstNode<'_, 'ast, Vec<'ast, Modifier<'ast>>>,
