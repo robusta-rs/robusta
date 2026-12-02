@@ -4,10 +4,9 @@ use crate::formatter::separated::format_list_after_keyword;
 use crate::print::FormatWrite;
 use crate::print::annotations::{format_annotations_stacked, format_inline_nodes};
 use crate::print::semicolon::FormatContentWithSemicolon;
+use crate::utils::braced_body::format_attached_braced_body;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::statement_body::{
-    format_after_comments_before_opener, format_attached_braced_body,
-};
+use crate::utils::statement_body::format_after_comments_before_opener;
 use robusta_ast::{
     ModuleDeclaration, PackageDirective, ProvidesDirective, RequiresDirective, UsesDirective,
 };

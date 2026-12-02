@@ -8,10 +8,11 @@ use crate::print::call_like_expression::arguments::format_arguments;
 use crate::print::names::{class_type_wraps_line, format_class_type_name};
 use crate::print::type_parameters::format_type_arguments_before_name;
 use crate::print::{FormatWrite, format_dot_before_nodeless_operand};
+use crate::utils::braced_body::format_head_body;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::member_chain::format_member_chain;
 use crate::utils::statement_body::{
-    comment_ends_line_before_opener, format_callee, format_head_body, format_on_wrapped_line,
+    comment_ends_line_before_opener, format_callee, format_on_wrapped_line,
     write_comments_between_blocks, write_same_line_comments_before_opener,
 };
 use robusta_allocator::Vec;

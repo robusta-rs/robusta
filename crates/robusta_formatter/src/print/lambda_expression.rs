@@ -8,7 +8,7 @@ use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
 use crate::print::text_block::is_array_like_text_block;
 use crate::utils::assignment_like::AssignmentLikeLayout;
-use crate::utils::statement_body::format_head_body;
+use crate::utils::braced_body::format_head_body;
 use robusta_ast::{Comment, Expression, LambdaBody, LambdaExpression, match_expression};
 use robusta_formatter_core::{GroupId, format_args, write};
 use robusta_span::{GetSpan, Span};

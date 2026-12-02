@@ -18,10 +18,10 @@ use crate::print::{
     FormatWrite, NameBreak, comments_move_name, format_name_after_type_with_indent,
     keyword_type_keeps_name, keyword_width_keeps_name,
 };
+use crate::utils::braced_body::format_head_body;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
-    format_head_body, format_on_wrapped_line, format_on_wrapped_line_with_indent,
-    write_comments_between_blocks,
+    format_on_wrapped_line, format_on_wrapped_line_with_indent, write_comments_between_blocks,
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
