@@ -5,7 +5,7 @@ use crate::formatter::trivia::{format_leading_comments, format_trailing_comments
 use crate::print::FormatWrite;
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::source_text;
-use crate::utils::statement_body::{Body, format_braced_body};
+use crate::utils::braced_body::{Body, format_braced_body};
 use robusta_allocator::Vec;
 use robusta_ast::{
     AnnotationInterfaceBody, AnnotationInterfaceMember, ClassBody, ClassMember, EnumBody,

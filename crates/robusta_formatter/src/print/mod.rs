@@ -54,11 +54,12 @@ use crate::print::type_parameters::format_type_arguments_before_name;
 use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::utils::assignment_like::AssignmentLike;
+use crate::utils::braced_body::format_head_body;
 use crate::utils::conditional::should_extra_indent;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::member_chain::closes_on_own_line;
 use crate::utils::statement_body::{
-    FormatStatementBody, StatementContinuation, format_continuation_keyword, format_head_body,
+    FormatStatementBody, StatementContinuation, format_continuation_keyword,
     write_comments_after_unbraced_body, write_comments_before_opener,
     write_comments_between_blocks, write_head_body_separator, write_node_with_terminator,
     write_trailing_comments, write_trailing_comments_before,

@@ -7,10 +7,10 @@ use crate::formatter::separated::{
 use crate::formatter::trivia::{FormatTrailingComments, format_leading_comments};
 use crate::print::annotations::format_modifiers_inline;
 use crate::print::{FormatWrite, format_separated_name};
+use crate::utils::braced_body::format_head_body;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
-    format_continuation_keyword, format_head_body, write_keyword_after_block,
-    write_node_with_terminator,
+    format_continuation_keyword, write_keyword_after_block, write_node_with_terminator,
 };
 use robusta_ast::{CatchClause, CatchParameter, Resource, TryStatement};
 use robusta_formatter_core::write;

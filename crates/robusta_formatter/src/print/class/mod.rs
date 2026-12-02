@@ -14,10 +14,11 @@ use crate::print::parameters::{
     comments_follow_paren, format_record_header, line_comment_follows, line_comment_past_parameters,
 };
 use crate::print::type_parameters::format_type_declaration_parameters;
+use crate::utils::braced_body::{Body, format_head_body};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
-    Body, format_head_body, format_on_wrapped_line, write_comments_before_opener,
-    write_comments_between_blocks, write_same_line_comments_before_opener,
+    format_on_wrapped_line, write_comments_before_opener, write_comments_between_blocks,
+    write_same_line_comments_before_opener,
 };
 use robusta_allocator::Vec;
 use robusta_ast::{

@@ -1,4 +1,5 @@
 pub mod assignment_like;
+pub mod braced_body;
 pub mod conditional;
 pub mod expression;
 pub mod format_node_without_trailing_comments;
