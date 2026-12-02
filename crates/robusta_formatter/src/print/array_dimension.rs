@@ -10,7 +10,7 @@ use crate::formatter::separated::{
 };
 use crate::print::{
     FormatWrite,
-    annotations::{annotations_wrap_line, format_inline_nodes},
+    annotations::{annotations_wrap_line, format_annotations_before_opener},
     names::{class_type_wraps_line, is_header_type},
 };
 use crate::utils::{
@@ -45,7 +45,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayDimension<'a>> {
             let open = format_opening_bracket("[", length.span().start);
             format_delimited_frame(f, open, "]", None, |f| length.fmt(f));
         });
-        format_annotations_before_brackets(f, &self.annotations(), false, &brackets);
+        format_annotations_before_opener(f, &self.annotations(), b'[', &brackets, false);
     }
 }
 
@@ -55,8 +55,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayTypeDimension<'a>> {
     }
 }
 
-/// A dimension's type-use annotations and its `[]`, which together span `span`,
-/// as [`format_annotations_before_brackets`] prints them.
+/// A dimension's type-use annotations and its `[]`, which together span `span`.
 fn format_empty_dimension<'a>(
     f: &mut JavaFormatter<'_, 'a>,
     annotations: &AstNode<'_, 'a, Vec<'a, Annotation<'a>>>,
@@ -69,30 +68,7 @@ fn format_empty_dimension<'a>(
     );
     let brackets =
         format_with(|f| format_empty_brackets(f, "[", "]", Span::new(open_end, span.end)));
-    format_annotations_before_brackets(f, annotations, double, &brackets);
-}
-
-/// A dimension's type-use `annotations`, then its `brackets`. The comments
-/// between the last annotation and the `[` stay before the `[`, which a space
-/// divides from them on their line. When one ends its line, they and the
-/// brackets are indented as a wrapped line, twice when `double` is set, as in
-/// a return type.
-fn format_annotations_before_brackets<'a>(
-    f: &mut JavaFormatter<'_, 'a>,
-    annotations: &AstNode<'_, 'a, Vec<'a, Annotation<'a>>>,
-    double: bool,
-    brackets: &impl Format<'a, JavaFormatContext<'a>>,
-) {
-    let Some(last) = annotations.iter().last() else {
-        brackets.fmt(f);
-        return;
-    };
-    format_inline_nodes(f, annotations.iter().take(annotations.len() - 1));
-    let end = last.span.end;
-    format_content_without_comments_after(&last, end, f);
-    let spaced = !comment_ends_line_before_opener(end, f);
-    let brackets = format_with(|f| write!(f, [maybe_space(spaced), brackets]));
-    format_after_comments_before_opener_with_indent(end, b'[', &brackets, double, f);
+    format_annotations_before_opener(f, annotations, b'[', &brackets, double);
 }
 
 /// An array type's dimensions (`int[]`), or those after a declarator's name

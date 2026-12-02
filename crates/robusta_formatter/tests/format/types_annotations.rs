@@ -1062,6 +1062,25 @@ fn comments_between_type_annotations_lead_or_trail_them() {
 }
 
 #[test]
+fn line_comments_before_annotated_and_unannotated_varargs_wrap_the_ellipsis() {
+    let source = "class A { void f(int @D // c\n... x) {} void g(int // c\n... x) {} }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void f(
+        int @D // c
+          ... x
+      ) {}
+
+      void g(
+        int // c
+          ... x
+      ) {}
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn comments_starting_a_line_after_a_type_annotation_keep_it_before_the_token() {
     for (gap, kept) in [
         ("\n/* c */\n", "@D\n{i}/* c */\n{i}"),
@@ -1072,6 +1091,7 @@ fn comments_starting_a_line_after_a_type_annotation_keep_it_before_the_token() {
     ] {
         let kept = |indent: &str| kept.cow_replace("{i}", indent).into_owned();
         let four = kept("    ");
+        let six = kept("      ");
         for (source, expected) in [
             (
                 format!("class A {{ int @D{gap}[] x; }}"),
@@ -1087,7 +1107,7 @@ fn comments_starting_a_line_after_a_type_annotation_keep_it_before_the_token() {
             ),
             (
                 format!("class A {{ void f(int @D{gap}... x) {{}} }}"),
-                format!("class A {{\n  void f(\n    int {four}... x\n  ) {{}}\n}}\n"),
+                format!("class A {{\n  void f(\n    int {six}... x\n  ) {{}}\n}}\n"),
             ),
         ] {
             assert_eq!(fmt(&source), expected, "{source}");
