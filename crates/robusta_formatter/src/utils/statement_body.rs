@@ -303,17 +303,11 @@ pub fn write_comments_after_unbraced_body(
     keyword_start: u32,
     f: &mut JavaFormatter<'_, '_>,
 ) {
-    let left_before_semicolon = f.comments().comments_before(body_end);
-    if !left_before_semicolon.is_empty() {
-        let after_moved_comment = f
-            .comments()
-            .moved_line_comment_at(body_end)
-            .is_some_and(|moved| !left_before_semicolon.contains(&moved));
-        if after_moved_comment {
-            format_line_after_moved_comment(left_before_semicolon.len(), f);
-        } else {
-            FormatTrailingComments::Comments(left_before_semicolon).fmt(f);
-        }
+    let after_moved_comment = f.comments().comments_after_moved_comment_before(body_end);
+    if after_moved_comment.is_empty() {
+        FormatTrailingComments::Comments(f.comments().comments_before(body_end)).fmt(f);
+    } else {
+        format_line_after_moved_comment(after_moved_comment.len(), f);
     }
     let comments = f.comments().comments_before(keyword_start);
     if comments.is_empty() || write_comments_after(body_end, comments, f) {

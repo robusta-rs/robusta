@@ -718,6 +718,18 @@ impl<'c> Comments<'_, 'c> {
         self.moved_line_comment.filter(|it| it.end == end)
     }
 
+    /// The pending comments before `end` that follow the line comment moved
+    /// behind it: those after a postfix operator moved in front of the
+    /// comment, before the `;` that ends at `end`. They start lines of their
+    /// own.
+    pub(crate) fn comments_after_moved_comment_before(&self, end: u32) -> &'c [Comment] {
+        let comments = self.comments_before(end);
+        match self.moved_line_comment_at(end) {
+            Some(moved) if !comments.contains(&moved) => comments,
+            _ => &[],
+        }
+    }
+
     /// How many pending comments on the line of the line comment moved behind
     /// `end` start a line of their own, as [`Self::separated_line`] counts
     /// them. Where no declaration can follow, a lone `///` line may join the
