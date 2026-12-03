@@ -1136,7 +1136,7 @@ fn block_and_line_comments_stay_together_before_type_parameters() {
     let source = "class R /* a */ // b\n<T> {}";
     assert_snapshot!(fmt(source), @"
     class R /* a */ // b
-    <T> {}
+        <T> {}
     ");
     check_contract_at_widths_and_modes(source);
 }
@@ -1202,7 +1202,7 @@ fn line_comment_stays_before_breaking_type_parameters() {
     let source = "class K // c\n<T extends A & B, U> extends C {}";
     assert_snapshot!(fmt(source), @"
     class K // c
-    <T extends A & B, U>
+        <T extends A & B, U>
         extends C {}
     ");
     check_contract_at_widths_and_modes(source);
@@ -1247,8 +1247,8 @@ fn comments_before_type_parameters_and_inside_a_clause_keep_their_order() {
                   S implements I { int count; }";
     assert_snapshot!(fmt(source), @"
     class C // head
-    <T> /* first
-         * second */ // inheritance
+        <T> /* first
+             * second */ // inheritance
         extends S
         implements I {
       int count;
