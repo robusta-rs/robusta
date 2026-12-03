@@ -51,6 +51,7 @@ main() {
 
   asset="robusta-$(target)"
   install_dir="${ROBUSTA_INSTALL_DIR:-$HOME/.local/bin}"
+  install_path="$install_dir/robusta"
 
   tmp="$(mktemp -d)"
   trap 'rm -rf "$tmp"' EXIT
@@ -67,11 +68,15 @@ main() {
   fi
 
   mkdir -p "$install_dir"
+  [ ! -d "$install_path" ] || error "$install_path is a directory"
+
   # Moving within the directory replaces a running executable safely.
-  cp "$tmp/$asset" "$install_dir/.robusta.tmp"
-  chmod +x "$install_dir/.robusta.tmp"
-  mv -f "$install_dir/.robusta.tmp" "$install_dir/robusta"
-  echo "Installed robusta to $install_dir/robusta"
+  stage="$(mktemp -d "$install_dir/.robusta.XXXXXXXX")"
+  trap 'rm -rf "$tmp" "$stage"' EXIT
+  cp "$tmp/$asset" "$stage/robusta"
+  chmod +x "$stage/robusta"
+  mv -f "$stage/robusta" "$install_dir/" || error "could not install Robusta to $install_path"
+  echo "Installed robusta to $install_path"
 
   case ":$PATH:" in
     *":$install_dir:"*) ;;

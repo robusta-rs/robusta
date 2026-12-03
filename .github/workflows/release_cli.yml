@@ -240,14 +240,31 @@ jobs:
           grep -q "is not on your PATH" "$RUNNER_TEMP/installer.log"
           test "$("$install_dir/robusta$BINARY_SUFFIX" --version)" = "Version: $VERSION"
 
-          # A download that does not match its checksum is not installed.
+          if [[ -z "$BINARY_SUFFIX" ]]; then
+            mkdir -p "$RUNNER_TEMP/directory/robusta" "$RUNNER_TEMP/symlink"
+            ln -s "$RUNNER_TEMP/directory/robusta" "$RUNNER_TEMP/symlink/robusta"
+            for collision in directory symlink; do
+              destination="$RUNNER_TEMP/$collision"
+              if run_installer "$destination" > "$RUNNER_TEMP/collision.log" 2>&1; then
+                echo "::error title=Installer accepted a $collision at the executable path::$TARGET"
+                exit 1
+              fi
+              grep -F "$destination/robusta is a directory" "$RUNNER_TEMP/collision.log"
+              test -z "$(find "$destination" -name '.robusta*' -print)"
+            done
+            test -d "$RUNNER_TEMP/directory/robusta"
+            test -L "$RUNNER_TEMP/symlink/robusta"
+            test -z "$(ls -A "$RUNNER_TEMP/directory/robusta")"
+          fi
+
+          # A download that does not match its checksum leaves the executable intact.
           echo "0000000000000000000000000000000000000000000000000000000000000000  robusta-$TARGET$BINARY_SUFFIX" \
             > "$site/robusta-$TARGET$BINARY_SUFFIX.sha256"
-          if run_installer "$RUNNER_TEMP/rejected"; then
+          if run_installer "$install_dir"; then
             echo "::error title=Installer accepted a bad checksum::$TARGET"
             exit 1
           fi
-          test ! -e "$RUNNER_TEMP/rejected/robusta$BINARY_SUFFIX"
+          cmp "$site/robusta-$TARGET$BINARY_SUFFIX" "$install_dir/robusta$BINARY_SUFFIX"
 
       - name: Upload checksummed binary
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
