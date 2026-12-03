@@ -26,7 +26,7 @@ use robusta_ast::{
     EnumConstant, EnumDeclaration, InitializerBlock, InterfaceDeclaration, Modifier,
     RecordDeclaration, RecordHeader, Type, TypeName, TypeParameters,
 };
-use robusta_formatter_core::{GroupId, format_args, write};
+use robusta_formatter_core::{FormatElements, GroupId, format_args, write};
 use robusta_span::GetSpan;
 use std::cell::Cell;
 
@@ -455,6 +455,16 @@ impl FormatDeclarationEntries<'_, '_> {
             Self::Value(entry) => entry.map(|entry| entry.span().end),
         }
     }
+
+    fn has_text_block(self) -> bool {
+        fn is_text_block(value: &ElementValue<'_>) -> bool {
+            matches!(value, ElementValue::StringLiteral(literal) if literal.is_text_block())
+        }
+
+        let Self::Value(Some(value)) = self else { return false };
+        is_text_block(&value)
+            || value.as_array().is_some_and(|array| array.values.iter().any(is_text_block))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -489,8 +499,8 @@ impl<'parent, 'ast> FormatDeclarationClause<'parent, 'ast> {
     }
 }
 
-/// Format what follows a method or constructor's name: `format_head`'s `(…)`
-/// list, then its `throws` clause.
+/// Format the `(…)` list after a method, constructor, or annotation element's
+/// name, then its clause.
 ///
 /// `head_end` is where what `format_head` prints ends. The clause's comment
 /// gap starts there, so a comment on the `)` line trails it however many lines
@@ -504,18 +514,14 @@ pub fn format_declaration_header<'ast>(
     format_head: impl FnOnce(&mut JavaFormatter<'_, 'ast>) -> Option<GroupId>,
 ) -> u32 {
     let clause_end = clause.entries.last_end();
-    let content = format_once(|f| {
-        let list = format_head(f);
-        if clause_end.is_some() {
-            format_declaration_clause(f, head_end, list, clause);
-        }
-    });
-    if clause_end.is_some() {
+    if let Some(clause_end) = clause_end {
+        let content = format_once(|f| format_declaration_clause(f, head_end, clause, format_head));
         write!(f, [group(&content)]);
+        clause_end
     } else {
-        content.fmt(f);
+        format_head(f);
+        head_end
     }
-    clause_end.unwrap_or(head_end)
 }
 
 /// Format what follows a type declaration's name: `format_head`'s type
@@ -631,17 +637,53 @@ fn format_clause_content<'ast>(
     }
 }
 
-/// The `throws` clause after a method or constructor's parameters.
+/// The parameter list and its `throws` or `default` clause.
 fn format_declaration_clause<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     previous_end: u32,
-    list: Option<GroupId>,
     clause: FormatDeclarationClause<'_, 'ast>,
+    format_head: impl FnOnce(&mut JavaFormatter<'_, 'ast>) -> Option<GroupId>,
 ) {
-    let owes_separator = format_clause_comments(f, previous_end);
+    let mut list = None;
+    let mut owes_separator = false;
+    let prefix = format_once(|f| {
+        list = format_head(f);
+        owes_separator = format_clause_comments(f, previous_end);
+    });
+    let measure_opening_line = if clause.entries.has_text_block() {
+        let prefix = prefix.memoized();
+        // A line comment moved past `)` ends the line when its suffix is flushed.
+        let prefix_breaks = prefix.inspect(f).will_break()
+            || f.comments().moved_line_comment_at(previous_end).is_some();
+        prefix.fmt(f);
+        !prefix_breaks
+    } else {
+        prefix.fmt(f);
+        false
+    };
+
     let entries = format_once(|f| format_clause_entries(f, clause.entries));
     let content = format_once(|f| format_clause_content(f, clause, &entries));
     let content = group(&content);
+    let after_head = |content: &dyn Format<'ast, JavaFormatContext<'ast>>,
+                      f: &mut JavaFormatter<'_, 'ast>| {
+        if owes_separator && measure_opening_line {
+            // The value can break after its opening without breaking before `default`.
+            let id = f.state().group_id("declaration_clause");
+            write!(
+                f,
+                [
+                    group(&wrapped_indent(true, &soft_line_break_or_space()))
+                        .with_group_id(Some(id)),
+                    line_suffix_boundary(),
+                    indent_if_group_breaks(&indent_if_group_breaks(&content, id), id)
+                ]
+            );
+        } else {
+            let separator = owes_separator.then_some(soft_line_break_or_space());
+            wrapped_indent(true, &format_args!(separator, content)).fmt(f);
+        }
+    };
     if let Some(list) = list.filter(|_| owes_separator) {
         // A clause after a split list stays on the `)` line.
         let interned = f.intern(&content).expect("a clause has a keyword");
@@ -650,16 +692,12 @@ fn format_declaration_clause<'ast>(
             f,
             [
                 if_group_breaks(&format_args!(space(), clause)).with_group_id(Some(list)),
-                if_group_fits_on_line(&wrapped_indent(
-                    true,
-                    &format_args!(soft_line_break_or_space(), clause)
-                ))
-                .with_group_id(Some(list)),
+                if_group_fits_on_line(&format_with(|f| after_head(&clause, f)))
+                    .with_group_id(Some(list)),
             ]
         );
     } else {
-        let separator = owes_separator.then_some(soft_line_break_or_space());
-        write!(f, [wrapped_indent(true, &format_args!(separator, content))]);
+        after_head(&content, f);
     }
 }
 
