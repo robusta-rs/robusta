@@ -241,6 +241,18 @@ jobs:
           test "$("$install_dir/robusta$BINARY_SUFFIX" --version)" = "Version: $VERSION"
 
           if [[ -z "$BINARY_SUFFIX" ]]; then
+            for destination in "$RUNNER_TEMP/install bin" "$RUNNER_TEMP/cash\$HOME's \"bin\""; do
+              output=$(run_installer "$destination")
+              guidance=$(printf '%s\n' "$output" | grep '^  export PATH=')
+              actual_path=$(printf '%s\n' "$guidance" "printf '%s' \"\$PATH\"" | sh -e)
+              test "$actual_path" = "$destination:$PATH"
+            done
+            output=$(PATH="$install_dir:$PATH" run_installer "$install_dir")
+            if [[ "$output" == *"is not on your PATH"* || "$output" == *"  export PATH="* ]]; then
+              echo "::error title=Installer printed guidance for a directory already on PATH::$TARGET"
+              exit 1
+            fi
+
             mkdir -p "$RUNNER_TEMP/directory/robusta" "$RUNNER_TEMP/symlink"
             ln -s "$RUNNER_TEMP/directory/robusta" "$RUNNER_TEMP/symlink/robusta"
             for collision in directory symlink; do
