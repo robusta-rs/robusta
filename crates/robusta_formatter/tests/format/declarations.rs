@@ -686,6 +686,17 @@ fn code_after_a_comment_spanning_lines_stays_on_its_last_line() {
     ");
 }
 
+#[test]
+fn a_wrapped_method_header_keeps_its_existing_break() {
+    let source = "class Orders {\n\
+                  static <T> /* a\n b */ void /* c */ shouldRejectAnOrderWithoutACustomer() {}\n\
+                  static <T> /* d\n e */ Order /* f */ shouldRequireACustomerForEveryOrder() {}\n\
+                  static <T> /* a\n b */ Map< /* key type */ String, RetailOrder>\n\
+                  /* n */ findOrderForARegisteredCustomer() throws IOException {}\n\
+                  }";
+    check_contract_at_widths_and_modes(source);
+}
+
 /// Comments ending a return type's line with a block comment stay there while
 /// the line fits, and otherwise move past the break before the name.
 #[test]
