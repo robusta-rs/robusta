@@ -281,20 +281,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UpdateExpression<'a>> {
             matches!(self.parent(), AstNodes::ExpressionStatement(_) | AstNodes::SwitchRule(_))
                 && f.comments().has_comment_in_span(Span::new(target_end, self.span.end))
                 || postfix_operator_keeps_line(self.inner(), f);
-        let mut own_line_start = None;
-        let moved = f.comments().all_comments_in_range(target_end, self.span.end).find_map(|it| {
-            // Several block comments can share a line of their own.
-            if it.preceded_by_newline() {
-                own_line_start.get_or_insert(*it);
-            }
-            if it.is_line() {
-                Some(own_line_start.unwrap_or(*it))
-            } else if it.followed_by_newline() {
-                own_line_start
-            } else {
-                None
-            }
-        });
+        let moved = f
+            .comments()
+            .all_comments_in_range(target_end, self.span.end)
+            .find(|comment| comment.preceded_by_newline() || comment.is_line());
         if in_place {
             format_content_without_comments_after(&target, target_end, f);
             let comments = f.comments().comments_before(self.span.end);
@@ -610,7 +600,19 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ParenthesizedExpression<'a>> {
         } else if self.breaks_inside() {
             write!(f, [group(&soft_block_indent(&expression)), ")"]);
         } else {
-            write!(f, [expression, line_suffix_boundary(), ")"]);
+            expression.fmt(f);
+            let end = expression.span().end;
+            let comments = f.comments();
+            // A block comment after the postfix operator takes a new line
+            // when the moved block comment has already taken its own.
+            if comments.moved_comment_at(end).is_some_and(|comment| comment.is_block())
+                && comments.printed_comments().last().is_some_and(|comment| {
+                    comment.span.start >= end && comment.span.end < self.span.end
+                })
+            {
+                hard_line_break().fmt(f);
+            }
+            write!(f, [line_suffix_boundary(), ")"]);
         }
     }
 }
