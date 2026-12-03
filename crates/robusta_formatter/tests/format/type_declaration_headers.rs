@@ -308,6 +308,25 @@ fn a_clause_a_comment_splits_starts_a_new_line() {
 }
 
 #[test]
+fn a_comment_after_the_first_clause_keyword_leads_its_entry() {
+    for (source, expected) in [
+        ("class Named extends // c\nB {}", "class Named\n    extends // c\n    B {}\n"),
+        ("class Named implements // c\nI {}", "class Named\n    implements // c\n    I {}\n"),
+        ("interface Named extends // c\nJ {}", "interface Named\n    extends // c\n    J {}\n"),
+        ("class Named<T> extends // c\nB<T> {}", "class Named<T>\n    extends // c\n    B<T> {}\n"),
+        (
+            "sealed interface S permits // c\nA {}",
+            "sealed interface S\n    permits // c\n    A {}\n",
+        ),
+        ("enum E implements // c\nI { X }", "enum E\n    implements // c\n    I {\n  X,\n}\n"),
+        ("class Named extends /* c */\nB {}", "class Named extends /* c */ B {}\n"),
+    ] {
+        assert_eq!(fmt(source), expected);
+        check_contract_at_widths_and_modes(source);
+    }
+}
+
+#[test]
 fn a_comment_sharing_the_first_items_line_joins_the_opening_bracket() {
     for (source, expected) in [
         ("class A<\n/* c */ T, U> {}", "class A</* c */ T, U> {}\n"),
