@@ -148,8 +148,9 @@ impl<'a, 'c> Comments<'a, 'c> {
 
     pub(crate) fn limit_comments_up_to(&mut self, end: u32) -> usize {
         let previous = self.view_limit;
-        let limit = self.inner.partition_point(|comment| comment.span.start < end);
-        self.view_limit = limit.max(self.printed_count).min(previous);
+        let pending = self.unprinted_comments();
+        self.view_limit =
+            self.printed_count + pending.partition_point(|comment| comment.span.start < end);
         previous
     }
 
@@ -823,6 +824,30 @@ mod tests {
             CommentKind::SingleLineBlock
         };
         Comment::new(u32::try_from(start).unwrap(), u32::try_from(end).unwrap(), kind)
+    }
+
+    #[test]
+    fn nested_comment_limits_keep_the_outer_view() {
+        let source = "/* a */ /* b */ /* c */ /* d */";
+        let lexed = robusta_lexer::tokenize(source).comments;
+        let mut comments = Comments::new(SourceText::new(source), &lexed);
+        comments.increment_printed_count(&lexed[0]);
+
+        let outer = comments.limit_comments_up_to(lexed[2].span.start);
+        assert_eq!(comments.unprinted_comments(), &lexed[1..2]);
+
+        let inner = comments.limit_comments_up_to(lexed[3].span.start);
+        assert_eq!(comments.unprinted_comments(), &lexed[1..2]);
+        comments.restore_view_limit(inner);
+        assert_eq!(comments.unprinted_comments(), &lexed[1..2]);
+
+        let before_cursor = comments.limit_comments_up_to(lexed[0].span.start);
+        assert_eq!(comments.unprinted_comments(), []);
+        comments.restore_view_limit(before_cursor);
+        assert_eq!(comments.unprinted_comments(), &lexed[1..2]);
+
+        comments.restore_view_limit(outer);
+        assert_eq!(comments.unprinted_comments(), &lexed[1..]);
     }
 
     #[test]
