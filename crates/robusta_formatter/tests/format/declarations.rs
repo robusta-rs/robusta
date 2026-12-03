@@ -1797,6 +1797,113 @@ fn annotation_element_default_wraps_as_a_throws_clause_when_it_does_not_fit() {
 }
 
 #[test]
+fn annotation_element_default_measures_the_text_blocks_opening_line() {
+    let source = r#"@interface Doc {
+  String value() default """
+      Text""";
+}"#;
+    for (text_blocks, closing) in [(false, "Text\"\"\";"), (true, "Text\\\n    \"\"\";")] {
+        let options = Options { text_blocks, ..Options::default() };
+        assert_eq!(
+            format_stable_with_options(source, &options),
+            format!("@interface Doc {{\n  String value() default \"\"\"\n    {closing}\n}}\n")
+        );
+    }
+
+    let options = Options { line_width: line_width(26), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    @interface Doc {
+      String value()
+          default """
+            Text""";
+    }
+    "#);
+}
+
+#[test]
+fn annotation_element_default_keeps_its_line_unless_a_comment_breaks_it() {
+    let source = r#"@interface Doc {
+  String[] tags() default {"""
+      Text
+      """};
+
+  String name /* before
+ here */() default """
+      Text
+      """;
+
+  String value() /* before
+ here */ default """
+      Text
+      """;
+}"#;
+    for text_blocks in [false, true] {
+        let options = Options { text_blocks, ..Options::default() };
+        insta::allow_duplicates! { assert_snapshot!(format_stable_with_options(source, &options), @r#"
+        @interface Doc {
+          String[] tags() default {
+            """
+            Text
+            """,
+          };
+
+          String name /* before
+         here */()
+              default """
+                Text
+                """;
+
+          String value() /* before
+         here */
+              default """
+                Text
+                """;
+        }
+        "#); }
+    }
+}
+
+#[test]
+fn text_block_defaults_keep_their_indent_after_a_moved_line_comment() {
+    let source = r#"@interface Doc {
+  String value // ride
+  () /* gap */ default
+  /** note */ """
+    Text
+    """;
+
+  String[] values // ride
+  () /* gap */ default {"""
+    Text
+    """};
+}"#;
+    for width in [30, 80] {
+        for text_blocks in [false, true] {
+            let options =
+                Options { line_width: line_width(width), text_blocks, ..Options::default() };
+            insta::allow_duplicates! { assert_snapshot!(format_stable_with_options(source, &options), @r#"
+            @interface Doc {
+              String value() // ride
+                  /* gap */
+                  default
+                  /** note */ """
+                    Text
+                    """;
+
+              String[] values() // ride
+                  /* gap */
+                  default {
+                    """
+                    Text
+                    """,
+                  };
+            }
+            "#); }
+        }
+    }
+}
+
+#[test]
 fn type_parameter_bound_wraps_before_extends_when_it_does_not_fit() {
     let source = "class A<TypeParameterWithAnEvenLongerNameThanItNeeds extends \
                   org.example.verylongpackagename.anotherpackagename.SomeVeryLongTypeName> {\n  \
