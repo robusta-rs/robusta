@@ -27,6 +27,8 @@ import java.util.stream.Stream;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 import rs.robusta.plugin.common.FakeRobusta;
 import rs.robusta.plugin.common.FakeRobusta.Invocation;
@@ -464,6 +466,50 @@ class RobustaWorkflowFunctionalTest {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("sourceVerificationScopes")
+    void realEngineVerificationRejectsFixArguments(WorkflowScope scope) throws Exception {
+        Path project = createProject(scope.command(), scope.dirtyFixture(), PLUGIN_BUILD);
+        Path source = onlyJavaSource(project);
+        String original = Files.readString(source, StandardCharsets.UTF_8);
+
+        BuildResult listed = realRunner(
+            project,
+            scope.taskName(),
+            "--args=--list-different --reporter json"
+        ).buildAndFail();
+        assertTrue(listed.getOutput().contains("\"files\""), listed.getOutput());
+        assertTrue(listed.getOutput().contains(source.getFileName().toString()), listed.getOutput());
+        assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
+
+        String message = "--fix cannot be used with " + scope.taskName()
+            + ". Run " + scope.fixTaskName() + " to write fixes.";
+        BuildResult fromCommandLine = realRunner(
+            project,
+            scope.taskName(),
+            "--args=--fix"
+        ).buildAndFail();
+        assertTrue(fromCommandLine.getOutput().contains(message), fromCommandLine.getOutput());
+        assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
+
+        Files.writeString(
+            project.resolve("build.gradle.kts"),
+            PLUGIN_BUILD + """
+                tasks.named<rs.robusta.gradle.RobustaFixedCommandTask>("%s") {
+                    arguments.add("--fix")
+                }
+                """.formatted(scope.taskName()),
+            StandardCharsets.UTF_8
+        );
+        BuildResult fromScript = realRunner(project, scope.taskName()).buildAndFail();
+        assertTrue(fromScript.getOutput().contains(message), fromScript.getOutput());
+        assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
+    }
+
+    private static List<WorkflowScope> sourceVerificationScopes() {
+        return SCOPES;
+    }
+
     @Test
     void realEngineLintFixAppliesUnsafeFixesAndPrunesTheBaselineThroughArgs() throws Exception {
         Path project = createProject("unsafe-fixes-and-pruning", null, PLUGIN_BUILD);
@@ -475,7 +521,9 @@ class RobustaWorkflowFunctionalTest {
         Path source = project.resolve("Example.java");
         Files.writeString(
             source,
-            "import java.util.List;\nclass Example {\n    int compute() {\n        return 1;\n"
+            "import java.util.List;\nclass Example {\n"
+                + "    @SuppressWarnings(\"robusta:unused-local-variable\")\n"
+                + "    int compute() {\n        return 1;\n"
                 + "    }\n\n    void run() {\n        int value = compute();\n"
                 + "        int stale = compute() + 1;\n    }\n}\n",
             StandardCharsets.UTF_8
@@ -488,7 +536,7 @@ class RobustaWorkflowFunctionalTest {
         BuildResult result = realRunner(
             project,
             "robustaLintFix",
-            "--args=--unsafe-fixes --prune-suppressions"
+            "--args=--unsafe-fixes --prune-suppressions --report-unused-suppressions"
         ).build();
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":robustaLintFix").getOutcome());
