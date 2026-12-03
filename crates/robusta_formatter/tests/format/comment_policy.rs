@@ -1419,6 +1419,20 @@ fn an_own_line_block_comment_before_a_postfix_operator_leads_the_next_operand() 
 }
 
 #[test]
+fn a_closing_parenthesis_keeps_its_line_after_moved_postfix_comments() {
+    for before_operator in
+        ["\n/* increment */\n", "\n/* increment */", "\n/* increment\n * slot */"]
+    {
+        let source = format!(
+            "class A {{ int f(int[] values, int i) {{
+              return (values[i]{before_operator}++ /* old value */) + 1;
+            }} }}"
+        );
+        check_contract_at_widths_and_modes(&source);
+    }
+}
+
+#[test]
 fn a_line_comment_after_a_body_brace_does_not_break_its_header() {
     use crate::fixtures::{format_source_with_options, line_width};
     use robusta_formatter::Options;
