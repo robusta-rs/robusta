@@ -81,10 +81,10 @@ main() {
   case ":$PATH:" in
     *":$install_dir:"*) ;;
     *)
-      echo
-      echo "$install_dir is not on your PATH. To add it, put this line in your shell profile:"
-      echo
-      echo "  export PATH=\"$install_dir:\$PATH\""
+      # The separator preserves trailing newlines through command substitution.
+      path_prefix=$(printf '%s:\n' "$install_dir" | LC_ALL=C sed "s/'/'\\\\''/g")
+      printf '\n%s is not on your PATH. To add it, put this line in your shell profile:\n\n' "$install_dir"
+      printf "  export PATH='%s'\"\$PATH\"\n" "$path_prefix"
       ;;
   esac
 }
