@@ -58,7 +58,7 @@ use crate::formatter::javadoc::{DeclaredParameters, JavadocDeclarations};
 use crate::source_text::{self, SourceTextExt as _};
 
 #[derive(Clone, Copy)]
-struct MovedLineComment {
+struct MovedComment {
     /// Where the code the comment moved behind ends.
     end: u32,
     /// Where the line the comment rides continues: `end`, the end of a
@@ -66,8 +66,7 @@ struct MovedLineComment {
     /// the `;` ending at `end`.
     line_end: u32,
     comment: Comment,
-    /// Whether the comments up to `comment` are still pending, for the
-    /// outermost node ending at `end` to take.
+    /// Whether the run is still pending for the outermost node ending at `end`.
     pending: bool,
 }
 
@@ -78,7 +77,7 @@ pub struct Comments<'a, 'c> {
     inner: &'c [Comment],
     printed_count: usize,
     view_limit: usize,
-    moved_line_comment: Option<MovedLineComment>,
+    moved_comment: Option<MovedComment>,
     declarations: JavadocDeclarations<'c>,
 }
 
@@ -91,7 +90,7 @@ impl<'a, 'c> Comments<'a, 'c> {
             inner: comments,
             printed_count: 0,
             view_limit: comments.len(),
-            moved_line_comment: None,
+            moved_comment: None,
             declarations: JavadocDeclarations::default(),
         }
     }
@@ -668,7 +667,7 @@ impl<'a> Comments<'a, '_> {
     }
 }
 
-// Moved line comment state (cursor-based)
+// Moved comment state (cursor-based)
 impl<'c> Comments<'_, 'c> {
     /// Record that a line comment moved behind the code ending at `end`: the
     /// `;` that ends a statement or declaration, what follows a method or
@@ -680,42 +679,42 @@ impl<'c> Comments<'_, 'c> {
         line_end: u32,
         comment: &Comment,
     ) {
-        self.moved_line_comment =
-            Some(MovedLineComment { end, line_end, comment: *comment, pending: false });
+        self.moved_comment =
+            Some(MovedComment { end, line_end, comment: *comment, pending: false });
     }
 
-    /// [`Self::mark_line_comment_moved_behind`] for a comment not printed yet:
-    /// the outermost node ending at `end` takes the comments up to it, as if
-    /// written after that code.
-    pub(crate) fn mark_line_comment_pending_behind(
+    /// Defer comments moved behind `end` to the outermost node ending there.
+    pub(crate) fn mark_comment_pending_behind(
         &mut self,
         end: u32,
         line_end: u32,
         comment: &Comment,
     ) {
-        self.moved_line_comment =
-            Some(MovedLineComment { end, line_end, comment: *comment, pending: true });
+        self.moved_comment = Some(MovedComment { end, line_end, comment: *comment, pending: true });
     }
 
-    /// Whether the comments up to a line comment moved behind `end` are still
-    /// pending, as [`Self::mark_line_comment_pending_behind`] leaves them.
-    pub(crate) fn moved_line_comment_pending(&self, end: u32) -> bool {
-        self.moved_line_comment_behind(end).is_some_and(|moved| moved.pending)
+    /// Whether the comments moved behind `end` are still pending.
+    pub(crate) fn moved_comment_pending(&self, end: u32) -> bool {
+        self.moved_comment_behind(end).is_some_and(|moved| moved.pending)
     }
 
-    /// Records that the pending comments up to the moved line comment were taken.
-    pub(crate) fn mark_moved_line_comment_taken(&mut self) {
-        if let Some(moved) = &mut self.moved_line_comment {
+    /// Records that the outermost node handled the deferred run.
+    pub(crate) fn mark_moved_comment_taken(&mut self) {
+        if let Some(moved) = &mut self.moved_comment {
             moved.pending = false;
         }
     }
 
     pub(crate) fn moved_line_comment_at(&self, end: u32) -> Option<Comment> {
-        self.moved_line_comment_behind(end).map(|it| it.comment)
+        self.moved_comment_at(end).filter(Comment::is_line)
     }
 
-    fn moved_line_comment_behind(&self, end: u32) -> Option<MovedLineComment> {
-        self.moved_line_comment.filter(|it| it.end == end)
+    pub(crate) fn moved_comment_at(&self, end: u32) -> Option<Comment> {
+        self.moved_comment_behind(end).map(|it| it.comment)
+    }
+
+    fn moved_comment_behind(&self, end: u32) -> Option<MovedComment> {
+        self.moved_comment.filter(|it| it.end == end)
     }
 
     /// The pending comments before `end` that follow the line comment moved
@@ -735,7 +734,7 @@ impl<'c> Comments<'_, 'c> {
     /// them. Where no declaration can follow, a lone `///` line may join the
     /// moved comment.
     pub(crate) fn line_after_moved_comment(&self, end: u32, declaration_may_follow: bool) -> usize {
-        let Some(moved) = self.moved_line_comment_behind(end) else {
+        let Some(moved) = self.moved_comment_behind(end).filter(|it| it.comment.is_line()) else {
             return 0;
         };
         let count = Self::separated_line(self.moved_comment_line(moved));
@@ -753,11 +752,12 @@ impl<'c> Comments<'_, 'c> {
         usize::from(!joins)
     }
 
-    /// Whether a line comment moved behind `end` and the next pending comment
-    /// follows the code it moved behind past more code, such as the binary
-    /// operator after a postfix operator, or past a line break.
+    /// Whether the next pending comment should lead the code after `end`.
     pub(crate) fn code_follows_moved_comment(&self, end: u32) -> bool {
-        self.moved_line_comment_behind(end).is_some_and(|moved| {
+        self.moved_comment_behind(end).is_some_and(|moved| {
+            if moved.comment.is_block() {
+                return self.unprinted_comments().first() == Some(&moved.comment);
+            }
             self.unprinted_comments().first().is_some_and(|next| next.span.start >= moved.line_end)
                 && self.moved_comment_line(moved).is_empty()
         })
@@ -765,7 +765,7 @@ impl<'c> Comments<'_, 'c> {
 
     /// The pending comments on the line that `moved` rides from its
     /// `line_end`, past the `;` ending at its `end` where that is on the line.
-    fn moved_comment_line(&self, moved: MovedLineComment) -> &'c [Comment] {
+    fn moved_comment_line(&self, moved: MovedComment) -> &'c [Comment] {
         let pending = self.unprinted_comments();
         let line = self.source.comments_on_line_after(pending, moved.line_end);
         let from = line.last().map_or(moved.line_end, |comment| comment.span.end);

@@ -281,19 +281,20 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UpdateExpression<'a>> {
             matches!(self.parent(), AstNodes::ExpressionStatement(_) | AstNodes::SwitchRule(_))
                 && f.comments().has_comment_in_span(Span::new(target_end, self.span.end))
                 || postfix_operator_keeps_line(self.inner(), f);
-        // The comments that move behind the operator start at its first line
-        // comment, or at a comment before that one that starts a line.
-        let comments = f.comments();
-        let moved = comments
-            .all_comments_in_range(target_end, self.span.end)
-            .find(|comment| comment.is_line())
-            .map(|line| {
-                comments
-                    .all_comments_in_range(target_end, line.span.start)
-                    .find(|comment| comment.preceded_by_newline())
-                    .unwrap_or(line)
-            })
-            .copied();
+        let mut own_line_start = None;
+        let moved = f.comments().all_comments_in_range(target_end, self.span.end).find_map(|it| {
+            // Several block comments can share a line of their own.
+            if it.preceded_by_newline() {
+                own_line_start.get_or_insert(*it);
+            }
+            if it.is_line() {
+                Some(own_line_start.unwrap_or(*it))
+            } else if it.followed_by_newline() {
+                own_line_start
+            } else {
+                None
+            }
+        });
         if in_place {
             format_content_without_comments_after(&target, target_end, f);
             let comments = f.comments().comments_before(self.span.end);
@@ -310,25 +311,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UpdateExpression<'a>> {
     }
 }
 
-/// Moves the comments from the first line comment after a postfix operand, or
-/// a comment before it that starts a line, up to its operator ending at `end`,
-/// behind the operator: `a // c` + `++` prints `a++ // c`. They stay pending
-/// for the outermost expression ending there, which prints them as its
-/// trailing comments, as if written after the operator, or, from one that
-/// starts a line of its own, leaves them to lead what follows it. The comments
-/// after the operator on its line cannot join them, nor, when none follows the
-/// operator, those after the `;` or `,` that moves with it.
+/// Defers the comments moved behind a postfix operator to the outermost
+/// expression ending there. Own-line comments lead what follows the operator.
 fn format_comments_behind_postfix_operator(end: u32, f: &mut JavaFormatter<'_, '_>) {
     let comments = f.comments().comments_before(end);
-    let Some(line) = comments.iter().rfind(|comment| comment.is_line()) else {
-        FormatTrailingComments::Comments(comments).fmt(f);
-        return;
-    };
-    let pending = &f.comments().unprinted_comments()[comments.len()..];
-    let line_end = separator_after_postfix_operator(end, f)
-        .filter(|_| f.source_text().comments_on_line_after(pending, end).is_empty())
-        .unwrap_or(end);
-    f.context_mut().comments_mut().mark_line_comment_pending_behind(end, line_end, line);
+    if let Some(comment) = comments.iter().rfind(|comment| comment.is_line()).or(comments.first()) {
+        let pending = &f.comments().unprinted_comments()[comments.len()..];
+        let line_end = separator_after_postfix_operator(end, f)
+            .filter(|_| f.source_text().comments_on_line_after(pending, end).is_empty())
+            .unwrap_or(end);
+        f.context_mut().comments_mut().mark_comment_pending_behind(end, line_end, comment);
+    }
 }
 
 /// Whether a postfix operator keeps its line after a line comment between it
