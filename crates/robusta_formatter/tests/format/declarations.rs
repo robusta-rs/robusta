@@ -1181,8 +1181,9 @@ fn line_comments_in_type_headers_break_before_the_clauses() {
       int x;
     }
 
-    class G // d
-        extends E {}
+    class G
+        extends // d
+        E {}
 
     interface I<T> // e
         extends J {
@@ -1246,10 +1247,10 @@ fn comments_before_type_parameters_and_inside_a_clause_keep_their_order() {
     let source = "class C // head\n<T> extends /* first\n * second */ // inheritance\n\
                   S implements I { int count; }";
     assert_snapshot!(fmt(source), @"
-    class C // head
-        <T> /* first
-             * second */ // inheritance
-        extends S
+    class C<T> // head
+        extends /* first
+                 * second */ // inheritance
+        S
         implements I {
       int count;
     }
