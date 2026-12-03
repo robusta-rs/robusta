@@ -3,6 +3,7 @@ package rs.robusta.gradle;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.gradle.api.InvalidUserDataException;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Internal;
@@ -39,8 +40,19 @@ public abstract class RobustaFixedCommandTask extends AbstractRobustaTask {
     /** Executes this task's fixed command followed by its {@link #getArguments() arguments}. */
     @TaskAction
     public void runCommand() {
-        List<String> arguments =
-            new ArrayList<>(RobustaFixedCommand.forGradleTaskName(getName()).arguments());
+        RobustaFixedCommand command = RobustaFixedCommand.forGradleTaskName(getName());
+        List<String> extraArguments = getArguments().get();
+        RobustaFixedCommand fixTask = fixTaskForVerification(command);
+        if (fixTask != null) {
+            int fix = extraArguments.indexOf("--fix");
+            int optionsEnd = extraArguments.indexOf("--");
+            if (fix >= 0 && (optionsEnd < 0 || fix < optionsEnd)) {
+                throw new InvalidUserDataException("--fix cannot be used with " + getName()
+                    + ". Run " + fixTask.gradleTaskName() + " to write fixes.");
+            }
+        }
+
+        List<String> arguments = new ArrayList<>(command.arguments());
         RobustaSourceRuns.Run sourceRun = getSourceDirectory().isPresent()
             ? new RobustaSourceRuns.Run(this) : null;
         if (sourceRun != null) {
@@ -51,10 +63,23 @@ public abstract class RobustaFixedCommandTask extends AbstractRobustaTask {
                 arguments.add(".");
             }
         }
-        arguments.addAll(getArguments().get());
+        arguments.addAll(extraArguments);
         failOnNonZeroExit(executeRobusta(arguments));
         if (sourceRun != null) {
             getSourceRuns().get().record(sourceRun);
+        }
+    }
+
+    private static RobustaFixedCommand fixTaskForVerification(RobustaFixedCommand command) {
+        switch (command) {
+            case CHECK:
+                return RobustaFixedCommand.CHECK_FIX;
+            case FORMAT:
+                return RobustaFixedCommand.FORMAT_FIX;
+            case LINT:
+                return RobustaFixedCommand.LINT_FIX;
+            default:
+                return null;
         }
     }
 }
