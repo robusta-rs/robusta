@@ -1392,6 +1392,32 @@ Runnable l = () -> a
 }
 
 #[test]
+fn an_own_line_block_comment_before_a_postfix_operator_leads_the_next_operand() {
+    use crate::fixtures::format_source_with_options;
+    use robusta_formatter::{JavadocOptions, Options};
+
+    for (before, after) in [
+        ("b = a\n/* c */\n++ ? 1 : 2;", "b = a++\n/* c */\n? 1 : 2;"),
+        ("b = a\n/* c */ /* d */\n++ ? 1 : 2;", "b = a++\n/* c */ /* d */\n? 1 : 2;"),
+        ("b = ready ? a\n/* c */\n++ : 2;", "b = ready ? a++\n/* c */\n: 2;"),
+        ("b = ready ? a /* c */\n/* d */\n++ : 2;", "b = ready ? a /* c */++\n/* d */\n: 2;"),
+        ("b = x * a\n/* c */\n-- + 1;", "b = x * a--\n/* c */\n+ 1;"),
+    ] {
+        let wrap = |statement| format!("class A {{ void f() {{ {statement}\n}} }}");
+        let before = wrap(before);
+        let after = wrap(after);
+        check_contract_at_widths_and_modes(&before);
+        for javadoc in [None, Some(JavadocOptions::default())] {
+            let options = Options { javadoc, ..Options::default() };
+            assert_eq!(
+                format_source_with_options(&before, &options),
+                format_source_with_options(&after, &options)
+            );
+        }
+    }
+}
+
+#[test]
 fn a_line_comment_after_a_body_brace_does_not_break_its_header() {
     use crate::fixtures::{format_source_with_options, line_width};
     use robusta_formatter::Options;

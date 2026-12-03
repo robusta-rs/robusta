@@ -31,8 +31,8 @@ fn trailing_comment_count(
     f: &JavaFormatter<'_, '_>,
 ) -> usize {
     let comments = f.comments();
-    // A line comment moved behind the operand already ended the run.
-    if comments.moved_line_comment_at(start).is_some() {
+    // A comment moved behind the operand already ended the trailing run.
+    if comments.moved_comment_at(start).is_some() {
         return 0;
     }
     let source = f.source_text();

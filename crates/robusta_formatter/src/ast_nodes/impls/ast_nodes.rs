@@ -248,10 +248,9 @@ fn format_trailing_comments_before_separator(
 /// end of its parent. So do those after code that follows the node, such as
 /// the binary operator after a postfix one. A node that ends its parent
 /// leaves them to that parent. Unless `declaration_may_follow`, a lone
-/// `///` line may join instead. The outermost node ending where a line comment
-/// moved behind a postfix operator prints the comments up to it first, as
-/// written after that operator. Where something follows the node in its
-/// parent, the first that starts a line and those after it lead that instead.
+/// `///` line may join instead. The outermost node ending at a postfix
+/// operator takes its pending comments. Where something follows the node,
+/// the first comment that starts a line and those after it lead that instead.
 pub fn format_node_trailing_comments(
     enclosing_span: Span,
     mut span: Span,
@@ -260,7 +259,7 @@ pub fn format_node_trailing_comments(
     f: &mut JavaFormatter<'_, '_>,
 ) {
     let is_followed = following_start != 0 && following_start < enclosing_span.end;
-    if f.comments().moved_line_comment_pending(span.end) {
+    if f.comments().moved_comment_pending(span.end) {
         if span.end >= enclosing_span.end {
             return;
         }
@@ -273,7 +272,7 @@ pub fn format_node_trailing_comments(
             comments.len()
         };
         FormatTrailingComments::Comments(&comments[..count]).fmt(f);
-        f.context_mut().comments_mut().mark_moved_line_comment_taken();
+        f.context_mut().comments_mut().mark_moved_comment_taken();
     }
     let comments = f.comments();
     let count = comments.line_after_moved_comment(span.end, declaration_may_follow);
