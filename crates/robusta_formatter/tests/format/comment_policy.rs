@@ -1419,6 +1419,33 @@ fn an_own_line_block_comment_before_a_postfix_operator_leads_the_next_operand() 
 }
 
 #[test]
+fn a_documentation_comment_before_a_postfix_operator_stays_with_its_statement() {
+    for comment in ["/** Increment note. */", "/// Increment note."] {
+        for following_comment in ["", "/** Next declaration. */\n"] {
+            let source = format!(
+                "class Counter {{
+                  int value;
+                  int previous = true ? 1 : value
+                    /* Read before incrementing. */
+                    {comment}
+                    ++;
+                  {following_comment}int next;
+
+                  void count() {{
+                    int count = 0;
+                    int previous = true ? 1 : count
+                      {comment}
+                      ++;
+                    {following_comment}class Next {{}}
+                  }}
+                }}"
+            );
+            check_contract_at_widths_and_modes(&source);
+        }
+    }
+}
+
+#[test]
 fn a_closing_parenthesis_keeps_its_line_after_moved_postfix_comments() {
     for before_operator in
         ["\n/* increment */\n", "\n/* increment */", "\n/* increment\n * slot */"]

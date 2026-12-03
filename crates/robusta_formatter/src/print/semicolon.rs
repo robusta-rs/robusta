@@ -122,15 +122,21 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
         &pending[..comments.len() + line.len()]
     }
 
-    /// Moves a line comment between a postfix operand and its operator ending
-    /// `expression` behind the `;`: `k // c` + `++;` prints `k++; // c`, and
-    /// `b = c ? 1 : k // c` + `++;` prints `b = c ? 1 : k++; // c`.
+    /// Takes the comments moved behind a final postfix operator that would
+    /// otherwise escape the statement. Documentation stays before the `;`
+    /// when a declaration can follow. A trailing `k // c` + `++;` prints
+    /// `k++; // c`.
     pub fn with_postfix_comments(
         mut self,
         expression: &Expression<'_>,
         f: &JavaFormatter<'_, '_>,
     ) -> Self {
-        self.content_end = end_before_postfix_comment(expression, self.content_end, f);
+        self.content_end = end_before_postfix_comment(
+            expression,
+            self.content_end,
+            self.keeps_documentation_comments,
+            f,
+        );
         self
     }
 }

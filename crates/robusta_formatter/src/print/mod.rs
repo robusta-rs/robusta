@@ -56,7 +56,7 @@ use crate::ast_nodes::{AstNode, AstNodes};
 use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::braced_body::format_head_body;
 use crate::utils::conditional::should_extra_indent;
-use crate::utils::expression::end_before_postfix_comment;
+use crate::utils::expression::{end_before_postfix_comment, moved_postfix_comments};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::member_chain::closes_on_own_line;
 use crate::utils::statement_body::{
@@ -281,10 +281,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, UpdateExpression<'a>> {
             matches!(self.parent(), AstNodes::ExpressionStatement(_) | AstNodes::SwitchRule(_))
                 && f.comments().has_comment_in_span(Span::new(target_end, self.span.end))
                 || postfix_operator_keeps_line(self.inner(), f);
-        let moved = f
-            .comments()
-            .all_comments_in_range(target_end, self.span.end)
-            .find(|comment| comment.preceded_by_newline() || comment.is_line());
+        let moved = moved_postfix_comments(target_end, self.span.end, f).next();
         if in_place {
             format_content_without_comments_after(&target, target_end, f);
             let comments = f.comments().comments_before(self.span.end);
@@ -768,10 +765,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ConstructorInvocation<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExpressionStatement<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let expression = self.expression();
-        let end = expression.span().end;
-        FormatContentWithSemicolon::new(&expression, end, self.span.end)
-            .with_postfix_comments(expression.inner(), f)
-            .fmt(f);
+        let inner = expression.inner();
+        // A standalone update prints its own-line comments before the operator.
+        let keep_documentation = !matches!(inner, Expression::Update(_));
+        let end = end_before_postfix_comment(inner, expression.span().end, keep_documentation, f);
+        FormatContentWithSemicolon::new(&expression, end, self.span.end).fmt(f);
     }
 }
 
@@ -865,7 +863,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                     true,
                     &format_once(|f| {
                         soft_line_break_or_space().fmt(f);
-                        let end = end_before_postfix_comment(&node.iterable, iterable_span.end, f);
+                        let end =
+                            end_before_postfix_comment(&node.iterable, iterable_span.end, false, f);
                         format_content_without_comments_after(&self.iterable(), end, f);
                     }),
                 )
