@@ -1,4 +1,4 @@
-use robusta_ast::{AssignmentTarget, Expression};
+use robusta_ast::{AssignmentTarget, Comment, Expression};
 use robusta_span::GetSpan;
 
 use crate::{
@@ -60,21 +60,43 @@ fn rightmost<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
     }
 }
 
-/// Bounds an expression before a line comment that moves behind its final
-/// postfix operator, so the enclosing syntax prints it as a trailing comment.
+/// The comments carried behind a postfix operator when it moves to its operand.
+pub fn moved_postfix_comments<'a>(
+    target_end: u32,
+    end: u32,
+    f: &JavaFormatter<'_, 'a>,
+) -> impl Iterator<Item = &'a Comment> {
+    f.comments()
+        .all_comments_in_range(target_end, end)
+        .skip_while(|comment| !comment.preceded_by_newline() && !comment.is_line())
+}
+
+/// Bounds an expression before comments that its enclosing syntax prints
+/// behind the final postfix operator. Where a declaration can follow, the
+/// enclosing syntax keeps documentation comments before its terminator.
 pub fn end_before_postfix_comment(
     expression: &Expression<'_>,
     end: u32,
+    keep_documentation: bool,
     f: &JavaFormatter<'_, '_>,
 ) -> u32 {
-    if let Expression::Update(update) = rightmost(expression)
-        && !update.prefix
-        && let Some(comment) = f.comments().comments_before(end).last()
-        && comment.is_line()
-        && f.comments().end_of_line_comments_after(update.target.span().end).last() == Some(comment)
-        && !postfix_operator_keeps_line(update, f)
-    {
-        comment.span.start
+    let Expression::Update(update) = rightmost(expression) else { return end };
+    let comments = f.comments();
+    let Some(last) = comments.comments_before(end).last() else { return end };
+    let target_end = update.target.span().end;
+    if update.prefix || last.span.start < target_end || postfix_operator_keeps_line(update, f) {
+        return end;
+    }
+    if keep_documentation {
+        let mut moved = moved_postfix_comments(target_end, end, f);
+        if let Some(first) = moved.next()
+            && (first.is_documentation() || moved.any(Comment::is_documentation))
+        {
+            return first.span.start;
+        }
+    }
+    if last.is_line() && comments.end_of_line_comments_after(target_end).last() == Some(last) {
+        last.span.start
     } else {
         end
     }
