@@ -1384,6 +1384,7 @@ Runnable l = () -> a
         ("b = c ? 1 : a\n// c\n++;", "b = c ? 1 : a++;\n// c"),
         ("b = a // c\n// d\n++ ? 1 : 2;", "b = a++ // c\n// d\n? 1 : 2;"),
         ("b = a\n/* c */\n// d\n++ ? 1 : 2;", "b = a++\n/* c */\n// d\n? 1 : 2;"),
+        ("b = a\n/* c */\n++ // d\n; /* e */", "b = a++\n/* c */ // d\n; /* e */"),
     ] {
         let wrap = |statement| format!("class A {{ void f() {{ {statement}\n}} }}");
         check_contract_at_widths_and_modes(&wrap(own_line));

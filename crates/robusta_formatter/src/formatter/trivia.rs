@@ -359,24 +359,25 @@ pub fn format_comment_slice_before_token(comments: &[Comment], f: &mut JavaForma
     for (index, &comment) in comments.iter().enumerate() {
         f.context_mut().comments_mut().increment_printed_count(&comment);
         let lines = f.lines_before(comment.span);
-        if !line_already_written {
-            if lines > 0 {
-                hard_line_break().fmt(f);
-            } else {
-                let nestle =
-                    index > 0 && should_nestle_adjacent_comments(comments[index - 1], comment, f);
-                maybe_space(!nestle).fmt(f);
-            }
-        }
         let next = comments.get(index + 1).copied();
         if comment.is_line() && lines == 0 && !line_already_written {
             line_suffix(&format_once(|f| {
+                space().fmt(f);
                 format_comment_text(comment).fmt(f);
                 format_comment_trailing_whitespace(comment, next, f);
             }))
             .fmt(f);
             hard_line_break().fmt(f);
         } else {
+            if !line_already_written {
+                if lines > 0 {
+                    hard_line_break().fmt(f);
+                } else {
+                    let nestle = index > 0
+                        && should_nestle_adjacent_comments(comments[index - 1], comment, f);
+                    maybe_space(!nestle).fmt(f);
+                }
+            }
             format_comment_text(comment).fmt(f);
             if comment.is_line() {
                 format_comment_line_end(comment, next, hard_line_break(), f);
