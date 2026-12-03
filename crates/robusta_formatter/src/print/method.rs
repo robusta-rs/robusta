@@ -335,28 +335,32 @@ where
     // do comments that end that line with a block comment among them: they
     // stay there while the line fits, and `comment_break` breaks before them
     // when it does not.
-    let line_end = f.comments().end_of_line_comments_after(type_params.span.end);
+    let comments = f.comments();
+    let line_end = comments.end_of_line_comments_after(type_params.span.end);
     let comment_break = line_end
         .iter()
         .any(Comment::is_block)
         .then(|| f.state().group_id("type_parameters_comments"));
     let ends_with_line_comment = line_end.last().is_some_and(Comment::is_line);
+    let return_type_start = return_type.span().start;
+    let name_start = signature.name.span().start;
+    // A multiline comment that shares the return type's line already breaks
+    // the header after the type parameters.
+    let comment_breaks_header = line_end.is_empty()
+        && comments
+            .same_line_comments_after(type_params.span.end)
+            .iter()
+            .any(Comment::is_multiline_block);
+    let name_moves =
+        comments_move_name(comments.comments_in_range(return_type.span().end, name_start));
+    let line_comment_conflicts = line_end
+        .last()
+        .is_some_and(|comment| comment.is_line() && signature.line_comment_follows(comment, f));
     let trailing = format_once(|f| type_params.format_trailing_comments(f)).memoized();
     if comment_break.is_none() {
         trailing.fmt(f);
     }
     let result_through_throws = result_through_throws.memoized();
-    let return_type_start = return_type.span().start;
-    let name_start = signature.name.span().start;
-    // A name that a comment moves leaves the return type's line, so the header
-    // breaks after the type parameters first. So does a line comment ending
-    // their line that the rest of the header's line would bring another line
-    // comment behind.
-    let name_moves =
-        comments_move_name(f.comments().comments_in_range(return_type.span().end, name_start))
-            || line_end.last().is_some_and(|comment| {
-                comment.is_line() && signature.line_comment_follows(comment, f)
-            });
     let next_line = format_once(|f| {
         // A return type that a comment breaks leaves the header short of its `(`
         // too, so it is formatted first to see whether it breaks. Comments that
@@ -364,7 +368,9 @@ where
         if !comments_move_name(f.comments().comments_before(return_type_start)) {
             result_through_throws.inspect(f);
         }
-        if name_moves || return_type_breaks.get() {
+        if line_comment_conflicts
+            || (!comment_breaks_header && (name_moves || return_type_breaks.get()))
+        {
             wrapped_indent(true, &format_args!(hard_line_break(), result_through_throws)).fmt(f);
         } else {
             format_name_after_type_with_indent(
