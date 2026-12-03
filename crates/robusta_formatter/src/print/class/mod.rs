@@ -17,8 +17,8 @@ use crate::print::type_parameters::format_type_declaration_parameters;
 use crate::utils::braced_body::{Body, format_head_body};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
-    format_on_wrapped_line, write_comments_before_opener, write_comments_between_blocks,
-    write_same_line_comments_before_opener,
+    format_on_wrapped_line, format_on_wrapped_line_with_indent, write_comments_before_opener,
+    write_comments_between_blocks, write_same_line_comments_before_opener,
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
@@ -231,26 +231,29 @@ impl<'parent, 'ast, B: Body> FormatTypeHead<'parent, 'ast, B> {
             || record_header.is_none() && documentation_rides && body_starts_with_declaration)
             && (name_has_suffix || params_have_suffix);
         let heritage = grouped.then(|| f.state().group_id("heritage"));
-        // Without a clause, a `//` comment after the name keeps the `<` on the
-        // next line where a line comment among the type parameters, or one on
-        // a later line before them that leads the first, breaks the line before
-        // the `<` anyway, or where the rest of the header's line would bring
-        // another `//` comment behind it.
-        let params_start_line = !has_clauses
-            && name_line.last().is_some_and(|comment| {
-                comment.is_line()
-                    && !comment.is_documentation()
-                    && self.type_params.as_ref().is_some_and(|params| {
-                        f.comments()
-                            .all_comments_in_range(comment.span.end, params.span.end)
-                            .any(Comment::is_line)
-                            || self.line_comment_follows(comment, f)
-                    })
-            });
+        // Keep a block with the name's line comment. Without a clause, keep
+        // that line comment before `<` if a later line comment breaks the
+        // type parameters or would join the name's comment past the header.
+        let params_start_line = name_has_suffix
+            && (documentation_before_params
+                || before_params.first().is_some_and(Comment::is_block)
+                || !has_clauses
+                    && name_line.last().is_some_and(|comment| {
+                        comment.is_line()
+                            && !comment.is_documentation()
+                            && self.type_params.as_ref().is_some_and(|params| {
+                                f.comments()
+                                    .all_comments_in_range(comment.span.end, params.span.end)
+                                    .any(Comment::is_line)
+                                    || self.line_comment_follows(comment, f)
+                            })
+                    }));
         // After a `///` comment that ends the name's line, or a line comment
         // that keeps the `<` on the next line, the `<` is indented twice, as a
         // moved method name is.
         let indent_head = params_start_line || documentation_comment_ends_line(before_params);
+        let params_continuation = (record_header.is_some() && name_has_suffix && !indent_head)
+            .then(|| f.state().group_id("type_parameters_continuation"));
         let name_through_clauses = format_once(|f| {
             self.format_name(f, has_clauses && record_header.is_none());
             format_type_clauses(f, head_end, clauses, heritage, |f| {
@@ -263,16 +266,18 @@ impl<'parent, 'ast, B: Body> FormatTypeHead<'parent, 'ast, B> {
                         let parameters = format_once(|f| {
                             format_type_declaration_parameters(f, params, has_clauses);
                         });
-                        // Keep an inline block with the name's line comment, and a
-                        // later line comment off its line.
-                        if params_start_line
-                            || name_has_suffix
-                                && (documentation_before_params
-                                    || before_params.first().is_some_and(Comment::is_block))
-                        {
+                        if params_start_line {
                             write!(f, [line_suffix_boundary(), parameters]);
                         } else if name_has_suffix {
-                            write!(f, [group(&format_args!(soft_line_break(), parameters))]);
+                            let continuation = format_once(|f| {
+                                format_on_wrapped_line_with_indent(
+                                    !indent_head,
+                                    true,
+                                    &format_args!(soft_line_break(), parameters),
+                                    f,
+                                );
+                            });
+                            group(&continuation).with_group_id(params_continuation).fmt(f);
                         } else {
                             parameters.fmt(f);
                         }
@@ -280,16 +285,21 @@ impl<'parent, 'ast, B: Body> FormatTypeHead<'parent, 'ast, B> {
                             params.format_trailing_comments(f);
                         }
                     }
-                    components = record_header.as_ref().and_then(|header| {
-                        self.format_comments_before_record_header(f, header);
-                        format_record_header(f, header)
-                    });
+                    if let Some(header) = record_header {
+                        let header = format_once(|f| {
+                            self.format_comments_before_record_header(f, header);
+                            components = format_record_header(f, header);
+                        });
+                        // The component list continues the indented header but
+                        // can break without moving the type parameters.
+                        if let Some(id) = params_continuation {
+                            indent_if_group_breaks(&indent_if_group_breaks(&header, id), id).fmt(f);
+                        } else {
+                            header.fmt(f);
+                        }
+                    }
                 });
-                if indent_head {
-                    wrapped_indent(true, &head).fmt(f);
-                } else {
-                    head.fmt(f);
-                }
+                format_on_wrapped_line_with_indent(indent_head, true, &head, f);
                 components
             });
         });

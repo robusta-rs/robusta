@@ -995,6 +995,50 @@ fn a_type_name_line_comment_keeps_its_line_only_for_a_comment_left_on_it() {
     check_contract_at_widths_and_modes(source);
 }
 
+#[test]
+fn type_parameters_that_break_after_a_name_line_comment_are_indented() {
+    use crate::fixtures::{format_stable_with_options, line_width};
+    use robusta_formatter::{JavadocOptions, Options};
+
+    let source = "class Pair // name\n<T,\n/* second */ U> {}\n\
+                  class Box // name\n<\n/* first */ T> {}\n\
+                  class Long // name\n<FirstLongParameter, SecondLongParameter> {}\n\
+                  record Marked /* marker */ // name\n<T>(T item) {}\n\
+                  record Continued // name\n<\n/* parameter */ T>(T firstLongComponent, \
+                      T secondLongComponent) {}\n\
+                  class Short // name\n<T> {}";
+    let options = Options { line_width: line_width(40), ..Options::default() };
+    let formatted = format_stable_with_options(source, &options);
+    let javadoc = Options { javadoc: Some(JavadocOptions::default()), ..options };
+    assert_eq!(format_stable_with_options(source, &javadoc), formatted);
+    assert_snapshot!(formatted, @"
+    class Pair // name
+        <
+            T,
+            /* second */ U> {}
+
+    class Box // name
+        </* first */ T> {}
+
+    class Long // name
+        <
+            FirstLongParameter,
+            SecondLongParameter> {}
+
+    record Marked /* marker */ // name
+        <T>(T item) {}
+
+    record Continued // name
+        </* parameter */ T>(
+          T firstLongComponent,
+          T secondLongComponent
+        ) {}
+
+    class Short<T> {} // name
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 /// A postfix operator moves in front of the line comment after its operand,
 /// unless a line comment trails it or the `;` or `,` that would move with it.
 #[test]
