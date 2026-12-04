@@ -91,8 +91,8 @@ impl<'p, 'a> MemberChain<'p, 'a> {
             merges_first_group(
                 head.inner(),
                 first.has_comment(f),
-                starts_line(root.parent(), root.span()),
-                f.options().indent_width,
+                starts_line(root.parent(), root.span()).then_some(f.options().indent_width),
+                f.source_text().as_str(),
             )
         });
         let mut has_comment = head_has_member_comment(head.inner(), |start, end| {
@@ -356,40 +356,35 @@ impl MemberGroups {
     }
 }
 
-/// Whether a chain's first group prints on its head's line, as in Oxc: after
-/// `this`, a factory name such as `Stream` or `$`, a field with a factory
-/// name, or a name no wider than an indent where the chain starts its line, so
-/// the name does not stand alone above its first call. A comment before the
-/// group's member keeps it off.
+/// Whether a chain's first group prints on its head's line: after `this`, a
+/// capitalized factory name, or an identifier or string literal whose spelling
+/// fits the indent when the chain starts its line. A comment before the first
+/// group keeps it on its own line.
 pub fn merges_first_group(
     head: &Expression<'_>,
     has_comment: bool,
-    starts_line: bool,
-    indent_width: IndentWidth,
+    indent_width: Option<IndentWidth>,
+    source: &str,
 ) -> bool {
     if has_comment {
         return false;
     }
+    let is_short = || {
+        indent_width.is_some_and(|width| {
+            text_width(head.span().source_text(source), width) <= u32::from(width.value())
+        })
+    };
     match head {
         Expression::This(_) | Expression::QualifiedThis(_) => true,
-        Expression::Identifier(name) => {
-            is_factory(name.name)
-                || (starts_line
-                    && text_width(name.name, indent_width) <= u32::from(indent_width.value()))
-        }
+        Expression::Identifier(name) => is_factory(name.name) || is_short(),
+        Expression::StringLiteral(literal) => !literal.is_text_block() && is_short(),
         Expression::FieldAccess(access) => is_factory(access.name.name),
         _ => false,
     }
 }
 
-/// A capitalized name, or one of only `_` and `$`, which likely names a factory.
 fn is_factory(name: &str) -> bool {
-    let mut bytes = name.bytes();
-    match bytes.next() {
-        Some(b'_' | b'$') => bytes.all(|b| matches!(b, b'_' | b'$')),
-        Some(c) => c.is_ascii_uppercase(),
-        None => false,
-    }
+    name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
 }
 
 /// Whether `has_comment_between` finds a comment before the name of a field

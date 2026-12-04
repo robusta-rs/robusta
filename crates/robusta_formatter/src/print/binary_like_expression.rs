@@ -3,11 +3,11 @@
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::format_hoisted_leading_comments;
+use crate::utils::is_header_condition;
 use crate::utils::member_chain::closes_on_own_line;
-use crate::utils::{is_header_condition, starts_line};
 use robusta_allocator::Allocator;
 use robusta_ast::{BinaryExpression, Comment, Expression, InstanceofExpression};
-use robusta_formatter_core::{GroupId, text_width, write};
+use robusta_formatter_core::{GroupId, write};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::BinaryOp;
 use robusta_syntax::precedence::{GetPrecedence, Precedence};
@@ -133,7 +133,6 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
             depth,
             inside_condition: is_header_condition,
             indents: false,
-            starts_line: false,
             is_followed: false,
         };
 
@@ -150,9 +149,8 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
         } else if is_header_condition || takes_whole_indent(parent) {
             write!(f, [group(&wrapped_indent(is_header_condition, &operands))]);
         } else {
-            let starts_line = starts_line(parent, self.span());
             let is_followed = is_followed_by_operator(parent, self.span());
-            write!(f, [group(&Operands { indents: true, starts_line, is_followed, ..operands })]);
+            write!(f, [group(&Operands { indents: true, is_followed, ..operands })]);
         }
     }
 }
@@ -168,9 +166,6 @@ struct Operands<'a, 'b> {
     /// Whether the operators indent past the first operand, so that closing
     /// brackets that start a line keep the operator after them.
     indents: bool,
-    /// Whether the first operand starts its line, so that a short one keeps the
-    /// operator after it where that fits.
-    starts_line: bool,
     /// Whether an operator outside the chain starts a line after it.
     is_followed: bool,
 }
@@ -179,14 +174,10 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         let left = self.innermost.left();
         let mut left_id = None;
-        let line = if !self.indents {
-            OperatorLine::Break
-        } else if closes_on_own_line(&left, f) {
+        let line = if self.indents && closes_on_own_line(&left, f) {
             let id = f.state().group_id("binary_left");
             left_id = Some(id);
             OperatorLine::AfterBrackets(id)
-        } else if self.starts_line && is_short_operand(&left, f) {
-            OperatorLine::Joins
         } else {
             OperatorLine::Break
         };
@@ -294,25 +285,6 @@ impl<'a> Operands<'a, '_> {
     }
 }
 
-/// Whether `expression` is an identifier or a literal no wider than the
-/// indent of the operator line after it, which it then keeps.
-fn is_short_operand(expression: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    let is_atom = match expression {
-        Expression::StringLiteral(literal) => !literal.is_text_block(),
-        Expression::Identifier(_)
-        | Expression::IntLiteral(_)
-        | Expression::FloatLiteral(_)
-        | Expression::CharLiteral(_)
-        | Expression::BooleanLiteral(_)
-        | Expression::NullLiteral(_) => true,
-        _ => false,
-    };
-    let indent_width = f.options().indent_width;
-    is_atom
-        && text_width(f.source_text().text_for(expression), indent_width)
-            <= u32::from(indent_width.value())
-}
-
 /// Whether an operator of an enclosing binary, `instanceof`, or conditional
 /// expression comes after the expression at `span`, which then does not end
 /// that expression.
@@ -398,7 +370,7 @@ fn should_indent_if_parent_inlines(parent: &AstNodes<'_, '_>) -> bool {
 }
 
 /// The line break or space before an operator that starts its line, where
-/// the expression breaks, unless the line before is a short line.
+/// the expression breaks, unless the line before holds closing brackets.
 #[derive(Clone, Copy)]
 pub enum OperatorLine {
     /// A line break where the expression breaks.
@@ -406,9 +378,6 @@ pub enum OperatorLine {
     /// A space where the group of the operand before breaks, whose closing
     /// brackets then start their line, and otherwise [`Self::Break`].
     AfterBrackets(GroupId),
-    /// A space where the operator and the code after it up to the next line
-    /// break fit on the line of the short operand before it.
-    Joins,
 }
 
 impl OperatorLine {
@@ -456,20 +425,6 @@ impl OperatorLine {
                         if_group_fits_on_line(&own_line).with_group_id(Some(id)),
                     ]
                 );
-            }
-            Self::Joins => {
-                let id = f.state().group_id("short_operand_line");
-                write!(
-                    f,
-                    [group(&soft_line_break_or_space()).with_group_id(Some(id)), operator, space()]
-                );
-                if dedents {
-                    // The `indent` returns the operand to the operator lines'
-                    // indent where the operator starts its line after all.
-                    write!(f, [dedent(&indent_if_group_breaks(&operand, id))]);
-                } else {
-                    operand.fmt(f);
-                }
             }
         }
     }

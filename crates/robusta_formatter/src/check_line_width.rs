@@ -314,8 +314,8 @@ impl ClosedSelectors<'_> {
         let merges = merges_first_group(
             head,
             self.has_comment_between(head.span().end, start),
-            starts_line,
-            self.indent_width,
+            starts_line.then_some(self.indent_width),
+            self.source,
         );
         let mut separated =
             head_has_member_comment(head, |start, end| self.has_comment_between(start, end));
