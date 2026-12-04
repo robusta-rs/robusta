@@ -151,7 +151,11 @@ where
         // comments before it, and the `;` keeps its line: the next one after a
         // line comment, or after a block comment that ends its line.
         let before = f.comments().comments_before(self.node_end);
-        if before.iter().any(Comment::preceded_by_newline) {
+        // After a line comment on the last enum constant, a second line
+        // comment loses its leading `,` and becomes an own-line comment.
+        let drops_comma_before_line_comment = self.separator_end.is_some()
+            && before.iter().filter(|comment| comment.is_line()).nth(1).is_some();
+        if drops_comma_before_line_comment || before.iter().any(Comment::preceded_by_newline) {
             format_comment_slice_before_token(before, f);
             if let Some(last) = before.last().filter(|comment| comment.is_block())
                 && f.source_text().contains_newline_between(last.span.end, self.node_end)
