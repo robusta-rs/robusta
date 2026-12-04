@@ -133,7 +133,7 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
     ) -> Self {
         self.content_end = end_before_postfix_comment(
             expression,
-            self.content_end,
+            Span::new(self.content_end, self.node_end),
             self.keeps_documentation_comments,
             f,
         );
