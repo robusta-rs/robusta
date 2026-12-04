@@ -1245,6 +1245,20 @@ b = a // first
 }
 
 #[test]
+fn a_moved_postfix_comment_keeps_an_unbraced_body_on_the_header_line() {
+    for header in ["if (c)", "while (c)", "for (;;)"] {
+        let source = format!(
+            "class A {{ void f(int a, boolean c) {{\n{header} a // first\n++ /* block */;\n}} }}"
+        );
+        let written_after = format!(
+            "class A {{ void f(int a, boolean c) {{\n{header} a++; // first\n/* block */\n}} }}"
+        );
+        assert_eq!(format_stable(&source), format_stable(&written_after));
+        check_contract_at_widths_and_modes(&source);
+    }
+}
+
+#[test]
 fn a_line_comment_moved_behind_a_postfix_operator_trails_the_expression_it_ends() {
     let source = "class A { int e = c ? 1 : a // first
 ++;

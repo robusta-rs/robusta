@@ -221,7 +221,13 @@ where
             FormatTrailingComments::Dangling(comments).fmt(f);
         }
         if let Some(comment) = comments.last().filter(|comment| comment.is_line()) {
-            let line_end = self.separator_end.unwrap_or(self.node_end);
+            // After a moved postfix operator, comments still before the `;` start the next line.
+            let line_end = f
+                .comments()
+                .comments_before(self.node_end)
+                .first()
+                .filter(|pending| pending.span.start >= comment.span.end)
+                .map_or(self.separator_end.unwrap_or(self.node_end), |pending| pending.span.start);
             f.context_mut().comments_mut().mark_line_comment_moved_behind(
                 self.node_end,
                 line_end,
