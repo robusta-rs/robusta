@@ -3624,6 +3624,34 @@ fn comments_after_a_dropped_enum_comma_on_its_own_line_follow_the_constant() {
     crate::fixtures::check_contract_at_widths_and_modes(source);
 }
 
+#[test]
+fn line_comments_on_a_constant_and_its_dropped_comma_keep_their_lines() {
+    let source = "enum E { A, B // first\n, // second\n; void f() {} }\n\
+                  enum F { A, B // first\n, // second\n; /// doc\nvoid f() {} }";
+    assert_snapshot!(fmt(source), @"
+    enum E {
+      A,
+      B // first
+      // second
+      ;
+
+      void f() {}
+    }
+
+    enum F {
+      A,
+      B // first
+      // second
+      ; /// doc
+
+      void f() {}
+    }
+    ");
+    let comma_on_the_constant_line = source.cow_replace("B // first\n, ", "B, // first\n");
+    assert_eq!(fmt(source), fmt(&comma_on_the_constant_line));
+    crate::fixtures::check_contract_at_widths_and_modes(source);
+}
+
 /// In front of the type parameters' line comment, the constructor's name would
 /// bring the block comment after it onto that line, so the name moves to the
 /// next line, as after a return type.
