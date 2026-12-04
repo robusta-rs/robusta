@@ -767,10 +767,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExpressionStatement<'a>> {
         let expression = self.expression();
         let inner = expression.inner();
         // A standalone update prints its own-line comments before the operator.
-        let keep_documentation = !matches!(inner, Expression::Update(_));
-        let terminator = Span::new(expression.span().end, self.span.end);
-        let end = end_before_postfix_comment(inner, terminator, keep_documentation, f);
-        FormatContentWithSemicolon::new(&expression, end, self.span.end).fmt(f);
+        let end = expression.span().end;
+        if matches!(inner, Expression::Update(_)) {
+            let end = end_before_postfix_comment(inner, Span::new(end, self.span.end), false, f);
+            FormatContentWithSemicolon::new(&expression, end, self.span.end).fmt(f);
+        } else {
+            FormatContentWithSemicolon::new(&expression, end, self.span.end)
+                .with_postfix_comments(inner, f)
+                .fmt(f);
+        }
     }
 }
 
