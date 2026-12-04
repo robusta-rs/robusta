@@ -443,8 +443,29 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             return;
         }
 
+        let array_group = self
+            .head
+            .as_array_creation()
+            .filter(|_| self.tail[0] == 0 && !empty_lines[0] && !self.segments[0].has_comment(f))
+            .and_then(|creation| {
+                let init = creation.init.as_ref()?;
+                let span = init.span;
+                // Only elements or comments can break before the closing brace.
+                (!init.elements.is_empty()
+                    || f.comments().all_comments_in_range(span.start, span.end).next().is_some())
+                .then_some(span)
+            })
+            .map(|span| (span, f.state().group_id("array")));
+        let head = f.intern(&format_once(|f| {
+            if let Some(group) = array_group {
+                let previous = f.context_mut().array_initializer_group.replace(group);
+                format_head(f, self.tail[0]);
+                f.context_mut().array_initializer_group = previous;
+            } else {
+                format_head(f, self.tail[0]);
+            }
+        }));
         let ends = self.tail.iter().copied().skip(1).chain([self.segments.len()]);
-        let head = f.intern(&format_once(|f| format_head(f, self.tail[0])));
         let tail: SmallVec<[Group<'a>; 4]> = self
             .tail
             .iter()
@@ -470,7 +491,10 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             dart: is_header_condition(root.parent(), root.span()),
         };
         let format_expanded = format_with(|f| {
-            if lines.follows_call.first() == Some(&true) {
+            if let Some((_, id)) = array_group {
+                write_group(f, &head);
+                lines.write_after_brackets(f, 0, id);
+            } else if lines.follows_call.first() == Some(&true) {
                 let id = f.state().group_id("member_chain_head");
                 write!(f, [group(&format_with(|f| write_group(f, &head))).with_group_id(Some(id))]);
                 lines.write_after_brackets(f, 0, id);
