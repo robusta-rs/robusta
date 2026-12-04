@@ -38,12 +38,23 @@ where
     AstNode<'b, 'a, T>: Format<'a, JavaFormatContext<'a>>,
 {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
+        let span = self.elements.parent().span();
+        let group_id = f
+            .context()
+            .array_initializer_group
+            .filter(|(initializer, _)| *initializer == span)
+            .map(|(_, id)| id);
         let Some(first) = self.elements.first() else {
-            format_empty_brackets(f, "{", "}", self.elements.parent().span());
+            if let Some(id) = group_id {
+                let brackets = format_once(|f| format_empty_brackets(f, "{", "}", span));
+                group(&brackets).with_group_id(Some(id)).fmt(f);
+            } else {
+                format_empty_brackets(f, "{", "}", span);
+            }
             return;
         };
         let open = format_opening_bracket("{", first.span().start);
-        let group_id = f.state().group_id("array");
+        let group_id = group_id.unwrap_or_else(|| f.state().group_id("array"));
         let elements = ArrayElementList::new(self.elements, group_id, self.fill);
         group(&format_once(|f| {
             open.fmt(f);

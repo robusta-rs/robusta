@@ -1309,6 +1309,73 @@ fn array_member_chains_stay_flat() {
 }
 
 #[test]
+fn the_first_call_follows_a_broken_array_initializer() {
+    let source = "class Routes { void print() {
+        new String[] {\"northern region\", \"southern region\", \"east\"}.clone().toString().length();
+        print(new String[] {\"northern region\", \"southern region\", \"east\"}.clone().toString().length());
+    } }";
+    let expected = "class Routes {
+  void print() {
+    new String[] {
+      \"northern region\",
+      \"southern region\",
+      \"east\",
+    }.clone()
+      .toString()
+      .length();
+    print(
+      new String[] {
+        \"northern region\",
+        \"southern region\",
+        \"east\",
+      }.clone()
+        .toString()
+        .length()
+    );
+  }
+}\n";
+    for javadoc in [None, Some(JavadocOptions::default())] {
+        let options =
+            Options { line_width: crate::fixtures::line_width(50), javadoc, ..Options::default() };
+        assert_eq!(format_stable_with_options(source, &options), expected);
+    }
+}
+
+#[test]
+fn the_first_call_follows_the_brace_only_if_the_initializer_breaks() {
+    let source = "class Routes { void print() {
+        new String[] { // empty
+        }.clone().toString().length();
+        new String @LongAnnotation(\"arbitrary long string argument\") [] {\"east\"}
+            .clone().toString().length();
+        new LongUnbreakableElementNameForInternalRouteRecords[] {}.clone().toString().length();
+    } }";
+    let expected = "class Routes {
+  void print() {
+    new String[] { // empty
+    }.clone()
+      .toString()
+      .length();
+    new String @LongAnnotation(
+      \"arbitrary long string argument\"
+    ) [] {\"east\"}
+      .clone()
+      .toString()
+      .length();
+    new LongUnbreakableElementNameForInternalRouteRecords[] {}
+      .clone()
+      .toString()
+      .length();
+  }
+}\n";
+    for javadoc in [None, Some(JavadocOptions::default())] {
+        let options =
+            Options { line_width: crate::fixtures::line_width(50), javadoc, ..Options::default() };
+        assert_eq!(format_stable_with_options(source, &options), expected);
+    }
+}
+
+#[test]
 fn array_member_chains_preserve_bracket_and_selector_comments() {
     let sources = [
         "class A { Object f() { return source /* a */ .next(/* b */) /* c */ [/* d */ index() /* e */] /* f */ .field /* g */ [other()] /* h */ .call(argument()); } }",
