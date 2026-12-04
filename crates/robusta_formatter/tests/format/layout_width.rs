@@ -2323,7 +2323,47 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
 }
 
 #[test]
-fn short_lines_keep_the_operator_after_them() {
+fn short_receivers_keep_the_first_call_of_a_broken_chain() {
+    // The design's examples at a width of 40 past the method body's indent.
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    let examples = [r#"class A {
+  void m() {
+    totals.add(
+      o.lines()
+        .filter(line -> line.isOpen())
+        .count()
+    );
+    labels.add(
+      "".concat(order.customerName())
+        .concat(order.region())
+        .strip()
+    );
+    totals.add(
+      $$$
+        .lines()
+        .filter(line -> line.isOpen())
+        .count()
+    );
+    totals.add(
+      $.lines()
+        .filter(line -> line.isOpen())
+        .count()
+    );
+    totals.add(
+      \u0024
+        .lines()
+        .filter(line -> line.isOpen())
+        .count()
+    );
+  }
+}
+"#];
+    assert_examples_print_as_shown(&examples, &options);
+}
+
+#[test]
+fn operators_join_after_closing_brackets_but_break_after_short_operands() {
     // The design's examples at a width of 40 past the method body's indent.
     let options =
         Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
@@ -2335,7 +2375,8 @@ fn short_lines_keep_the_operator_after_them() {
     ) ? ship(order)
       : hold(order);
     throw new IllegalStateException(
-      id + " is not a supported "
+      id
+        + " is not a supported "
         + "shipping method for "
         + region()
     );
@@ -2345,7 +2386,8 @@ fn short_lines_keep_the_operator_after_them() {
         + region()
     );
     query(
-      "" + "SELECT total "
+      ""
+        + "SELECT total "
         + "FROM orders "
         + "WHERE region = "
         + region
@@ -2541,7 +2583,7 @@ fn a_comment_that_breaks_the_header_leaves_the_unbraced_body_below() {
 }
 
 #[test]
-fn an_operand_no_wider_than_the_operator_indent_keeps_the_operator() {
+fn short_binary_operands_break_like_longer_operands() {
     let source = "class A { void m() { \
                   record(ab + \"is not a supported\" + \"shipping method\" + region()); \
                   record(abc + \"is not a supported\" + \"shipping method\" + region()); \
@@ -2556,7 +2598,8 @@ fn an_operand_no_wider_than_the_operator_indent_keeps_the_operator() {
     class A {
       void m() {
         record(
-          ab + "is not a supported"
+          ab
+            + "is not a supported"
             + "shipping method"
             + region()
         );
@@ -2567,14 +2610,16 @@ fn an_operand_no_wider_than_the_operator_indent_keeps_the_operator() {
             + region()
         );
         record(
-          0 + firstOrderCountForRegion
+          0
+            + firstOrderCountForRegion
             + secondOrderCountForRegion
         );
         record(
-          ab + computeTotalFor(
-            order.customer(),
-            order.region()
-          ) + tax(order)
+          ab
+            + computeTotalFor(
+              order.customer(),
+              order.region()
+            ) + tax(order)
         );
         record(
           ab /* id */
@@ -2605,7 +2650,8 @@ fn an_operand_no_wider_than_the_operator_indent_keeps_the_operator() {
     class A {
         void m() {
             record(
-                abc + "is not a supported"
+                abc
+                    + "is not a supported"
                     + "shipping method"
                     + region()
             );
@@ -2854,7 +2900,7 @@ fn closing_brackets_behind_a_prefix_operator_keep_the_code_after_them() {
 }
 
 #[test]
-fn a_joined_operand_keeps_its_lines_past_the_operator_lines_after_it() {
+fn nested_operands_indent_past_their_operator() {
     let source = "class A { void m() { \
                   record(ab + firstFactorForIt * secondFactorForIt + thirdOperandXxxx); \
                   record(computeTotalFor(order.customer(), order.region()) + firstFactorForIt * secondFactorForIt + third); \
@@ -2870,7 +2916,8 @@ fn a_joined_operand_keeps_its_lines_past_the_operator_lines_after_it() {
     class A {
       void m() {
         record(
-          ab + firstFactorForIt
+          ab
+            + firstFactorForIt
               * secondFactorForIt
             + thirdOperandXxxx
         );
@@ -2883,7 +2930,8 @@ fn a_joined_operand_keeps_its_lines_past_the_operator_lines_after_it() {
             + third
         );
         record(
-          "" + order
+          ""
+            + order
               .lines()
               .filter(line ->
                 line.isOpenAndShippable()
@@ -2892,7 +2940,8 @@ fn a_joined_operand_keeps_its_lines_past_the_operator_lines_after_it() {
             + more
         );
         record(
-          "" + values[
+          ""
+            + values[
               computeIndexFor(
                 order.customer(),
                 order.region()
@@ -2901,7 +2950,8 @@ fn a_joined_operand_keeps_its_lines_past_the_operator_lines_after_it() {
             + more
         );
         record(
-          ab + computeTotalFor(
+          ab
+            + computeTotalFor(
               order.customer(),
               order.region()
             )
@@ -2917,9 +2967,10 @@ fn a_joined_operand_keeps_its_lines_past_the_operator_lines_after_it() {
             : hold(order)
         );
         record(
-          ab + (firstOperandName
-            * secondOperandName
-            * thirdOperandName)
+          ab
+            + (firstOperandName
+              * secondOperandName
+              * thirdOperandName)
         );
       }
     }
@@ -2927,7 +2978,7 @@ fn a_joined_operand_keeps_its_lines_past_the_operator_lines_after_it() {
 }
 
 #[test]
-fn a_short_operand_keeps_the_operator_before_a_text_block() {
+fn a_text_block_follows_the_operator_on_its_new_line() {
     let source = "class A { void m() { record(\"\" + \"\"\"\n    text\n    \"\"\"); \
                   record(\"\" + \"\"\"\n    text\n    \"\"\" + more); } }";
     let options =
@@ -2936,14 +2987,16 @@ fn a_short_operand_keeps_the_operator_before_a_text_block() {
     class A {
       void m() {
         record(
-          "" + """
-            text
-            """
+          ""
+            + """
+              text
+              """
         );
         record(
-          "" + """
-            text
-            """
+          ""
+            + """
+              text
+              """
             + more
         );
       }
