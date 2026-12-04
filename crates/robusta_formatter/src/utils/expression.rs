@@ -1,5 +1,5 @@
 use robusta_ast::{AssignmentTarget, Comment, Expression};
-use robusta_span::GetSpan;
+use robusta_span::{GetSpan, Span};
 
 use crate::{
     formatter::prelude::{JavaFormatter, JavaFormatterExt},
@@ -74,12 +74,15 @@ pub fn moved_postfix_comments<'a>(
 /// Bounds an expression before comments that its enclosing syntax prints
 /// behind the final postfix operator. Where a declaration can follow, the
 /// enclosing syntax keeps documentation comments before its terminator.
+/// `before_terminator` starts at the expression's end and includes any `;`
+/// the caller prints. It is empty when the caller handles another separator.
 pub fn end_before_postfix_comment(
     expression: &Expression<'_>,
-    end: u32,
+    before_terminator: Span,
     keep_documentation: bool,
     f: &JavaFormatter<'_, '_>,
 ) -> u32 {
+    let end = before_terminator.start;
     let Expression::Update(update) = rightmost(expression) else { return end };
     let comments = f.comments();
     let Some(last) = comments.comments_before(end).last() else { return end };
@@ -87,10 +90,20 @@ pub fn end_before_postfix_comment(
     if update.prefix || last.span.start < target_end || postfix_operator_keeps_line(update, f) {
         return end;
     }
-    if keep_documentation {
-        let mut moved = moved_postfix_comments(target_end, end, f);
-        if let Some(first) = moved.next()
-            && (first.is_documentation() || moved.any(Comment::is_documentation))
+    let mut moved = moved_postfix_comments(target_end, end, f);
+    if let Some(first) = moved.next() {
+        // A standalone update can leave the comments before its operator.
+        // Otherwise, when the semicolon keeps its line, one printer lays out
+        // the own-line comments that end up before it.
+        let before_semicolon = first.preceded_by_newline()
+            && (keep_documentation || !matches!(expression, Expression::Update(_)))
+            && comments
+                .comments_in_range(end, before_terminator.end)
+                .iter()
+                .any(Comment::preceded_by_newline);
+        if before_semicolon
+            || keep_documentation
+                && (first.is_documentation() || moved.any(Comment::is_documentation))
         {
             return first.span.start;
         }

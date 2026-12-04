@@ -768,7 +768,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ExpressionStatement<'a>> {
         let inner = expression.inner();
         // A standalone update prints its own-line comments before the operator.
         let keep_documentation = !matches!(inner, Expression::Update(_));
-        let end = end_before_postfix_comment(inner, expression.span().end, keep_documentation, f);
+        let terminator = Span::new(expression.span().end, self.span.end);
+        let end = end_before_postfix_comment(inner, terminator, keep_documentation, f);
         FormatContentWithSemicolon::new(&expression, end, self.span.end).fmt(f);
     }
 }
@@ -863,8 +864,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                     true,
                     &format_once(|f| {
                         soft_line_break_or_space().fmt(f);
+                        let after_iterable = Span::empty(iterable_span.end);
                         let end =
-                            end_before_postfix_comment(&node.iterable, iterable_span.end, false, f);
+                            end_before_postfix_comment(&node.iterable, after_iterable, false, f);
                         format_content_without_comments_after(&self.iterable(), end, f);
                     }),
                 )
