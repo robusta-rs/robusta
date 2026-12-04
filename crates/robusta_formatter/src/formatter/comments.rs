@@ -718,6 +718,24 @@ impl<'c> Comments<'_, 'c> {
         self.moved_comment.filter(|it| it.end == end)
     }
 
+    pub(crate) fn moved_block_before_semicolon(&self, end: u32) -> bool {
+        self.moved_comment_behind(end)
+            .is_some_and(|moved| moved.comment.is_block() && moved.line_end < end)
+    }
+
+    /// A block after the postfix operator keeps a separate line from the
+    /// block brought from before it when both move behind the semicolon.
+    pub(crate) fn starts_after_moved_block(&self, previous: Comment, comment: Comment) -> bool {
+        comment.is_block()
+            && self.moved_comment.is_some_and(|moved| {
+                moved.comment.is_block()
+                    && moved.comment.span.start <= previous.span.start
+                    && previous.span.end <= moved.line_end
+                    && comment.span.start >= moved.line_end
+                    && comment.span.end <= moved.end
+            })
+    }
+
     /// The pending comments before `end` that follow the line comment moved
     /// behind it: those after a postfix operator moved in front of the
     /// comment, before the `;` that ends at `end`. They start lines of their

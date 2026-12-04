@@ -1408,6 +1408,51 @@ Runnable l = () -> a
 }
 
 #[test]
+fn an_own_line_block_comment_moved_past_a_semicolon_leads_the_next_line() {
+    use crate::fixtures::format_stable_with_options;
+    use robusta_formatter::{JavadocOptions, Options};
+
+    for (before, after) in [
+        ("int first = 1, next = a\n/* c */\n++;", "int first = 1, next = a++;\n/* c */"),
+        (
+            "int first = 1, next = a\n/* c */\n++ /* d */;",
+            "int first = 1, next = a++;\n/* c */\n/* d */",
+        ),
+        (
+            "int first = 1, next = a\n/* c */\n++ /** d */;",
+            "int first = 1, next = a++\n/* c */\n/** d */;",
+        ),
+        (
+            "int previous = a\n/* c */\n/** d */\n++ /* e */; int next;",
+            "int previous = a++\n/* c */\n/** d */ /* e */; int next;",
+        ),
+        (
+            "void f() { if (ready) a = 1 + a\n/* c */\n++; }",
+            "void f() { if (ready) a = 1 + a++;\n/* c */\n}",
+        ),
+        (
+            "void f() { if (ready) a = 1 + a\n/* c */\n++ // d\n; else a = 2; }",
+            "void f() { if (ready) a = 1 + a++;\n/* c */ // d\nelse a = 2; }",
+        ),
+        (
+            "void f() { do a = 1 + a\n/* c */\n++; while (ready); }",
+            "void f() { do a = 1 + a++;\n/* c */\nwhile (ready); }",
+        ),
+    ] {
+        let before = format!("class Counter {{ int a; {before}\n}}");
+        let after = format!("class Counter {{ int a; {after}\n}}");
+        check_contract_at_widths_and_modes(&before);
+        for javadoc in [None, Some(JavadocOptions::default())] {
+            let options = Options { javadoc, ..Options::default() };
+            assert_eq!(
+                format_stable_with_options(&before, &options),
+                format_stable_with_options(&after, &options)
+            );
+        }
+    }
+}
+
+#[test]
 fn an_own_line_block_comment_before_a_postfix_operator_leads_the_next_operand() {
     use crate::fixtures::format_source_with_options;
     use robusta_formatter::{JavadocOptions, Options};

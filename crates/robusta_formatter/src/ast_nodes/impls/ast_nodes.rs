@@ -53,16 +53,16 @@ pub fn format_child_trailing_comments(
     // The `else` printer takes the comments after a then-branch, so the
     // branch ends its part of the statement, as a body ending its statement
     // does: the comments before its `;` stay pending for after the `;`. The
-    // `while` printer takes them after a `do` body when a line comment moved
-    // behind its `;` left them before it, so they start lines outside the
-    // body's indent.
+    // `while` printer takes them after a `do` body when a moved comment left
+    // them before its `;`, so they start lines outside the body's indent.
     let continued = match parent {
         AstNodes::IfStatement(statement) => {
             statement.else_branch.is_some() && statement.then_branch.span() == span
         }
         AstNodes::DoStatement(statement) => {
             statement.body.span() == span
-                && !f.comments().comments_after_moved_comment_before(span.end).is_empty()
+                && (f.comments().moved_comment_pending(span.end)
+                    || !f.comments().comments_after_moved_comment_before(span.end).is_empty())
         }
         _ => false,
     };
@@ -249,8 +249,8 @@ fn format_trailing_comments_before_separator(
 /// the binary operator after a postfix one. A node that ends its parent
 /// leaves them to that parent. Unless `declaration_may_follow`, a lone
 /// `///` line may join instead. The outermost node ending at a postfix
-/// operator takes its pending comments. Where something follows the node,
-/// the first comment that starts a line and those after it lead that instead.
+/// operator takes its pending comments. Own-line comments lead the next
+/// node, except for the run deferred past a statement's semicolon.
 pub fn format_node_trailing_comments(
     enclosing_span: Span,
     mut span: Span,
@@ -264,9 +264,7 @@ pub fn format_node_trailing_comments(
             return;
         }
         let comments = f.comments().comments_before(span.end);
-        // Before what follows, a comment that starts a line leads it, with
-        // the comments after it.
-        let count = if is_followed {
+        let count = if is_followed && !f.comments().moved_block_before_semicolon(span.end) {
             comments.iter().position(Comment::preceded_by_newline).unwrap_or(comments.len())
         } else {
             comments.len()

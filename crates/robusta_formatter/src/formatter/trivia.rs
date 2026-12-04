@@ -193,7 +193,14 @@ fn format_trailing_comments_impl(
     let mut previous_comment: Option<Comment> = None;
     for &comment in comments {
         f.context_mut().comments_mut().increment_printed_count(&comment);
-        let line_count = if run == TrailingRun::Inline { 0 } else { f.lines_before(comment.span) };
+        let line_count = if run == TrailingRun::Inline {
+            0
+        } else {
+            let lines = f.lines_before(comment.span);
+            let starts_after_moved_block = previous_comment
+                .is_some_and(|previous| f.comments().starts_after_moved_block(previous, comment));
+            lines.max(usize::from(starts_after_moved_block))
+        };
         total_lines_before += line_count;
         let nestle = previous_comment
             .is_some_and(|previous| should_nestle_adjacent_comments(previous, comment, f));
@@ -355,10 +362,23 @@ pub fn comments_before_break<'f, 'a>(
 /// Format comments before a token, preserving their source gaps. After a
 /// line comment, the token starts the next line.
 pub fn format_comment_slice_before_token(comments: &[Comment], f: &mut JavaFormatter<'_, '_>) {
+    format_comment_slice_with_postfix(comments, None, f);
+}
+
+/// Keep a block after a moved postfix operator on its own line.
+pub fn format_comment_slice_with_postfix(
+    comments: &[Comment],
+    postfix_end: Option<u32>,
+    f: &mut JavaFormatter<'_, '_>,
+) {
     let mut line_already_written = false;
     for (index, &comment) in comments.iter().enumerate() {
         f.context_mut().comments_mut().increment_printed_count(&comment);
-        let lines = f.lines_before(comment.span);
+        let after_postfix = comment.is_block()
+            && postfix_end.is_some_and(|end| {
+                comment.span.start >= end && index > 0 && comments[index - 1].span.end <= end
+            });
+        let lines = f.lines_before(comment.span).max(usize::from(after_postfix));
         let next = comments.get(index + 1).copied();
         if comment.is_line() && lines == 0 && !line_already_written {
             line_suffix(&format_once(|f| {

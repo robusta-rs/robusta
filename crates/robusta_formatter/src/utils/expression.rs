@@ -93,15 +93,17 @@ pub fn end_before_postfix_comment(
     let mut moved = moved_postfix_comments(target_end, end, f);
     if let Some(first) = moved.next() {
         // A standalone update can leave the comments before its operator.
-        // Otherwise, when the semicolon keeps its line, one printer lays out
-        // the own-line comments that end up before it.
-        let before_semicolon = first.preceded_by_newline()
+        // The semicolon printer owns a moved own-line block, or the whole
+        // run when another own-line comment keeps the semicolon in place.
+        let at_semicolon = end < before_terminator.end
+            && first.preceded_by_newline()
             && (keep_documentation || !matches!(expression, Expression::Update(_)))
-            && comments
-                .comments_in_range(end, before_terminator.end)
-                .iter()
-                .any(Comment::preceded_by_newline);
-        if before_semicolon
+            && (first.is_block()
+                || comments
+                    .comments_in_range(end, before_terminator.end)
+                    .iter()
+                    .any(Comment::preceded_by_newline));
+        if at_semicolon
             || keep_documentation
                 && (first.is_documentation() || moved.any(Comment::is_documentation))
         {

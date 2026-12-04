@@ -2,7 +2,8 @@
 
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::{
-    FormatTrailingComments, format_comment_slice_before_token, format_documentation_comments_before,
+    FormatTrailingComments, format_comment_slice_before_token, format_comment_slice_with_postfix,
+    format_documentation_comments_before,
 };
 use crate::utils::expression::end_before_postfix_comment;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -37,9 +38,10 @@ pub fn trailing_comments_to_move_behind_semicolon<'a>(
 /// A trailing `///` can move when `else` or a `do`'s `while` follows instead.
 pub struct FormatContentWithSemicolon<'b, T> {
     content: &'b T,
-    /// End position of the content; comments between it and the semicolon
-    /// move behind the semicolon.
+    /// End position of the content.
     content_end: u32,
+    /// Start of the comments reserved for the semicolon printer.
+    comment_start: u32,
     /// End position of the whole node, after the semicolon.
     node_end: u32,
     /// The end of a dropped separator that the `;` replaces.
@@ -59,6 +61,7 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
         Self {
             content,
             content_end,
+            comment_start: content_end,
             node_end,
             separator_end: None,
             keeps_documentation_comments: true,
@@ -131,7 +134,7 @@ impl<'b, T> FormatContentWithSemicolon<'b, T> {
         expression: &Expression<'_>,
         f: &JavaFormatter<'_, '_>,
     ) -> Self {
-        self.content_end = end_before_postfix_comment(
+        self.comment_start = end_before_postfix_comment(
             expression,
             Span::new(self.content_end, self.node_end),
             self.keeps_documentation_comments,
@@ -146,17 +149,44 @@ where
     T: Format<'a, JavaFormatContext<'a>>,
 {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_content_without_comments_after(self.content, self.content_end, f);
+        let content_end = self.comment_start;
+        format_content_without_comments_after(self.content, content_end, f);
         // A comment on a line of its own before the `;` stays there with the
         // comments before it, and the `;` keeps its line: the next one after a
         // line comment, or after a block comment that ends its line.
         let before = f.comments().comments_before(self.node_end);
+        let moved_block = before.first().filter(|comment| {
+            comment.span.start < self.content_end
+                && comment.is_block()
+                && comment.preceded_by_newline()
+        });
         // After a line comment on the last enum constant, a second line
         // comment loses its leading `,` and becomes an own-line comment.
         let drops_comma_before_line_comment = self.separator_end.is_some()
             && before.iter().filter(|comment| comment.is_line()).nth(1).is_some();
-        if drops_comma_before_line_comment || before.iter().any(Comment::preceded_by_newline) {
-            format_comment_slice_before_token(before, f);
+        let keeps_semicolon_line = before.iter().any(|comment| {
+            comment.preceded_by_newline()
+                && (moved_block.is_none() || comment.span.start >= self.content_end)
+        });
+        let after = f.comments().comments_trailing_on_line_after(self.node_end);
+        let comment_follows = !after.is_empty()
+            && (!self.documentation_comments_lead_next
+                || !after.iter().any(Comment::is_documentation));
+        if drops_comma_before_line_comment
+            || keeps_semicolon_line
+            || (moved_block.is_some()
+                && ((self.keeps_documentation_comments
+                    && before.iter().any(Comment::is_documentation))
+                    || (comment_follows && before.last().is_some_and(Comment::is_line))))
+        {
+            let postfix_end = moved_block.and_then(|_| {
+                let has_documentation_before_postfix = before
+                    .iter()
+                    .take_while(|comment| comment.span.start < self.content_end)
+                    .any(Comment::is_documentation);
+                (!has_documentation_before_postfix).then_some(self.content_end)
+            });
+            format_comment_slice_with_postfix(before, postfix_end, f);
             if let Some(last) = before.last().filter(|comment| comment.is_block())
                 && f.source_text().contains_newline_between(last.span.end, self.node_end)
             {
@@ -165,21 +195,31 @@ where
             ";".fmt(f);
             return;
         }
+        if let Some(comment) = moved_block {
+            // The trailing pass prints the moved run outside the statement's group.
+            ";".fmt(f);
+            f.context_mut().comments_mut().mark_comment_pending_behind(
+                self.node_end,
+                self.content_end,
+                comment,
+            );
+            return;
+        }
         let before_continuation = f.context().continuation_body_end == Some(self.node_end);
-        let mut comments = self.comments_to_move(self.content_end, f);
+        let mut comments = self.comments_to_move(content_end, f);
         // Keep own-line documentation and runs with multiline blocks in place.
         let moves_markdown = before_continuation
             && comments
                 .last()
                 .is_some_and(|comment| comment.is_line() && comment.is_documentation())
             && !comments.iter().any(Comment::is_multiline_block)
-            && f.comments().documentation_comment_run(self.content_end, self.node_end).len()
+            && f.comments().documentation_comment_run(content_end, self.node_end).len()
                 <= comments.len();
         if self.keeps_documentation_comments && !moves_markdown {
-            let content_end =
-                format_documentation_comments_before(self.content_end, self.node_end, f);
-            if content_end != self.content_end {
-                comments = self.comments_to_move(content_end, f);
+            let after_documentation =
+                format_documentation_comments_before(content_end, self.node_end, f);
+            if after_documentation != content_end {
+                comments = self.comments_to_move(after_documentation, f);
             }
         }
         // The riding comment ends the line unless a documentation comment kept
@@ -189,7 +229,7 @@ where
             && f.comments().printed_comments().last() == Some(&riding)
         {
             ";".fmt(f);
-            let span = Span::new(self.content_end, self.node_end);
+            let span = Span::new(content_end, self.node_end);
             let line_end =
                 if f.comments().has_comment_in_span(span) { span.start } else { span.end };
             f.context_mut().comments_mut().mark_line_comment_moved_behind(
@@ -199,10 +239,6 @@ where
             );
             return;
         }
-        let after = f.comments().comments_trailing_on_line_after(self.node_end);
-        let comment_follows = !after.is_empty()
-            && (!self.documentation_comments_lead_next
-                || !after.iter().any(Comment::is_documentation));
         if comments.last().is_some_and(Comment::is_line) && comment_follows {
             // In front of the line comment, the `;` would bring the comment
             // after it onto that line.
