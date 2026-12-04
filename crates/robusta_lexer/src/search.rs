@@ -105,7 +105,8 @@ impl Lexer<'_> {
     ///
     /// Bytes are read in batches of `SEARCH_BATCH_SIZE`, so the compiler can unroll the inner loop.
     /// The table rules out stopping inside a multi-byte character.
-    #[inline]
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     pub fn byte_search(&mut self, table: &SafeByteMatchTable) -> Option<u8> {
         let (batches, rest) = self.src[self.pos..].as_chunks::<SEARCH_BATCH_SIZE>();
         let mut offset = 0;
