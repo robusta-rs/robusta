@@ -689,7 +689,7 @@ fn empty_runs_without_pruning_and_excluded_stdin_preserve_the_baseline() {
 fn pruning_drops_deleted_files_only_within_the_selected_paths() {
     let temp = TempProject::new();
     temp.write("robusta.yaml", CONFIG);
-    temp.write("src/a/Kept.java", "class Kept { long a = 1l; }\n");
+    temp.write("src/a/Kept.java", "class Kept {\n  long a = 1l;\n}\n");
     temp.write("src/b/Other.java", "class Other {}\n");
     let entry = |key: &str| {
         format!(
@@ -705,14 +705,13 @@ fn pruning_drops_deleted_files_only_within_the_selected_paths() {
     );
     temp.write(BASELINE, &all);
 
-    let enforce = robusta_in_dir(&["lint", "src/a"], &temp.dir);
-    let report = stdout_without_summary(&enforce);
-    assert_eq!(enforce.status.code(), Some(1), "{report}");
-    assert!(
-        report.contains("src/a/Deleted.java: robusta-suppressions.json allows 1 error, but the file no longer exists"),
-        "{report}"
-    );
-    assert!(!report.contains("src/b/Deleted.java"), "{report}");
+    for args in [&["lint", "."][..], &["check", "."], &["lint", "--suppress-all", "."]] {
+        let output = robusta_in_dir(args, &temp.dir);
+        let report = stdout_without_summary(&output);
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {report}");
+        assert!(report.is_empty(), "{args:?}: {report}");
+        assert_eq!(read(&baseline_path(&temp)), all, "{args:?}");
+    }
 
     let prune = robusta_in_dir(&["lint", "--prune-suppressions", "src/a"], &temp.dir);
     assert_eq!(prune.status.code(), Some(0), "{}", stdout(&prune));
@@ -788,13 +787,7 @@ fn file_names_with_backslashes_and_colons_keep_their_own_allowances() {
     let output = robusta_in_dir(&["lint"], &temp.dir);
     let report = stdout_without_summary(&output);
     assert_eq!(output.status.code(), Some(1), "{report}");
-    assert!(
-        report.contains(
-            "Back\\Slash.java: robusta-suppressions.json allows 1 error, but the file no longer \
-             exists"
-        ),
-        "{report}"
-    );
+    assert!(!report.contains("Back\\Slash.java: robusta-suppressions.json"), "{report}");
     assert!(
         report
             .contains("Colon:Name.java: robusta-suppressions.json allows 1 error, but none remain"),
