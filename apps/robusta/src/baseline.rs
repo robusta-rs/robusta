@@ -87,8 +87,8 @@ impl Baseline {
     /// Find obsolete allowances and the contents to write, once every file has
     /// reported.
     ///
-    /// Deleted entries are obsolete only within the run's scope. Incomplete
-    /// runs report obsolete allowances without writing.
+    /// Pruning also checks for deleted files within the run's scope.
+    /// Incomplete runs report obsolete allowances without writing.
     pub fn settle<E>(
         &self,
         records: Vec<FileRecord>,
@@ -106,7 +106,10 @@ impl Baseline {
                         stale.push(Stale { key: key.clone(), rule, allowed, found: Some(found) });
                     }
                 }
-            } else if self.is_deleted(key) && in_scope(&self.root.join(key))? {
+            } else if self.mode == Mode::Prune
+                && self.is_deleted(key)
+                && in_scope(&self.root.join(key))?
+            {
                 stale.extend(allowed.iter().map(|(&rule, &allowed)| Stale {
                     key: key.clone(),
                     rule,
@@ -127,7 +130,7 @@ impl Baseline {
                         next.insert(record.key.clone(), record.found.clone());
                     }
                 }
-                stale.retain(|obsolete| obsolete.found.is_none());
+                stale.clear();
             }
             Mode::Prune if complete => {
                 for obsolete in std::mem::take(&mut stale) {
