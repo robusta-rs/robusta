@@ -501,6 +501,15 @@ impl<'c> Comments<'_, 'c> {
         self.inner[first..].iter().take_while(move |comment| comment.span.end <= end)
     }
 
+    /// A line comment or an own-line comment before the token after `start`.
+    /// Printed and moved comments count toward the opener's layout too.
+    pub(crate) fn comment_ends_line_before_opener(&self, start: u32) -> bool {
+        self.moved_line_comment_at(start).is_some()
+            || self
+                .all_comments_in_range(start, self.token_start_after(start))
+                .any(|comment| comment.is_line() || comment.preceded_by_newline())
+    }
+
     /// Every comment that starts at or after `pos`.
     fn all_comments_from(&self, pos: u32) -> &'c [Comment] {
         &self.inner[self.inner.partition_point(|comment| comment.span.start < pos)..]

@@ -1380,6 +1380,8 @@ fn array_member_chains_preserve_bracket_and_selector_comments() {
     let sources = [
         "class A { Object f() { return source /* a */ .next(/* b */) /* c */ [/* d */ index() /* e */] /* f */ .field /* g */ [other()] /* h */ .call(argument()); } }",
         "class A { Object f() { return source.next() // before open\n[// after open\nindex() // before close\n] // before dot\n. // after dot\nfield[other()].call(argument()); } }",
+        "class A { Object f() { return load() // before open\n[index()].next(); } }",
+        "class A { Object f() { return load()\n// before open\n[index()].next(); } }",
         "class A { Object f() { return source.next()[indices.first().second()][j++].call(argument().next()[k]).field; } }",
         "class A { Object f() { return source.firstLongMethodName()[index()].secondLongMethodName()[other()].thirdLongMethodName(); } }",
         "class A { Object f() { return source[first /* inner */ + second /* close */].field; } }",
@@ -1615,11 +1617,11 @@ fn array_creation_line_comments_stay_before_the_initializer_brace() {
     assert_snapshot!(fmt(source), @"
     class A {
       int[] a = new int[] // outer
-      {10};
+        {10};
       int[][] b = new int[][] // nested
-      {{1}};
+        {{1}};
       int[] c = new int[] // empty
-      {};
+        {};
     }
     ");
 }
@@ -1628,16 +1630,65 @@ fn array_creation_line_comments_stay_before_the_initializer_brace() {
 fn array_creation_own_line_comments_stay_before_the_initializer_brace() {
     let source = "class A { int[] a = new int[]\n/* outer */\n{10}; \
                   int[] b = new int[]\n/* first\n   second */ {20}; }";
-    assert_snapshot!(fmt(source), @"
+    assert_snapshot!(format_stable(source), @"
     class A {
       int[] a = new int[]
-      /* outer */
-      {10};
+        /* outer */
+        {10};
       int[] b = new int[]
-      /* first
+        /* first
        second */ {20};
     }
     ");
+}
+
+#[test]
+fn comments_before_array_openers_indent_as_wrapped_lines() {
+    let source = r#"class Audit { void recent() {
+String[] regions = new String[] // north first
+{"north","south"}; int[] counts = new int // one per aisle
+[aisles]; counts // first aisle
+[0]=1;
+String[] south = new String[]
+// south first
+{"south","north"}; int[] totals = new int
+// one total per aisle
+[aisles]; totals
+// last aisle
+[aisles - 1]=2;
+page.regions() // first region
+[0].clear();
+}}"#;
+    let expected = "\
+class Audit {
+  void recent() {
+    String[] regions = new String[] // north first
+      {\"north\", \"south\"};
+    int[] counts = new int // one per aisle
+      [aisles];
+    counts // first aisle
+      [0] = 1;
+    String[] south = new String[]
+      // south first
+      {\"south\", \"north\"};
+    int[] totals = new int
+      // one total per aisle
+      [aisles];
+    totals
+      // last aisle
+      [aisles - 1] = 2;
+    page
+      .regions() // first region
+        [0]
+      .clear();
+  }
+}
+";
+    for javadoc in [None, Some(JavadocOptions::default())] {
+        let options =
+            Options { line_width: crate::fixtures::line_width(100), javadoc, ..Options::default() };
+        assert_eq!(format_stable_with_options(source, &options), expected);
+    }
 }
 
 #[test]
@@ -2789,8 +2840,8 @@ fn comments_around_a_member_dot_keep_their_side_or_move_in_front_of_it() {
 
       Object index(int[] values) {
         return values
-        // before the bracket
-        [0];
+          // before the bracket
+          [0];
       }
 
       Object reference() {

@@ -28,8 +28,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayCreation<'a>> {
         let type_wrapped = type_wraps_line(f, &self.element);
         let wrapped = type_wrapped || dimensions_wrap_line(f, element_end, &self.dims);
         format_content_without_comments_after(&self.element(), element_end, f);
-        format_dimensions(f, element_end, &self.dims(), type_wrapped, false);
+        let dimensions_end = format_dimensions(f, element_end, &self.dims(), type_wrapped, false);
         if let Some(init) = self.init() {
+            let wrapped = wrapped || comment_ends_line_before_opener(dimensions_end, f);
             format_on_wrapped_line(wrapped, &format_args!(space(), init), f);
         }
     }
