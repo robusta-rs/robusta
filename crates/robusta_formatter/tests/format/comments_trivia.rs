@@ -1735,24 +1735,21 @@ fn a_comment_kept_before_an_annotated_dimension_indents_as_a_wrapped_line() {
     check_contract_at_widths_and_modes(source);
 }
 
-/// A line comment after a method's name rides past the empty `()` and any `[]`
-/// up to the next comment, so a block comment before a `[` starts the next line,
-/// indented twice, as a wrapped line in a return type is.
 #[test]
-fn a_comment_after_a_riding_name_comment_indents_a_dimension_as_a_wrapped_line() {
+fn comments_before_post_parameter_dimensions_follow_the_parameter_list() {
     let source = "class Grid { int[] row // first\n() /* cells */[] { return null; } \
                   int column // last\n()[] /* cells */[] { return null; } \
                   int[] edge() /* cells */ [] { return null; } \
                   int[] corner() // shared\n[] { return null; } }";
     assert_snapshot!(fmt(source), @"
     class Grid {
-      int[] row() // first
-          /* cells */ [] {
+      int[] row( // first
+      ) /* cells */[] {
         return null;
       }
 
-      int column()[] // last
-          /* cells */ [] {
+      int column( // last
+      )[] /* cells */[] {
         return null;
       }
 
@@ -1768,28 +1765,23 @@ fn a_comment_after_a_riding_name_comment_indents_a_dimension_as_a_wrapped_line()
     ");
 }
 
-/// Before a comment inside a dimension's brackets, the riding name comment ends
-/// the line before that `[`, which starts the next line, indented twice.
 #[test]
-fn a_comment_inside_a_dimension_after_a_riding_name_comment_wraps_its_bracket() {
+fn a_comment_inside_a_dimension_stays_there_after_a_commented_parameter_list() {
     let source = "class Grid { int row // first\n() [ /* cells */ ] {} \
                   int column // last\n()[] [ /* cells */ ] {} }";
     assert_snapshot!(format_stable(source), @"
     class Grid {
-      int row() // first
-          [/* cells */] {}
+      int row( // first
+      )[/* cells */] {}
 
-      int column()[] // last
-          [/* cells */] {}
+      int column( // last
+      )[][/* cells */] {}
     }
     ");
 }
 
-/// Before a comment in an annotated dimension, the riding name comment ends the
-/// line before the dimension's annotation, which starts the next line as it
-/// does when the comment is written there.
 #[test]
-fn a_comment_in_an_annotated_dimension_after_a_riding_name_comment_ends_the_line_before_it() {
+fn annotated_dimensions_continue_a_commented_parameter_list() {
     let source = "class Grid { int row // first\n() @Sized [ /* cells */ ] {} \
                   int column // last\n()[] @Sized [ /* cells */ ] {} \
                   int edge // outer\n() @Sized /* cells */ [] {} \
@@ -1797,22 +1789,22 @@ fn a_comment_in_an_annotated_dimension_after_a_riding_name_comment_ends_the_line
                   @interface Shape { int sides // per face\n() @Sized [ /* faces */ ]; }";
     assert_snapshot!(format_stable(source), @"
     class Grid {
-      int row() // first
-      @Sized [/* cells */] {}
+      int row( // first
+      ) @Sized [/* cells */] {}
 
-      int column()[] // last
-      @Sized [/* cells */] {}
+      int column( // last
+      )[] @Sized [/* cells */] {}
 
-      int edge() // outer
-      @Sized /* cells */ [] {}
+      int edge( // outer
+      ) @Sized /* cells */ [] {}
 
-      int corner() // inner
-      @Sized(/* cells */) [] {}
+      int corner( // inner
+      ) @Sized(/* cells */) [] {}
     }
 
     @interface Shape {
-      int sides() // per face
-      @Sized [/* faces */];
+      int sides( // per face
+      ) @Sized [/* faces */];
     }
     ");
     check_contract_at_widths_and_modes(source);
@@ -2604,17 +2596,23 @@ fn block_comment_ending_an_annotation_element_type_line_moves_the_name() {
 }
 
 #[test]
-fn line_comment_riding_past_an_annotation_element_parentheses_keeps_the_name_on_the_type_line() {
+fn annotation_element_parenthesis_comments_break_the_name_after_a_commented_type() {
     let source = "@interface A { int /* c */\nvalue // q\n(); int /* c */\nlimit /* d */ // q\n() \
                   default 1; String /* c */\nnames // q\n()[]; }\n\
                   class B { int /* c */\nvalue // q\n; }";
     assert_snapshot!(format_stable(source), @"
     @interface A {
-      int /* c */ value(); // q
+      int /* c */
+          value( // q
+          );
 
-      int /* c */ limit /* d */() default 1; // q
+      int /* c */
+          limit /* d */( // q
+          ) default 1;
 
-      String /* c */ names()[]; // q
+      String /* c */
+          names( // q
+          )[];
     }
 
     class B {
@@ -3534,12 +3532,8 @@ fn name_comments_keep_their_tokens() {
     }
 }
 
-/// A member's `;` keeps its line with the block comment after it, which in
-/// front of the line comment it would bring onto that line. A line comment
-/// that rides past the empty `()` and body after a method's name or a
-/// constructor's type parameters ends the member's line, so the block comment
-/// after it starts the next line and leads the next member, below the blank
-/// line between them.
+/// A line comment from a constructor's type parameters can reach the closing
+/// brace, leaving the following block comment to lead the next member.
 #[test]
 fn a_block_comment_after_a_member_line_comment_keeps_the_terminator_line() {
     let source = "class C { int x = 1 // c\n; /* field */\nint y = 2 // d\n; /* next field */\n\
@@ -3554,12 +3548,12 @@ fn a_block_comment_after_a_member_line_comment_keeps_the_terminator_line() {
       ; /* next field */
       int z;
 
-      void m() {} // e
+      void m( // e
+      ) {} /* method */
 
-      /* method */
-      abstract void a(); // f
+      abstract void a( // f
+      ); /* bodyless */
 
-      /* bodyless */
       <T> C() {} // g
 
       /* constructor */
@@ -3722,11 +3716,8 @@ fn a_comment_after_a_constructors_parameters_keeps_its_name_after_the_type_param
     }
 }
 
-/// A block comment spanning lines before the `(` of a method or constructor
-/// puts its `throws` clause on a line of its own, with or without a line comment
-/// after it, which then ends the `)`'s line, and as a documentation comment.
 #[test]
-fn a_comment_spanning_lines_before_a_headers_parenthesis_breaks_before_throws() {
+fn a_throws_clause_stays_after_parentheses_broken_by_a_comment() {
     let source = "class A { void f /* a\n  b */ // c\n() throws Exception {} \
                   void g /* a\n  b */() throws Exception {} \
                   A /* a\n  b */ // c\n(int x) throws Exception {} \
@@ -3734,21 +3725,22 @@ fn a_comment_spanning_lines_before_a_headers_parenthesis_breaks_before_throws() 
     assert_snapshot!(format_stable(source), @"
     class A {
       void f /* a
-      b */() // c
-          throws Exception {}
+      b */( // c
+      ) throws Exception {}
 
       void g /* a
       b */()
           throws Exception {}
 
       A /* a
-      b */(int x) // c
-          throws Exception {}
+      b */( // c
+        int x
+      ) throws Exception {}
 
-      void h
-      /** a
-      b */()
-          throws Exception {}
+      void h(
+        /** a
+      b */
+      ) throws Exception {}
     }
     ");
     crate::fixtures::check_contract_at_widths_and_modes(source);

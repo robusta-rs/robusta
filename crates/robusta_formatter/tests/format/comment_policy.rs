@@ -382,7 +382,7 @@ fn a_documentation_comment_after_a_member_line_comment_keeps_the_semicolon_line(
         ),
         (
             "class A { void g // x\n() {} /// d\nvoid f() {} }",
-            "class A {\n  void g() {} // x\n\n  /// d\n  void f() {}\n}\n",
+            "class A {\n  void g( // x\n  ) {} /// d\n\n  void f() {}\n}\n",
         ),
         (
             "@interface A { int a() // x\n; /// d\nint b(); }",
@@ -729,11 +729,9 @@ int total = totalFor(order, customer, shippingRegion); // note
     ");
 }
 
-/// A line comment after a method's or constructor's name rides past the rest
-/// of the header's line, unless that line holds another line comment: it then
-/// moves after the `(`, and the parentheses break.
+/// The first line comment moves inside the parentheses, even when it stands alone.
 #[test]
-fn a_name_line_comment_moves_after_the_parenthesis_rather_than_join_another() {
+fn a_method_name_line_comment_moves_after_the_opening_parenthesis() {
     use crate::fixtures::format_source_with_options;
     use robusta_formatter::{JavadocOptions, Options};
 
@@ -779,9 +777,11 @@ fn a_name_line_comment_moves_after_the_parenthesis_rather_than_join_another() {
 
       void j() {}
 
-      void g() {} // only
+      void g( // only
+      ) {}
 
-      void k() { // only
+      void k( // only
+      ) {
         /// inside
 
         // later
@@ -828,11 +828,8 @@ fn a_type_parameter_line_comment_breaks_the_header_rather_than_join_another() {
     check_contract_at_widths_and_modes(source);
 }
 
-/// A line comment that ends the line of a type's name rides past its type
-/// parameters, unless the rest of the header's line holds another line
-/// comment: the `<` then starts the next line, as after a `///` comment there.
 #[test]
-fn a_type_name_line_comment_keeps_its_line_rather_than_join_another() {
+fn a_type_name_line_comment_stays_before_type_parameters() {
     use crate::fixtures::format_source_with_options;
     use robusta_formatter::{JavadocOptions, Options};
 
@@ -863,13 +860,16 @@ fn a_type_name_line_comment_keeps_its_line_rather_than_join_another() {
         <T> { // second
     }
 
-    class Only<T> {} // only
+    class Only // only
+        <T> {}
 
-    class Bin<T> { // first
+    class Bin // first
+        <T> {
       /* inside */
     } // second
 
-    class Note<T> { // first
+    class Note // first
+        <T> {
       /// inside
 
       // second
@@ -879,13 +879,8 @@ fn a_type_name_line_comment_keeps_its_line_rather_than_join_another() {
     check_contract_at_widths_and_modes(source);
 }
 
-/// A line comment that ends the line of a record's name, or of its type
-/// parameters, rides past the record header, as after a method's name. Where
-/// the rest of the header's line holds another line comment, it moves after
-/// the `(`, as a method's does, or keeps the `<` on the next line, as a
-/// class's does.
 #[test]
-fn a_record_name_line_comment_rides_past_the_header_or_keeps_its_line() {
+fn record_name_comments_stay_before_type_parameters_or_move_inside_components() {
     use crate::fixtures::format_source_with_options;
     use robusta_formatter::{JavadocOptions, Options};
 
@@ -902,18 +897,21 @@ fn a_record_name_line_comment_rides_past_the_header_or_keeps_its_line() {
     let javadoc = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
     assert_eq!(format_source_with_options(source, &javadoc), fmt(source));
     assert_snapshot!(fmt(source), @"
-    record Only(int a) {} // only
+    record Only( // only
+      int a
+    ) {}
 
-    record Empty() {} // only
+    record Empty( // only
+    ) {}
 
-    record Mark() { // only
-      /* kept */
-    }
+    record Mark( // only
+    ) /* kept */ {}
 
-    record Tail() {} // only
+    record Tail( // only
+    ) {} /* next */
 
-    /* next */
-    record Box<T>(T a) {} // only
+    record Box // only
+        <T>(T a) {}
 
     record Pair( // first
       int a
@@ -926,7 +924,8 @@ fn a_record_name_line_comment_rides_past_the_header_or_keeps_its_line() {
       T a
     ) {} // second
 
-    record Bin<T>(T a) // first
+    record Bin // first
+        <T>(T a)
         implements I {} // second
 
     record Note( /// documents a
@@ -936,13 +935,8 @@ fn a_record_name_line_comment_rides_past_the_header_or_keeps_its_line() {
     check_contract_at_widths_and_modes(source);
 }
 
-/// A type name's line comment keeps its line only for a line comment the rest
-/// of the header leaves on that line: not one after a component or another
-/// comment in a record's broken `(…)`, nor a `///` comment before the `{`
-/// that a blank line ends. A line comment among the type parameters breaks
-/// the line before the `<`, which then starts the next line indented twice.
 #[test]
-fn a_type_name_line_comment_keeps_its_line_only_for_a_comment_left_on_it() {
+fn a_type_name_line_comment_stays_before_comments_within_the_header() {
     use crate::fixtures::format_source_with_options;
     use robusta_formatter::{JavadocOptions, Options};
 
@@ -966,27 +960,29 @@ fn a_type_name_line_comment_keeps_its_line_only_for_a_comment_left_on_it() {
             // second
             T> {}
 
-    record Pair<T>( // first
-      /* inside */
-      // second
-    ) {}
+    record Pair // first
+        <T>(
+          /* inside */
+          // second
+        ) {}
 
-    record Slot<T>( // first
-      int a // second
-    ) {}
+    record Slot // first
+        <T>(
+          int a // second
+        ) {}
 
-    record Bin<T>( // first
-      /* inside */
-      /// second
-      /// third
-    ) {}
+    record Bin // first
+        <T> /* inside */( /// second
+          /// third
+        ) {}
 
     record Mark // first
         <T>( // second
           int a
         ) {}
 
-    class Note<T> { // first
+    class Note // first
+        <T> {
       /// second
 
       /// third
@@ -1034,7 +1030,8 @@ fn type_parameters_that_break_after_a_name_line_comment_are_indented() {
           T secondLongComponent
         ) {}
 
-    class Short<T> {} // name
+    class Short // name
+        <T> {}
     ");
     check_contract_at_widths_and_modes(source);
 }
@@ -1917,8 +1914,7 @@ fn annotation_element_default_comments_lay_out_as_a_throws_clause() {
         ("int f() // c\ndefault // d\n1;", "int f() // c\n      default // d\n      1;"),
         ("int f() // c\ndefault /// d\n1;", "int f() // c\n      default /// d\n      1;"),
         ("int f() // c\ndefault /* d */\n1;", "int f() // c\n      default /* d */ 1;"),
-        // A comment spanning lines before the `(` breaks the header, as a method's.
-        ("int f /* a\n b */ // c\n() default 1;", "int f /* a\n b */() // c\n      default 1;"),
+        ("int f /* a\n b */ // c\n() default 1;", "int f /* a\n b */( // c\n  ) default 1;"),
     ] {
         let source = format!("@interface A {{ {source} }}");
         assert_eq!(fmt(&source), format!("@interface A {{\n  {expected}\n}}\n"));
