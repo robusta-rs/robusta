@@ -92,6 +92,25 @@ fn read(content: &str) -> String {
 }
 
 #[test]
+fn a_blank_line_after_a_list_item_ending_in_a_quote_keeps_the_item_tight() {
+    let tight = "root[list[item[paragraph, quote[]]], list[item[paragraph]]]";
+    assert_eq!(read("- a\n  >\n* b"), tight);
+    assert_eq!(read("- a\n  >\n\n* b"), tight);
+    assert_eq!(
+        read("- a\n  > >\n\n* b"),
+        "root[list[item[paragraph, quote[quote[]]]], list[item[paragraph]]]"
+    );
+    assert_eq!(
+        read("- a\n\n  >\n\n* b"),
+        "root[list[loose item[paragraph, quote[]]], list[item[paragraph]]]"
+    );
+    assert_eq!(
+        read("- a\n  >\n\n- b"),
+        "root[loose list[item[paragraph, quote[]], item[paragraph]]]"
+    );
+}
+
+#[test]
 fn a_list_at_a_zero_padded_one_interrupts_a_paragraph() {
     assert_eq!(read("a\n01. b"), "root[paragraph, list[item[paragraph]]]");
     assert_eq!(

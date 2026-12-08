@@ -148,8 +148,14 @@ fn recover(node: &mut Node, content: &str) {
         children.drain(index + 1..end);
         index += 1;
     }
-    if changed && let Node::ListItem(item) = node {
-        item.spread = item.children.windows(2).any(separated);
+    if let Node::ListItem(item) = node {
+        // markdown-rs can count a blank line after the final quote as part of the item.
+        let blank_after_quote = item.spread
+            && matches!(item.children.last(), Some(quote @ Node::Blockquote(_))
+                if span(quote).is_some_and(|range| range.end < container_end));
+        if changed || blank_after_quote {
+            item.spread = item.children.windows(2).any(separated);
+        }
     }
 }
 
