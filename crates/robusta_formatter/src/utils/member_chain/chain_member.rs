@@ -6,7 +6,9 @@ use crate::print::member_expression::{
     format_array_access_without_array, format_member_separator, format_member_target_comments,
 };
 use crate::print::type_parameters::format_type_arguments_before_name;
-use crate::utils::statement_body::{format_callee, write_comments_before_opener};
+use crate::utils::statement_body::{
+    comment_ends_line_before_opener, format_callee, write_comments_before_opener,
+};
 use robusta_ast::{ArrayAccess, Comment, Expression, FieldAccess, MethodCall, MethodMember};
 use robusta_span::{GetSpan, Span};
 
@@ -26,18 +28,15 @@ impl<'p, 'a> MemberChainSegment<'p, 'a> {
         Self::Method(call, member.in_arena(f.allocator()))
     }
 
-    pub(super) fn kind(&self) -> MemberKind {
+    pub(super) fn kind(&self, f: &JavaFormatter<'_, 'a>) -> MemberKind {
         match self {
             MemberChainSegment::Field(_) => MemberKind::Field,
             MemberChainSegment::Method(..) => MemberKind::Call,
-            MemberChainSegment::Array(access) => {
-                MemberKind::Index { literal: matches!(access.index, Expression::IntLiteral(_)) }
-            }
+            MemberChainSegment::Array(access) => MemberKind::index(access, f.comments()),
         }
     }
 
-    /// Whether a comment sits between the target and the name. The comments
-    /// before an array access's `[` stay on the target's side.
+    /// Whether a comment sits between the target and the name.
     pub(super) fn has_comment(&self, f: &JavaFormatter<'_, 'a>) -> bool {
         if matches!(self, MemberChainSegment::Array(_)) {
             return false;
@@ -50,8 +49,11 @@ impl<'p, 'a> MemberChainSegment<'p, 'a> {
     /// the target's side.
     pub(super) fn format_target_comments(&self, f: &mut JavaFormatter<'_, 'a>) {
         let target = self.target().span();
-        if let MemberChainSegment::Array(_) = self {
-            write_comments_before_opener(target.end, b'[', f);
+        if matches!(self, MemberChainSegment::Array(_)) {
+            // A line-ending comment and its bracket print together in the target's group.
+            if !comment_ends_line_before_opener(target.end, f) {
+                write_comments_before_opener(target.end, b'[', f);
+            }
         } else {
             format_member_target_comments(target, self.operand_start(), f);
         }

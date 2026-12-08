@@ -143,11 +143,7 @@ pub fn format_on_wrapped_line_with_indent<'a>(
 /// comments follow it. Printed comments count too, so the printer of the code
 /// after the opener's line decides as the opener did.
 pub fn comment_ends_line_before_opener(start: u32, f: &JavaFormatter<'_, '_>) -> bool {
-    let comments = f.comments();
-    comments.moved_line_comment_at(start).is_some()
-        || comments
-            .all_comments_in_range(start, comments.token_start_after(start))
-            .any(|comment| comment.is_line() || comment.preceded_by_newline())
+    f.comments().comment_ends_line_before_opener(start)
 }
 
 /// Print the pending comments before the next `character` as trailing

@@ -9,7 +9,9 @@ use crate::print::names::format_dotted_expression_name;
 use crate::print::{FormatWrite, format_wrapped_continuation};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
-use crate::utils::statement_body::{write_comments_before_opener, write_comments_between_blocks};
+use crate::utils::statement_body::{
+    format_after_comments_before_opener, write_comments_between_blocks,
+};
 use robusta_ast::{ArrayAccess, Expression, FieldAccess};
 use robusta_formatter_core::{FormatElements, LabelId, format_args, write};
 use robusta_span::{GetSpan, Span};
@@ -19,7 +21,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayAccess<'a>> {
         let array = self.array();
         let array_end = array.span().end;
         format_content_without_comments_after(&array, array_end, f);
-        write_comments_before_opener(array_end, b'[', f);
         format_array_access_without_array(f, self);
     }
 }
@@ -52,13 +53,16 @@ pub fn format_member_object<'a>(
     f.elements()[start..].has_label(LabelId::of(JavaLabels::MemberChain))
 }
 
-/// `[index]`, after the array that is already printed.
+/// `[index]` and its preceding comments, after the array that is already printed.
 pub fn format_array_access_without_array<'a>(
     f: &mut JavaFormatter<'_, 'a>,
     access: &AstNode<'_, 'a, ArrayAccess<'a>>,
 ) {
-    let open = format_opening_bracket("[", access.index.span().start);
-    format_delimited_frame(f, open, "]", None, |f| access.index().fmt(f));
+    let brackets = format_with(|f| {
+        let open = format_opening_bracket("[", access.index.span().start);
+        format_delimited_frame(f, open, "]", None, |f| access.index().fmt(f));
+    });
+    format_after_comments_before_opener(access.array.span().end, b'[', &brackets, f);
 }
 
 /// The comments between an object and the name after its `.` or `::`:

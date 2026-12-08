@@ -7,6 +7,7 @@ pub use chain_member::MemberChainSegment;
 
 use crate::JavaLabels;
 use crate::ast_nodes::AstNode;
+use crate::formatter::Comments;
 use crate::formatter::prelude::*;
 use crate::print::call_like_expression::arguments::{arguments_grouped_layout, is_function_like};
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
@@ -15,7 +16,7 @@ use crate::utils::format_node_without_trailing_comments::format_content_without_
 use crate::utils::{is_header_condition, starts_line};
 use fast_glob::glob_match;
 use robusta_allocator::Vec;
-use robusta_ast::{Expression, MethodCall};
+use robusta_ast::{ArrayAccess, Expression, MethodCall};
 use robusta_formatter_core::{
     FormatElement, FormatElements, GroupId, IndentWidth, LabelId, best_fitting, text_width, write,
 };
@@ -103,7 +104,7 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         for (index, segment) in segments.iter().enumerate() {
             let comment = segment.has_comment(f);
             has_comment |= comment;
-            if groups.push(segment.kind(), comment).is_some_and(|group| group > 0 || !merges) {
+            if groups.push(segment.kind(f), comment).is_some_and(|group| group > 0 || !merges) {
                 tail.push(index);
             }
         }
@@ -316,12 +317,20 @@ pub enum MemberKind {
     Field,
     /// `.name(arguments)`
     Call,
-    /// `[index]`, where `literal` tells whether the index is an integer literal.
-    Index { literal: bool },
+    /// `[index]`, where `attached` keeps it in its target's group.
+    Index { attached: bool },
+}
+
+impl MemberKind {
+    pub(crate) fn index(access: &ArrayAccess<'_>, comments: &Comments<'_, '_>) -> Self {
+        let attached = matches!(access.index, Expression::IntLiteral(_))
+            || comments.comment_ends_line_before_opener(access.array.span().end);
+        Self::Index { attached }
+    }
 }
 
 /// Numbers a chain's groups in source order. As in Oxc, a field, call, or
-/// index other than an integer literal starts a group after a call, so the
+/// index other than an attached one starts a group after a call, so the
 /// members between two calls join the next call: `a()`, `.b.c()`, `[i].d()`.
 /// A comment before a member also starts one.
 pub struct MemberGroups {
@@ -339,11 +348,11 @@ impl MemberGroups {
     /// Record the next member, and return the group it starts.
     pub fn push(&mut self, kind: MemberKind, has_comment: bool) -> Option<usize> {
         let starts = has_comment
-            || (self.after_call && !matches!(kind, MemberKind::Index { literal: true }));
+            || (self.after_call && !matches!(kind, MemberKind::Index { attached: true }));
         match kind {
             MemberKind::Call => self.after_call = true,
-            MemberKind::Field | MemberKind::Index { literal: false } => self.after_call = false,
-            MemberKind::Index { literal: true } => {}
+            MemberKind::Field | MemberKind::Index { attached: false } => self.after_call = false,
+            MemberKind::Index { attached: true } => {}
         }
         starts.then(|| {
             self.count += 1;

@@ -1,6 +1,7 @@
 use std::{cell::OnceCell, ops::Range};
 
 use crate::Options;
+use crate::formatter::Comments;
 use crate::utils::member_chain::{
     MemberChainLayout, MemberGroups, MemberKind, follows_blank_line, head_has_member_comment,
     head_takes_member_accesses, merges_first_group,
@@ -8,7 +9,7 @@ use crate::utils::member_chain::{
 use robusta_allocator::Allocator;
 use robusta_ast::{AstKind, Comment, Expression};
 use robusta_ast_visit::Visit;
-use robusta_formatter_core::{IndentWidth, LineWidth, text_width};
+use robusta_formatter_core::{IndentWidth, LineWidth, SourceText, text_width};
 use robusta_lexer::{LexResult, Token, TokenKind, tokenize};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::line_terminator::split_lines_with_endings;
@@ -220,7 +221,7 @@ fn closed_selectors(audit: &WidthAudit<'_>, indent_width: IndentWidth) -> FxHash
     let mut selectors = ClosedSelectors {
         source: audit.source,
         tokens: &audit.lexed.tokens,
-        comments: &audit.lexed.comments,
+        comments: Comments::new(SourceText::new(audit.source), &audit.lexed.comments),
         indent_width,
         seen: FxHashSet::default(),
         closed: FxHashSet::default(),
@@ -234,7 +235,7 @@ fn closed_selectors(audit: &WidthAudit<'_>, indent_width: IndentWidth) -> FxHash
 struct ClosedSelectors<'t> {
     source: &'t str,
     tokens: &'t [Token],
-    comments: &'t [Comment],
+    comments: Comments<'t, 't>,
     indent_width: IndentWidth,
     seen: FxHashSet<Span>,
     closed: FxHashSet<u32>,
@@ -290,9 +291,9 @@ impl ClosedSelectors<'_> {
                 }
                 AstKind::ArrayAccess(access) => {
                     head_members += 1;
-                    let literal = matches!(access.index, Expression::IntLiteral(_));
-                    let kind = MemberKind::Index { literal };
-                    members.push((kind, &access.array, access.array.span().end));
+                    let array_end = access.array.span().end;
+                    let kind = MemberKind::index(access, &self.comments);
+                    members.push((kind, &access.array, array_end));
                     &access.array
                 }
                 _ => return,
@@ -344,8 +345,7 @@ impl ClosedSelectors<'_> {
     }
 
     fn has_comment_between(&self, start: u32, end: u32) -> bool {
-        let first = self.comments.partition_point(|comment| comment.span.start < start);
-        self.comments.get(first).is_some_and(|comment| comment.span.end <= end)
+        self.comments.all_comments_in_range(start, end).next().is_some()
     }
 }
 
