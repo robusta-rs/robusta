@@ -697,6 +697,35 @@ fn a_wrapped_method_header_keeps_its_existing_break() {
     check_contract_at_widths_and_modes(source);
 }
 
+#[test]
+fn a_line_comment_after_broken_method_type_parameters_keeps_the_name_indent() {
+    let source = "class Orders {
+  static <T extends Comparable<T>, R> /* a
+ b */ // c
+  void /* d */ find() {}
+  static <T extends Comparable<T>, R> /* e
+ f */ // g
+  Map<String, List<R>> /* h */ findAll() { return null; }
+  public static <T extends Comparable<T>, R> /* i */ // j
+  void save(List<Order> orders, /* k */ int count) { // l
+  }
+}";
+    for javadoc in [None, Some(JavadocOptions::default())] {
+        let options = Options {
+            line_width: line_width(30),
+            indent_width: indent_width(2),
+            javadoc,
+            ..Options::default()
+        };
+        let formatted = format_stable_with_options(source, &options);
+        assert!(formatted.contains("// c\n      void /* d */ find() {}"));
+        assert!(
+            formatted.contains("// g\n      Map<String, List<R>>\n          /* h */ findAll()")
+        );
+        assert!(formatted.contains("> /* i */ void save( // j\n"));
+    }
+}
+
 /// Comments ending a return type's line with a block comment stay there while
 /// the line fits, and otherwise move past the break before the name.
 #[test]

@@ -86,3 +86,35 @@ fn differing_second_pass<F: FixtureFormatter>(
         .map_err(|err| format!("formatted output parse errors: {err}"))?;
     Ok((reformatted != formatted).then_some(reformatted))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct UnstableFormatter;
+
+    impl FixtureFormatter for UnstableFormatter {
+        type Options = ();
+
+        fn format(source: &str, (): &()) -> Result<String, Box<dyn Error>> {
+            Ok(format!(" {source}"))
+        }
+
+        fn check_output(_: &str, _: &str, (): &()) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn an_unstable_input_shows_its_second_pass() {
+        assert!(
+            stable_output::<UnstableFormatter>("text\n", &())
+                .unwrap_err()
+                .starts_with("second pass differs")
+        );
+        assert_eq!(
+            fixture_output::<UnstableFormatter>("text\n", &()),
+            " text\n---------- Not idempotent (second pass) ----------\n  text\n"
+        );
+    }
+}

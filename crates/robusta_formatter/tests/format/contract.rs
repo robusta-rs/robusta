@@ -3,8 +3,7 @@
 use insta::assert_snapshot;
 
 use crate::fixtures::{
-    assert_java_fixtures_covered, check_formatter_contract, check_formatter_contract_with_options,
-    format_source as fmt, format_source_with_options, line_width,
+    assert_java_fixtures_covered, check_formatter_contract, format_source as fmt,
 };
 
 #[test]
@@ -50,23 +49,6 @@ fn formatter_contract() {
         check_formatter_contract(source)
             .unwrap_or_else(|err| panic!("formatter contract failed for {source:?}: {err}"));
     }
-}
-
-/// An unstable input fails the contract, and its output shows the second pass
-/// so a snapshot can pin it. Fixing the input fails this test.
-#[test]
-fn an_unstable_input_shows_its_second_pass() {
-    let source = "class A {\n  static <T extends Comparable<T>, R> /* a\n b */ // c\n  void /* d */ find() {}\n}";
-    let options = robusta_formatter::Options { line_width: line_width(30), ..Default::default() };
-    assert!(
-        check_formatter_contract_with_options(source, &options)
-            .unwrap_err()
-            .starts_with("second pass differs")
-    );
-    assert!(
-        format_source_with_options(source, &options)
-            .contains("---------- Not idempotent (second pass) ----------")
-    );
 }
 
 #[test]

@@ -381,7 +381,8 @@ where
                 f,
             );
         }
-    });
+    })
+    .memoized();
     let broken_after = format_once(|f| {
         let Some(comment_break) = comment_break else {
             return next_line.fmt(f);
@@ -403,7 +404,12 @@ where
         if comment_break.is_some() {
             trailing.fmt(f);
         }
-        write!(f, [space(), result_through_throws]);
+        if ends_with_line_comment && !line_comment_conflicts {
+            // Measure the header before letting the line comment ride.
+            next_line.fmt(f);
+        } else {
+            write!(f, [space(), result_through_throws]);
+        }
     });
     write!(
         f,
