@@ -409,6 +409,35 @@ fn text_blocks_setting_breaks_the_groups_around_a_text_block() {
 }
 
 #[test]
+fn text_blocks_setting_wraps_opening_delimiters_in_statement_headers() {
+    let source = r#"class A {
+  void m() {
+    if ("""
+        ready""".isEmpty()) {}
+    while ("""
+        ready""".isEmpty()) {}
+    switch ("""
+        value""") {
+      default -> {}
+    }
+    synchronized ("""
+        lock""") {}
+    if (("""
+        ready""" + " ").isEmpty()) {}
+  }
+}"#;
+    let default = format_stable_with_options(source, &Options::default());
+    let options = Options { text_blocks: true, ..Options::default() };
+    let configured = format_stable_with_options(source, &options);
+
+    for header in ["if", "while", "switch", "synchronized"] {
+        assert!(default.contains(&format!("{header} (\"\"\"")), "{default}");
+        assert!(configured.contains(&format!("{header} (\n        \"\"\"\n")), "{configured}");
+    }
+    assert!(configured.contains("if ((\n      \"\"\"\n"), "{configured}");
+}
+
+#[test]
 fn text_blocks_setting_breaks_before_a_text_block_that_starts_an_increment() {
     let source = r#"class A {
   void m() {

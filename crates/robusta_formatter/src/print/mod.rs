@@ -48,7 +48,7 @@ use crate::print::member_expression::{
 use crate::print::names::is_header_type;
 use crate::print::return_or_throw_statement::format_keyword_expression_statement;
 use crate::print::semicolon::FormatContentWithSemicolon;
-use crate::print::text_block::format_text_block;
+use crate::print::text_block::{format_text_block, wrapped_text_block_start};
 use crate::print::type_parameters::format_type_arguments_before_name;
 
 use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
@@ -642,7 +642,8 @@ impl AstNode<'_, '_, ParenthesizedExpression<'_>> {
 ///
 /// A condition that can break keeps the parentheses on its first and last
 /// tokens. One that cannot breaks inside them instead, as does one after a
-/// line comment on the `(`'s line.
+/// line comment on the `(`'s line. With `text_blocks`, a text block right
+/// after the opening parenthesis starts a wrapped line.
 ///
 /// Returns the id of the group around the condition when the `)` starts its
 /// line after nothing but closing brackets wherever that group breaks.
@@ -674,6 +675,8 @@ pub fn format_header_condition<'ast>(
     let formatted = f
         .format_to_vec(|f| format_content_without_comments_after(condition, condition_span.end, f));
     let can_break = may_break(&formatted);
+    let breaks_before =
+        wrapped_text_block_start(condition.inner(), f) == Some(condition_span.start);
     let closes = !has_trailing_comment && (!can_break || closes_on_own_line(condition, f));
     let id = closes.then(|| f.state().group_id("header_condition"));
     let leading = format_once(move |f| {
@@ -686,11 +689,17 @@ pub fn format_header_condition<'ast>(
             f.write_element(element);
         }
     });
-    if can_break {
+    if can_break || breaks_before {
         // Only the condition's own breaks, not a leading comment's, put its
         // closing brackets on their line.
-        let condition = group(&formatted).with_group_id(id);
-        write!(f, [leading, condition, trailing, line_suffix_boundary(), ")"]);
+        let content = group(&formatted).with_group_id(id);
+        leading.fmt(f);
+        if breaks_before {
+            wrapped_indent(true, &format_args!(hard_line_break(), content)).fmt(f);
+        } else {
+            content.fmt(f);
+        }
+        write!(f, [trailing, line_suffix_boundary(), ")"]);
     } else {
         let content = format_once(|f| write!(f, [leading, formatted, trailing]));
         write!(f, [group(&soft_block_indent(&content)).with_group_id(id), ")"]);
