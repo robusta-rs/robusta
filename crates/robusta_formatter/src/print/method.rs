@@ -143,6 +143,16 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
             && self.throws.is_empty()
             && self.body.is_some_and(|body| body.statements.is_empty());
         comments.line_comment_after_on_line(comment, brace_end, self.end).is_some_and(|next| {
+            // Only the first comment inside the list can stay on the `(` line.
+            let parameters = self.parameters.span;
+            if parameters.contains_inclusive(next.span)
+                && comments
+                    .all_comments_in_range(parameters.start, next.span.start)
+                    .next()
+                    .is_some()
+            {
+                return false;
+            }
             !(before_empty_constructor && next.is_documentation() && next.span.start >= line_end)
         })
     }
