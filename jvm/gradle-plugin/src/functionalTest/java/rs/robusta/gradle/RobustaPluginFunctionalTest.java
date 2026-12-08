@@ -147,7 +147,7 @@ class RobustaPluginFunctionalTest {
         assertTrue(reusedVersion.getOutput().contains("Version: "));
         assertTrue(reusedVersion.getOutput().contains("Configuration cache entry reused"));
 
-        BuildResult rules = realRunner(project, "robustaLint", "--args=--rules").build();
+        BuildResult rules = realRunner(project, "robustaLint", "--args=--rules --reporter default").build();
         assertTrue(rules.getOutput().contains("modifier-order"));
     }
 }

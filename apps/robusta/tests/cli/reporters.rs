@@ -3,6 +3,53 @@ use cow_utils::CowUtils;
 use crate::support::*;
 
 #[test]
+fn reporter_defaults_to_the_execution_environment() {
+    let temp = TempProject::new();
+    temp.write("robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
+    temp.write("Example.java", "class Example {long value=10l;}\n");
+
+    let cases = [
+        (&[][..], "default"),
+        (&[("AI_AGENT", "audit")], "agent"),
+        (&[("GITHUB_ACTIONS", "true")], "github"),
+        (&[("AI_AGENT", "audit"), ("GITHUB_ACTIONS", "true")], "agent"),
+        (&[("AI_AGENT", ""), ("GITHUB_ACTIONS", "false")], "default"),
+    ];
+    for (env, reporter) in cases {
+        for command in ["check", "format", "lint"] {
+            let actual = robusta_in_dir_with_env(&[command, "Example.java"], &temp.dir, env);
+            let explicit =
+                robusta_in_dir(&[command, "--reporter", reporter, "Example.java"], &temp.dir);
+            assert_eq!(actual.status, explicit.status, "{command} {env:?}");
+            assert_eq!(actual.stderr, explicit.stderr, "{command} {env:?}");
+            assert_eq!(run_summary(&actual), run_summary(&explicit), "{command} {env:?}");
+            assert_eq!(
+                stdout_without_summary(&actual),
+                stdout_without_summary(&explicit),
+                "{command} {env:?}"
+            );
+        }
+
+        let rules = robusta_in_dir_with_env(&["lint", "--rules"], &temp.dir, env);
+        let explicit = robusta_in_dir(&["lint", "--rules", "--reporter", reporter], &temp.dir);
+        assert_eq!(rules.stdout, explicit.stdout, "{env:?}");
+    }
+}
+
+#[test]
+fn explicit_reporter_overrides_the_execution_environment() {
+    let temp = TempJava::new("class Example{int value;}\n");
+    let env = [("AI_AGENT", "audit"), ("GITHUB_ACTIONS", "true")];
+    let args = ["format", "--reporter", "json", "Example.java"];
+
+    let actual = robusta_in_dir_with_env(&args, &temp.dir, &env);
+    let explicit = robusta_in_dir(&args, &temp.dir);
+    assert_eq!(actual.stdout, explicit.stdout);
+    assert_eq!(actual.stderr, explicit.stderr);
+    assert_eq!(actual.status, explicit.status);
+}
+
+#[test]
 fn windows_paths_are_normalized_and_redacted_without_changing_source_escapes() {
     let path = std::path::Path::new(r"C:\temp\Example.java");
     assert_eq!(presentation_path(path), "C:/temp/Example.java");
@@ -321,8 +368,7 @@ fn default_reporter_color_control_preserves_plain_output() {
     let no_color = robusta_in_dir_with_env(
         &["lint", "--color", "auto", "--reporter", "default", "Example.java"],
         &temp.dir,
-        "NO_COLOR",
-        "1",
+        &[("NO_COLOR", "1")],
     );
     assert_eq!(no_color.status.code(), Some(1), "{}", stdout(&no_color));
     assert_eq!(stdout_without_summary(&no_color), stdout_without_summary(&never));

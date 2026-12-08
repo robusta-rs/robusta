@@ -208,7 +208,8 @@ class RobustaMavenPluginFunctionalTest {
         Path project = createProject(temporaryDirectory, "rules", minimalPom("rules"));
 
         Result result = runMaven(
-                project, temporaryDirectory.resolve("local-repo"), "-Drobusta.args=--rules", goalCoordinate("lint"));
+                project, temporaryDirectory.resolve("local-repo"),
+                "-Drobusta.args=--rules --reporter default", goalCoordinate("lint"));
 
         assertEquals(0, result.exitCode(), result.output());
         assertTrue(result.output().contains("modifier-order"), result.output());

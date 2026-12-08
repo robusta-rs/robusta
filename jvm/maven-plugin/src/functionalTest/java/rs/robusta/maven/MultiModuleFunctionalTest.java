@@ -249,7 +249,7 @@ class MultiModuleFunctionalTest {
         for (String path : List.of("Root.java", "app/App.java", "app/inner/Inner.java")) {
             writeJavaSource(root, path, "class " + Path.of(path).getFileName().toString().replace(".java", "") + "{}\n");
         }
-        Result format = runReal(root, wrapper, goalCoordinate("format-fix"));
+        Result format = runReal(root, wrapper, "-Drobusta.args=--reporter default", goalCoordinate("format-fix"));
         assertEquals(1, format.output().lines().filter(line -> line.contains("on 3 files using")).count(), format.output());
         assertFalse(format.output().contains("on 1 file"), format.output());
         Files.writeString(root.resolve("robusta.yaml"), "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
@@ -260,7 +260,7 @@ class MultiModuleFunctionalTest {
         runReal(root, wrapper, "-N", "-Drobusta.args=--suppress-all", goalCoordinate("lint"));
         assertTrue(Files.readString(root.resolve("robusta-suppressions.json")).contains("app/App.java"));
         writeJavaSource(root, "sibling/Sibling.java", "class Sibling { long n = 1l; }\n");
-        Result selected = runReal(root, wrapper, "-pl", "app", goalCoordinate("lint"));
+        Result selected = runReal(root, wrapper, "-pl", "app", "-Drobusta.args=--reporter default", goalCoordinate("lint"));
         assertTrue(selected.output().contains("on 2 files with"), selected.output());
         assertFalse(Files.exists(root.resolve("app/robusta-suppressions.json")));
     }

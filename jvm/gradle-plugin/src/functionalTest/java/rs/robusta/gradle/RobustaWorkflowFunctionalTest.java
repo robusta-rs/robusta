@@ -377,7 +377,8 @@ class RobustaWorkflowFunctionalTest {
 
         BuildResult result = realRunner(
             project,
-            "robustaLint"
+            "robustaLint",
+            "--args=--reporter default"
         ).buildAndFail();
         String output = result.getOutput();
         assertEquals(TaskOutcome.FAILED, result.task(":robustaLint").getOutcome());

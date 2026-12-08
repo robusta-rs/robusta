@@ -134,7 +134,7 @@ Arguments:
 - **`    --report-unused-suppressions-severity`**=_`SEVERITY`_ &mdash; 
   Same as --report-unused-suppressions, at severity allow, warn, or deny. Overrides the configuration.
 - **`    --reporter`**=_`FORMAT`_ &mdash; 
-  Report format: default, json, checkstyle, github, gitlab, azure-devops, unix, agent, sarif, stylish, or junit.
+  Report format: default, json, checkstyle, github, gitlab, azure-devops, unix, agent, sarif, stylish, or junit. If omitted, use agent under a coding agent, github in GitHub Actions, or default elsewhere.
 - **`    --debug`**=_`OPTIONS`_ &mdash; 
   Enable comma-separated debug options: timings reports per-rule lint timing.
 - **`    --stdin-filepath`**=_`PATH`_ &mdash; 
@@ -205,7 +205,7 @@ Verify Java formatting; optionally preview or apply changes.
 - **`    --list-different`** &mdash; 
   Print only the paths of files that would be changed, and the report to stderr.
 - **`    --reporter`**=_`FORMAT`_ &mdash; 
-  Report format: default, json, checkstyle, github, gitlab, azure-devops, unix, agent, sarif, stylish, or junit.
+  Report format: default, json, checkstyle, github, gitlab, azure-devops, unix, agent, sarif, stylish, or junit. If omitted, use agent under a coding agent, github in GitHub Actions, or default elsewhere.
 - **`    --debug`**=_`OPTIONS`_ &mdash; 
   Enable comma-separated debug options: timings reports per-rule lint timing.
 - **`    --stdin-filepath`**=_`PATH`_ &mdash; 
