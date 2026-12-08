@@ -874,6 +874,29 @@ fn comments_before_a_statement_head_follow_its_opener() {
 }
 
 #[test]
+fn constructor_invocation_comments_move_inside_parentheses() {
+    let source = "class P extends Q { P() { this // defaults\n(1); } \
+                  P(int a) { super\n// parent first\n(a); } }";
+    assert_snapshot!(fmt(source), @"
+    class P extends Q {
+      P() {
+        this( // defaults
+          1
+        );
+      }
+
+      P(int a) {
+        super(
+          // parent first
+          a
+        );
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn line_comments_before_a_statement_head_follow_its_opener() {
     let source = "class A { void m() { if // a\n(x) {} try {} catch // c\n(E e) {} } }";
     assert_snapshot!(fmt(source), @"

@@ -3,8 +3,7 @@
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::print::annotations::{
-    format_modifiers_grouped, format_modifiers_inline, modifiers_wrap_line,
-    stacked_modifiers_wrap_line, type_starts_line,
+    format_modifiers_grouped, format_modifiers_inline, type_starts_line,
 };
 use crate::print::array_dimension::type_wraps_line;
 use crate::print::semicolon::FormatContentWithSemicolon;
@@ -21,8 +20,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FieldDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         format_modifiers_grouped(f, &self.modifiers());
-        let wrapped =
-            stacked_modifiers_wrap_line(f, &node.modifiers) || type_wraps_line(f, &node.ty);
+        let wrapped = type_wraps_line(f, &node.ty);
         let declarators = &self.declarators();
         format_type_and_declarators(f, &self.ty(), wrapped, declarators, Some(node.span.end));
     }
@@ -40,11 +38,9 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LocalVariableDeclaration<'a>> {
             self.parent(),
             AstNodes::ForStatement(_) | AstNodes::TryStatement(_) | AstNodes::TypePattern(_)
         ) {
-            let wrapped = wrapped || modifiers_wrap_line(f, &node.modifiers);
             format_modifiers_inline(f, &self.modifiers());
             format_type_and_declarators(f, ty, wrapped, declarators, None);
         } else {
-            let wrapped = wrapped || stacked_modifiers_wrap_line(f, &node.modifiers);
             format_modifiers_grouped(f, &self.modifiers());
             format_type_and_declarators(f, ty, wrapped, declarators, Some(node.span.end));
         }
@@ -54,8 +50,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LocalVariableDeclaration<'a>> {
 /// Format the type and `VariableDeclaratorList` fields and locals share
 /// (JLS §8.3, §14.4), then the `;` ending the declaration at `node_end`, when
 /// the declaration prints one. The declarators continue a line `wrapped` by a
-/// comment before the `(` of an annotation among the modifiers or on the type,
-/// or before one of the type's `[`s or type arguments.
+/// comment before a type argument list or array dimension.
 fn format_type_and_declarators<'a>(
     f: &mut JavaFormatter<'_, 'a>,
     ty: &(impl Format<'a, JavaFormatContext<'a>> + GetSpan),

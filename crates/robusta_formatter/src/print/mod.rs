@@ -61,9 +61,9 @@ use crate::utils::format_node_without_trailing_comments::format_content_without_
 use crate::utils::member_chain::closes_on_own_line;
 use crate::utils::statement_body::{
     FormatStatementBody, StatementContinuation, format_continuation_keyword,
-    write_comments_after_unbraced_body, write_comments_before_opener,
-    write_comments_between_blocks, write_head_body_separator, write_node_with_terminator,
-    write_trailing_comments, write_trailing_comments_before,
+    write_comments_after_unbraced_body, write_comments_before_call_opener,
+    write_comments_before_opener, write_comments_between_blocks, write_head_body_separator,
+    write_node_with_terminator, write_trailing_comments, write_trailing_comments_before,
 };
 use crate::utils::{is_header_condition, keyword_end};
 use robusta_ast::*;
@@ -768,7 +768,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ConstructorInvocation<'a>> {
             } else {
                 invocation.fmt(f);
             }
-            write_comments_before_opener(keyword_end, b'(', f);
+            write_comments_before_call_opener(keyword_end, f);
             format_arguments(f, &self.args(), close_end);
         });
         FormatContentWithSemicolon::new(&content, close_end, node.span.end).fmt(f);

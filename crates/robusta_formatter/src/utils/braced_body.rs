@@ -4,7 +4,9 @@ use crate::formatter::trivia::{
     FormatTrailingComments, format_blank_line_after_bracket_comment, format_dangling_comments,
 };
 use crate::print::FormatWrite;
-use crate::utils::statement_body::write_head_body_separator;
+use crate::utils::statement_body::{
+    comments_staying_before_attached_opener, write_head_body_separator,
+};
 use robusta_ast::{
     AnnotationInterfaceBody, AnnotationInterfaceMember, Block, ClassBody, ClassMember, Comment,
     EnumBody, InterfaceBody, InterfaceMember, Statement,
@@ -76,16 +78,6 @@ impl Body for AnnotationInterfaceBody<'_> {
     }
 }
 
-/// How many of the head-side `comments` before a `{` stay in front of it: those
-/// before the first that would push the `{` to a later line, by being a line
-/// comment or by starting a line.
-pub fn comments_staying_before_brace(comments: &[Comment]) -> usize {
-    comments
-        .iter()
-        .position(|comment| comment.is_line() || comment.preceded_by_newline())
-        .unwrap_or(comments.len())
-}
-
 /// The head's side of [`format_head_body`]: the comments that stay before the
 /// `{` at `body_start`, trailing the head, then the separator. None stays
 /// after a line comment that moved behind the `{`.
@@ -98,7 +90,8 @@ fn write_brace_separator(
     let moved_behind =
         comments.moved_line_comment_at(comments.position_after_character(body_start, b'{'));
     let comments = comments.comments_before(body_start);
-    let staying = if moved_behind.is_some() { 0 } else { comments_staying_before_brace(comments) };
+    let staying =
+        if moved_behind.is_some() { 0 } else { comments_staying_before_attached_opener(comments) };
     let (staying, moving) = comments.split_at(staying);
     if starts_with_declaration && moving.iter().any(Comment::is_documentation) {
         write_head_body_separator(body_start, f);

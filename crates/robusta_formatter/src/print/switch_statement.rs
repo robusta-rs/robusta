@@ -6,12 +6,12 @@ use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::binary_like_expression::format_operator_and_break;
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::print::{FormatWrite, format_header_condition};
-use crate::utils::braced_body::{
-    comments_staying_before_brace, format_attached_braced_body, format_head_body,
-};
+use crate::utils::braced_body::{format_attached_braced_body, format_head_body};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::keyword_end;
-use crate::utils::statement_body::{FormatStatementBody, format_unbraced_body};
+use crate::utils::statement_body::{
+    FormatStatementBody, comments_staying_before_attached_opener, format_unbraced_body,
+};
 use robusta_ast::{
     CaseLabel, CasePatternLabel, Statement, SwitchCase, SwitchExpression, SwitchRule,
     SwitchRuleBody, SwitchStatement, match_expression,
@@ -137,7 +137,7 @@ fn format_label<'a>(
     }
     if let Some(separator) = block_separator {
         let comments = f.comments().comments_before_character(end, separator);
-        let staying = comments_staying_before_brace(comments);
+        let staying = comments_staying_before_attached_opener(comments);
         FormatTrailingComments::Comments(&comments[..staying]).fmt(f);
     }
 }

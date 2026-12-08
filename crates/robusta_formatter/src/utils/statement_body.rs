@@ -48,18 +48,34 @@ pub fn write_node_with_terminator<'a, T>(
     }
 }
 
-/// Print a call's callee, then the comments before its `(`. When one ends its
-/// line, they move inside the parentheses, where the arguments print them, so
-/// the method name stays attached to its `(`.
+/// Print a call's callee and the comments that stay before its `(`.
 pub fn format_callee<'a, T>(callee: &T, f: &mut JavaFormatter<'_, 'a>)
 where
     T: Format<'a, JavaFormatContext<'a>> + GetSpan,
 {
     let end = callee.span().end;
     format_content_without_comments_after(callee, end, f);
-    if !comment_ends_line_before_opener(end, f) {
-        write_comments_before_opener(end, b'(', f);
+    write_comments_before_call_opener(end, f);
+}
+
+/// Leave the first comment that would break the callee's line, and any
+/// comments after it, for the argument list.
+pub fn write_comments_before_call_opener(end: u32, f: &mut JavaFormatter<'_, '_>) {
+    let comments = f.comments();
+    if comments.moved_line_comment_at(end).is_none() {
+        let comments = comments.comments_before_character(end, b'(');
+        let staying = comments_staying_before_attached_opener(comments);
+        FormatTrailingComments::Comments(&comments[..staying]).fmt(f);
     }
+}
+
+/// Keep the head's comments up to the first that would put the bracket on
+/// a later line.
+pub fn comments_staying_before_attached_opener(comments: &[Comment]) -> usize {
+    comments
+        .iter()
+        .position(|comment| comment.is_line() || comment.preceded_by_newline())
+        .unwrap_or(comments.len())
 }
 
 /// Print the pending comments before an opener such as `(`, `<`, or `.` on

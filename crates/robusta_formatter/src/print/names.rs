@@ -10,7 +10,7 @@ use smallvec::SmallVec;
 
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
-use crate::print::annotations::{annotations_wrap_line, format_type_annotations};
+use crate::print::annotations::format_type_annotations;
 use crate::print::member_expression::{
     Member, MemberLayout, format_comments_around_member_separator, format_member_after_object,
     format_member_separator,
@@ -179,14 +179,10 @@ pub fn is_header_type(parent: &AstNodes<'_, '_>) -> bool {
     }
 }
 
-/// Whether a comment that ends its line comes before the `(` of an annotation
-/// or the type arguments of one of `ty`'s names, so the code after `ty`
-/// continues a wrapped line.
+/// Whether a comment before type arguments wraps one of `ty`'s names.
 pub fn class_type_wraps_line(f: &JavaFormatter<'_, '_>, ty: &ClassType<'_>) -> bool {
     ty.self_and_qualifiers().any(|ty| {
-        annotations_wrap_line(f, ty.annotations())
-            || ty.type_arguments().is_some()
-                && comment_ends_line_before_opener(ty.name_span().end, f)
+        ty.type_arguments().is_some() && comment_ends_line_before_opener(ty.name_span().end, f)
     })
 }
 

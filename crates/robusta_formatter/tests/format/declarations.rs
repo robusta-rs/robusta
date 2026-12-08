@@ -1550,14 +1550,15 @@ fn documentation_in_wrapped_type_headers_preserves_the_comment_run() {
 }
 
 #[test]
-fn comments_before_enum_constant_arguments_stay_before_the_paren() {
+fn enum_constant_block_comments_stay_before_parens_and_line_comments_move_inside() {
     let source = "enum E { A /* a */ (1), B /* b */ (), C // c\n(3) { }; E() {} E(int x) {} }";
     assert_snapshot!(fmt(source), @"
     enum E {
       A /* a */(1),
       B /* b */(),
-      C // c
-      (3) {};
+      C( // c
+        3
+      ) {};
 
       E() {}
 
@@ -1661,6 +1662,23 @@ fn comments_around_empty_enum_body_commas_stay_in_place() {
     ] {
         check_formatter_contract(source).expect("empty enum body comments must verify");
     }
+}
+
+#[test]
+fn enum_constant_name_comments_move_inside_parentheses() {
+    let source = "enum Color { RED // primary\n(1), BLUE\n// secondary\n(2); }";
+    assert_snapshot!(fmt(source), @"
+    enum Color {
+      RED( // primary
+        1
+      ),
+      BLUE(
+        // secondary
+        2
+      );
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
 }
 
 #[test]

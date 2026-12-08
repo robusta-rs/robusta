@@ -1,4 +1,4 @@
-use crate::ast_nodes::{AstNode, AstNodes};
+use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::format_leading_comments;
 use crate::print::FormatWrite;
@@ -9,11 +9,10 @@ use crate::print::call_like_expression::arguments::{
     has_comment_around_last_argument,
 };
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
-use crate::print::names::is_header_type;
 use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
-    comment_ends_line_before_opener, format_after_comments_before_opener_with_indent,
+    comment_ends_line_before_opener, format_after_comments_before_opener_with_indent, format_callee,
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
@@ -211,58 +210,16 @@ fn comment_starting_line_after(end: u32, f: &JavaFormatter<'_, '_>) -> Option<(u
         .map(|comment| (comment.span.start, code_start))
 }
 
-/// Whether a comment that ends its line comes before the `(` of one of
-/// `annotations`, so the code after them continues a wrapped line. A comment
-/// that ends its line after that annotation or a later one ends the wrapped
-/// line, as the code after them then starts a line of its own.
-pub fn annotations_wrap_line<'b, 'a: 'b>(
-    f: &JavaFormatter<'_, '_>,
-    annotations: impl IntoIterator<Item = &'b Annotation<'a>>,
-) -> bool {
-    annotations.into_iter().fold(false, |wrapped, annotation| {
-        let opener_wraps = annotation.args.is_some()
-            && comment_ends_line_before_opener(annotation.name.span().end, f);
-        (wrapped || opener_wraps) && !comment_ends_line_before_opener(annotation.span.end, f)
-    })
-}
-
-/// [`annotations_wrap_line`] for the annotations among `modifiers` that
-/// [`format_modifiers_inline`] prints.
-pub fn modifiers_wrap_line(f: &JavaFormatter<'_, '_>, modifiers: &[Modifier<'_>]) -> bool {
-    annotations_wrap_line(f, modifiers.iter().filter_map(Modifier::as_annotation))
-}
-
-/// [`modifiers_wrap_line`] for the modifiers that [`format_modifiers_stacked`]
-/// and [`format_modifiers_grouped`] print on the line of the code after them,
-/// those after the leading annotations.
-pub fn stacked_modifiers_wrap_line(f: &JavaFormatter<'_, '_>, modifiers: &[Modifier<'_>]) -> bool {
-    modifiers_wrap_line(f, &modifiers[leading_annotation_count(modifiers)..])
-}
-
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, Annotation<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         "@".fmt(f);
         let name = self.name();
-        format_content_without_comments_after(&name, name.span().end, f);
         if let Some(args) = self.args() {
-            let arguments = format_with(|f| format_arguments(f, &args, self.span.end));
-            let in_header = annotates_header_type(self.parent());
-            let end = name.span().end;
-            format_after_comments_before_opener_with_indent(end, b'(', &arguments, in_header, f);
+            format_callee(&name, f);
+            format_arguments(f, &args, self.span.end);
+        } else {
+            format_content_without_comments_after(&name, name.span().end, f);
         }
-    }
-}
-
-/// Whether an annotation with this parent annotates a type that
-/// [`is_header_type`] holds, where a `(` that a comment wraps is indented
-/// twice, as a moved method name is.
-fn annotates_header_type(parent: &AstNodes<'_, '_>) -> bool {
-    match parent {
-        AstNodes::PrimitiveType(_)
-        | AstNodes::SimpleClassType(_)
-        | AstNodes::QualifiedClassType(_)
-        | AstNodes::ArrayTypeDimension(_) => is_header_type(parent.parent()),
-        _ => false,
     }
 }
 
