@@ -59,8 +59,22 @@ pub fn is_array_like_text_block(expression: &Expression<'_>, f: &JavaFormatter<'
 /// Whether the line breaks before `expression` because, with `text_blocks`, it
 /// starts with a text block, whose opening `"""` starts a wrapped line.
 pub fn breaks_before_text_block(expression: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    f.options().text_blocks
-        && matches!(leftmost(expression), Expression::StringLiteral(literal) if literal.is_text_block())
+    wrapped_text_block_start(expression, f).is_some()
+}
+
+/// Where the text block that starts an expression opens when `text_blocks` is
+/// enabled, even if the literal is inside parentheses.
+pub fn wrapped_text_block_start(
+    expression: &Expression<'_>,
+    f: &JavaFormatter<'_, '_>,
+) -> Option<u32> {
+    if !f.options().text_blocks {
+        return None;
+    }
+    match leftmost(expression) {
+        Expression::StringLiteral(literal) if literal.is_text_block() => Some(literal.span.start),
+        _ => None,
+    }
 }
 
 /// The text before the closing `"""` on the last of [`text_block_lines`],
