@@ -116,7 +116,9 @@ fn format_uses_generated_command_help() {
             --list-different      Print only the paths of files that would be changed, and the report to
                                   stderr.
             --reporter=FORMAT     Report format: default, json, checkstyle, github, gitlab,
-                                  azure-devops, unix, agent, sarif, stylish, or junit.
+                                  azure-devops, unix, agent, sarif, stylish, or junit. If omitted, use
+                                  agent under a coding agent, github in GitHub Actions, or default
+                                  elsewhere.
             --debug=OPTIONS       Enable comma-separated debug options: timings reports per-rule lint
                                   timing.
             --stdin-filepath=PATH  Read one document from stdin instead of selecting files, resolving
@@ -308,7 +310,9 @@ fn lint_help_documents_fix_mode() {
             --report-unused-suppressions-severity=SEVERITY  Same as --report-unused-suppressions, at
                                   severity allow, warn, or deny. Overrides the configuration.
             --reporter=FORMAT     Report format: default, json, checkstyle, github, gitlab,
-                                  azure-devops, unix, agent, sarif, stylish, or junit.
+                                  azure-devops, unix, agent, sarif, stylish, or junit. If omitted, use
+                                  agent under a coding agent, github in GitHub Actions, or default
+                                  elsewhere.
             --debug=OPTIONS       Enable comma-separated debug options: timings reports per-rule lint
                                   timing.
             --stdin-filepath=PATH  Read one document from stdin instead of selecting files, resolving
@@ -399,7 +403,9 @@ fn check_help_documents_fix_mode() {
             --report-unused-suppressions-severity=SEVERITY  Same as --report-unused-suppressions, at
                                   severity allow, warn, or deny. Overrides the configuration.
             --reporter=FORMAT     Report format: default, json, checkstyle, github, gitlab,
-                                  azure-devops, unix, agent, sarif, stylish, or junit.
+                                  azure-devops, unix, agent, sarif, stylish, or junit. If omitted, use
+                                  agent under a coding agent, github in GitHub Actions, or default
+                                  elsewhere.
             --debug=OPTIONS       Enable comma-separated debug options: timings reports per-rule lint
                                   timing.
             --stdin-filepath=PATH  Read one document from stdin instead of selecting files, resolving

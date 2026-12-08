@@ -65,32 +65,30 @@ impl TempProject {
 }
 
 pub fn robusta_in_dir(args: &[&str], dir: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_robusta"))
+    robusta_in_dir_with_env(args, dir, &[])
+}
+
+pub fn robusta_in_dir_with_env(args: &[&str], dir: &Path, env: &[(&str, &str)]) -> Output {
+    robusta_command()
         .current_dir(dir)
         .args(args)
+        .envs(env.iter().copied())
         .output()
         .expect("failed to run robusta")
 }
 
-pub fn robusta_in_dir_with_env(args: &[&str], dir: &Path, key: &str, value: &str) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_robusta"))
-        .current_dir(dir)
-        .args(args)
-        .env(key, value)
-        .output()
-        .expect("failed to run robusta")
+fn robusta_command() -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_robusta"));
+    command.env_clear();
+    command
 }
 
 pub fn robusta_with_path(args: &[&str], path: &Path) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_robusta"))
-        .args(args)
-        .arg(path)
-        .output()
-        .expect("failed to run robusta")
+    robusta_command().args(args).arg(path).output().expect("failed to run robusta")
 }
 
 pub fn robusta_with_stdin(args: &[&str], dir: &Path, source: &str) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_robusta"))
+    let mut child = robusta_command()
         .current_dir(dir)
         .args(args)
         .stdin(Stdio::piped())
@@ -234,7 +232,7 @@ pub fn redact_dir_with_separator(text: &str, dir: &str, separator: char) -> Stri
 /// Run robusta with stdout piped to a reader that is closed immediately,
 /// so writes beyond the OS pipe buffer fail with a broken pipe.
 pub fn robusta_with_closed_stdout(args: &[&str], dir: &Path) -> Output {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_robusta"))
+    let mut child = robusta_command()
         .current_dir(dir)
         .args(args)
         .stdout(Stdio::piped())

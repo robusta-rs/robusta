@@ -2,6 +2,7 @@ use std::process::{ExitCode, Termination};
 
 use robusta_diagnostics::Output;
 
+mod agent_detection;
 mod baseline;
 mod command;
 mod config_file;
