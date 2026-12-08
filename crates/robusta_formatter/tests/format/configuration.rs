@@ -409,6 +409,50 @@ fn text_blocks_setting_breaks_the_groups_around_a_text_block() {
 }
 
 #[test]
+fn text_blocks_take_the_statement_headers_continuation_indent() {
+    let source = r#"class A {
+  void m() {
+    if ("""
+      first
+        second
+      """.isEmpty()) {}
+    while ("""
+      ready""".isEmpty()) {}
+    switch ("""
+      flavor
+      """) {
+      default -> consume();
+    }
+    synchronized ("""
+      lock
+      """) {}
+  }
+}"#;
+    assert_snapshot!(format_stable_with_options(source, &Options::default()), @r#"
+    class A {
+      void m() {
+        if ("""
+            first
+              second
+            """
+            .isEmpty()) {}
+        while ("""
+            ready"""
+            .isEmpty()) {}
+        switch ("""
+            flavor
+            """) {
+          default -> consume();
+        }
+        synchronized ("""
+            lock
+            """) {}
+      }
+    }
+    "#);
+}
+
+#[test]
 fn text_blocks_setting_wraps_opening_delimiters_in_statement_headers() {
     let source = r#"class A {
   void m() {

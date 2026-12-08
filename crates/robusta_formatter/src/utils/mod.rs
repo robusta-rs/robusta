@@ -24,12 +24,6 @@ pub fn keyword_end(f: &JavaFormatter<'_, '_>, keyword_start: u32, keyword: &str)
 /// object add no indent, so `!(a && b)` and the `a.b()` of `a.b().c` count.
 pub fn is_header_condition(parent: &AstNodes<'_, '_>, span: Span) -> bool {
     match parent {
-        AstNodes::IfStatement(node) => node.condition.span() == span,
-        AstNodes::WhileStatement(node) => node.condition.span() == span,
-        AstNodes::DoStatement(node) => node.condition.span() == span,
-        AstNodes::SwitchStatement(node) => node.selector.span() == span,
-        AstNodes::SwitchExpression(node) => node.selector.span() == span,
-        AstNodes::SynchronizedStatement(node) => node.lock.span() == span,
         AstNodes::FieldAccess(node) => {
             node.target.span() == span && is_header_condition(parent.parent(), parent.span())
         }
@@ -42,8 +36,32 @@ pub fn is_header_condition(parent: &AstNodes<'_, '_>, span: Span) -> bool {
         AstNodes::UpdateExpression(update) if update.prefix => {
             is_header_condition(parent.parent(), parent.span())
         }
-        _ => false,
+        _ => header_condition_span(parent) == Some(span),
     }
+}
+
+/// Whether the expression at `span` starts the header's condition, possibly
+/// as the receiver of a call or the left operand of a binary expression.
+pub fn starts_header_condition(mut parent: &AstNodes<'_, '_>, span: Span) -> bool {
+    let mut expression = span;
+    while !matches!(parent, AstNodes::Dummy) && parent.span().start == span.start {
+        expression = parent.span();
+        parent = parent.parent();
+    }
+    header_condition_span(parent) == Some(expression)
+}
+
+fn header_condition_span(parent: &AstNodes<'_, '_>) -> Option<Span> {
+    let condition = match parent {
+        AstNodes::IfStatement(node) => &node.condition,
+        AstNodes::WhileStatement(node) => &node.condition,
+        AstNodes::DoStatement(node) => &node.condition,
+        AstNodes::SwitchStatement(node) => &node.selector,
+        AstNodes::SwitchExpression(node) => &node.selector,
+        AstNodes::SynchronizedStatement(node) => &node.lock,
+        _ => return None,
+    };
+    Some(condition.span())
 }
 
 /// Whether the expression at `span` starts its line wherever it breaks: as a

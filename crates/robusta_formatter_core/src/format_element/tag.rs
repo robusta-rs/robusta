@@ -26,10 +26,10 @@ pub enum Tag {
     StartAlignToColumn,
     EndAlignToColumn,
 
-    /// Variant of `Indent` that indents any content following a line break one level deeper than
-    /// the line where the content starts, or to the content's column when it starts that line.
+    /// Indents the specified number of levels past the line where the content starts,
+    /// or aligns with the content's column when it starts that line.
     /// See [crate::builders::indent_from_line].
-    StartIndentFromLine,
+    StartIndentFromLine(u8),
     EndIndentFromLine,
 
     /// Reduces the indention of the specified content either by one level or to the root, depending on the mode.
@@ -96,7 +96,7 @@ impl Tag {
             Tag::StartIndent
                 | Tag::StartAlign(_)
                 | Tag::StartAlignToColumn
-                | Tag::StartIndentFromLine
+                | Tag::StartIndentFromLine(_)
                 | Tag::StartDedent(_)
                 | Tag::StartGroup { .. }
                 | Tag::StartConditionalContent(_)
@@ -127,7 +127,7 @@ impl Tag {
             StartIndent | EndIndent => TagKind::Indent,
             StartAlign(_) | EndAlign => TagKind::Align,
             StartAlignToColumn | EndAlignToColumn => TagKind::AlignToColumn,
-            StartIndentFromLine | EndIndentFromLine => TagKind::IndentFromLine,
+            StartIndentFromLine(_) | EndIndentFromLine => TagKind::IndentFromLine,
             StartDedent(_) | EndDedent(_) => TagKind::Dedent,
             StartGroup(_) | EndGroup => TagKind::Group,
             StartConditionalContent(_) | EndConditionalContent => TagKind::ConditionalContent,

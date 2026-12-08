@@ -1,19 +1,24 @@
 use std::borrow::Cow;
 
-use robusta_ast::Expression;
+use robusta_ast::{Expression, StringLiteral};
 use robusta_formatter_core::{LINE_TERMINATORS, arena_cow_str, normalize_newlines, write};
 use robusta_syntax::line_terminator::split_lines;
 
+use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::utils::expression::leftmost;
+use crate::utils::starts_header_condition;
 
 const DELIMITER: &str = r#"""""#;
 
-/// Writes the text block `raw` (JLS §3.10.6). Its lines take the indentation
-/// of the line the opening `"""` is on, one level deeper unless the opening
-/// starts that line, plus the indentation the compiler leaves them. With
-/// `text_blocks`, a closing `"""` after text moves to the next line.
-pub fn format_text_block<'a>(raw: &'a str, f: &mut JavaFormatter<'_, 'a>) {
+/// Writes the text block (JLS §3.10.6). Its lines align with the opening when
+/// it starts a line, and otherwise take the enclosing continuation indent.
+/// The indentation the compiler leaves them is preserved.
+pub fn format_text_block<'a>(
+    literal: &AstNode<'_, 'a, StringLiteral<'a>>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let raw = literal.raw;
     let Some(mut lines) = text_block_lines(raw) else {
         // The IR carries LF as its only break, so CR and CRLF fold to LF here
         // and the printer re-emits the configured line ending. JLS §3.10.6
@@ -45,7 +50,13 @@ pub fn format_text_block<'a>(raw: &'a str, f: &mut JavaFormatter<'_, 'a>) {
             None => write_line(line, blank_lines, f),
         }
     });
-    indent_from_line(&content).fmt(f);
+    let levels =
+        if !f.options().text_blocks && starts_header_condition(literal.parent(), literal.span) {
+            2
+        } else {
+            1
+        };
+    indent_from_line(&content).with_levels(levels).fmt(f);
 }
 
 /// Whether `expression` is a text block placed as an array literal, as one is
