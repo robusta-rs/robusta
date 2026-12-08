@@ -1001,33 +1001,46 @@ fn comments_before_a_declared_list_stay_before_its_delimiter() {
 }
 
 #[test]
-fn line_comments_before_a_declared_list_keep_their_lines() {
+fn declaration_name_comments_follow_the_opening_bracket_rules() {
+    let source = "class Audit { class Box // one per order\n<T> {} }\n\
+                  class Stock { record Point // a point on the grid\n(int x, int y) {} }";
+    let expected = "class Audit {\n  class Box // one per order\n      <T> {}\n}\n\n\
+                    class Stock {\n  record Point( // a point on the grid\n    int x,\n    int y\n  ) {}\n}\n";
+    for javadoc in [None, Some(JavadocOptions::default())] {
+        let options = Options { javadoc, ..Options::default() };
+        assert_eq!(format_stable_with_options(source, &options), expected);
+    }
+}
+
+#[test]
+fn own_line_comments_move_inside_declared_parentheses() {
     let source = "record R\n// b\n(int x) {}\nclass Z { Z\n/* d */\n() {} }";
     assert_snapshot!(fmt(source), @"
-    record R
-    // b
-    (int x) {}
+    record R(
+      // b
+      int x
+    ) {}
 
     class Z {
-      Z
-      /* d */
-      () {}
+      Z(
+        /* d */
+      ) {}
     }
     ");
 }
 
-/// A method's name takes its trailing comments, so a line comment rides to
-/// the end of the line. A `///` comment moves after the `(`, since behind the
-/// body it would document the next member.
 #[test]
-fn comments_after_a_method_name_trail_it() {
+fn line_comments_after_a_method_name_move_inside_the_list() {
     let source = "class Z { void m // c\n(int a) {} abstract void n /* d */ // e\n(); \
                   void o /// f\n(int a) {} Z() {} }";
     assert_snapshot!(fmt(source), @"
     class Z {
-      void m(int a) {} // c
+      void m( // c
+        int a
+      ) {}
 
-      abstract void n /* d */(); // e
+      abstract void n /* d */( // e
+      );
 
       void o( /// f
         int a
@@ -1039,14 +1052,15 @@ fn comments_after_a_method_name_trail_it() {
     check_contract_at_widths_and_modes(source);
 }
 
-/// The line comment after the name or the type parameters rides to the body's
-/// `{` and stays on its line.
+/// The comment after the type parameters still reaches the body brace.
 #[test]
-fn line_comment_in_a_method_header_follows_the_body_brace() {
+fn method_type_parameter_and_name_comments_end_different_lines() {
     let source = "class Z { void m // c\n(int a) { f(); } <U> // r\nU last(U v) { return v; } }";
     assert_snapshot!(fmt(source), @"
     class Z {
-      void m(int a) { // c
+      void m( // c
+        int a
+      ) {
         f();
       }
 
@@ -1057,12 +1071,29 @@ fn line_comment_in_a_method_header_follows_the_body_brace() {
     ");
 }
 
-/// A line comment that rides past an empty `()` to the body's `{` takes the
-/// comments before the `{` behind it, as one written there would, unless a
-/// documentation comment among them would come to document the body's first
-/// declaration.
 #[test]
-fn comments_before_the_body_brace_follow_a_riding_header_line_comment() {
+fn documentation_after_method_type_parameters_stays_before_the_return_type() {
+    let source = "class Box { <T> /// Before the return type.\nvoid run( /* first */ // second\n) {} \
+                  <T> /// Before the return type.\nvoid reset() {} int next; }";
+    assert_snapshot!(fmt(source), @"
+    class Box {
+      <T> /// Before the return type.
+          void run(
+            /* first */
+            // second
+          ) {}
+
+      <T> /// Before the return type.
+          void reset() {}
+
+      int next;
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
+fn comments_before_the_body_brace_stay_after_the_commented_parameter_list() {
     let source = "class Z { int d // c\n() /* b */ { return 0; } \
                   <T> Z // e\n() /* f */ /* g */ {} \
                   int h // i\n()[] /** j */ { return null; } \
@@ -1071,21 +1102,21 @@ fn comments_before_the_body_brace_follow_a_riding_header_line_comment() {
     assert_eq!(fmt_with_options(source, &javadoc), fmt(source));
     assert_snapshot!(fmt(source), @"
     class Z {
-      int d() { // c
-        /* b */ return 0;
+      int d( // c
+      ) /* b */ {
+        return 0;
       }
 
-      <T> Z() { // e
-        /* f */
-        /* g */
+      <T> Z( // e
+      ) /* f */ /* g */ {}
+
+      int h( // i
+      )[] /** j */ {
+        return null;
       }
 
-      int h()[] { // i
-        /** j */ return null;
-      }
-
-      int k() // l
-      /** m */ {
+      int k( // l
+      ) /** m */ {
         class L {}
         return 0;
       }
@@ -1095,15 +1126,16 @@ fn comments_before_the_body_brace_follow_a_riding_header_line_comment() {
 }
 
 #[test]
-fn comments_before_type_parameters_trail_the_name_or_lead_the_first_parameter() {
+fn comments_before_type_parameters_stay_before_the_opener() {
     let source = "class X // a\n<T> {}\nclass Y\n// b\n<T> {}\nclass Z /* c */ <T> {}\n\
                   interface I /* d */ /* e */ <T> extends J {}\nrecord R /* f */ <T>(int x) {}";
     assert_snapshot!(fmt(source), @"
-    class X<T> {} // a
+    class X // a
+        <T> {}
 
-    class Y<
+    class Y
         // b
-        T> {}
+        <T> {}
 
     class Z /* c */<T> {}
 
@@ -1115,40 +1147,36 @@ fn comments_before_type_parameters_trail_the_name_or_lead_the_first_parameter() 
 }
 
 #[test]
-fn own_line_documentation_comments_before_type_parameters_lead_the_first_parameter() {
+fn own_line_documentation_comments_stay_before_type_parameters() {
     let source = "class A\n/** a */\n/* b\n c */\n<T> {\n  int x;\n}\n\
                   interface I\n/// a\n/* b */\n<T> extends J {\n  int x();\n}\n\
                   class B // c\n/// d\n<T> {\n  int x;\n}\n\
                   class C /// e\n/// f\n<T> {\n  int x;\n}";
     assert_snapshot!(fmt(source), @"
-    class A<
+    class A
         /** a */
         /* b
      c */
-        T> {
+        <T> {
       int x;
     }
 
-    interface I<
-            /// a
-            /* b */
-            T>
-        extends J {
+    interface I
+        /// a
+        /* b */
+        <T> extends J {
       int x();
     }
 
     class B // c
-        <
-            /// d
-            T> {
+        /// d
+        <T> {
       int x;
     }
 
     class C /// e
-        <
-            /// f
-            T>
-    {
+        /// f
+        <T> {
       int x;
     }
     ");
@@ -1206,9 +1234,9 @@ fn line_comments_in_type_headers_break_before_the_clauses() {
                   interface I // e\n<T> extends J { int N = 0; }\n\
                   enum Kind // f\nimplements J { A }";
     assert_snapshot!(fmt(source), @"
-    class X<T> // a
-        extends Y
-        implements A, B {}
+    class X // a
+        <T>
+        extends Y implements A, B {}
 
     class K<T> // b
         extends Y
@@ -1225,7 +1253,8 @@ fn line_comments_in_type_headers_break_before_the_clauses() {
         extends // d
         E {}
 
-    interface I<T> // e
+    interface I // e
+        <T>
         extends J {
       int N = 0;
     }
@@ -1250,32 +1279,36 @@ fn line_comment_stays_before_breaking_type_parameters() {
 }
 
 #[test]
-fn a_line_comment_before_type_parameters_follows_the_body_brace() {
+fn a_line_comment_before_type_parameters_stays_on_the_name_line() {
     let source = "class K // e\n<T> {\n  int x;\n}\nclass L // f\n<T> { /* g */ }\n\
                   interface ReadOnlyCachedRepository // h\n<T> { /* i */ }\n\
                   class M /// documents nothing\n<T> { { init(); } }\n\
                   class N /// would document x\n<T> { int x; }";
     assert_snapshot!(fmt(source), @"
-    class K<T> { // e
+    class K // e
+        <T> {
       int x;
     }
 
-    class L<T> { // f
+    class L // f
+        <T> {
       /* g */
     }
 
-    interface ReadOnlyCachedRepository<T> { // h
+    interface ReadOnlyCachedRepository // h
+        <T> {
       /* i */
     }
 
-    class M<T> { /// documents nothing
+    class M /// documents nothing
+        <T> {
       {
         init();
       }
     }
 
-    class N<T> /// would document x
-    {
+    class N /// would document x
+        <T> {
       int x;
     }
     ");
@@ -1287,7 +1320,8 @@ fn comments_before_type_parameters_and_inside_a_clause_keep_their_order() {
     let source = "class C // head\n<T> extends /* first\n * second */ // inheritance\n\
                   S implements I { int count; }";
     assert_snapshot!(fmt(source), @"
-    class C<T> // head
+    class C // head
+        <T>
         extends /* first
                  * second */ // inheritance
         S
@@ -1298,10 +1332,8 @@ fn comments_before_type_parameters_and_inside_a_clause_keep_their_order() {
     check_contract_at_widths_and_modes(source);
 }
 
-/// A `///` run that ends a constructor or method name's line moves after the
-/// `(` as a whole. One after a constructor's type parameters or before a type's
-/// `<` stays, with the next line indented twice, where a `//` comment trails
-/// the header.
+/// A documentation run moves together into the parameter list or stays
+/// before the declaration's type parameters.
 #[test]
 fn documentation_comments_after_a_declaration_name_keep_their_owner() {
     let source = r"abstract class Order {
@@ -1336,18 +1368,16 @@ fn documentation_comments_after_a_declaration_name_keep_their_owner() {
       );
 
       interface Box /// c
-          </* d */ T>
+          /* d */ <T>
           extends Base {}
 
-      class Line<T> {} // c
+      class Line // c
+          <T> {}
     }
     ");
     check_contract_at_widths_and_modes(source);
 }
 
-/// A `///` run that ends an annotation interface element name's line moves
-/// after the `(`, as a method's does, with a `default` value after the `)`. A
-/// `//` comment rides past the `()`, and a `/* */` comment stays before the `(`.
 #[test]
 fn documentation_comments_after_an_annotation_element_name_keep_their_owner() {
     let source = r"@interface A {
@@ -1371,7 +1401,8 @@ fn documentation_comments_after_an_annotation_element_name_keep_their_owner() {
       int other( /// r
       ) default 1;
 
-      int line(); // s
+      int line( // s
+      );
 
       int block /* t */();
     }
@@ -1379,10 +1410,6 @@ fn documentation_comments_after_an_annotation_element_name_keep_their_owner() {
     check_contract_at_widths_and_modes(source);
 }
 
-/// A line comment after an annotation interface element's name goes where a
-/// method's goes: it rides past the `()`, any `[]` and a `default` value
-/// behind the `;`, unless another line comment would come behind it there,
-/// and then moves after the `(`.
 #[test]
 fn an_element_name_line_comment_goes_where_a_method_name_comment_goes() {
     let members = "int a // q\n(); int b // q\n(); // r\n int c // q\n(); /* r */\n \
@@ -1393,52 +1420,45 @@ fn an_element_name_line_comment_goes_where_a_method_name_comment_goes() {
                   int c // q\n() default 1; /* r */\nint d(); }";
     assert_snapshot!(fmt(source), @"
     @interface A {
-      int a() default 1; // q
+      int a( // q
+      ) default 1;
 
       int b( // q
       ) default 1; // r
 
-      int c() default 1; // q
+      int c( // q
+      ) default 1; /* r */
 
-      /* r */
       int d();
     }
     ");
     check_contract_at_widths_and_modes(source);
 }
 
-/// A line comment that rides past an element's `()` ends its line, and the
-/// comments before `default` stay before the keyword, as before a method's
-/// `throws`.
 #[test]
-fn comments_before_default_follow_a_riding_element_name_comment() {
+fn comments_before_default_stay_after_the_commented_parameter_list() {
     let source = "@interface A { int a // q\n() /* b */ default 1; \
                   int[] c // q\n()[] /** d */ default {}; \
                   int e // q\n() /* f */ default /* g */ 1; }";
     assert_snapshot!(fmt(source), @"
     @interface A {
-      int a() // q
-          /* b */
-          default 1;
+      int a( // q
+      ) /* b */ default 1;
 
-      int[] c()[] // q
-          /** d */
-          default {};
+      int[] c( // q
+      )[] /** d */ default {};
 
-      int e() // q
-          /* f */
-          default /* g */ 1;
+      int e( // q
+      ) /* f */ default /* g */ 1;
     }
     ");
     check_contract_at_widths_and_modes(source);
 }
 
-/// A line comment that rides past a method's or element's `()` behind the `;`
-/// takes the comments before the `;` behind it, as written after the `;`: a
-/// block comment starts the next line and leads the next member, or ends the
-/// body with the comments after the `;`.
+/// Block comments before a semicolon move behind it even when a comment
+/// breaks the parameter list.
 #[test]
-fn comments_before_the_semicolon_follow_a_riding_name_comment() {
+fn comments_before_the_semicolon_can_move_after_a_commented_parameter_list() {
     let members = "int a // q\n() /* b */;\nint z(); \
                    int[] c // q\n()[] /* d */; /* e */\nint y(); \
                    int f // q\n() /* g */; /* h */";
@@ -1453,9 +1473,9 @@ fn comments_before_the_semicolon_follow_a_riding_name_comment() {
     let source = "@interface A { int a // q\n() default 1 /* b */;\nint z(); }";
     assert_snapshot!(fmt(source), @"
     @interface A {
-      int a() default 1; // q
+      int a( // q
+      ) default 1; /* b */
 
-      /* b */
       int z();
     }
     ");
@@ -1468,11 +1488,12 @@ fn comment_before_record_type_parameters_respects_the_component_break() {
                   implements I { int value() { return 0; } }";
     let options = Options { line_width: line_width(40), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @"
-    record Sample<T>( // note
-      T firstLongName,
-      T anotherLongName,
-      T thirdLongName
-    ) implements I {
+    record Sample // note
+        <T>(
+          T firstLongName,
+          T anotherLongName,
+          T thirdLongName
+        ) implements I {
       int value() {
         return 0;
       }
@@ -1486,8 +1507,8 @@ fn documentation_comments_before_type_parameters_keep_their_owner() {
     let source = "class K /// e\n<T> {\n  int x;\n}\nrecord R /// f\n<T>(int x) {}\n\
                   interface I\n/// g\n<T> {}\nclass L {}";
     assert_snapshot!(fmt(source), @"
-    class K<T> /// e
-    {
+    class K /// e
+        <T> {
       int x;
     }
 
@@ -1495,8 +1516,8 @@ fn documentation_comments_before_type_parameters_keep_their_owner() {
         <T>(int x) {}
 
     interface I
-    /// g
-    <T> {}
+        /// g
+        <T> {}
 
     class L {}
     ");
@@ -1507,8 +1528,8 @@ fn documentation_comments_before_type_parameters_keep_their_owner() {
 fn documentation_comments_glued_to_a_name_keep_their_owner() {
     let source = "class K///e\n<T> {\n  int x;\n}\ninterface I///g\n<T> {}";
     assert_snapshot!(fmt(source), @"
-    class K<T> ///e
-    {
+    class K ///e
+        <T> {
       int x;
     }
 
@@ -1922,7 +1943,7 @@ fn annotation_element_default_keeps_its_line_unless_a_comment_breaks_it() {
 }
 
 #[test]
-fn text_block_defaults_keep_their_indent_after_a_moved_line_comment() {
+fn text_block_defaults_keep_their_indent_after_a_commented_parameter_list() {
     let source = r#"@interface Doc {
   String value // ride
   () /* gap */ default
@@ -1941,20 +1962,18 @@ fn text_block_defaults_keep_their_indent_after_a_moved_line_comment() {
                 Options { line_width: line_width(width), text_blocks, ..Options::default() };
             insta::allow_duplicates! { assert_snapshot!(format_stable_with_options(source, &options), @r#"
             @interface Doc {
-              String value() // ride
-                  /* gap */
-                  default
-                  /** note */ """
-                    Text
-                    """;
+              String value( // ride
+              ) /* gap */ default
+              /** note */ """
+                Text
+                """;
 
-              String[] values() // ride
-                  /* gap */
-                  default {
-                    """
-                    Text
-                    """,
-                  };
+              String[] values( // ride
+              ) /* gap */ default {
+                """
+                Text
+                """,
+              };
             }
             "#); }
         }

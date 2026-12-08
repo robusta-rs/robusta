@@ -16,8 +16,8 @@ use crate::utils::statement_body::{
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
-    Annotation, BindingIdentifier, Comment, FormalParameter, FormalParameters, Modifier,
-    ReceiverParameter, RecordComponent, RecordHeader,
+    Annotation, BindingIdentifier, FormalParameter, FormalParameters, Modifier, ReceiverParameter,
+    RecordComponent, RecordHeader,
 };
 use robusta_formatter_core::{GroupId, format_args};
 use robusta_span::{GetSpan, Span};
@@ -90,60 +90,6 @@ pub fn format_parameter_list<'ast>(
             .entries(parameters.iter());
     });
     Some(group_id)
-}
-
-/// Whether the comments on the line of the code ending at `start`, a
-/// method-like declaration's name or a record's name or type parameters,
-/// before its `(` at `paren`, move after the `(`, as before a call's `(`:
-/// where they end with a `///` comment, which at the end of the header's line
-/// would document the declaration that follows, or with a `//` comment that
-/// `line_comment_follows` says another `//` comment would come behind there.
-pub fn comments_follow_paren(
-    start: u32,
-    paren: u32,
-    f: &JavaFormatter<'_, '_>,
-    line_comment_follows: impl FnOnce(&Comment) -> bool,
-) -> bool {
-    let Some(last) = f
-        .comments()
-        .all_comments_in_range(start, paren)
-        .take_while(|comment| !comment.preceded_by_newline())
-        .last()
-    else {
-        return false;
-    };
-    last.is_line() && (last.is_documentation() || line_comment_follows(last))
-}
-
-/// Whether the rest of a header's line after the line comment `comment`
-/// holds a `//` comment, which would come behind it there, as
-/// `Comments::line_comment_after_on_line` finds it, with the line ending after
-/// the `{` ending at `brace_end`, or else at `end`. Where the comment moves
-/// behind the code at `end`, a `///` comment after it there starts the next
-/// line instead, so it does not count.
-pub fn line_comment_follows(
-    comment: &Comment,
-    brace_end: Option<u32>,
-    end: u32,
-    moved_behind: bool,
-    f: &JavaFormatter<'_, '_>,
-) -> bool {
-    let line_end = brace_end.unwrap_or(end);
-    f.comments().line_comment_after_on_line(comment, brace_end, end).is_some_and(|next| {
-        !(moved_behind && next.is_documentation() && next.span.start >= line_end)
-    })
-}
-
-/// The line comment printed last, ending the line of the code from `start`,
-/// when it rides past the empty `()` at `paren`.
-pub fn line_comment_past_parameters(
-    start: u32,
-    paren: u32,
-    f: &JavaFormatter<'_, '_>,
-) -> Option<Comment> {
-    f.comments().printed_line_comment_after(start).filter(|comment| {
-        comment.span.end <= paren && !comment.preceded_by_newline() && !comment.is_documentation()
-    })
 }
 
 /// Empty parameter parentheses ending at `span.end`, grouped around a comment
