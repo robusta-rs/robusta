@@ -68,6 +68,8 @@ fn adjacent_lists_alternate_their_markers() {
         ("* a\n\n- b", "- a\n\n* b"),
         ("1. a\n1) b", "1. a\n\n1) b"),
         ("+ a\n- b\n+ c", "- a\n\n* b\n\n- c"),
+        ("- a\n  >\n* b", "- a\n  >\n\n* b"),
+        ("- a\n  > >\n* b", "- a\n  > >\n\n* b"),
         ("* a\n1) b\n+ c", "- a\n1. b\n- c"),
         // The blank line is in the fence that the next list closes.
         ("* ```text\n  a\n\n- b", "- ```text\n  a\n\n  ```\n\n* b"),
