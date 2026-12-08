@@ -1072,6 +1072,13 @@ fn method_type_parameter_and_name_comments_end_different_lines() {
 }
 
 #[test]
+fn generic_header_comments_can_ride_past_a_parameter_list_that_breaks_after_its_opener() {
+    let source = "class Box { <T> // before\nBox( /* block */ // inside\n) {} \
+                  <T> // before\nvoid run( /* block */ // inside\n) {} }";
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn documentation_after_method_type_parameters_stays_before_the_return_type() {
     let source = "class Box { <T> /// Before the return type.\nvoid run( /* first */ // second\n) {} \
                   <T> /// Before the return type.\nvoid reset() {} int next; }";
