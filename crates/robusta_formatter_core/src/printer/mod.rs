@@ -285,11 +285,12 @@ impl<'a> Printer<'a> {
                 stack.push(TagKind::AlignToColumn, args);
             }
 
-            FormatElement::Tag(StartIndentFromLine) => {
+            FormatElement::Tag(StartIndentFromLine(levels)) => {
                 indent_stack.push(self.state.line_indent.indent_from_line(
                     self.state.line_width,
                     self.state.pending_space,
                     self.options.indent_width().value() as usize,
+                    *levels,
                 ));
                 stack.push(TagKind::IndentFromLine, args);
             }
@@ -909,9 +910,13 @@ impl Indention {
 
     /// Increments the level by one and keeps the alignment, which prints as spaces in tab mode too.
     fn increment_level(self) -> Self {
+        self.increment_levels(1)
+    }
+
+    fn increment_levels(self, levels: u16) -> Self {
         match self {
-            Indention::Level(count) => Indention::Level(count + 1),
-            Indention::Align { level, align } => Indention::Align { level: level + 1, align },
+            Indention::Level(count) => Indention::Level(count + levels),
+            Indention::Align { level, align } => Indention::Align { level: level + levels, align },
         }
     }
 
@@ -965,18 +970,18 @@ impl LineIndention {
         }
     }
 
-    /// One level past the line's indention, or the column reached when nothing precedes it on the
-    /// line.
+    /// Indent past the line's indention, or align at the column reached when nothing precedes it.
     fn indent_from_line(
         self,
         line_width: usize,
         pending_space: bool,
         indent_width: usize,
+        levels: u8,
     ) -> Indention {
         if line_width == 0 {
             self.align_to_column(line_width, pending_space, indent_width)
         } else {
-            self.indention.increment_level()
+            self.indention.increment_levels(levels.into())
         }
     }
 }
@@ -1311,11 +1316,12 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.stack.push(TagKind::AlignToColumn, args);
             }
 
-            FormatElement::Tag(StartIndentFromLine) => {
+            FormatElement::Tag(StartIndentFromLine(levels)) => {
                 self.indent_stack.push(self.state.line_indent.indent_from_line(
                     self.state.line_width,
                     self.state.pending_space,
                     self.options().indent_width().value() as usize,
+                    *levels,
                 ));
                 self.stack.push(TagKind::IndentFromLine, args);
             }

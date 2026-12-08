@@ -104,7 +104,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CharLiteral<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, StringLiteral<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         if self.is_text_block() {
-            format_text_block(self.raw, f);
+            format_text_block(self, f);
         } else {
             text(self.raw).fmt(f);
         }

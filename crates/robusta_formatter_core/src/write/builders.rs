@@ -593,17 +593,27 @@ pub fn indent_from_line<'ast, C, Content>(content: &Content) -> IndentFromLine<'
 where
     Content: Format<'ast, C>,
 {
-    IndentFromLine { content: Argument::new(content) }
+    IndentFromLine { content: Argument::new(content), levels: 1 }
 }
 
 #[derive(Copy, Clone)]
 pub struct IndentFromLine<'a, 'ast, C> {
     content: Argument<'a, 'ast, C>,
+    levels: u8,
+}
+
+impl<C> IndentFromLine<'_, '_, C> {
+    /// Set the indent past the line when the content follows another token.
+    #[must_use]
+    pub fn with_levels(mut self, levels: u8) -> Self {
+        self.levels = levels;
+        self
+    }
 }
 
 impl<'ast, C> Format<'ast, C> for IndentFromLine<'_, 'ast, C> {
     fn fmt(&self, f: &mut Formatter<'_, 'ast, C>) {
-        f.write_element(FormatElement::Tag(StartIndentFromLine));
+        f.write_element(FormatElement::Tag(StartIndentFromLine(self.levels)));
         Arguments::from(&self.content).fmt(f);
         f.write_element(FormatElement::Tag(EndIndentFromLine));
     }
@@ -611,7 +621,10 @@ impl<'ast, C> Format<'ast, C> for IndentFromLine<'_, 'ast, C> {
 
 impl<C> std::fmt::Debug for IndentFromLine<'_, '_, C> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("IndentFromLine").field(&"{{content}}").finish()
+        f.debug_struct("IndentFromLine")
+            .field("levels", &self.levels)
+            .field("content", &"{{content}}")
+            .finish()
     }
 }
 

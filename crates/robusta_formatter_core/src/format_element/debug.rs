@@ -298,8 +298,18 @@ where
                             w!(f, [token("align_to_column(")]);
                         }
 
-                        StartIndentFromLine => {
+                        StartIndentFromLine(levels) => {
                             w!(f, [token("indent_from_line(")]);
+                            if *levels != 1 {
+                                w!(
+                                    f,
+                                    [
+                                        text(f.allocator().alloc_str(&levels.to_string())),
+                                        token(","),
+                                        space()
+                                    ]
+                                );
+                            }
                         }
 
                         StartLineSuffix => {
