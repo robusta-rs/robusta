@@ -5,10 +5,7 @@ use crate::formatter::prelude::*;
 use crate::formatter::separated::argument_list_end;
 use crate::formatter::trivia::format_documentation_comments_before;
 use crate::print::FormatWrite;
-use crate::print::annotations::{
-    format_modifiers_inline, format_modifiers_stacked, modifiers_wrap_line,
-    stacked_modifiers_wrap_line,
-};
+use crate::print::annotations::{format_modifiers_inline, format_modifiers_stacked};
 use crate::print::call_like_expression::arguments::format_arguments;
 use crate::print::parameters::{
     comments_follow_paren, format_record_header, line_comment_past_parameters,
@@ -17,8 +14,8 @@ use crate::print::type_parameters::format_type_declaration_parameters;
 use crate::utils::braced_body::{Body, format_head_body};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
-    format_on_wrapped_line, format_on_wrapped_line_with_indent, write_comments_before_opener,
-    write_comments_between_blocks, write_same_line_comments_before_opener,
+    format_callee, format_on_wrapped_line_with_indent, write_comments_between_blocks,
+    write_same_line_comments_before_opener,
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
@@ -119,20 +116,18 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumConstant<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        let node = self.inner();
         format_modifiers_inline(f, &self.modifiers());
-        let rest = format_with(|f| {
-            format_content_without_comments_after(&self.name(), node.name.span.end, f);
-            if let Some(arguments) = self.args() {
-                write_comments_before_opener(node.name.span.end, b'(', f);
-                let close_end = argument_list_end(f, &arguments, node.name.span.end);
-                format_arguments(f, &arguments, close_end);
-            }
-            if let Some(body) = self.body() {
-                format_head_body(&body, f);
-            }
-        });
-        format_on_wrapped_line(modifiers_wrap_line(f, &node.modifiers), &rest, f);
+        let name = self.name();
+        if let Some(arguments) = self.args() {
+            format_callee(&name, f);
+            let close_end = argument_list_end(f, &arguments, name.span().end);
+            format_arguments(f, &arguments, close_end);
+        } else {
+            format_content_without_comments_after(&name, name.span().end, f);
+        }
+        if let Some(body) = self.body() {
+            format_head_body(&body, f);
+        }
     }
 }
 
@@ -168,15 +163,13 @@ impl<'parent, 'ast, B: Body> FormatTypeHead<'parent, 'ast, B> {
         Self { keyword, modifiers, name, type_params, record_header: None, body }
     }
 
-    /// The modifiers, then `rest`, the header from the keyword, which continues
-    /// the line a comment before the `(` of an annotation among them wraps.
     fn format_after_modifiers(
         &self,
         f: &mut JavaFormatter<'_, 'ast>,
         rest: &impl Format<'ast, JavaFormatContext<'ast>>,
     ) {
         format_modifiers_stacked(f, &self.modifiers);
-        format_on_wrapped_line(stacked_modifiers_wrap_line(f, &self.modifiers), rest, f);
+        rest.fmt(f);
     }
 
     fn format_name(&self, f: &mut JavaFormatter<'_, 'ast>, first_clause_start: Option<u32>) {

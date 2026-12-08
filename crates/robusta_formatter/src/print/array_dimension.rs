@@ -10,7 +10,7 @@ use crate::formatter::separated::{
 };
 use crate::print::{
     FormatWrite,
-    annotations::{annotations_wrap_line, format_annotations_before_opener},
+    annotations::format_annotations_before_opener,
     names::{class_type_wraps_line, is_header_type},
 };
 use crate::utils::{
@@ -132,10 +132,7 @@ pub fn array_type_dimensions_wrap_line(
     dimensions_wrap_line(f, preceding_end, dimensions)
 }
 
-/// Whether a comment that ends its line comes before the `[` of one of
-/// `dimensions`, after the text ending at `preceding_end`, or before the `(`
-/// of one of their annotations, so the code after them continues a wrapped
-/// line.
+/// Whether a comment before one of the brackets wraps the dimensions.
 fn dimensions_wrap_line<'a>(
     f: &JavaFormatter<'_, '_>,
     preceding_end: u32,
@@ -150,23 +147,20 @@ fn dimensions_wrap_line<'a>(
 }
 
 /// Whether a comment that ends its line comes before the `[` of a dimension,
-/// after its last annotation or, with none, after the text ending at
-/// `preceding_end`, or before the `(` of one of its `annotations`.
+/// after its last annotation or, with none, after `preceding_end`.
 fn dimension_wraps_line(
     f: &JavaFormatter<'_, '_>,
     preceding_end: u32,
     annotations: &[Annotation<'_>],
 ) -> bool {
     let bracket_after = annotations.last().map_or(preceding_end, |last| last.span.end);
-    annotations_wrap_line(f, annotations) || comment_ends_line_before_opener(bracket_after, f)
+    comment_ends_line_before_opener(bracket_after, f)
 }
 
 /// Whether a comment that ends its line comes before the `[` of one of `ty`'s
-/// dimensions, the type arguments of one of its class names, or the `(` of
-/// one of its annotations, so the code after `ty` continues a wrapped line.
+/// dimensions or the type arguments of one of its class names.
 pub fn type_wraps_line(f: &JavaFormatter<'_, '_>, ty: &Type<'_>) -> bool {
     match ty {
-        Type::Primitive(primitive) => annotations_wrap_line(f, &primitive.annotations),
         Type::Array(array) => {
             type_wraps_line(f, &array.element)
                 || array_type_dimensions_wrap_line(f, array.element.span().end, &array.dims)

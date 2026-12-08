@@ -1489,6 +1489,8 @@ fn a_line_comment_after_an_opening_bracket_keeps_its_line() {
   boolean ship() {
     audit // each order once
         (orders, refunds);
+    report.audit /* order audit */ // all customers
+        (orders);
     log // each refund once
         ( // with its reason
         refunds, reasons);
@@ -1517,6 +1519,9 @@ fn a_line_comment_after_an_opening_bracket_keeps_its_line() {
         audit( // each order once
           orders,
           refunds
+        );
+        report.audit /* order audit */( // all customers
+          orders
         );
         log( // each refund once
           // with its reason
@@ -1665,19 +1670,21 @@ fn a_comment_before_an_empty_call_list_moves_inside_it() {
 }
 
 #[test]
-fn a_comment_kept_before_an_annotation_list_indents_as_a_wrapped_line() {
+fn annotation_comments_move_to_the_opening_paren_or_keep_their_own_line() {
     let source = "class A { @Timeout // seconds\n(30) void run() {} \
                   void check() { @Retry\n// twice\n(2) int attempts; } }";
     assert_snapshot!(fmt(source), @"
     class A {
-      @Timeout // seconds
-        (30)
+      @Timeout( // seconds
+        30
+      )
       void run() {}
 
       void check() {
-        @Retry
+        @Retry(
           // twice
-          (2)
+          2
+        )
         int attempts;
       }
     }
@@ -2000,7 +2007,7 @@ fn the_code_after_type_arguments_kept_after_a_comment_continues_their_wrapped_li
 }
 
 #[test]
-fn the_code_after_an_annotation_list_kept_after_a_comment_continues_its_wrapped_line() {
+fn type_annotations_with_comments_keep_the_surrounding_layout() {
     let source = "class Report {\n\
                   java.lang.@Size // columns\n(6) String[] titles = {northColumnTitle, \
                   eastColumnTitle, southColumnTitle, westColumnTitle, centreTitle};\n\
@@ -2013,47 +2020,40 @@ fn the_code_after_an_annotation_list_kept_after_a_comment_continues_its_wrapped_
                   thirdColumnShownInTheView, last); } }";
     assert_snapshot!(format_stable(source), @"
     class Report {
-      java.lang.@Size // columns
-        (6) String[] titles = {
-          northColumnTitle,
-          eastColumnTitle,
-          southColumnTitle,
-          westColumnTitle,
-          centreTitle,
-        };
-      int @Size // rows
-        (4) [] counts = {
-          firstRowCount,
-          secondRowCount,
-          thirdRowCount,
-          fourthRowCount,
-          fifthRowCount,
-          sixth,
-        };
+      java.lang.@Size( // columns
+        6
+      ) String[] titles = {
+        northColumnTitle,
+        eastColumnTitle,
+        southColumnTitle,
+        westColumnTitle,
+        centreTitle,
+      };
+      int @Size( // rows
+        4
+      ) [] counts = {
+        firstRowCount,
+        secondRowCount,
+        thirdRowCount,
+        fourthRowCount,
+        fifthRowCount,
+        sixth,
+      };
 
       void fill() {
-        cells = new @Range // percent
-          (100) int[] {
-            firstCellValue,
-            secondCellValue,
-            thirdCellValue,
-            fourthCellValue,
-            fifthCellValue,
-          };
-        view = report.new @Shown // newest first
-          (true) View(
-            firstColumnShownInTheView,
-            secondColumnShownInTheView,
-            thirdColumnShownInTheView,
-            last
-          );
+        cells = new @Range( // percent
+          100
+        ) int[] {firstCellValue, secondCellValue, thirdCellValue, fourthCellValue, fifthCellValue};
+        view = report.new @Shown( // newest first
+          true
+        ) View(firstColumnShownInTheView, secondColumnShownInTheView, thirdColumnShownInTheView, last);
       }
     }
     ");
 }
 
 #[test]
-fn an_annotation_list_kept_after_a_comment_in_a_header_indents_twice() {
+fn annotation_comments_in_headers_stay_with_the_argument_list() {
     let source = "class Report {\n\
                   java.lang.@Size // columns\n(6) String titles(int firstColumnIndex, \
                   int lastColumnIndex, boolean includeHiddenColumns, boolean sorted) { \
@@ -2061,25 +2061,27 @@ fn an_annotation_list_kept_after_a_comment_in_a_header_indents_twice() {
                   class Ledger extends java.lang.@Audited // yearly\n(true) Object {}";
     assert_snapshot!(format_stable(source), @"
     class Report {
-      java.lang.@Size // columns
-          (6) String titles(
-            int firstColumnIndex,
-            int lastColumnIndex,
-            boolean includeHiddenColumns,
-            boolean sorted
-          ) {
+      java.lang.@Size( // columns
+        6
+      ) String titles(
+        int firstColumnIndex,
+        int lastColumnIndex,
+        boolean includeHiddenColumns,
+        boolean sorted
+      ) {
         return null;
       }
     }
 
     class Ledger
-        extends java.lang.@Audited // yearly
-            (true) Object {}
+        extends java.lang.@Audited( // yearly
+          true
+        ) Object {}
     ");
 }
 
 #[test]
-fn the_code_after_an_inline_annotation_list_kept_after_a_comment_continues_its_wrapped_line() {
+fn inline_annotations_with_comments_keep_the_surrounding_layout() {
     let source = "enum Direction {\n\
                   @Label // shown in the legend\n(\"N\") NORTH(firstCompassPointName, \
                   secondCompassPointName, thirdCompassPointName, fourthCompassPointName) {};\n\
@@ -2087,24 +2089,26 @@ fn the_code_after_an_inline_annotation_list_kept_after_a_comment_continues_its_w
                   secondStepLength, thirdStepLength, fourthStepLength, fifthStepLength};;) {} } }";
     assert_snapshot!(format_stable(source), @r#"
     enum Direction {
-      @Label // shown in the legend
-        ("N") NORTH(
-          firstCompassPointName,
-          secondCompassPointName,
-          thirdCompassPointName,
-          fourthCompassPointName
-        ) {};
+      @Label( // shown in the legend
+        "N"
+      ) NORTH(
+        firstCompassPointName,
+        secondCompassPointName,
+        thirdCompassPointName,
+        fourthCompassPointName
+      ) {};
 
       void walk() {
         for (
-          @Size // one per step
-            (4) int[] steps = {
-              firstStepLength,
-              secondStepLength,
-              thirdStepLength,
-              fourthStepLength,
-              fifthStepLength,
-            };
+          @Size( // one per step
+            4
+          ) int[] steps = {
+            firstStepLength,
+            secondStepLength,
+            thirdStepLength,
+            fourthStepLength,
+            fifthStepLength,
+          };
           ;
         ) {}
       }
@@ -2113,8 +2117,7 @@ fn the_code_after_an_inline_annotation_list_kept_after_a_comment_continues_its_w
 }
 
 #[test]
-fn the_code_after_an_annotation_after_a_keyword_modifier_kept_after_a_comment_continues_its_wrapped_line()
- {
+fn declarations_continue_at_their_indent_after_annotated_modifiers() {
     let source = "class Report {\n\
                   private @Size // columns\n(6) String[] titles = {firstColumnTitle, \
                   secondColumnTitle, thirdColumnTitle, fourthColumnTitle, fifthColumnTitle};\n\
@@ -2128,42 +2131,41 @@ fn the_code_after_an_annotation_after_a_keyword_modifier_kept_after_a_comment_co
                   {northHeading, eastHeading, southHeading, westHeading, centreHeading}; } }";
     assert_snapshot!(format_stable(source), @"
     class Report {
-      private @Size // columns
-        (6) String[] titles = {
-          firstColumnTitle,
-          secondColumnTitle,
-          thirdColumnTitle,
-          fourthColumnTitle,
-          fifthColumnTitle,
-        };
+      private @Size( // columns
+        6
+      ) String[] titles = {
+        firstColumnTitle,
+        secondColumnTitle,
+        thirdColumnTitle,
+        fourthColumnTitle,
+        fifthColumnTitle,
+      };
 
       void fill() {
-        final @Size // rows
-          (4) int[] counts = {
-            firstRowCount,
-            secondRowCount,
-            thirdRowCount,
-            fourthRowCount,
-            fifthRowCount,
-          };
+        final @Size( // rows
+          4
+        ) int[] counts = {firstRowCount, secondRowCount, thirdRowCount, fourthRowCount, fifthRowCount};
       }
 
-      public @Cached // per region
-        (true) String titles(
-          int firstColumnIndex, // first shown
-          int lastColumnIndex
-        ) {
+      public @Cached( // per region
+        true
+      ) String titles(
+        int firstColumnIndex, // first shown
+        int lastColumnIndex
+      ) {
         return null;
       }
 
-      public @Audited // yearly
-        (true) static final class Ledger extends AbstractLedgerWithLongName
-            implements Closeable, Serializable {}
+      public @Audited( // yearly
+        true
+      ) static final class Ledger extends AbstractLedgerWithLongName
+          implements Closeable, Serializable {}
 
       @interface Columns {
-        public @Size // headings
-          (5) String[] value()
-              default {northHeading, eastHeading, southHeading, westHeading, centreHeading};
+        public @Size( // headings
+          5
+        ) String[] value()
+            default {northHeading, eastHeading, southHeading, westHeading, centreHeading};
       }
     }
     ");
@@ -2180,8 +2182,9 @@ fn the_code_after_an_annotation_list_ended_by_a_comment_starts_a_line_of_its_own
                   fifthCellValue, sixthCellValue}; } }";
     assert_snapshot!(format_stable(source), @r#"
     enum Direction {
-      @Label // shown in the legend
-        ("N") // compass point
+      @Label( // shown in the legend
+        "N"
+      ) // compass point
       NORTH(
         firstCompassPointName,
         secondCompassPointName,
@@ -2190,8 +2193,9 @@ fn the_code_after_an_annotation_list_ended_by_a_comment_starts_a_line_of_its_own
       );
 
       void walk() {
-        cells = new @Range // percent
-          (100)
+        cells = new @Range( // percent
+          100
+        )
         // one per cell
         int[] {
           firstCellValue,

@@ -917,18 +917,29 @@ fn comments_before_annotation_and_type_argument_lists_stay_before_the_delimiter(
 }
 
 #[test]
-fn line_comments_before_annotation_and_type_argument_lists_keep_their_lines() {
-    let source = "class A { @B // a\n(1) int x; List\n/* b */\n<T> y; }";
+fn annotation_name_comments_move_inside_parentheses_but_type_argument_comments_stay() {
+    let source = "class Stock { @Size // at most five\n(max = 5) String name;\n\n\
+                  /** Documents the count. */\n@Unit /* base unit */ /// absolute\n(1) int count;\n\n\
+                  List\n/* names */\n<T> values; }";
     assert_snapshot!(fmt(source), @"
-    class A {
-      @B // a
-        (1)
-      int x;
+    class Stock {
+      @Size( // at most five
+        max = 5
+      )
+      String name;
+
+      /** Documents the count. */
+      @Unit /* base unit */( /// absolute
+        1
+      )
+      int count;
+
       List
-        /* b */
-        <T> y;
+        /* names */
+        <T> values;
     }
     ");
+    check_contract_at_widths_and_modes(source);
 }
 
 #[test]
