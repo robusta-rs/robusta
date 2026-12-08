@@ -586,15 +586,16 @@ fn format_separated_name<'a>(
 /// or `instanceof` expression that is a prefix operator's operand, a
 /// conditional where [`should_extra_indent`] holds, and a binary,
 /// `instanceof`, or conditional expression that is a conditional's test, and
-/// any expression after a line comment on the `(`'s line. Apart from a cast,
-/// these keep the layout of a header's condition.
+/// any expression after a line comment on the `(`'s line. With `text_blocks`,
+/// a text block right after `(` also breaks inside. Apart from a cast, these
+/// keep the layout of a header's condition.
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ParenthesizedExpression<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         "(".fmt(f);
         let expression = self.expression();
         if format_after_opening_paren_comment(f, self.expression.span().start, &expression) {
             ")".fmt(f);
-        } else if self.breaks_inside() {
+        } else if self.breaks_inside(f) {
             write!(f, [group(&soft_block_indent(&expression)), ")"]);
         } else {
             expression.fmt(f);
@@ -617,7 +618,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ParenthesizedExpression<'a>> {
 impl AstNode<'_, '_, ParenthesizedExpression<'_>> {
     /// Whether the expression breaks inside the parentheses, which then start
     /// and end lines of their own.
-    pub fn breaks_inside(&self) -> bool {
+    pub fn breaks_inside(&self, f: &JavaFormatter<'_, '_>) -> bool {
+        if wrapped_text_block_start(&self.expression, f) == Some(self.expression.span().start) {
+            return true;
+        }
         let parent = self.parent();
         let is_member_object = parent.is_member_object_span(self.span);
         match self.expression {

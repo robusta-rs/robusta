@@ -625,7 +625,7 @@ pub fn closes_on_own_line<'a>(
         f.comments().all_comments_in_range(unary.span.start, operand.span().start).next().is_none()
             && closes_on_own_line(&operand, f)
     } else {
-        expression.as_parenthesized().is_some_and(|expression| expression.breaks_inside())
+        expression.as_parenthesized().is_some_and(|expression| expression.breaks_inside(f))
     }
 }
 

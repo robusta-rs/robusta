@@ -438,6 +438,60 @@ fn text_blocks_setting_wraps_opening_delimiters_in_statement_headers() {
 }
 
 #[test]
+fn text_blocks_setting_wraps_opening_delimiters_inside_expression_parentheses() {
+    let source = r#"class A {
+  String grouped() {
+    return ("""
+        single""");
+  }
+
+  void m() {
+    if (("""
+        receiver""").isEmpty()) {}
+    if (( // receiver comment
+        """
+            commented""").isEmpty()) {}
+    if (("""
+        binary""" + " ").isEmpty()) {}
+  }
+}"#;
+    let default = format_stable_with_options(source, &Options::default());
+    assert!(default.contains("return (\"\"\"\n"), "{default}");
+    assert!(default.contains("if ((\"\"\"\n"), "{default}");
+
+    let options = Options { text_blocks: true, ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+      String grouped() {
+        return (
+          """
+          single\
+          """
+        );
+      }
+
+      void m() {
+        if ((
+          """
+          receiver\
+          """
+        ).isEmpty()) {}
+        if (( // receiver comment
+          """
+          commented\
+          """
+        ).isEmpty()) {}
+        if ((
+          """
+          binary\
+          """ + " "
+        ).isEmpty()) {}
+      }
+    }
+    "#);
+}
+
+#[test]
 fn text_blocks_setting_breaks_before_a_text_block_that_starts_an_increment() {
     let source = r#"class A {
   void m() {
@@ -488,9 +542,11 @@ fn text_blocks_setting_breaks_before_a_cast_parenthesized_or_assert_message_text
         a
         """;
       String parenthesized =
-        ("""
+        (
+          """
           a
-          """);
+          """
+        );
 
       String m() {
         assert ready
