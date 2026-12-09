@@ -21,6 +21,7 @@ use robusta_ast::{
 };
 use robusta_formatter_core::{GroupId, format_args};
 use robusta_span::{GetSpan, Span};
+use std::cell::Cell;
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, RecordHeader<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
@@ -52,7 +53,7 @@ pub fn format_record_header<'ast>(
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         write_comments_between_blocks(f.comments().comments_before(self.span.start), f);
-        format_parameter_list(f, self);
+        format_parameter_list(f, self, None);
     }
 }
 
@@ -68,6 +69,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, FormalParameters<'a>> {
 pub fn format_parameter_list<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     list: &AstNode<'_, 'ast, FormalParameters<'ast>>,
+    opening_comment: Option<&Cell<bool>>,
 ) -> Option<GroupId> {
     let receiver = list.receiver();
     let parameters = list.items();
@@ -76,11 +78,21 @@ pub fn format_parameter_list<'ast>(
         parameter.fmt(f);
         return None;
     }
-    let Some(first_start) = receiver
+    let first_start = receiver
         .as_ref()
         .map(|receiver| receiver.span.start)
-        .or_else(|| parameters.first().map(|parameter| parameter.span.start))
-    else {
+        .or_else(|| parameters.first().map(|parameter| parameter.span.start));
+    if let Some(opening_comment) = opening_comment
+        && !f
+            .comments()
+            .opening_bracket_line_comment(first_start.unwrap_or(list.span.end))
+            .is_empty()
+    {
+        // Flush the method header's suffix before the opener takes its own.
+        opening_comment.set(true);
+        line_suffix_boundary().fmt(f);
+    }
+    let Some(first_start) = first_start else {
         return format_empty_parameters(f, list.span);
     };
     let group_id = f.state().group_id("parameters");

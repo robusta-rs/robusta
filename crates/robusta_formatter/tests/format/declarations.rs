@@ -1118,6 +1118,38 @@ fn line_comments_after_broken_method_type_parameters_do_not_join_parameter_comme
 }
 
 #[test]
+fn generic_method_continuations_keep_opening_line_comments_separate() {
+    let source = "class Box {
+        <T extends Comparable<T>, R> // header
+        Item run( /// Inside.
+        ) {}
+
+        <T extends Comparable<T>, R> // header
+        void reset // inside
+        () {}
+
+        <T extends Comparable<T>, R> // header
+        Item thisIsAVeryLongMethodName( // already separate
+        ) {}
+    }";
+    for width in [28, 29, 30, 31] {
+        for javadoc in [None, Some(JavadocOptions::default())] {
+            let options = Options { line_width: line_width(width), javadoc, ..Options::default() };
+            let output = format_stable_with_options(source, &options);
+            assert!(output.contains("run( /// Inside.\n"), "{output}");
+            assert!(output.contains("reset( // inside\n"), "{output}");
+            if width < 30 {
+                assert!(
+                    output.contains("> Item // header\n      thisIsAVeryLongMethodName("),
+                    "{output}"
+                );
+            }
+        }
+    }
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn a_line_comment_after_a_parameter_can_follow_a_commented_generic_header() {
     let source = "class Box { <T extends Comparable<T>, R> // header\n\
                   void run(int value // inside\n) {} }";
