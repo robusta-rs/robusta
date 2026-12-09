@@ -529,7 +529,8 @@ fn format_separated_name<'a>(
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     let comments = f.comments();
-    let line_end = match comments.comments_before(name_start).first() {
+    let first = comments.comments_before(name_start).first();
+    let line_end = match first {
         Some(first) if !first.preceded_by_newline() => {
             comments.end_of_line_comments_after(first.span.start)
         }
@@ -562,12 +563,11 @@ fn format_separated_name<'a>(
         comments_before_break(id, double, &comments, &after_break, &after).fmt(f);
         return;
     }
-    let separator = format_with(|f| {
-        if f.comments().has_leading_own_line_comment(name_start) {
-            space().fmt(f);
-        } else {
-            group(&soft_line_break_or_space()).fmt(f);
-        }
+    let separator = format_with(|f| match first {
+        // A space before the comment's hard break would only affect fitting.
+        Some(first) if first.preceded_by_newline() => {}
+        _ if f.comments().has_leading_own_line_comment(name_start) => space().fmt(f),
+        _ => group(&soft_line_break_or_space()).fmt(f),
     });
     wrapped_indent(double, &format_args!(separator, name)).fmt(f);
 }
