@@ -159,7 +159,7 @@ unicode-segmentation = "1.13.3" # Unicode grapheme segmentation
 allocator-api2 = { version = "=0.2.21", default-features = false, features = ["alloc"] } # Allocator trait
 bitflags = "2.13.0" # Bitflag types
 bpaf = { version = "0.9.26", features = ["derive"] } # CLI parser
-bytecount = "0.6.9" # Byte counting
+bytecount = { version = "0.6.9", features = ["runtime-dispatch-simd"] } # Byte counting
 convert_case = "0.12.0" # Case conversion
 cow-utils = "0.1.3" # Copy-on-write utilities
 criterion2 = { version = "3.0.4", default-features = false } # Benchmarking
