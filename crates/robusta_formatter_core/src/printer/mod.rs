@@ -1,4 +1,4 @@
-// Directory adapted from https://github.com/oxc-project/oxc/tree/050d1328112e3546635fe7352b726995fa2524ef/crates/oxc_formatter_core/src/printer
+// Directory adapted from https://github.com/oxc-project/oxc/tree/1a7d2f8b0519e82429aa223142eb27314603df3a/crates/oxc_formatter_core/src/printer
 
 mod call_stack;
 pub mod error;
@@ -140,23 +140,16 @@ impl<'a> Printer<'a> {
                 }
             }
 
-            FormatElement::Token { text } => self.print_text(Text::Token(text)),
-            FormatElement::Text { text, width } => {
-                self.print_text(Text::Text { text, width: *width });
+            FormatElement::Token { .. } | FormatElement::Text { .. } => {
+                self.print_leaf(element, args.mode());
             }
             FormatElement::Line(line_mode) => {
+                if self.print_leaf(element, args.mode()) {
+                    return Ok(());
+                }
+                // Not a flat soft line: it breaks a flat group
                 if args.mode().is_flat() {
-                    match line_mode {
-                        LineMode::Soft | LineMode::SoftOrSpace => {
-                            if line_mode == &LineMode::SoftOrSpace && self.state.line_width > 0 {
-                                self.state.pending_space = true;
-                            }
-                            return Ok(());
-                        }
-                        LineMode::Hard | LineMode::Empty | LineMode::Literal => {
-                            self.state.measured_group_fits = false;
-                        }
-                    }
+                    self.state.measured_group_fits = false;
                 }
 
                 if self.state.line_suffixes.has_pending() {
@@ -503,6 +496,11 @@ impl<'a> Printer<'a> {
 
         stack.push(TagKind::Fill, args);
 
+        // This fill may itself be printed inside another fill's item;
+        // its own decisions take over for the duration of this call
+        // (a nested fill's entries pair with the nested fill's separators, not the outer one's).
+        let saved_fill_separator_mode = self.state.fill_separator_mode.take();
+
         while matches!(queue.top(), Some(FormatElement::Tag(Tag::StartEntry))) {
             let mut measurer = FitsMeasurer::new_flat(queue, stack, indent_stack, self);
 
@@ -574,6 +572,7 @@ impl<'a> Printer<'a> {
                     stack,
                     indent_stack,
                     args.with_print_mode(PrintMode::Flat),
+                    PrintMode::Flat,
                 )?;
                 self.print_fill_separator(
                     queue,
@@ -598,18 +597,27 @@ impl<'a> Printer<'a> {
                 }
             };
 
-            self.print_fill_item(queue, stack, indent_stack, args.with_print_mode(item_mode))?;
+            let separator_mode = match last_pair_layout {
+                FillPairLayout::Flat => PrintMode::Flat,
+                FillPairLayout::ItemFlatSeparatorExpanded
+                | FillPairLayout::Expanded
+                | FillPairLayout::ItemMaybeFlat => PrintMode::Expanded,
+            };
+
+            self.print_fill_item(
+                queue,
+                stack,
+                indent_stack,
+                args.with_print_mode(item_mode),
+                separator_mode,
+            )?;
 
             if matches!(queue.top(), Some(FormatElement::Tag(Tag::StartEntry))) {
-                let separator_mode = match last_pair_layout {
-                    FillPairLayout::Flat => PrintMode::Flat,
-                    FillPairLayout::ItemFlatSeparatorExpanded
-                    | FillPairLayout::Expanded
-                    | FillPairLayout::ItemMaybeFlat => PrintMode::Expanded,
-                };
-
                 // Push a new stack frame with print mode `Flat` for the case where the separator gets printed in expanded mode
                 // but does contain a group to ensure that the group will measure "fits" with the "flat" versions of the next item/separator.
+                // (Sibling of the single-shot separator-mode hint in [Self::print_fill_item]:
+                // this one covers walks escaping the separator, optimistically flat for all following entries;
+                // the hint covers walks escaping the item, with the decided mode for exactly its separator.)
                 stack.push(TagKind::Fill, args.with_print_mode(PrintMode::Flat));
                 self.print_fill_separator(
                     queue,
@@ -621,6 +629,8 @@ impl<'a> Printer<'a> {
             }
         }
 
+        self.state.fill_separator_mode = saved_fill_separator_mode;
+
         if queue.top() == Some(&FormatElement::Tag(Tag::EndFill)) {
             Ok(())
         } else {
@@ -629,14 +639,31 @@ impl<'a> Printer<'a> {
     }
 
     /// Semantic alias for [Self::print_entry] for fill items.
+    ///
+    /// `separator_mode` is the print mode the fill has already decided for the separator following this item;
+    /// it is exposed through [PrinterState::fill_separator_mode] for the duration of the item,
+    /// so that a fits measurement escaping the item's entry measures the separator as
+    /// it will actually print instead of with the fill's own (expanded) mode.
+    ///
+    /// This mirrors Prettier, which pushes the decided separator command onto its command stack before printing the item,
+    /// where a `shouldRemeasure` fits walk finds it.
+    /// Without this, a flat-decided separator that holds expanded-only content before its line break
+    /// would materialize that content during the walk and over-count the width,
+    /// expanding a group that the fill already measured to fit.
+    /// A frame-based version (like the `Fill(Flat)` wrapper around the expanded separator below) cannot express this:
+    /// a frame's mode would also apply to every entry beyond the separator, while the decided mode holds for exactly one entry.
     fn print_fill_item(
         &mut self,
         queue: &mut PrintQueue<'a>,
         stack: &mut PrintCallStack,
         indent_stack: &mut PrintIndentStack,
         args: PrintElementArgs,
+        separator_mode: PrintMode,
     ) -> PrintResult<()> {
-        self.print_entry(queue, stack, indent_stack, args)
+        self.state.fill_separator_mode = Some(separator_mode);
+        let result = self.print_entry(queue, stack, indent_stack, args);
+        self.state.fill_separator_mode = None;
+        result
     }
 
     /// Semantic alias for [Self::print_entry] for fill separators.
@@ -661,6 +688,15 @@ impl<'a> Printer<'a> {
         indent_stack: &mut PrintIndentStack,
         args: PrintElementArgs,
     ) -> PrintResult<()> {
+        // A leaf alone (the words and separators of a filled paragraph):
+        // printed without the entry frame and the walk
+        if let Some(element) = queue.single_element_entry()
+            && self.print_leaf(element, args.mode())
+        {
+            queue.skip_single_element_entry();
+            return Ok(());
+        }
+
         let start_entry = queue.top();
 
         if !matches!(start_entry, Some(&FormatElement::Tag(Tag::StartEntry))) {
@@ -719,6 +755,32 @@ impl<'a> Printer<'a> {
             }
         }
         self.state.line_width += align_count;
+    }
+
+    /// Prints an element that needs nothing but the print mode:
+    /// a text, or a soft line in flat mode.
+    /// Returns `false` for any other element, left to [`Self::print_element`].
+    #[inline(always)]
+    fn print_leaf(&mut self, element: &'a FormatElement, mode: PrintMode) -> bool {
+        match element {
+            FormatElement::Token { text } => self.print_text(Text::Token(text)),
+            FormatElement::Text { text, width } => {
+                // A flat group was measured up to the first newline only (`fits_text`),
+                // what follows is measured again, as after a hard line
+                if mode.is_flat() && width.is_multiline() {
+                    self.state.measured_group_fits = false;
+                }
+                self.print_text(Text::Text { text, width: *width });
+            }
+            FormatElement::Line(LineMode::SoftOrSpace) if mode.is_flat() => {
+                if self.state.line_width > 0 {
+                    self.state.pending_space = true;
+                }
+            }
+            FormatElement::Line(LineMode::Soft) if mode.is_flat() => {}
+            _ => return false,
+        }
+        true
     }
 
     /// Materializes the pending indention and pending space before printing visible content.
@@ -817,6 +879,16 @@ struct PrinterState<'a> {
     line_indent: LineIndention,
     pending_space: bool,
     measured_group_fits: bool,
+    /// The already-decided print mode of the separator following the fill item that is currently being printed,
+    /// set by [Printer::print_fill_item] so that a fits measurement escaping the item's entry measures the separator
+    /// as it will actually print (Prettier keeps the decided separator command on its command stack, where its `fits` walk finds it).
+    /// `None` outside of fill item printing.
+    ///
+    /// Known limitation: the hint is one fill level deep (`print_fill_entries` saves and clears the outer value around a nested fill).
+    /// A walk that leaves the printed fill entirely and continues into an outer fill's entries measures
+    /// that fill's separator with the fill frame's own mode again;
+    /// covering any depth would need Prettier's full command-stack shape.
+    fill_separator_mode: Option<PrintMode>,
     line_width: usize,
     has_empty_line: bool,
     line_suffixes: LineSuffixes<'a>,
@@ -995,6 +1067,14 @@ struct FitsMeasurer<'a, 'print> {
     printer: &'print mut Printer<'a>,
     must_be_flat: bool,
     allow_fallback_breaks: bool,
+    /// Copy of [PrinterState::fill_separator_mode]:
+    /// the decided print mode for the separator entry following the fill item the measurement starts in.
+    /// Consumed (single-shot) by the first `StartEntry` the walk sees at the printed fill's own level, see [Self::fits_element].
+    fill_separator_mode: Option<PrintMode>,
+    /// Number of `StartFill` tags entered during this measurement.
+    /// The separator mode above only applies to entries of the fill the printer is currently printing (depth 0),
+    /// not to entries of nested fills the walk enters on its own.
+    fill_depth: u32,
 }
 
 impl<'a, 'print> FitsMeasurer<'a, 'print> {
@@ -1006,6 +1086,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
     ) -> Self {
         let mut measurer = Self::new(print_queue, print_stack, print_indent_stack, printer);
         measurer.must_be_flat = true;
+        // Flat measurements are the fill's own pair measurements;
+        // the separator-mode hint is only for measurements started while printing a fill item.
+        measurer.fill_separator_mode = None;
         measurer
     }
 
@@ -1038,12 +1121,16 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
 
         let fits_state = FitsState {
             line_indent: printer.state.line_indent,
+            // Already printed, so it counts like Prettier's `pos` even if it came from a `line`
             pending_space: printer.state.pending_space,
+            pending_line_space: false,
             line_width: printer.state.line_width,
             has_line_suffix: printer.state.line_suffixes.has_pending(),
             line_suffix_after_content: false,
             skips_lines: false,
         };
+
+        let fill_separator_mode = printer.state.fill_separator_mode;
 
         Self {
             state: fits_state,
@@ -1052,6 +1139,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             indent_stack: fits_indent_stack,
             must_be_flat: false,
             allow_fallback_breaks: false,
+            fill_separator_mode,
+            fill_depth: 0,
             printer,
         }
     }
@@ -1064,17 +1153,37 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
     {
         while let Some(element) = self.queue.pop() {
             match self.fits_element(element)? {
-                Fits::Yes => return Ok(true),
+                Fits::Yes => return Ok(!self.overflows()),
                 Fits::No => return Ok(false),
                 Fits::Maybe => {
+                    // A fill entry ends but the line goes on: the measurement of the next entry
+                    // counts a pending `Space` once text follows, like Prettier measuring
+                    // `[content, separator, next content]` together
                     if predicate.is_end(element)? {
-                        break;
+                        return Ok(self.fits_at_entry_end());
                     }
                 }
             }
         }
 
-        Ok(true)
+        Ok(!self.overflows())
+    }
+
+    /// Like Prettier's `fits` loop head (`remainingWidth >= 0`),
+    /// checked at every `Fits::Yes` exit except a fill entry boundary (see `fits`):
+    /// a line that already overflows never fits, even if no text was measured.
+    /// A pending `Space` counts, a pending `line` space does not.
+    /// A line skipped inside a `fits_last_line` group is not measured.
+    fn overflows(&self) -> bool {
+        !self.state.skips_lines
+            && self.state.line_width + usize::from(self.state.pending_space)
+                > usize::from(self.options().print_width)
+    }
+
+    /// The check at a fill entry boundary whose line goes on (see `fits`):
+    /// unlike [`Self::overflows`], a pending `Space` is left for the next entry to count.
+    fn fits_at_entry_end(&self) -> bool {
+        self.state.line_width <= usize::from(self.options().print_width)
     }
 
     /// Tests if the content of a `Fill` item fits in [PrintMode::Flat].
@@ -1105,6 +1214,10 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
     /// Returns `Err` if the queue isn't positioned at a [Tag::StartEntry] or if
     /// the matching [Tag::EndEntry] is missing.
     fn fill_entry_fits(&mut self, mode: PrintMode) -> PrintResult<bool> {
+        if let Some(fits) = self.simple_fill_entry_fits(mode) {
+            return Ok(fits);
+        }
+
         let start_entry = self.queue.top();
 
         if !matches!(start_entry, Some(&FormatElement::Tag(Tag::StartEntry))) {
@@ -1122,6 +1235,45 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         }
 
         Ok(fits)
+    }
+
+    /// [`Self::fill_entry_fits`] of an entry holding a leaf alone (see [`Self::fits_leaf`]),
+    /// like the words and separators of a filled paragraph: the same measurement, without the frames and the walk.
+    /// `None` for any other entry.
+    ///
+    /// It restates the exits of [`Self::fits`] for one element: `Fits::No` ends the measurement,
+    /// `Fits::Maybe` is checked at the end of the entry.
+    /// `Fits::Yes` (a multi-line text when not `must_be_flat`) is left to the walk.
+    /// The `StartEntry` arm of [`Self::fits_element`] is skipped too,
+    /// which is fine as `fill_separator_mode` is always `None` while a fill measures its entries.
+    fn simple_fill_entry_fits(&mut self, mode: PrintMode) -> Option<bool> {
+        debug_assert!(self.fill_separator_mode.is_none());
+        if !self.must_be_flat {
+            return None;
+        }
+        let element = self.queue.single_element_entry()?;
+        let fits = self.fits_leaf(element, mode)?;
+        self.queue.skip_single_element_entry();
+        Some(fits == Fits::Maybe && self.fits_at_entry_end())
+    }
+
+    /// Measures an element that needs nothing but the print mode:
+    /// a text, or a soft line measured flat.
+    /// Returns `None` for any other element, left to [`Self::fits_element`].
+    #[inline(always)]
+    fn fits_leaf(&mut self, element: &'a FormatElement, mode: PrintMode) -> Option<Fits> {
+        match element {
+            FormatElement::Token { text } => Some(self.fits_text(Text::Token(text))),
+            FormatElement::Text { text, width } => {
+                Some(self.fits_text(Text::Text { text, width: *width }))
+            }
+            FormatElement::Line(LineMode::SoftOrSpace) if mode.is_flat() => {
+                self.state.pending_line_space = true;
+                Some(Fits::Maybe)
+            }
+            FormatElement::Line(LineMode::Soft) if mode.is_flat() => Some(Fits::Maybe),
+            _ => None,
+        }
     }
 
     /// Tests if the passed element fits on the current line or not.
@@ -1145,16 +1297,24 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     self.state.pending_space = true;
                 }
             }
+            // A text, or a soft line measured flat, is measured by `fits_leaf`
+            FormatElement::Token { .. } | FormatElement::Text { .. } => {
+                return Ok(self.fits_leaf(element, args.mode()).unwrap_or(Fits::Yes));
+            }
             FormatElement::Line(line_mode) => {
+                if let Some(fits) = self.fits_leaf(element, args.mode()) {
+                    return Ok(fits);
+                }
                 if args.mode().is_flat() {
                     match line_mode {
-                        LineMode::SoftOrSpace => {
-                            self.state.pending_space = true;
-                        }
-                        LineMode::Soft => {}
                         LineMode::Hard | LineMode::Empty if args.fits_all_lines() => {
+                            // The measurement goes on past the line it ends, so check that line here
+                            if self.overflows() {
+                                return Ok(Fits::No);
+                            }
                             self.state.line_width = 0;
                             self.state.pending_space = false;
+                            self.state.pending_line_space = false;
                             self.state.line_indent =
                                 LineIndention::new(self.indent_stack.indention());
                         }
@@ -1168,7 +1328,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                             self.state.line_indent = LineIndention::new(self.indent_stack.root());
                             return Ok(self.fits_text(Text::Token("")));
                         }
-                        LineMode::Hard | LineMode::Empty | LineMode::Literal => {
+                        // A hard, empty or literal line (soft lines are leaves)
+                        _ => {
                             // Even in flat mode, content that _directly_ contains a hard or empty
                             // line is considered to fit when a hard break is reached, since that
                             // break is always going to exist, regardless of the print mode.
@@ -1218,19 +1379,12 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     // is what the mode's initialized to by default
                     // This means, the printer is outside of the current element at this point and any
                     // line break should be printed as regular line break -> Fits
-                    //
-                    // Before returning, resolve any pending space so the width check is accurate.
-                    // Without this, a deferred `Space` before a group boundary can be lost when
-                    // the fits measurer exits early via an expanded-mode line break, causing the
-                    // measured width to be off by one.
-                    if self.state.pending_space {
-                        self.state.line_width += 1;
-                        if self.exceeds_width() {
-                            return Ok(Fits::No);
-                        }
-                    }
                     if !args.fits_last_line() {
                         return Ok(Fits::Yes);
+                    }
+                    // The measurement goes on past the line it ends, so check that line here
+                    if self.overflows() {
+                        return Ok(Fits::No);
                     }
                     self.state.has_line_suffix = false;
                     self.state.line_suffix_after_content = false;
@@ -1241,13 +1395,6 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     };
                     self.skip_line(indent);
                 }
-            }
-
-            FormatElement::Token { text } => {
-                return Ok(self.fits_text(Text::Token(text)));
-            }
-            FormatElement::Text { text, width } => {
-                return Ok(self.fits_text(Text::Text { text, width: *width }));
             }
 
             FormatElement::LineSuffixBoundary => {
@@ -1310,7 +1457,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             FormatElement::Tag(StartAlignToColumn) => {
                 self.indent_stack.push(self.state.line_indent.align_to_column(
                     self.state.line_width,
-                    self.state.pending_space,
+                    self.state.pending_space || self.state.pending_line_space,
                     self.options().indent_width().value() as usize,
                 ));
                 self.stack.push(TagKind::AlignToColumn, args);
@@ -1319,7 +1466,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             FormatElement::Tag(StartIndentFromLine(levels)) => {
                 self.indent_stack.push(self.state.line_indent.indent_from_line(
                     self.state.line_width,
-                    self.state.pending_space,
+                    self.state.pending_space || self.state.pending_line_space,
                     self.options().indent_width().value() as usize,
                     *levels,
                 ));
@@ -1391,7 +1538,38 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.state.has_line_suffix = true;
             }
 
-            FormatElement::Tag(tag @ (Tag::StartLabelled(_) | StartFill | StartEntry)) => {
+            FormatElement::Tag(tag @ StartFill) => {
+                self.fill_depth += 1;
+                self.stack.push(tag.kind(), args);
+            }
+            FormatElement::Tag(tag @ EndFill) => {
+                if self.fill_depth == 0 {
+                    // The walk left the fill whose item is currently being printed (the item was the last entry);
+                    // the printer's separator-mode hint no longer applies.
+                    self.fill_separator_mode = None;
+                } else {
+                    self.fill_depth -= 1;
+                }
+                self.stack.pop(tag.kind())?;
+            }
+            FormatElement::Tag(tag @ Tag::StartLabelled(_)) => {
+                self.stack.push(tag.kind(), args);
+            }
+            FormatElement::Tag(tag @ StartEntry) => {
+                // A `StartEntry` seen while the top frame is the printed fill's own frame
+                // (depth 0; the walk started inside the item, so its `EndEntry` has popped back to it)
+                // is the first entry after that item:
+                // its separator. Measure it with the print mode the printer has already decided for it,
+                // exactly as it is going to be printed (single-shot, see [PrinterState::fill_separator_mode]).
+                let args = if let Some(mode) = self.fill_separator_mode
+                    && self.fill_depth == 0
+                    && self.stack.top_kind() == Some(TagKind::Fill)
+                {
+                    self.fill_separator_mode = None;
+                    args.with_print_mode(mode)
+                } else {
+                    args
+                };
                 self.stack.push(tag.kind(), args);
             }
             FormatElement::Tag(EndGroup) => {
@@ -1399,14 +1577,12 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 // The group's last line continues after it.
                 if group_args.fits_last_line() && !self.stack.top().fits_last_line() {
                     self.state.skips_lines = false;
-                    if self.exceeds_width() {
+                    if self.overflows() {
                         return Ok(Fits::No);
                     }
                 }
             }
-            FormatElement::Tag(
-                tag @ (Tag::EndLabelled | EndEntry | EndConditionalContent | EndFill),
-            ) => {
+            FormatElement::Tag(tag @ (Tag::EndLabelled | EndEntry | EndConditionalContent)) => {
                 self.stack.pop(tag.kind())?;
             }
             FormatElement::Tag(tag @ EndIndentIfGroupBreaks(group_id)) => {
@@ -1448,7 +1624,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         let indent = std::mem::take(&mut self.state.line_indent.pending);
         self.state.line_width += indent.width(self.options().indent_width().value() as usize);
 
-        if self.state.pending_space {
+        if std::mem::take(&mut self.state.pending_space)
+            | std::mem::take(&mut self.state.pending_line_space)
+        {
             self.state.line_width += 1;
         }
 
@@ -1457,6 +1635,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.state.line_width += text.len();
             }
             Text::Text { text, width } => {
+                self.state.line_width += width.value() as usize;
+
                 if width.is_multiline() {
                     if self.state.skips_lines {
                         let last_line = &text[text.rfind('\n').map_or(0, |end| end + 1)..];
@@ -1464,35 +1644,19 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                             TextWidth::from_text(last_line, self.options().indent_width()).value()
                                 as usize;
                         self.state.line_indent = LineIndention::default();
-                        self.state.pending_space = false;
                         return Fits::Maybe;
                     }
-                    return if self.must_be_flat
-                        || self.state.line_width + width.value() as usize
-                            > usize::from(self.options().print_width)
-                    {
-                        Fits::No
-                    } else {
-                        Fits::Yes
-                    };
+                    // The width is checked at the `Fits::Yes` exit, see `overflows`
+                    return Fits::from(!self.must_be_flat);
                 }
-
-                self.state.line_width += width.value() as usize;
             }
         }
 
-        if self.exceeds_width() {
+        if self.overflows() {
             return Fits::No;
         }
 
-        self.state.pending_space = false;
-
         Fits::Maybe
-    }
-
-    /// Whether the current line is over the width and is measured.
-    fn exceeds_width(&self) -> bool {
-        !self.state.skips_lines && self.state.line_width > usize::from(self.options().print_width)
     }
 
     /// Starts a line that counts only if the `fits_last_line` group ends on it.
@@ -1500,6 +1664,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         self.state.skips_lines = true;
         self.state.line_width = 0;
         self.state.pending_space = false;
+        self.state.pending_line_space = false;
         self.state.line_indent = LineIndention::new(indent);
     }
 
@@ -1585,7 +1750,10 @@ impl From<bool> for Fits {
 #[derive(Debug)]
 struct FitsState {
     line_indent: LineIndention,
+    /// A `Space`: like Prettier's `" "`, it counts even if no text follows it.
     pending_space: bool,
+    /// A flat `soft_line_break_or_space`: like Prettier's `line`, it counts only once text follows it.
+    pending_line_space: bool,
     has_line_suffix: bool,
     /// Whether the pending line suffix was queued past the measured content, in expanded mode.
     line_suffix_after_content: bool,
@@ -1609,6 +1777,7 @@ mod tests {
     use crate::{
         BestFittingElement, Document, Format, FormatElement, FormatState, Formatter, GroupMode,
         IndentStyle, LineEnding, Printed, Printer, PrinterOptions, SimpleFormatContext,
+        best_fitting,
         builders::{
             align, align_to_column, best_fitting_variant, block_indent, dedent_to_root, empty_line,
             expand_parent, group, hard_line_break, if_group_breaks, if_group_fits_on_line, indent,
@@ -1924,6 +2093,47 @@ a",
 
         // `dedent_to_root` returns to the `mark_as_root` indention (column 2), not column 0.
         assert_eq!("k:\n  a\n    deep\n  back", result.as_code());
+    }
+
+    #[test]
+    fn a_group_after_a_flat_multiline_text_is_measured_again() {
+        let allocator = Allocator::default();
+        let long = "b".repeat(100);
+        let result = format_simple(
+            &allocator,
+            &group(&format_args!(
+                token("["),
+                text("x\ny").without_expand_parent(),
+                token(", "),
+                group(&format_args!(token("["), soft_block_indent(&text(&long)), token("]"))),
+                token("]")
+            )),
+        );
+
+        // The outer group fits up to the newline, the inner one does not after it
+        assert_eq!(format!("[x\ny, [\n  {long}\n]]"), result.as_code());
+    }
+
+    #[test]
+    fn a_group_after_a_flat_multiline_text_entry_is_measured_again() {
+        // Same as above, with the text alone in an entry (`print_entry` prints it without the walk)
+        let allocator = Allocator::default();
+        let long = "b".repeat(100);
+        let content = test_format_with(|f| {
+            write!(
+                f,
+                [group(&format_args!(
+                    token("["),
+                    best_fitting![text("x\ny").without_expand_parent(), token("never chosen")],
+                    token(", "),
+                    group(&format_args!(token("["), soft_block_indent(&text(&long)), token("]"))),
+                    token("]")
+                ))]
+            );
+        });
+        let result = format_simple(&allocator, &content);
+
+        assert_eq!(format!("[x\ny, [\n  {long}\n]]"), result.as_code());
     }
 
     /// Composes the document shape of Prettier's YAML block scalar printing
@@ -2277,6 +2487,58 @@ two lines`,
         );
 
         assert_eq!("a\n\nb", result.as_code());
+    }
+
+    #[test]
+    fn fill_of_single_token_entries_breaks_at_the_print_width() {
+        // Every item and separator is a single-element entry, measured without the walk:
+        // `aaaa bbbbb` fills the width exactly, `cc dddddddd` is one over it with the separator's space
+        let allocator = Allocator::default();
+        let content = test_format_with(|f| {
+            f.fill()
+                .entry(&soft_line_break_or_space(), &token("aaaa"))
+                .entry(&soft_line_break_or_space(), &token("bbbbb"))
+                .entry(&soft_line_break_or_space(), &token("cc"))
+                .entry(&soft_line_break_or_space(), &token("dddddddd"))
+                .finish();
+        });
+        let result = format_simple_with_options(
+            &allocator,
+            &content,
+            PrinterOptions::default().with_print_width(PrintWidth::new(10)),
+        );
+
+        assert_eq!("aaaa bbbbb\ncc\ndddddddd", result.as_code());
+    }
+
+    #[test]
+    fn fill_separator_decided_flat_is_measured_flat_by_a_group_in_the_item() {
+        // The group after the item's hard line is measured again, and the walk goes on into the
+        // separator the fill decided to print flat: its expanded-only `!!!!` does not count
+        let allocator = Allocator::default();
+        let content = test_format_with(|f| {
+            f.fill()
+                .entry(
+                    &soft_line_break_or_space(),
+                    &format_args!(
+                        token("a"),
+                        hard_line_break(),
+                        group(&format_args!(token("b"), soft_line_break(), token("c")))
+                    ),
+                )
+                .entry(
+                    &format_args!(if_group_breaks(&token("!!!!")), soft_line_break_or_space()),
+                    &token("d"),
+                )
+                .finish();
+        });
+        let result = format_simple_with_options(
+            &allocator,
+            &content,
+            PrinterOptions::default().with_print_width(PrintWidth::new(4)),
+        );
+
+        assert_eq!("a\nbc d", result.as_code());
     }
 
     #[test]
@@ -2637,30 +2899,94 @@ Group 1 breaks"
     }
 
     #[test]
-    fn fits_all_lines_group_prints_flat_only_when_every_line_fits() {
+    fn a_flat_line_space_counts_only_when_text_follows() {
+        // `(aaaaaaaa)` fills the width, and its trailing soft line prints no space before the hard line
         let allocator = Allocator::default();
+        let result = format_simple_with_options(
+            &allocator,
+            &format_args!(
+                group(&format_args!(
+                    token("("),
+                    soft_block_indent(&token("aaaaaaaa")),
+                    token(")"),
+                    soft_line_break_or_space()
+                )),
+                hard_line_break(),
+                token("b")
+            ),
+            PrinterOptions::default().with_print_width(PrintWidth::new(10)),
+        );
+
+        assert_eq!("(aaaaaaaa)\nb", result.as_code());
+    }
+
+    /// Prints `content` in a `fits_all_lines` group, or `broken` when a line of it does not fit in
+    /// 10 columns.
+    fn print_fits_all_lines<'a>(
+        allocator: &'a Allocator,
+        content: &dyn Format<'a, TestContext<'a>>,
+    ) -> String {
         let options =
             PrinterOptions { print_width: PrintWidth::new(10), ..PrinterOptions::default() };
+        format_simple_with_options(
+            allocator,
+            &group(&format_args!(
+                if_group_fits_on_line(&content),
+                if_group_breaks(&token("broken"))
+            ))
+            .fits_all_lines(true),
+            options,
+        )
+        .as_code()
+        .to_string()
+    }
+
+    #[test]
+    fn fits_all_lines_group_prints_flat_only_when_every_line_fits() {
+        let allocator = Allocator::default();
         let print = |last_line| {
-            format_simple_with_options(
+            print_fits_all_lines(
                 &allocator,
-                &group(&format_args!(
-                    if_group_fits_on_line(&format_args!(
-                        token("short"),
-                        hard_line_break(),
-                        token(last_line)
-                    )),
-                    if_group_breaks(&token("broken")),
-                ))
-                .fits_all_lines(true),
-                options.clone(),
+                &format_args!(token("short"), hard_line_break(), token(last_line)),
             )
-            .as_code()
-            .to_string()
         };
 
         assert_eq!(print("fits"), "short\nfits");
         assert_eq!(print("much too long"), "broken");
+    }
+
+    #[test]
+    fn fits_all_lines_group_counts_a_space_that_ends_a_line() {
+        let allocator = Allocator::default();
+        let print = |first| {
+            print_fits_all_lines(
+                &allocator,
+                &format_args!(token(first), space(), hard_line_break(), token("b")),
+            )
+        };
+
+        // A line the measurement goes on past still counts its pending `Space`
+        assert_eq!(print("aaaaaaaaa"), "aaaaaaaaa\nb");
+        assert_eq!(print("aaaaaaaaaa"), "broken");
+    }
+
+    #[test]
+    fn fits_all_lines_group_aligns_after_a_flat_line_space() {
+        let allocator = Allocator::default();
+        let print = |last_line| {
+            print_fits_all_lines(
+                &allocator,
+                &format_args!(
+                    token("ab"),
+                    soft_line_break_or_space(),
+                    align_to_column(&format_args!(token("c"), hard_line_break(), token(last_line)))
+                ),
+            )
+        };
+
+        // The aligned line starts after the space the soft line prints
+        assert_eq!(print("ddddddd"), "ab c\n   ddddddd");
+        assert_eq!(print("dddddddd"), "broken");
     }
 
     #[test]
@@ -2740,6 +3066,22 @@ Group 1 breaks"
         assert_eq!(print("body", ", fits"), "{\n  body\n}, fits");
         assert_eq!(print("a body too long", ", fits"), "{\n  a body too long\n}, fits");
         assert_eq!(print("body", ", too long"), "expanded");
+    }
+
+    #[test]
+    fn fits_last_line_group_counts_a_space_that_ends_a_line() {
+        let allocator = Allocator::default();
+        let print = |first| {
+            print_fits_last_line(
+                &allocator,
+                &format_args!(token(first), space(), hard_line_break(), token("}")),
+                &token(", x"),
+            )
+        };
+
+        // A line the measurement goes on past still counts its pending `Space`
+        assert_eq!(print("aaaaaaaaa"), "aaaaaaaaa\n}, x");
+        assert_eq!(print("aaaaaaaaaa"), "expanded");
     }
 
     #[test]
