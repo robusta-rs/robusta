@@ -1150,6 +1150,31 @@ fn generic_method_continuations_keep_opening_line_comments_separate() {
 }
 
 #[test]
+fn generic_method_return_type_comments_stay_separate() {
+    let source = "class Box {
+        <T extends Comparable<T>, R> // header
+        LongType // result
+        reset() {}
+
+        <T extends Comparable<T>, R> // header
+        LongType // result
+        run( // inside
+        ) {}
+    }";
+    for width in [28, 29, 30, 31] {
+        for javadoc in [None, Some(JavadocOptions::default())] {
+            let options = Options { line_width: line_width(width), javadoc, ..Options::default() };
+            let output = format_stable_with_options(source, &options);
+            let type_parameters = if width < 30 { "  >" } else { "  <T extends Comparable<T>, R>" };
+            let prefix = format!("{type_parameters} // header\n      LongType // result\n");
+            assert!(output.contains(&format!("{prefix}          reset() {{}}")), "{output}");
+            assert!(output.contains(&format!("{prefix}          run( // inside\n")), "{output}");
+        }
+    }
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn a_line_comment_after_a_parameter_can_follow_a_commented_generic_header() {
     let source = "class Box { <T extends Comparable<T>, R> // header\n\
                   void run(int value // inside\n) {} }";
