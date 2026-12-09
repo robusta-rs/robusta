@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
@@ -393,6 +394,71 @@ class RobustaMultiProjectFunctionalTest {
             Files.readString(project.resolve("app/nested/Dirty.java"))
         );
         assertFalse(Files.exists(project.resolve("app/robusta-suppressions.json")));
+    }
+
+    @Test
+    void realEngineKeepsExtraPathsInsideTheProject() throws Exception {
+        Path project = project(
+            "extra-paths",
+            """
+            include("external")
+            project(":external").projectDir = file("../outside")
+            """
+        );
+        Files.createDirectories(project.resolve("shared config"));
+        Files.writeString(project.resolve("shared config/robusta.yaml"), "lint:\n  rules: {}\n");
+        String dirty = "class Dirty{}\n";
+        String formatted = "class Dirty {}\n";
+        Path app = project.resolve("app/Dirty.java");
+        Path lib = project.resolve("lib/Dirty.java");
+        Path outside = temporaryDirectory.resolve("outside/Dirty.java");
+        for (Path file : List.of(app, lib, outside)) {
+            Files.writeString(file, dirty);
+        }
+
+        String appScope =
+            ":app:robustaFormatFix can only select paths inside " + real(project.resolve("app"));
+        Map<String, String> rejections = Map.of(
+            "--args=--threads 1 lib",
+            appScope + ", not lib.",
+            "--args=--threads 1 -- lib/Dirty.java",
+            appScope + ", not lib/Dirty.java.",
+            "--args='" + lib + "'",
+            appScope + ", not " + lib + "."
+        );
+        for (Map.Entry<String, String> rejection : rejections.entrySet()) {
+            BuildResult rejected = realRunner(
+                project,
+                ":app:robustaFormatFix",
+                rejection.getKey()
+            ).buildAndFail();
+            assertTrue(rejected.getOutput().contains(rejection.getValue()), rejected.getOutput());
+        }
+        BuildResult rootRejected = realRunner(
+            project,
+            ":robustaFormatFix",
+            "--args='" + outside + "'"
+        ).buildAndFail();
+        assertTrue(
+            rootRejected.getOutput().contains(", not " + outside + "."),
+            rootRejected.getOutput()
+        );
+        for (Path file : List.of(app, lib, outside)) {
+            assertEquals(dirty, Files.readString(file));
+        }
+
+        realRunner(
+            project,
+            ":app:robustaFormatFix",
+            "--args=--threads 1 --reporter json"
+                + " --config 'shared config/robusta.yaml' app/Dirty.java"
+        ).build();
+        assertEquals(formatted, Files.readString(app));
+        assertEquals(dirty, Files.readString(lib));
+
+        realRunner(project, ":external:robustaFormatFix").build();
+        assertEquals(formatted, Files.readString(outside));
+        assertEquals(dirty, Files.readString(lib));
     }
 
     @Test

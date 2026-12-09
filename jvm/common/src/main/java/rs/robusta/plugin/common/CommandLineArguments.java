@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-/** Shell-style tokenizer for a user-supplied extra-argument string. */
+/** Shell-style tokenizer for a user-supplied extra-argument string, and its source paths. */
 public final class CommandLineArguments {
     private CommandLineArguments() {}
 
@@ -72,6 +72,36 @@ public final class CommandLineArguments {
             arguments.add(argument.toString());
         }
         return Collections.unmodifiableList(arguments);
+    }
+
+    /**
+     * Returns the arguments the native CLI reads as source paths.
+     *
+     * @param arguments parsed arguments
+     * @return those after {@code --}, and before it those that are neither an option nor an
+     *     option's value
+     */
+    public static List<String> paths(List<String> arguments) {
+        List<String> paths = new ArrayList<>();
+        boolean optionsEnded = false;
+        for (int index = 0; index < arguments.size(); index++) {
+            String argument = arguments.get(index);
+            if (optionsEnded || !isOption(argument)) {
+                paths.add(argument);
+            } else if (argument.equals("--")) {
+                optionsEnded = true;
+            } else if (ValueOptions.contains(argument)
+                    && index + 1 < arguments.size()
+                    && !isOption(arguments.get(index + 1))) {
+                index++;
+            }
+        }
+        return paths;
+    }
+
+    // The native CLI reads `-` alone as a value or a path.
+    private static boolean isOption(String argument) {
+        return argument.length() > 1 && argument.startsWith("-");
     }
 
     private static boolean isEscaped(char character, char quote) {
