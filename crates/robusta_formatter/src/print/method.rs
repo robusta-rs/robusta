@@ -276,6 +276,11 @@ where
                 .all_comments_in_range(return_type.span().end, comment.span.start)
                 .any(Comment::is_block)
     });
+    // A block comment inside the result can flush the suffix before the name.
+    let result_has_block_comment = line_comment_conflicts
+        && comments
+            .all_comments_in_range(return_type.span().start, return_type.span().end)
+            .any(Comment::is_block);
     // A documentation line stays in the header so it cannot document a later declaration.
     let keeps_documentation = line_comment.is_some_and(Comment::is_documentation);
     let mut header_end = 0;
@@ -398,6 +403,7 @@ where
                 result_through_throws.inspect(f);
             }
             if result_comment_conflicts
+                || result_has_block_comment
                 || matches!(name_break, NameBreak::Never) && has_opening_comment.get()
             {
                 format_wrapped_continuation(
