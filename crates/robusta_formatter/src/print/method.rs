@@ -264,8 +264,18 @@ where
         .as_ref()
         .map_or(&[][..], |params| comments.end_of_line_comments_after(params.span.end));
     let line_comment = line_end.last().filter(|comment| comment.is_line());
-    let line_comment_conflicts =
-        line_comment.is_some_and(|comment| signature.following_line_comment(comment, f).is_some());
+    let following_line_comment =
+        line_comment.and_then(|comment| signature.following_line_comment(comment, f));
+    let line_comment_conflicts = following_line_comment.is_some();
+    let name_start = signature.name.span().start;
+    // A block comment before the result's line comment already flushes the suffix.
+    let result_comment_conflicts = following_line_comment.is_some_and(|comment| {
+        comment.span.start >= return_type.span().end
+            && comment.span.end <= name_start
+            && !comments
+                .all_comments_in_range(return_type.span().end, comment.span.start)
+                .any(Comment::is_block)
+    });
     // A documentation line stays in the header so it cannot document a later declaration.
     let keeps_documentation = line_comment.is_some_and(Comment::is_documentation);
     let mut header_end = 0;
@@ -295,11 +305,13 @@ where
             ty.fmt(f);
         }
         let rest = format_once(|f| {
+            if result_comment_conflicts {
+                line_suffix_boundary().fmt(f);
+            }
             let opening_comment =
                 (line_comment_conflicts && !keeps_documentation).then_some(&has_opening_comment);
             header_end = format_name_through_throws(f, signature, opening_comment);
         });
-        let name_start = signature.name.span().start;
         let name = format_once(|f| {
             format_name_after_type_with_indent(name_start, &rest, name_break, true, f);
         });
@@ -321,7 +333,6 @@ where
         .any(Comment::is_block)
         .then(|| f.state().group_id("type_parameters_comments"));
     let return_type_start = return_type.span().start;
-    let name_start = signature.name.span().start;
     // A multiline comment that shares the return type's line already breaks
     // the header after the type parameters.
     let comment_breaks_header = line_end.is_empty()
@@ -386,7 +397,9 @@ where
             if line_comment_conflicts && matches!(name_break, NameBreak::Never) {
                 result_through_throws.inspect(f);
             }
-            if matches!(name_break, NameBreak::Never) && has_opening_comment.get() {
+            if result_comment_conflicts
+                || matches!(name_break, NameBreak::Never) && has_opening_comment.get()
+            {
                 format_wrapped_continuation(
                     soft_line_break_or_space(),
                     &result_through_throws,
