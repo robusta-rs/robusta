@@ -1,34 +1,38 @@
 package rs.robusta.plugin.common;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-
 import java.util.Collections;
 import java.util.List;
+
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CommandLineArgumentsTest {
     @Test
     void preservesQuotedBoundariesPathsAndOptionValues() throws RobustaPluginException {
         assertEquals(
-                List.of(
-                        "lint",
-                        "--config",
-                        "path with spaces/robusta.yaml",
-                        "--option=value with spaces",
-                        "C:\\work\\Example.java",
-                        ""),
-                parse(
-                        "lint --config \"path with spaces/robusta.yaml\" "
-                                + "'--option=value with spaces' C:\\work\\Example.java \"\""));
+            List.of(
+                "lint",
+                "--config",
+                "path with spaces/robusta.yaml",
+                "--option=value with spaces",
+                "C:\\work\\Example.java",
+                ""
+            ),
+            parse(
+                "lint --config \"path with spaces/robusta.yaml\" "
+                    + "'--option=value with spaces' C:\\work\\Example.java \"\""
+            )
+        );
     }
 
     @Test
     void supportsEscapedWhitespaceAndQuotes() throws RobustaPluginException {
         assertEquals(
-                List.of("two words", "say \"hello\"", "it's fine"),
-                parse(
-                        "two\\ words \"say \\\"hello\\\"\" 'it'\\''s fine'"));
+            List.of("two words", "say \"hello\"", "it's fine"),
+            parse("two\\ words \"say \\\"hello\\\"\" 'it'\\''s fine'")
+        );
     }
 
     @Test

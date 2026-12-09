@@ -66,14 +66,19 @@ public final class RobustaBinary {
     public static Path obtain(Path jar, RobustaPlatform platform, Path cacheRoot, String version)
             throws RobustaPluginException {
         if (!SAFE_VERSION.matcher(version).matches()) {
-            throw new RobustaPluginException("Invalid Robusta plugin version for cache path: " + version);
+            throw new RobustaPluginException(
+                "Invalid Robusta plugin version for cache path: " + version
+            );
         }
         return extract(jar, platform, destination(cacheRoot, version, platform));
     }
 
     /** Returns where {@link #obtain} places the binary for {@code platform}. */
     public static Path destination(Path cacheRoot, String version, RobustaPlatform platform) {
-        return cacheRoot.resolve(version).resolve(platform.triple()).resolve(platform.extractedBinaryName());
+        return cacheRoot
+            .resolve(version)
+            .resolve(platform.triple())
+            .resolve(platform.extractedBinaryName());
     }
 
     /**
@@ -90,13 +95,19 @@ public final class RobustaBinary {
             String expected = readChecksum(archive, jar, binaryEntry + ".sha256");
             Files.createDirectories(destination.getParent());
             Path lockPath = destination.resolveSibling(destination.getFileName() + ".lock");
-            try (FileChannel channel = FileChannel.open(
-                            lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
-                    FileLock ignored = lock(channel)) {
+            try (
+                FileChannel channel = FileChannel.open(
+                    lockPath,
+                    StandardOpenOption.CREATE,
+                    StandardOpenOption.WRITE
+                );
+                FileLock ignored = lock(channel)
+            ) {
                 if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
                     if (!Files.isRegularFile(destination, LinkOption.NOFOLLOW_LINKS)) {
                         throw new RobustaPluginException(
-                                "Robusta cache path is not a regular file: " + destination);
+                            "Robusta cache path is not a regular file: " + destination
+                        );
                     }
                     if (sha256(destination).equals(expected)) {
                         makeExecutable(destination, platform);
@@ -107,7 +118,9 @@ public final class RobustaBinary {
             }
         } catch (IOException error) {
             throw new RobustaPluginException(
-                    "Could not extract the Robusta binary from " + jar + " to " + destination, error);
+                "Could not extract the Robusta binary from " + jar + " to " + destination,
+                error
+            );
         }
     }
 
@@ -129,19 +142,23 @@ public final class RobustaBinary {
     }
 
     private static Path extractLocked(
-            ZipFile archive,
-            Path jar,
-            String binaryEntry,
-            Path destination,
-            RobustaPlatform platform,
-            String expected)
-            throws IOException, RobustaPluginException {
+        ZipFile archive,
+        Path jar,
+        String binaryEntry,
+        Path destination,
+        RobustaPlatform platform,
+        String expected
+    ) throws IOException, RobustaPluginException {
         Path temporary = Files.createTempFile(destination.getParent(), ".robusta-", ".tmp");
         try {
             String actual;
-            try (InputStream input = openEntry(archive, jar, binaryEntry);
-                    OutputStream output =
-                            Files.newOutputStream(temporary, StandardOpenOption.TRUNCATE_EXISTING)) {
+            try (
+                InputStream input = openEntry(archive, jar, binaryEntry);
+                OutputStream output = Files.newOutputStream(
+                    temporary,
+                    StandardOpenOption.TRUNCATE_EXISTING
+                )
+            ) {
                 MessageDigest digest = sha256();
                 byte[] buffer = new byte[16 * 1024];
                 int read;
@@ -158,15 +175,17 @@ public final class RobustaBinary {
             makeExecutable(temporary, platform);
             try {
                 Files.move(
-                        temporary,
-                        destination,
-                        StandardCopyOption.ATOMIC_MOVE,
-                        StandardCopyOption.REPLACE_EXISTING);
+                    temporary,
+                    destination,
+                    StandardCopyOption.ATOMIC_MOVE,
+                    StandardCopyOption.REPLACE_EXISTING
+                );
             } catch (AtomicMoveNotSupportedException error) {
                 throw new RobustaPluginException(
-                        "The Robusta cache filesystem cannot atomically install the binary at "
-                                + destination,
-                        error);
+                    "The Robusta cache filesystem cannot atomically install the binary at "
+                        + destination,
+                    error
+                );
             }
 
             String installed = sha256(destination);
@@ -187,7 +206,9 @@ public final class RobustaBinary {
         }
         Matcher matcher = CHECKSUM.matcher(contents);
         if (!matcher.matches()) {
-            throw new RobustaPluginException("Invalid Robusta checksum record " + jar + "!/" + entry);
+            throw new RobustaPluginException(
+                "Invalid Robusta checksum record " + jar + "!/" + entry
+            );
         }
         return matcher.group(1).toLowerCase(Locale.ROOT);
     }
@@ -211,7 +232,9 @@ public final class RobustaBinary {
             throws IOException, RobustaPluginException {
         ZipEntry found = archive.getEntry(entry);
         if (found == null) {
-            throw new RobustaPluginException("The Robusta binary jar " + jar + " is missing " + entry + ".");
+            throw new RobustaPluginException(
+                "The Robusta binary jar " + jar + " is missing " + entry + "."
+            );
         }
         return archive.getInputStream(found);
     }
@@ -236,23 +259,31 @@ public final class RobustaBinary {
         }
     }
 
-    private static RobustaPluginException checksumFailure(String binary, String expected, String actual) {
+    private static RobustaPluginException checksumFailure(
+        String binary,
+        String expected,
+        String actual
+    ) {
         return new RobustaPluginException(
-                "Robusta checksum mismatch for "
-                        + binary
-                        + ": expected "
-                        + expected
-                        + ", actual "
-                        + actual
-                        + ".");
+            "Robusta checksum mismatch for "
+                + binary
+                + ": expected "
+                + expected
+                + ", actual "
+                + actual
+                + "."
+        );
     }
 
-    private static void makeExecutable(Path path, RobustaPlatform platform) throws RobustaPluginException {
+    private static void makeExecutable(Path path, RobustaPlatform platform)
+            throws RobustaPluginException {
         if (platform.isWindows()) {
             return;
         }
         if (!path.toFile().setExecutable(true, true) || !Files.isExecutable(path)) {
-            throw new RobustaPluginException("Could not mark the Robusta binary executable: " + path);
+            throw new RobustaPluginException(
+                "Could not mark the Robusta binary executable: " + path
+            );
         }
     }
 }

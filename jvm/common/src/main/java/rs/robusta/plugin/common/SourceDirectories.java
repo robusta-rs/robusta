@@ -17,7 +17,11 @@ public final class SourceDirectories {
         if (!inner.toPath().startsWith(outer.toPath())) {
             return false;
         }
-        for (File directory = inner; !directory.equals(outer); directory = directory.getParentFile()) {
+        for (
+            File directory = inner;
+            !directory.equals(outer);
+            directory = directory.getParentFile()
+        ) {
             // Explicit roots bypass traversal pruning and restart repository ignore lookup.
             if (PrunedDirectories.contains(directory.getName())
                     || new File(directory, ".git").exists()

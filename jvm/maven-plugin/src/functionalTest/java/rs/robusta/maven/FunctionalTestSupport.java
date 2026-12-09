@@ -15,7 +15,6 @@ import java.util.StringJoiner;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.jar.Manifest;
-
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.xpath.XPathExpressionException;
@@ -24,7 +23,6 @@ import javax.xml.xpath.XPathFactory;
 import org.junit.jupiter.api.Assumptions;
 import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
-
 import rs.robusta.plugin.common.FakeRobusta;
 import rs.robusta.plugin.common.RobustaPlatform;
 import rs.robusta.plugin.common.RobustaPluginException;
@@ -61,9 +59,9 @@ final class FunctionalTestSupport {
     private static Path published(String artifactId, String suffix) throws IOException {
         String version = pluginVersion();
         Path directory = Path.of(System.getProperty("robusta.functionalTest.repository"))
-                .resolve("rs/robusta")
-                .resolve(artifactId)
-                .resolve(version);
+            .resolve("rs/robusta")
+            .resolve(artifactId)
+            .resolve(version);
         String fileVersion = version;
         if (version.endsWith("-SNAPSHOT")) {
             Document metadata = readXml(directory.resolve("maven-metadata.xml"));
@@ -122,10 +120,11 @@ final class FunctionalTestSupport {
                   </pluginRepositories>
                 </project>
                 """
-                .formatted(artifactId, pluginRepositoryUrl());
+            .formatted(artifactId, pluginRepositoryUrl());
     }
 
-    static void writeJavaSource(Path project, String relativePath, String content) throws IOException {
+    static void writeJavaSource(Path project, String relativePath, String content)
+            throws IOException {
         Path file = project.resolve(relativePath);
         Files.createDirectories(file.getParent());
         Files.writeString(file, content, StandardCharsets.UTF_8);
@@ -141,15 +140,21 @@ final class FunctionalTestSupport {
      * Runs the project's Maven Wrapper with the given arguments, e.g. {@code goalCoordinate("format")},
      * against the published plugin and the real CLI published beside it.
      */
-    static Result runMaven(Path project, Path localRepository, String... arguments) throws IOException, InterruptedException {
+    static Result runMaven(Path project, Path localRepository, String... arguments)
+            throws IOException, InterruptedException {
         return runMaven(project, localRepository, project, arguments);
     }
 
-    static Result runMaven(Path project, Path localRepository, Path wrapperProject, String... arguments)
-            throws IOException, InterruptedException {
+    static Result runMaven(
+        Path project,
+        Path localRepository,
+        Path wrapperProject,
+        String... arguments
+    ) throws IOException, InterruptedException {
         Assumptions.assumeTrue(
-                Boolean.getBoolean(REAL_BUNDLED_PROPERTY),
-                "Pass -Drobusta.real.bundled=true with a published binary to run acceptance checks");
+            Boolean.getBoolean(REAL_BUNDLED_PROPERTY),
+            "Pass -Drobusta.real.bundled=true with a published binary to run acceptance checks"
+        );
         return run(project, localRepository, wrapperProject, arguments);
     }
 
@@ -162,8 +167,12 @@ final class FunctionalTestSupport {
         return runFakeMaven(project, localRepository, project, arguments);
     }
 
-    static Result runFakeMaven(Path project, Path localRepository, Path wrapperProject, String... arguments)
-            throws IOException, InterruptedException {
+    static Result runFakeMaven(
+        Path project,
+        Path localRepository,
+        Path wrapperProject,
+        String... arguments
+    ) throws IOException, InterruptedException {
         installFakeBinary(localRepository);
         return run(project, localRepository, wrapperProject, arguments);
     }
@@ -179,13 +188,19 @@ final class FunctionalTestSupport {
     private static void installFakeBinary(Path localRepository) throws IOException {
         RobustaPlatform platform;
         try {
-            platform = RobustaPlatform.detect(System.getProperty("os.name"), System.getProperty("os.arch"));
+            platform = RobustaPlatform.detect(
+                System.getProperty("os.name"),
+                System.getProperty("os.arch")
+            );
         } catch (RobustaPluginException failure) {
             throw new IllegalStateException("Unsupported test host", failure);
         }
         Path directory = Files.createDirectories(
-                localRepository.resolve("rs/robusta/robusta-binary").resolve(pluginVersion()));
-        Path jar = directory.resolve(published("robusta-binary", "-" + platform.triple() + ".jar").getFileName());
+            localRepository.resolve("rs/robusta/robusta-binary").resolve(pluginVersion())
+        );
+        Path jar = directory.resolve(
+            published("robusta-binary", "-" + platform.triple() + ".jar").getFileName()
+        );
         byte[] binary = Files.readAllBytes(Path.of(System.getProperty("robusta.fake.executable")));
         FakeRobusta.writeBinaryJar(jar, platform, binary, FakeRobusta.sha256(binary));
     }
@@ -222,10 +237,19 @@ final class FunctionalTestSupport {
                 <parameters><parameter><name>activity</name><type>java.io.File</type><required>true</required>
                 <description>The directory the fakes log their activity to.</description>
                 </parameter></parameters></mojo></mojos></plugin>
-                """.formatted(NativeReleaseMojo.class.getName());
-        installArtifact(localRepository, "native-release-maven-plugin", "maven-plugin", Map.of(
-                "META-INF/maven/plugin.xml", descriptor.getBytes(StandardCharsets.UTF_8),
-                mojo, mojoClass));
+                """
+            .formatted(NativeReleaseMojo.class.getName());
+        installArtifact(
+            localRepository,
+            "native-release-maven-plugin",
+            "maven-plugin",
+            Map.of(
+                "META-INF/maven/plugin.xml",
+                descriptor.getBytes(StandardCharsets.UTF_8),
+                mojo,
+                mojoClass
+            )
+        );
         return """
                 <plugin><groupId>rs.robusta.functionaltest</groupId>
                 <artifactId>native-release-maven-plugin</artifactId><version>1.0.0</version>
@@ -233,19 +257,36 @@ final class FunctionalTestSupport {
                 <executions><execution><phase>validate</phase><goals><goal>release</goal></goals>
                 </execution></executions>
                 </plugin>
-                """.formatted(activity.toAbsolutePath());
+                """
+            .formatted(activity.toAbsolutePath());
     }
 
-    private static void installArtifact(Path localRepository, String artifactId, String packaging,
-            Map<String, byte[]> entries) throws IOException {
+    private static void installArtifact(
+        Path localRepository,
+        String artifactId,
+        String packaging,
+        Map<String, byte[]> entries
+    ) throws IOException {
         Path directory = Files.createDirectories(
-                localRepository.resolve("rs/robusta/functionaltest").resolve(artifactId).resolve("1.0.0"));
-        Files.writeString(directory.resolve(artifactId + "-1.0.0.pom"), """
+            localRepository
+                .resolve("rs/robusta/functionaltest")
+                .resolve(artifactId)
+                .resolve("1.0.0")
+        );
+        Files.writeString(
+            directory.resolve(artifactId + "-1.0.0.pom"),
+            """
                 <project><modelVersion>4.0.0</modelVersion><groupId>rs.robusta.functionaltest</groupId>
                 <artifactId>%s</artifactId><version>1.0.0</version><packaging>%s</packaging></project>
-                """.formatted(artifactId, packaging));
-        try (JarOutputStream jar = new JarOutputStream(
-                Files.newOutputStream(directory.resolve(artifactId + "-1.0.0.jar")), new Manifest())) {
+                """
+                .formatted(artifactId, packaging)
+        );
+        try (
+            JarOutputStream jar = new JarOutputStream(
+                Files.newOutputStream(directory.resolve(artifactId + "-1.0.0.jar")),
+                new Manifest()
+            )
+        ) {
             for (Map.Entry<String, byte[]> entry : entries.entrySet()) {
                 jar.putNextEntry(new JarEntry(entry.getKey()));
                 jar.write(entry.getValue());
@@ -253,10 +294,19 @@ final class FunctionalTestSupport {
         }
     }
 
-    private static Result run(Path project, Path localRepository, Path wrapperProject, String... arguments)
-            throws IOException, InterruptedException {
+    private static Result run(
+        Path project,
+        Path localRepository,
+        Path wrapperProject,
+        String... arguments
+    ) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
-        command.add(wrapperProject.resolve(isWindows() ? "mvnw.cmd" : "mvnw").toAbsolutePath().toString());
+        command.add(
+            wrapperProject
+                .resolve(isWindows() ? "mvnw.cmd" : "mvnw")
+                .toAbsolutePath()
+                .toString()
+        );
         command.add("-e");
         command.add("-B");
         command.add("-Dmaven.repo.local=" + localRepository.toAbsolutePath());
@@ -265,8 +315,8 @@ final class FunctionalTestSupport {
             command = windowsShellCommand(command);
         }
         ProcessBuilder builder = new ProcessBuilder(command)
-                .directory(project.toRealPath().toFile())
-                .redirectErrorStream(true);
+            .directory(project.toRealPath().toFile())
+            .redirectErrorStream(true);
         builder.environment().put("MAVEN_BASEDIR", wrapperProject.toAbsolutePath().toString());
         Process process = builder.start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
@@ -298,10 +348,15 @@ final class FunctionalTestSupport {
                 continue;
             }
             // Backslashes are literal unless a quote follows them.
-            quoted.append("\\".repeat(character == '"' ? 2 * backslashes + 1 : backslashes)).append(character);
+            quoted
+                .append("\\".repeat(character == '"' ? 2 * backslashes + 1 : backslashes))
+                .append(character);
             backslashes = 0;
         }
-        return quoted.append("\\".repeat(2 * backslashes)).append('"').toString();
+        return quoted
+            .append("\\".repeat(2 * backslashes))
+            .append('"')
+            .toString();
     }
 
     private static void copyWrapper(Path project) throws IOException {

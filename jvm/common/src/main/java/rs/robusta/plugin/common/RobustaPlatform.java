@@ -10,22 +10,18 @@ public enum RobustaPlatform {
     LINUX_AARCH64("linux", "aarch64", "aarch64-unknown-linux-musl", false),
     MACOS_X86_64("macos", "x86_64", "x86_64-apple-darwin", false),
     MACOS_AARCH64("macos", "aarch64", "aarch64-apple-darwin", false),
-    WINDOWS_X86_64("windows", "x86_64", "x86_64-pc-windows-msvc", true);
+    WINDOWS_X86_64("windows", "x86_64", "x86_64-pc-windows-msvc", true),;
 
     private static final String SUPPORTED_TRIPLES = Arrays.stream(values())
-            .map(RobustaPlatform::triple)
-            .collect(Collectors.joining(", "));
+        .map(RobustaPlatform::triple)
+        .collect(Collectors.joining(", "));
 
     private final String operatingSystem;
     private final String architecture;
     private final String triple;
     private final boolean windows;
 
-    RobustaPlatform(
-            String operatingSystem,
-            String architecture,
-            String triple,
-            boolean windows) {
+    RobustaPlatform(String operatingSystem, String architecture, String triple, boolean windows) {
         this.operatingSystem = operatingSystem;
         this.architecture = architecture;
         this.triple = triple;
@@ -51,13 +47,14 @@ public enum RobustaPlatform {
             }
         }
         throw new RobustaPluginException(
-                "Robusta publishes no binary for detected platform os.name='"
-                        + osName
-                        + "', os.arch='"
-                        + osArchitecture
-                        + "'. Supported platforms: "
-                        + SUPPORTED_TRIPLES
-                        + ".");
+            "Robusta publishes no binary for detected platform os.name='"
+                + osName
+                + "', os.arch='"
+                + osArchitecture
+                + "'. Supported platforms: "
+                + SUPPORTED_TRIPLES
+                + "."
+        );
     }
 
     public String triple() {

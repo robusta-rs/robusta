@@ -1,9 +1,5 @@
 package rs.robusta.maven;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -18,8 +14,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
-
 import rs.robusta.plugin.common.RobustaFixedCommand;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Pins the published goal surface against the shared fixed-command table.
@@ -34,7 +33,10 @@ import rs.robusta.plugin.common.RobustaFixedCommand;
 class GoalSurfaceFunctionalTest {
     private static final Pattern MOJO = Pattern.compile("<mojo>(.*?)</mojo>", Pattern.DOTALL);
     private static final Pattern GOAL = Pattern.compile("<goal>([^<]+)</goal>");
-    private static final Pattern DESCRIPTION = Pattern.compile("<description>(.*?)</description>", Pattern.DOTALL);
+    private static final Pattern DESCRIPTION = Pattern.compile(
+        "<description>(.*?)</description>",
+        Pattern.DOTALL
+    );
     private static final Pattern GOAL_PREFIX = Pattern.compile("<goalPrefix>([^<]+)</goalPrefix>");
 
     @Test
@@ -65,26 +67,36 @@ class GoalSurfaceFunctionalTest {
             String block = mojos.get(command.mavenGoalName());
             assertTrue(block != null, "missing goal " + command.mavenGoalName());
             Matcher description = DESCRIPTION.matcher(block);
-            assertTrue(description.find(), "goal " + command.mavenGoalName() + " publishes no description");
+            assertTrue(
+                description.find(),
+                "goal " + command.mavenGoalName() + " publishes no description"
+            );
             assertEquals(
-                    command.description(),
-                    description.group(1).trim(),
-                    "goal " + command.mavenGoalName() + " describes itself differently from its command");
+                command.description(),
+                description.group(1).trim(),
+                "goal " + command.mavenGoalName() + " describes itself differently from its command"
+            );
         }
     }
 
     @Test
     void noGoalRequiresDependencyResolution() throws Exception {
-        publishedMojos().forEach((goal, block) -> assertFalse(
+        publishedMojos().forEach((goal, block) ->
+            assertFalse(
                 block.contains("<requiresDependencyResolution>"),
-                "goal " + goal + " requires dependency resolution"));
+                "goal " + goal + " requires dependency resolution"
+            )
+        );
     }
 
     @Test
     void everyGoalExposesTheArgsProperty() throws Exception {
         publishedMojos().forEach((goal, block) -> {
             assertTrue(block.contains("<name>args</name>"), goal + " has no args parameter");
-            assertTrue(block.contains("${robusta.args}</args>"), goal + " does not bind robusta.args");
+            assertTrue(
+                block.contains("${robusta.args}</args>"),
+                goal + " does not bind robusta.args"
+            );
         });
     }
 
@@ -104,8 +116,12 @@ class GoalSurfaceFunctionalTest {
     private static String pluginDescriptor() throws IOException {
         Path jar = FunctionalTestSupport.publishedPlugin("jar");
         assertTrue(Files.isRegularFile(jar), "published plugin jar is missing: " + jar);
-        try (JarFile jarFile = new JarFile(jar.toFile());
-                InputStream input = jarFile.getInputStream(jarFile.getEntry("META-INF/maven/plugin.xml"))) {
+        try (
+            JarFile jarFile = new JarFile(jar.toFile());
+            InputStream input = jarFile.getInputStream(
+                jarFile.getEntry("META-INF/maven/plugin.xml")
+            )
+        ) {
             return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
     }

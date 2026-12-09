@@ -15,7 +15,6 @@ import org.gradle.api.initialization.Settings;
 import org.gradle.api.initialization.dsl.ScriptHandler;
 import org.gradle.api.plugins.ExtraPropertiesExtension;
 import org.gradle.api.provider.Provider;
-
 import rs.robusta.plugin.common.RobustaBinary;
 import rs.robusta.plugin.common.RobustaFixedCommand;
 import rs.robusta.plugin.common.RobustaPlatform;
@@ -40,55 +39,61 @@ public final class RobustaPlugin implements Plugin<Object> {
     }
 
     private static void applyToProject(Project project) {
-        File cacheRoot = new File(
-            project.getGradle().getGradleUserHomeDir(),
-            "caches/robusta"
-        );
+        File cacheRoot = new File(project.getGradle().getGradleUserHomeDir(), "caches/robusta");
         String pluginVersion = pluginVersion();
         Configuration binaryJar = binaryJar(project, pluginVersion);
-        Provider<RobustaSourceRuns> sourceRuns = project.getGradle().getSharedServices()
-            .registerIfAbsent("robustaSourceRuns", RobustaSourceRuns.class,
-                spec -> spec.getMaxParallelUsages().set(1));
-        project.getTasks().withType(AbstractRobustaTask.class).configureEach(task -> {
-            task.usesService(sourceRuns);
-            task.getBinaryJar().from(binaryJar);
-            task.getCacheRoot().fileValue(cacheRoot);
-            task.getPluginVersion().set(pluginVersion);
-        });
+        Provider<RobustaSourceRuns> sourceRuns = project
+            .getGradle()
+            .getSharedServices()
+            .registerIfAbsent("robustaSourceRuns", RobustaSourceRuns.class, spec ->
+                spec.getMaxParallelUsages().set(1)
+            );
+        project
+            .getTasks()
+            .withType(AbstractRobustaTask.class)
+            .configureEach(task -> {
+                task.usesService(sourceRuns);
+                task.getBinaryJar().from(binaryJar);
+                task.getCacheRoot().fileValue(cacheRoot);
+                task.getPluginVersion().set(pluginVersion);
+            });
 
         List<RobustaFixedCommandTask> directoryTasks = new ArrayList<>();
         for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
-            project.getTasks()
-                .register(
-                    command.gradleTaskName(),
-                    RobustaFixedCommandTask.class,
-                    task -> {
-                        task.setGroup("robusta");
-                        task.setDescription(command.description());
-                        task.getWorkingDirectory()
-                            .convention(project.getLayout().getProjectDirectory());
-                        if (command.readsSources()) {
-                            task.getWorkingDirectory().convention(
-                                project.getRootProject().getLayout().getProjectDirectory()
-                            );
-                            task.getSourceDirectory().set(project.getLayout().getProjectDirectory());
-                            task.getSourceRuns().set(sourceRuns);
-                            task.mustRunAfter((Callable<List<String>>) () -> enclosingTasks(project, task));
-                        } else {
-                            directoryTasks.add(task);
-                        }
+            project
+                .getTasks()
+                .register(command.gradleTaskName(), RobustaFixedCommandTask.class, task -> {
+                    task.setGroup("robusta");
+                    task.setDescription(command.description());
+                    task.getWorkingDirectory().convention(
+                        project.getLayout().getProjectDirectory()
+                    );
+                    if (command.readsSources()) {
+                        task.getWorkingDirectory().convention(
+                            project.getRootProject().getLayout().getProjectDirectory()
+                        );
+                        task.getSourceDirectory().set(project.getLayout().getProjectDirectory());
+                        task.getSourceRuns().set(sourceRuns);
+                        task.mustRunAfter((Callable<List<String>>) () ->
+                            enclosingTasks(project, task));
+                    } else {
+                        directoryTasks.add(task);
                     }
-                );
+                });
         }
         // An enclosing project's run serves this one: its configuration file applies here too, and
         // it reports the same CLI version.
-        project.getGradle().getTaskGraph().whenReady(graph -> {
-            for (RobustaFixedCommandTask task : directoryTasks) {
-                if (graph.hasTask(task) && enclosingTasks(project, task).stream().anyMatch(graph::hasTask)) {
-                    task.setEnabled(false);
+        project
+            .getGradle()
+            .getTaskGraph()
+            .whenReady(graph -> {
+                for (RobustaFixedCommandTask task : directoryTasks) {
+                    if (graph.hasTask(task)
+                            && enclosingTasks(project, task).stream().anyMatch(graph::hasTask)) {
+                        task.setEnabled(false);
+                    }
                 }
-            }
-        });
+            });
     }
 
     private static List<String> enclosingTasks(Project project, RobustaFixedCommandTask task) {
@@ -100,7 +105,8 @@ public final class RobustaPlugin implements Plugin<Object> {
             }
             File outer = RobustaSourceRuns.directory(other.getProjectDir());
             if (directory.toPath().startsWith(outer.toPath())
-                    && (!directory.equals(outer) || other.getPath().compareTo(project.getPath()) < 0)) {
+                    && (!directory.equals(outer)
+                        || other.getPath().compareTo(project.getPath()) < 0)) {
                 paths.add(other.absoluteProjectPath(task.getName()));
             }
         }
@@ -117,15 +123,22 @@ public final class RobustaPlugin implements Plugin<Object> {
         Configuration configuration = script.getConfigurations().detachedConfiguration();
         configuration.setDescription("The Robusta binary for the running platform.");
         configuration.setTransitive(false);
-        configuration.getDependencies().addLater(project.getProviders().provider(() -> {
-            RobustaPlatform platform;
-            try {
-                platform = RobustaPlatform.detect(System.getProperty("os.name"), System.getProperty("os.arch"));
-            } catch (RobustaPluginException failure) {
-                throw new GradleException(failure.getMessage(), failure);
-            }
-            return script.getDependencies().create(RobustaBinary.coordinates(pluginVersion, platform));
-        }));
+        configuration.getDependencies().addLater(
+            project.getProviders().provider(() -> {
+                RobustaPlatform platform;
+                try {
+                    platform = RobustaPlatform.detect(
+                        System.getProperty("os.name"),
+                        System.getProperty("os.arch")
+                    );
+                } catch (RobustaPluginException failure) {
+                    throw new GradleException(failure.getMessage(), failure);
+                }
+                return script
+                    .getDependencies()
+                    .create(RobustaBinary.coordinates(pluginVersion, platform));
+            })
+        );
         return configuration;
     }
 

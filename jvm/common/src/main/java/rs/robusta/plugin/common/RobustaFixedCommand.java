@@ -19,12 +19,7 @@ import java.util.List;
  */
 public enum RobustaFixedCommand {
     /** Verify formatting and lint findings. */
-    CHECK(
-        "robustaCheck",
-        "check",
-        "Verifies formatting and lint findings with Robusta.",
-        "check"
-    ),
+    CHECK("robustaCheck", "check", "Verifies formatting and lint findings with Robusta.", "check"),
     /** Preview aggregate formatting and safe lint fixes. */
     CHECK_DIFF(
         "robustaCheckDiff",
@@ -42,12 +37,7 @@ public enum RobustaFixedCommand {
         "--fix"
     ),
     /** Verify formatting. */
-    FORMAT(
-        "robustaFormat",
-        "format",
-        "Verifies formatting with Robusta.",
-        "format"
-    ),
+    FORMAT("robustaFormat", "format", "Verifies formatting with Robusta.", "format"),
     /** Preview formatting changes. */
     FORMAT_DIFF(
         "robustaFormatDiff",
@@ -65,12 +55,7 @@ public enum RobustaFixedCommand {
         "--fix"
     ),
     /** Report lint findings. */
-    LINT(
-        "robustaLint",
-        "lint",
-        "Verifies lint findings with Robusta.",
-        "lint"
-    ),
+    LINT("robustaLint", "lint", "Verifies lint findings with Robusta.", "lint"),
     /** Preview safe lint fixes. */
     LINT_DIFF(
         "robustaLintDiff",
@@ -80,13 +65,7 @@ public enum RobustaFixedCommand {
         "--diff"
     ),
     /** Apply safe lint fixes. */
-    LINT_FIX(
-        "robustaLintFix",
-        "lint-fix",
-        "Applies lint fixes with Robusta.",
-        "lint",
-        "--fix"
-    ),
+    LINT_FIX("robustaLintFix", "lint-fix", "Applies lint fixes with Robusta.", "lint", "--fix"),
     /** Print the resolved configuration. */
     CONFIG_SHOW(
         "robustaConfigShow",
@@ -102,12 +81,7 @@ public enum RobustaFixedCommand {
         "init"
     ),
     /** Print the CLI version. */
-    VERSION(
-        "robustaVersion",
-        "version",
-        "Prints the Robusta CLI version.",
-        "--version"
-    );
+    VERSION("robustaVersion", "version", "Prints the Robusta CLI version.", "--version"),;
 
     private final String gradleTaskName;
     private final String mavenGoalName;
@@ -123,7 +97,9 @@ public enum RobustaFixedCommand {
         this.gradleTaskName = gradleTaskName;
         this.mavenGoalName = mavenGoalName;
         this.description = description;
-        this.arguments = Collections.unmodifiableList(new ArrayList<String>(Arrays.asList(arguments)));
+        this.arguments = Collections.unmodifiableList(
+            new ArrayList<String>(Arrays.asList(arguments))
+        );
     }
 
     /**

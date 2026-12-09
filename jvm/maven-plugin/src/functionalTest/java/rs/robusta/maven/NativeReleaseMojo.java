@@ -27,12 +27,18 @@ public class NativeReleaseMojo extends AbstractMojo {
                 }
                 Thread.sleep(50);
             }
-            Files.writeString(directory.resolve("release"), Files.readString(directory.resolve("active")));
+            Files.writeString(
+                directory.resolve("release"),
+                Files.readString(directory.resolve("active"))
+            );
         } catch (IOException error) {
             throw new MojoExecutionException("Cannot release the native process", error);
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            throw new MojoExecutionException("Interrupted while waiting for the native process", error);
+            throw new MojoExecutionException(
+                "Interrupted while waiting for the native process",
+                error
+            );
         }
     }
 }

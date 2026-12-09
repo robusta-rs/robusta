@@ -56,6 +56,16 @@ lint *args:
 fmt:
   -cargo shear --fix --check-test-targets # remove all unused dependencies
   cargo fmt
+  just fmt-java
+
+# Format the JVM build's Java sources with released Robusta
+[unix]
+fmt-java:
+  ./jvm/gradlew -p jvm :robustaFormatFix
+
+[windows]
+fmt-java:
+  .\jvm\gradlew.bat -p jvm :robustaFormatFix
 
 [unix]
 doc *args:

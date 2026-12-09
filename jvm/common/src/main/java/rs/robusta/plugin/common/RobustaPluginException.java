@@ -11,7 +11,6 @@ package rs.robusta.plugin.common;
  * tokenizing an argument string differs between them.
  */
 public class RobustaPluginException extends Exception {
-
     private static final long serialVersionUID = 1L;
 
     public RobustaPluginException(String message) {

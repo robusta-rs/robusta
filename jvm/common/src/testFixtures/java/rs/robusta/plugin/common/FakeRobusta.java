@@ -45,7 +45,8 @@ public final class FakeRobusta {
         for (int index = 0; index < events.size(); index += 2) {
             String[] enter = events.get(index).split(" ");
             String[] exit = events.get(index + 1).split(" ");
-            if (!enter[0].equals("enter") || !enter[2].equals("1")
+            if (!enter[0].equals("enter")
+                    || !enter[2].equals("1")
                     || !List.of(exit).equals(List.of("exit", enter[1], "0"))) {
                 throw new AssertionError("Native processes overlapped: " + events);
             }
@@ -59,14 +60,20 @@ public final class FakeRobusta {
      * Writes {@code jar} as {@code platform}'s binary jar, holding {@code binary} and a
      * {@code .sha256} record of {@code checksum}.
      */
-    public static void writeBinaryJar(Path jar, RobustaPlatform platform, byte[] binary, String checksum)
-            throws IOException {
+    public static void writeBinaryJar(
+        Path jar,
+        RobustaPlatform platform,
+        byte[] binary,
+        String checksum
+    ) throws IOException {
         Files.createDirectories(jar.toAbsolutePath().getParent());
         try (ZipOutputStream output = new ZipOutputStream(Files.newOutputStream(jar))) {
             output.putNextEntry(new ZipEntry(platform.binaryName()));
             output.write(binary);
             output.putNextEntry(new ZipEntry(platform.binaryName() + ".sha256"));
-            output.write((checksum + "  " + platform.binaryName() + "\n").getBytes(StandardCharsets.US_ASCII));
+            output.write(
+                (checksum + "  " + platform.binaryName() + "\n").getBytes(StandardCharsets.US_ASCII)
+            );
         }
     }
 

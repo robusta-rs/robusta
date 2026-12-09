@@ -22,7 +22,6 @@ import org.gradle.api.tasks.options.Option;
 import org.gradle.process.ExecOperations;
 import org.gradle.process.ExecResult;
 import org.gradle.work.DisableCachingByDefault;
-
 import rs.robusta.plugin.common.CommandLineArguments;
 import rs.robusta.plugin.common.RobustaBinary;
 import rs.robusta.plugin.common.RobustaPlatform;
@@ -30,7 +29,8 @@ import rs.robusta.plugin.common.RobustaPluginException;
 
 /** Shared external-process boundary for Robusta tasks. */
 @DisableCachingByDefault(
-        because = "Robusta owns source discovery and mutation outside Gradle's task state model.")
+    because = "Robusta owns source discovery and mutation outside Gradle's task state model."
+)
 public abstract class AbstractRobustaTask extends DefaultTask {
     /** Creates a task with an empty argument list. */
     protected AbstractRobustaTask() {
@@ -110,33 +110,37 @@ public abstract class AbstractRobustaTask extends DefaultTask {
     protected final int executeRobusta(List<String> arguments) {
         File executable;
         try {
-            RobustaPlatform platform =
-                    RobustaPlatform.detect(System.getProperty("os.name"), System.getProperty("os.arch"));
+            RobustaPlatform platform = RobustaPlatform.detect(
+                System.getProperty("os.name"),
+                System.getProperty("os.arch")
+            );
             executable = RobustaBinary.obtain(
-                    getBinaryJar().getSingleFile().toPath(),
-                    platform,
-                    getCacheRoot().get().getAsFile().toPath(),
-                    getPluginVersion().get())
-                .toFile();
+                getBinaryJar().getSingleFile().toPath(),
+                platform,
+                getCacheRoot().get().getAsFile().toPath(),
+                getPluginVersion().get()
+            ).toFile();
         } catch (RobustaPluginException failure) {
             throw new GradleException(failure.getMessage(), failure);
         }
         Logger logger = getLogger();
         // Gradle logs captured standard output at QUIET and standard error at ERROR.
-        try (Utf8LineOutputStream output =
-                        new Utf8LineOutputStream(line -> logger.log(LogLevel.QUIET, line));
-                Utf8LineOutputStream error =
-                        new Utf8LineOutputStream(line -> logger.log(LogLevel.ERROR, line))) {
-            ExecResult result = getExecOperations().exec(
-                spec -> {
-                    spec.setExecutable(executable.getAbsolutePath());
-                    spec.args(arguments);
-                    spec.setWorkingDir(getWorkingDirectory().get().getAsFile());
-                    spec.setIgnoreExitValue(true);
-                    spec.setStandardOutput(output);
-                    spec.setErrorOutput(error);
-                }
+        try (
+            Utf8LineOutputStream output = new Utf8LineOutputStream(line ->
+                logger.log(LogLevel.QUIET, line)
             );
+            Utf8LineOutputStream error = new Utf8LineOutputStream(line ->
+                logger.log(LogLevel.ERROR, line)
+            )
+        ) {
+            ExecResult result = getExecOperations().exec(spec -> {
+                spec.setExecutable(executable.getAbsolutePath());
+                spec.args(arguments);
+                spec.setWorkingDir(getWorkingDirectory().get().getAsFile());
+                spec.setIgnoreExitValue(true);
+                spec.setStandardOutput(output);
+                spec.setErrorOutput(error);
+            });
             return result.getExitValue();
         }
     }

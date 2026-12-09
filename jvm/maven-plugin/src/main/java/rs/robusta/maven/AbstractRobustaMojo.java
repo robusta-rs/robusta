@@ -6,7 +6,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.locks.ReentrantLock;
-
 import javax.inject.Inject;
 
 import org.apache.maven.execution.MavenSession;
@@ -22,7 +21,6 @@ import org.eclipse.aether.artifact.DefaultArtifact;
 import org.eclipse.aether.repository.RemoteRepository;
 import org.eclipse.aether.resolution.ArtifactRequest;
 import org.eclipse.aether.resolution.ArtifactResolutionException;
-
 import rs.robusta.plugin.common.CommandLineArguments;
 import rs.robusta.plugin.common.RobustaBinary;
 import rs.robusta.plugin.common.RobustaFixedCommand;
@@ -47,7 +45,11 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
     private RepositorySystem repositorySystem;
 
     /** The repositories that served the plugin, which serve its binary too. */
-    @Parameter(defaultValue = "${project.remotePluginRepositories}", readonly = true, required = true)
+    @Parameter(
+        defaultValue = "${project.remotePluginRepositories}",
+        readonly = true,
+        required = true
+    )
     private List<RemoteRepository> pluginRepositories;
 
     /** Arguments appended to the goal's own. */
@@ -68,7 +70,8 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
         }
     }
 
-    private void run(List<String> arguments, boolean source) throws MojoExecutionException, MojoFailureException {
+    private void run(List<String> arguments, boolean source)
+            throws MojoExecutionException, MojoFailureException {
         List<String> extraArguments;
         try {
             extraArguments = CommandLineArguments.parse(args == null ? "" : args, "robusta.args");
@@ -84,9 +87,11 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
                 Path path = directory.toPath();
                 Path root = workingDirectory.toPath();
                 // Relative scopes share the native cwd's spelling, including Windows short names.
-                scopedArguments.add(path.startsWith(root)
+                scopedArguments.add(
+                    path.startsWith(root)
                         ? "." + File.separator + root.relativize(path)
-                        : path.toString());
+                        : path.toString()
+                );
             } else if (!extraArguments.isEmpty()) {
                 scopedArguments.add(".");
             }
@@ -105,14 +110,21 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
 
         int exitCode;
         try {
-            exitCode = RobustaProcess.run(new ProcessBuilder(command)
-                    .directory(workingDirectory)
-                    .inheritIO(), slot);
+            exitCode = RobustaProcess.run(
+                new ProcessBuilder(command).directory(workingDirectory).inheritIO(),
+                slot
+            );
         } catch (IOException error) {
-            throw new MojoExecutionException("Could not run the Robusta executable: " + executable, error);
+            throw new MojoExecutionException(
+                "Could not run the Robusta executable: " + executable,
+                error
+            );
         } catch (InterruptedException error) {
             Thread.currentThread().interrupt();
-            throw new MojoExecutionException("Interrupted while running the Robusta executable", error);
+            throw new MojoExecutionException(
+                "Interrupted while running the Robusta executable",
+                error
+            );
         }
         failOnNonZeroExit(exitCode);
     }
@@ -127,23 +139,29 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
             slot.lockInterruptibly();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new MojoExecutionException("Interrupted while resolving the Robusta binary", interrupted);
+            throw new MojoExecutionException(
+                "Interrupted while resolving the Robusta binary",
+                interrupted
+            );
         }
         try {
-            RobustaPlatform platform =
-                    RobustaPlatform.detect(System.getProperty("os.name"), System.getProperty("os.arch"));
+            RobustaPlatform platform = RobustaPlatform.detect(
+                System.getProperty("os.name"),
+                System.getProperty("os.arch")
+            );
             DefaultArtifact artifact = new DefaultArtifact(
-                    RobustaBinary.GROUP,
-                    RobustaBinary.ARTIFACT,
-                    platform.triple(),
-                    "jar",
-                    pluginDescriptor.getVersion());
+                RobustaBinary.GROUP,
+                RobustaBinary.ARTIFACT,
+                platform.triple(),
+                "jar",
+                pluginDescriptor.getVersion()
+            );
             ArtifactRequest request = new ArtifactRequest(artifact, pluginRepositories, null);
             Path jar = repositorySystem
-                    .resolveArtifact(session.getRepositorySession(), request)
-                    .getArtifact()
-                    .getFile()
-                    .toPath();
+                .resolveArtifact(session.getRepositorySession(), request)
+                .getArtifact()
+                .getFile()
+                .toPath();
             return RobustaBinary.obtain(jar, platform, cacheRoot(), pluginDescriptor.getVersion());
         } catch (RobustaPluginException | ArtifactResolutionException failure) {
             throw new MojoExecutionException(failure.getMessage(), failure);
@@ -171,12 +189,13 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
     // it, and a per-project target/ directory would instead re-extract once per reactor module.
     // The .cache/<tool> layout keeps non-artifact data out of the group/artifact namespace.
     private Path cacheRoot() {
-        return session.getRepositorySession()
-                .getLocalRepository()
-                .getBasedir()
-                .toPath()
-                .resolve(".cache")
-                .resolve("robusta");
+        return session
+            .getRepositorySession()
+            .getLocalRepository()
+            .getBasedir()
+            .toPath()
+            .resolve(".cache")
+            .resolve("robusta");
     }
 
     // Robusta's exit codes distinguish a source-at-fault result (1) from a tool-at-fault one
@@ -184,13 +203,18 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
     // reports each against its own documentation, so the pairing carries through to the build
     // log: MojoFailureException is the expected verdict of a working tool, MojoExecutionException
     // means the tool itself could not do its job.
-    private static void failOnNonZeroExit(int exitCode) throws MojoExecutionException, MojoFailureException {
+    private static void failOnNonZeroExit(int exitCode)
+            throws MojoExecutionException, MojoFailureException {
         if (exitCode == 0) {
             return;
         }
         if (exitCode == 1) {
-            throw new MojoFailureException("Robusta reported problems in the analyzed source (exit code 1).");
+            throw new MojoFailureException(
+                "Robusta reported problems in the analyzed source (exit code 1)."
+            );
         }
-        throw new MojoExecutionException("Robusta failed with operational exit code " + exitCode + ".");
+        throw new MojoExecutionException(
+            "Robusta failed with operational exit code " + exitCode + "."
+        );
     }
 }

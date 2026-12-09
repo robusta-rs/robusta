@@ -1,18 +1,11 @@
 package rs.robusta.gradle;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static rs.robusta.gradle.FunctionalTestSupport.createProject;
-import static rs.robusta.gradle.FunctionalTestSupport.newTestKitDirectory;
-
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.zip.ZipFile;
-
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.xpath.XPathFactory;
 
@@ -21,8 +14,13 @@ import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
-
 import rs.robusta.plugin.common.RobustaPlatform;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.gradle.FunctionalTestSupport.createProject;
+import static rs.robusta.gradle.FunctionalTestSupport.newTestKitDirectory;
 
 class PublishedPluginFunctionalTest {
     private static final String REPOSITORY_PROPERTY = "robusta.published.repository";
@@ -39,8 +37,8 @@ class PublishedPluginFunctionalTest {
         verifyPublication(repository, version);
         Path project = createProject(temporaryDirectory, "published", "");
         Files.writeString(
-                project.resolve("settings.gradle.kts"),
-                """
+            project.resolve("settings.gradle.kts"),
+            """
                 pluginManagement {
                     repositories {
                         maven { url = uri("%s") }
@@ -56,24 +54,35 @@ class PublishedPluginFunctionalTest {
                 }
 
                 rootProject.name = "published-consumer"
-                """.formatted(repository.toUri(), version),
-                StandardCharsets.UTF_8);
+                """
+                .formatted(repository.toUri(), version),
+            StandardCharsets.UTF_8
+        );
 
         Path testKitDirectory = newTestKitDirectory("published");
         BuildResult first = runner(project, testKitDirectory).build();
         assertTrue(first.getOutput().contains("Version: " + version), first.getOutput());
-        assertTrue(first.getOutput().contains("Configuration cache entry stored"), first.getOutput());
+        assertTrue(
+            first.getOutput().contains("Configuration cache entry stored"),
+            first.getOutput()
+        );
 
         BuildResult second = runner(project, testKitDirectory).build();
         assertTrue(second.getOutput().contains("Version: " + version), second.getOutput());
-        assertTrue(second.getOutput().contains("Configuration cache entry reused"), second.getOutput());
+        assertTrue(
+            second.getOutput().contains("Configuration cache entry reused"),
+            second.getOutput()
+        );
     }
 
     @Test
     void runsTheBinaryFromALegacyBuildscriptClasspath() throws Exception {
         Path repository = Path.of(requiredProperty(REPOSITORY_PROPERTY));
         String version = requiredProperty(VERSION_PROPERTY);
-        Path project = createProject(temporaryDirectory, "legacy", """
+        Path project = createProject(
+            temporaryDirectory,
+            "legacy",
+            """
                 buildscript {
                     repositories {
                         maven { url = uri("%s") }
@@ -86,14 +95,21 @@ class PublishedPluginFunctionalTest {
                 subprojects {
                     apply(plugin = "rs.robusta")
                 }
-                """.formatted(repository.toUri(), version));
+                """
+                .formatted(repository.toUri(), version)
+        );
         Files.writeString(
-                project.resolve("settings.gradle.kts"),
-                "rootProject.name = \"legacy-consumer\"\ninclude(\"app\")\n",
-                StandardCharsets.UTF_8);
+            project.resolve("settings.gradle.kts"),
+            "rootProject.name = \"legacy-consumer\"\ninclude(\"app\")\n",
+            StandardCharsets.UTF_8
+        );
         Files.createDirectories(project.resolve("app"));
 
-        BuildResult result = runner(project, newTestKitDirectory("legacy"), ":app:robustaVersion").build();
+        BuildResult result = runner(
+            project,
+            newTestKitDirectory("legacy"),
+            ":app:robustaVersion"
+        ).build();
         assertTrue(result.getOutput().contains("Version: " + version), result.getOutput());
     }
 
@@ -101,12 +117,19 @@ class PublishedPluginFunctionalTest {
     void runsTheBinaryFromAProjectPluginsBlock() throws Exception {
         Path repository = Path.of(requiredProperty(REPOSITORY_PROPERTY));
         String version = requiredProperty(VERSION_PROPERTY);
-        Path project = createProject(temporaryDirectory, "project-plugin", """
+        Path project = createProject(
+            temporaryDirectory,
+            "project-plugin",
+            """
                 plugins {
                     id("rs.robusta") version "%s" apply false
                 }
-                """.formatted(version));
-        Files.writeString(project.resolve("settings.gradle.kts"), """
+                """
+                .formatted(version)
+        );
+        Files.writeString(
+            project.resolve("settings.gradle.kts"),
+            """
                 pluginManagement {
                     repositories {
                         maven { url = uri("%s") }
@@ -115,22 +138,32 @@ class PublishedPluginFunctionalTest {
 
                 rootProject.name = "project-plugin-consumer"
                 include("app")
-                """.formatted(repository.toUri()), StandardCharsets.UTF_8);
+                """
+                .formatted(repository.toUri()),
+            StandardCharsets.UTF_8
+        );
         Files.createDirectories(project.resolve("app"));
         Files.writeString(
-                project.resolve("app/build.gradle.kts"),
-                "plugins {\n    id(\"rs.robusta\")\n}\n",
-                StandardCharsets.UTF_8);
+            project.resolve("app/build.gradle.kts"),
+            "plugins {\n    id(\"rs.robusta\")\n}\n",
+            StandardCharsets.UTF_8
+        );
 
-        BuildResult result =
-                runner(project, newTestKitDirectory("project-plugin"), ":app:robustaVersion").build();
+        BuildResult result = runner(
+            project,
+            newTestKitDirectory("project-plugin"),
+            ":app:robustaVersion"
+        ).build();
         assertTrue(result.getOutput().contains("Version: " + version), result.getOutput());
     }
 
     private static void verifyPublication(Path repository, String version) throws Exception {
-        Path implementation = repository.resolve("rs/robusta/robusta-gradle-plugin").resolve(version);
+        Path implementation = repository
+            .resolve("rs/robusta/robusta-gradle-plugin")
+            .resolve(version);
         String implementationName = "robusta-gradle-plugin-" + version;
-        for (String extension : List.of(".jar", "-sources.jar", "-javadoc.jar", ".module", ".pom")) {
+        for (String extension :
+                List.of(".jar", "-sources.jar", "-javadoc.jar", ".module", ".pom")) {
             assertTrue(Files.isRegularFile(implementation.resolve(implementationName + extension)));
         }
 
@@ -143,26 +176,42 @@ class PublishedPluginFunctionalTest {
         assertPomValue(pom, "/project/developers/developer/id", "ThomasRopke");
         assertPomValue(pom, "/project/scm/url", "https://github.com/robusta-rs/robusta");
 
-        Path marker = repository.resolve("rs/robusta/rs.robusta.gradle.plugin")
-                .resolve(version)
-                .resolve("rs.robusta.gradle.plugin-" + version + ".pom");
+        Path marker = repository
+            .resolve("rs/robusta/rs.robusta.gradle.plugin")
+            .resolve(version)
+            .resolve("rs.robusta.gradle.plugin-" + version + ".pom");
         Document markerPom = readPom(marker);
         assertPomValue(markerPom, "/project/groupId", "rs.robusta");
         assertPomValue(markerPom, "/project/dependencies/dependency/groupId", "rs.robusta");
         assertPomValue(
-                markerPom,
-                "/project/dependencies/dependency/artifactId",
-                "robusta-gradle-plugin");
+            markerPom,
+            "/project/dependencies/dependency/artifactId",
+            "robusta-gradle-plugin"
+        );
         assertPomValue(markerPom, "/project/dependencies/dependency/version", version);
 
-        try (ZipFile sources = new ZipFile(implementation.resolve(implementationName + "-sources.jar").toFile())) {
-            List<String> entries = sources.stream().map(entry -> entry.getName()).toList();
+        try (
+            ZipFile sources = new ZipFile(
+                implementation.resolve(implementationName + "-sources.jar").toFile()
+            )
+        ) {
+            List<String> entries = sources
+                .stream()
+                .map(entry -> entry.getName())
+                .toList();
             assertTrue(entries.contains("rs/robusta/gradle/RobustaPlugin.java"));
         }
-        try (ZipFile plugin = new ZipFile(implementation.resolve(implementationName + ".jar").toFile())) {
-            assertFalse(plugin.stream()
+        try (
+            ZipFile plugin = new ZipFile(
+                implementation.resolve(implementationName + ".jar").toFile()
+            )
+        ) {
+            assertFalse(
+                plugin
+                    .stream()
                     .map(entry -> entry.getName().substring(entry.getName().lastIndexOf('/') + 1))
-                    .anyMatch(name -> name.startsWith("robusta-")));
+                    .anyMatch(name -> name.startsWith("robusta-"))
+            );
         }
 
         Path binary = repository.resolve("rs/robusta/robusta-binary").resolve(version);
@@ -171,15 +220,21 @@ class PublishedPluginFunctionalTest {
         assertPomValue(binaryPom, "/project/artifactId", "robusta-binary");
         assertPomValue(binaryPom, "/project/packaging", "pom");
         for (RobustaPlatform platform : RobustaPlatform.values()) {
-            try (ZipFile jar = new ZipFile(binary.resolve(binaryName + "-" + platform.triple() + ".jar").toFile())) {
-                List<String> binaries = jar.stream()
-                        .map(entry -> entry.getName())
-                        .filter(name -> name.startsWith("robusta-"))
-                        .sorted()
-                        .toList();
+            try (
+                ZipFile jar = new ZipFile(
+                    binary.resolve(binaryName + "-" + platform.triple() + ".jar").toFile()
+                )
+            ) {
+                List<String> binaries = jar
+                    .stream()
+                    .map(entry -> entry.getName())
+                    .filter(name -> name.startsWith("robusta-"))
+                    .sorted()
+                    .toList();
                 assertEquals(
-                        List.of(platform.binaryName(), platform.binaryName() + ".sha256"),
-                        binaries);
+                    List.of(platform.binaryName(), platform.binaryName() + ".sha256"),
+                    binaries
+                );
             }
         }
     }
@@ -205,16 +260,17 @@ class PublishedPluginFunctionalTest {
         List<String> allArguments = new ArrayList<>(List.of(arguments));
         allArguments.add("--stacktrace");
         return GradleRunner.create()
-                .withProjectDir(project.toFile())
-                .withTestKitDir(testKitDirectory.toFile())
-                .withArguments(allArguments);
+            .withProjectDir(project.toFile())
+            .withTestKitDir(testKitDirectory.toFile())
+            .withArguments(allArguments);
     }
 
     private static String requiredProperty(String name) {
         String value = System.getProperty(name);
         Assumptions.assumeTrue(
-                value != null && !value.isBlank(),
-                "The published-plugin rehearsal requires -D" + name);
+            value != null && !value.isBlank(),
+            "The published-plugin rehearsal requires -D" + name
+        );
         return value;
     }
 }

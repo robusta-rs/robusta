@@ -1,10 +1,5 @@
 package rs.robusta.maven;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static rs.robusta.maven.FunctionalTestSupport.*;
-import static rs.robusta.plugin.common.FakeRobusta.assertSerialActivity;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.stream.Stream;
@@ -18,6 +13,11 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.maven.FunctionalTestSupport.*;
+import static rs.robusta.plugin.common.FakeRobusta.assertSerialActivity;
+
 @Timeout(120)
 class RobustaProcessLockFunctionalTest {
     @TempDir Path temporaryDirectory;
@@ -26,15 +26,23 @@ class RobustaProcessLockFunctionalTest {
 
     @BeforeEach
     void createReactorRoot() throws Exception {
-        root = createProject(temporaryDirectory, "root", minimalPom("root")
+        root = createProject(
+            temporaryDirectory,
+            "root",
+            minimalPom("root")
                 .replace("<packaging>jar</packaging>", "<packaging>pom</packaging>")
-                .replace("</project>", "<modules><module>alpha</module><module>beta</module></modules></project>"));
+                .replace(
+                    "</project>",
+                    "<modules><module>alpha</module><module>beta</module></modules></project>"
+                )
+        );
         activity = Files.createDirectory(root.resolve("activity"));
     }
 
     @ParameterizedTest(name = "{0} and {1}")
     @MethodSource("goalPairs")
-    void serializesNativeProcessesAcrossParallelModulesAndGoals(String first, String second) throws Exception {
+    void serializesNativeProcessesAcrossParallelModulesAndGoals(String first, String second)
+            throws Exception {
         writeModules(robusta(first, "--exit=0"), robusta(second, "--exit=0"));
         Result result = run("-T", "3", "validate");
         assertEquals(0, result.exitCode(), result.output());
@@ -44,7 +52,10 @@ class RobustaProcessLockFunctionalTest {
     @Test
     void serializesNativeProcessesAcrossPluginRealms() throws Exception {
         String dependencies = separateRealmDependencies(temporaryDirectory.resolve("local-repo"));
-        writeModules(robusta("format-fix", "--exit=0"), robusta("config-show", "--exit=0", dependencies));
+        writeModules(
+            robusta("format-fix", "--exit=0"),
+            robusta("config-show", "--exit=0", dependencies)
+        );
         Result result = run("-T", "3", "validate");
         assertEquals(0, result.exitCode(), result.output());
         assertSerialActivity(activity, 2);
@@ -64,7 +75,10 @@ class RobustaProcessLockFunctionalTest {
         writeModules(robusta("format-fix", "--exit=" + exitCode), robusta("version", "--exit=0"));
         Result result = run("-T", "3", "--fail-at-end", "validate");
         assertEquals(1, result.exitCode(), result.output());
-        assertTrue(result.output().contains("beta") && result.output().contains("SUCCESS"), result.output());
+        assertTrue(
+            result.output().contains("beta") && result.output().contains("SUCCESS"),
+            result.output()
+        );
         assertSerialActivity(activity, 2);
     }
 
@@ -101,7 +115,8 @@ class RobustaProcessLockFunctionalTest {
                   %s<configuration><args>%s %s</args></configuration>
                   <executions><execution><phase>validate</phase><goals><goal>%s</goal></goals></execution></executions>
                 </plugin>
-                """.formatted(pluginVersion(), dependencies, activityArg, args, goal);
+                """
+            .formatted(pluginVersion(), dependencies, activityArg, args, goal);
     }
 
     private Result run(String... arguments) throws Exception {
@@ -110,10 +125,11 @@ class RobustaProcessLockFunctionalTest {
 
     private static Stream<Arguments> goalPairs() {
         return Stream.of(
-                Arguments.of("format-fix", "format-fix"),
-                Arguments.of("format-fix", "version"),
-                Arguments.of("config-show", "lint-fix"),
-                Arguments.of("config-init", "version"),
-                Arguments.of("version", "version"));
+            Arguments.of("format-fix", "format-fix"),
+            Arguments.of("format-fix", "version"),
+            Arguments.of("config-show", "lint-fix"),
+            Arguments.of("config-init", "version"),
+            Arguments.of("version", "version")
+        );
     }
 }
