@@ -20,7 +20,7 @@ use robusta_ast::{ArrayAccess, Expression, MethodCall};
 use robusta_formatter_core::{
     FormatElement, FormatElements, GroupId, IndentWidth, LabelId, best_fitting, text_width, write,
 };
-use robusta_span::GetSpan;
+use robusta_span::{GetSpan, Span};
 use simple_argument::SimpleArgument;
 use smallvec::SmallVec;
 use std::ops::Range;
@@ -201,7 +201,7 @@ struct TailLines<'t, 'a> {
     empty_lines: &'t [bool],
     /// Whether each group can follow the brackets that close the call before
     /// it: [`MemberChain::follows_call`], without a blank line before it.
-    follows_call: SmallVec<[bool; 4]>,
+    follows_call: SmallVec<[Option<ClosingBrackets>; 4]>,
     /// The groups before `rest` end the first line where it fits.
     rest: usize,
     /// Whether the groups take a header condition's double indent.
@@ -242,8 +242,8 @@ impl<'a> TailLines<'_, 'a> {
             let id = f.state().group_id("member_chain_group");
             let group_content = format_with(|f| write_group(f, &self.tail[start]));
             write!(f, [group(&group_content).with_group_id(Some(id))]);
-            if self.follows_call.get(start + 1) == Some(&true) {
-                self.write_after_brackets(f, start + 1, id);
+            if let Some(Some(brackets)) = self.follows_call.get(start + 1) {
+                self.write_after_brackets(f, start + 1, brackets.id().unwrap_or(id));
             } else {
                 self.write_rest(f, start + 1);
             }
@@ -268,6 +268,37 @@ impl<'a> TailLines<'_, 'a> {
         }
         self.write_own_lines(f, start.max(self.rest));
     }
+}
+
+#[derive(Clone, Copy)]
+enum ClosingBrackets {
+    EnclosingGroup,
+    DelimitedGroup(Span, GroupId),
+}
+
+impl ClosingBrackets {
+    fn id(self) -> Option<GroupId> {
+        match self {
+            Self::EnclosingGroup => None,
+            Self::DelimitedGroup(_, id) => Some(id),
+        }
+    }
+}
+
+fn intern_group<'a>(
+    f: &mut JavaFormatter<'_, 'a>,
+    brackets: Option<ClosingBrackets>,
+    content: impl FnOnce(&mut JavaFormatter<'_, 'a>),
+) -> Group<'a> {
+    f.intern(&format_once(|f| {
+        if let Some(ClosingBrackets::DelimitedGroup(span, id)) = brackets {
+            let previous = f.context_mut().closing_bracket_group.replace((span, id));
+            content(f);
+            f.context_mut().closing_bracket_group = previous;
+        } else {
+            content(f);
+        }
+    }))
 }
 
 fn will_break(group: &Group<'_>) -> bool {
@@ -447,34 +478,28 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             return;
         }
 
-        let array_group = self
-            .head
-            .as_array_creation()
-            .filter(|_| self.tail[0] == 0 && !empty_lines[0] && !self.segments[0].has_comment(f))
-            .and_then(|creation| {
-                let init = creation.init.as_ref()?;
-                let span = init.span;
-                // Only elements or comments can break before the closing brace.
-                (!init.elements.is_empty()
-                    || f.comments().all_comments_in_range(span.start, span.end).next().is_some())
-                .then_some(span)
+        let mut follows_call: SmallVec<[_; 4]> = empty_lines
+            .iter()
+            .zip(&self.tail)
+            .map(|(&empty, &start)| {
+                if empty || self.segments[start].has_comment(f) {
+                    None
+                } else {
+                    self.delimited_group_before(start, f)
+                }
             })
-            .map(|span| (span, f.state().group_id("array")));
-        let head = f.intern(&format_once(|f| {
-            if let Some(group) = array_group {
-                let previous = f.context_mut().array_initializer_group.replace(group);
-                format_head(f, self.tail[0]);
-                f.context_mut().array_initializer_group = previous;
-            } else {
-                format_head(f, self.tail[0]);
-            }
-        }));
+            .collect();
+        let head = intern_group(f, follows_call[0], |f| format_head(f, self.tail[0]));
         let ends = self.tail.iter().copied().skip(1).chain([self.segments.len()]);
         let tail: SmallVec<[Group<'a>; 4]> = self
             .tail
             .iter()
             .zip(ends)
-            .map(|(&start, end)| f.intern(&format_once(|f| self.format_group(f, start, end))))
+            .enumerate()
+            .map(|(index, (&start, end))| {
+                let brackets = follows_call.get(index + 1).copied().flatten();
+                intern_group(f, brackets, |f| self.format_group(f, start, end))
+            })
             .collect();
 
         let format_one_line = format_with(|f| {
@@ -484,21 +509,26 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             }
         });
 
+        for ((&start, &empty), brackets) in
+            self.tail.iter().zip(&empty_lines).zip(&mut follows_call)
+        {
+            if !empty {
+                *brackets = self.follows_call(start, *brackets, f);
+            }
+        }
         let root = *self.segments.last().expect("a chain ends with its root call");
         let lines = TailLines {
             tail: &tail,
             empty_lines: &empty_lines,
-            follows_call: (0..tail.len())
-                .map(|index| !empty_lines[index] && self.follows_call(index, f))
-                .collect(),
+            follows_call,
             rest: self.first_line_end(f).map_or(0, |end| end + 1),
             dart: is_header_condition(root.parent(), root.span()),
         };
         let format_expanded = format_with(|f| {
-            if let Some((_, id)) = array_group {
+            if let Some(id) = lines.follows_call[0].and_then(ClosingBrackets::id) {
                 write_group(f, &head);
                 lines.write_after_brackets(f, 0, id);
-            } else if lines.follows_call.first() == Some(&true) {
+            } else if lines.follows_call[0].is_some() {
                 let id = f.state().group_id("member_chain_head");
                 write!(f, [group(&format_with(|f| write_group(f, &head))).with_group_id(Some(id))]);
                 lines.write_after_brackets(f, 0, id);
@@ -552,21 +582,73 @@ impl<'a> MemberChain<'_, 'a> {
         (!separated).then_some(end)
     }
 
-    /// Whether tail group `index` can follow the closing brackets of the call
+    /// Whether the group at `start` can follow the closing brackets of the call
     /// that ends the head or the group before it, or of a parenthesized head:
     /// they can start a line, and no comment comes before the group.
-    fn follows_call(&self, index: usize, f: &JavaFormatter<'_, 'a>) -> bool {
-        let start = self.tail[index];
+    fn follows_call(
+        &self,
+        start: usize,
+        delimited: Option<ClosingBrackets>,
+        f: &JavaFormatter<'_, 'a>,
+    ) -> Option<ClosingBrackets> {
         if self.segments[start].has_comment(f) {
-            return false;
+            return None;
         }
-        if let Some(previous) = start.checked_sub(1) {
-            return match self.segments[previous] {
-                MemberChainSegment::Method(call, _) => arguments_close_on_own_line(&call.args(), f),
-                _ => false,
-            };
+        if let Some(call) = self.call_before(start) {
+            let args = call.args();
+            if !can_break_before_closing_parenthesis(&args, f) {
+                return None;
+            }
+            if groups_first_argument(&args, f) {
+                return delimited;
+            }
+            return Some(ClosingBrackets::EnclosingGroup);
         }
-        closes_on_own_line(&self.head, f)
+        if start == 0 {
+            delimited.or_else(|| {
+                closes_on_own_line(&self.head, f).then_some(ClosingBrackets::EnclosingGroup)
+            })
+        } else {
+            None
+        }
+    }
+
+    fn delimited_group_before(
+        &self,
+        start: usize,
+        f: &JavaFormatter<'_, 'a>,
+    ) -> Option<ClosingBrackets> {
+        if let Some(call) = self.call_before(start)
+            && matches!(&call.args[..], [first, _] if is_function_like(first))
+        {
+            return Some(ClosingBrackets::DelimitedGroup(
+                call.span,
+                f.state().group_id("arguments"),
+            ));
+        }
+        if start == 0
+            && let Some(array) = self.head.as_array_creation()
+            && let Some(init) = &array.init
+        {
+            let span = init.span;
+            // An empty initializer needs a comment to break inside its braces.
+            if !init.elements.is_empty()
+                || f.comments().all_comments_in_range(span.start, span.end).next().is_some()
+            {
+                return Some(ClosingBrackets::DelimitedGroup(span, f.state().group_id("array")));
+            }
+        }
+        None
+    }
+
+    fn call_before(&self, start: usize) -> Option<AstNode<'_, 'a, MethodCall<'a>>> {
+        match start.checked_sub(1) {
+            None => self.head.as_method_call(),
+            Some(index) => match self.segments[index] {
+                MemberChainSegment::Method(call, _) => Some(*call),
+                _ => None,
+            },
+        }
     }
 
     /// Whether the chain cannot break before its only call: the head is a
@@ -645,10 +727,23 @@ fn arguments_close_on_own_line<'a>(
     args: &AstNode<'_, 'a, Vec<'a, Expression<'a>>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
+    can_break_before_closing_parenthesis(args, f) && !groups_first_argument(args, f)
+}
+
+fn can_break_before_closing_parenthesis<'a>(
+    args: &AstNode<'_, 'a, Vec<'a, Expression<'a>>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> bool {
     args.last().is_some_and(|last| !f.source_text().text_for(last).ends_with("\"\"\""))
-        && !(args.len() == 2
-            && arguments_grouped_layout(args, f)
-                .is_some_and(GroupedCallArgumentLayout::is_grouped_first))
+}
+
+fn groups_first_argument<'a>(
+    args: &AstNode<'_, 'a, Vec<'a, Expression<'a>>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> bool {
+    args.len() == 2
+        && arguments_grouped_layout(args, f)
+            .is_some_and(GroupedCallArgumentLayout::is_grouped_first)
 }
 
 /// Whether the chain head is a single token that no layout can shorten.

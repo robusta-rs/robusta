@@ -1531,6 +1531,58 @@ foo(() -> { use("""
 }
 
 #[test]
+fn a_chain_call_follows_the_parenthesis_of_fully_broken_grouped_arguments() {
+    let source = "class C { void f() { \
+                  CompletableFuture.supplyAsync(() -> { return compute(); }, executor)\
+                      .thenApply(value -> value + 1).join(); \
+                  Tasks.supplyAsync(() -> { return compute(); }, executor)\
+                      .thenApply(value -> value + 1).join(); \
+                  assertThat(veryLongResult, reallyLongStatus)\
+                      .defer(() -> { return compute(); }, executorWithLongerDescriptiveName)\
+                      .finish().clear(); \
+                  CompletableFuture.supplyAsync(() -> { return compute(); }, executor) // keep\n\
+                      .thenApply(value -> value + 1).join(); } }";
+    let options = Options { line_width: line_width(40), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      void f() {
+        CompletableFuture.supplyAsync(
+          () -> {
+            return compute();
+          },
+          executor
+        ).thenApply(value -> value + 1)
+          .join();
+        Tasks.supplyAsync(() -> {
+          return compute();
+        }, executor)
+          .thenApply(value -> value + 1)
+          .join();
+        assertThat(
+          veryLongResult,
+          reallyLongStatus
+        ).defer(
+          () -> {
+            return compute();
+          },
+          executorWithLongerDescriptiveName
+        ).finish()
+          .clear();
+        CompletableFuture.supplyAsync(
+          () -> {
+            return compute();
+          },
+          executor
+        ) // keep
+          .thenApply(value -> value + 1)
+          .join();
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn function_composition_arguments_break_even_when_they_fit() {
     let source = "class C { void f() { f(a(), g(() -> b())); compose(x -> x, y -> y); \
                   run(first, second); g(() -> b()); } }";

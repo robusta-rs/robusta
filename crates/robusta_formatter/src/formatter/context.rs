@@ -32,9 +32,8 @@ pub struct JavaFormatContext<'a> {
     /// The clause's type argument lists wrap differently once it breaks, and
     /// they sit behind generated node passes that take no arguments.
     record_components_group: Option<GroupId>,
-    /// The initializer group a member chain tests to see whether its closing
-    /// brace starts a line, keyed by the initializer's span.
-    pub(crate) array_initializer_group: Option<(Span, GroupId)>,
+    /// The delimited group a member chain tests for a closing bracket line.
+    pub(crate) closing_bracket_group: Option<(Span, GroupId)>,
     /// End of the body followed by `else` or a `do`'s `while`.
     pub(crate) continuation_body_end: Option<u32>,
     /// End of the unbraced body being formatted.
@@ -62,7 +61,7 @@ impl<'a> JavaFormatContext<'a> {
             cached_elements: FxHashMap::default(),
             lambda_assignment_layout: None,
             record_components_group: None,
-            array_initializer_group: None,
+            closing_bracket_group: None,
             continuation_body_end: None,
             unbraced_body_end: None,
         }
