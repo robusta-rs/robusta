@@ -1097,6 +1097,36 @@ fn generic_header_comments_leave_room_for_an_exact_width_type_parameter_list() {
 }
 
 #[test]
+fn line_comments_after_broken_method_type_parameters_do_not_join_parameter_comments() {
+    for (block, inside) in
+        [("", "// inside"), (" /* first\n second */", "// inside"), ("", "/// Inside.")]
+    {
+        let source = format!(
+            "class Box {{ <T extends Comparable<T>, R>{block} // header\n\
+             void run( {inside}\n) {{}} }}"
+        );
+        for width in [29, 30, 31] {
+            for javadoc in [None, Some(JavadocOptions::default())] {
+                let options =
+                    Options { line_width: line_width(width), javadoc, ..Options::default() };
+                let output = format_stable_with_options(&source, &options);
+                assert!(output.contains("// header\n"), "{output}");
+                assert!(output.contains(&format!("( {inside}\n")), "{output}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_line_comment_after_a_parameter_can_follow_a_commented_generic_header() {
+    let source = "class Box { <T extends Comparable<T>, R> // header\n\
+                  void run(int value // inside\n) {} }";
+    let options = Options { line_width: line_width(29), ..Options::default() };
+    let output = format_stable_with_options(source, &options);
+    assert!(output.contains("> void run( // header\n    int value // inside\n"), "{output}");
+}
+
+#[test]
 fn documentation_after_method_type_parameters_stays_before_the_return_type() {
     let source = "class Box { <T> /// Before the return type.\nvoid run( /* first */ // second\n) {} \
                   <T> /// Before the return type.\nvoid reset() {} int next; }";

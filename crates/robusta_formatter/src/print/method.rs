@@ -129,8 +129,12 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
         })
     }
 
-    /// Whether a line comment before a name would join one later in the header.
-    fn line_comment_follows(&self, comment: &Comment, f: &JavaFormatter<'_, '_>) -> bool {
+    /// The line comment that would join a line comment before the name.
+    fn following_line_comment(
+        &self,
+        comment: &Comment,
+        f: &JavaFormatter<'_, '_>,
+    ) -> Option<Comment> {
         let comments = f.comments();
         let brace_end = self
             .body
@@ -142,19 +146,24 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
             && self.parameters.items.is_empty()
             && self.throws.is_empty()
             && self.body.is_some_and(|body| body.statements.is_empty());
-        comments.line_comment_after_on_line(comment, brace_end, self.end).is_some_and(|next| {
-            // Only the first comment inside the list can stay on the `(` line.
-            let parameters = self.parameters.span;
-            if parameters.contains_inclusive(next.span)
-                && comments
-                    .all_comments_in_range(parameters.start, next.span.start)
-                    .next()
-                    .is_some()
-            {
-                return false;
-            }
-            !(before_empty_constructor && next.is_documentation() && next.span.start >= line_end)
-        })
+        comments
+            .line_comment_after_on_line(comment, brace_end, self.end)
+            .filter(|next| {
+                // Only the first comment inside the list can stay on the `(` line.
+                let parameters = self.parameters.span;
+                if parameters.contains_inclusive(next.span)
+                    && comments
+                        .all_comments_in_range(parameters.start, next.span.start)
+                        .next()
+                        .is_some()
+                {
+                    return false;
+                }
+                !(before_empty_constructor
+                    && next.is_documentation()
+                    && next.span.start >= line_end)
+            })
+            .copied()
     }
 
     /// Whether a constructor's name moves to the line after its type
@@ -183,7 +192,7 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
                     .all_comments_in_range(name.end, self.parameters.span.start)
                     .next()
                     .is_some_and(|comment| comment.is_block() && !comment.preceded_by_newline())
-                    || self.line_comment_follows(comment, f))
+                    || self.following_line_comment(comment, f).is_some())
         })
     }
 
@@ -310,8 +319,23 @@ where
         comments_move_name(comments.comments_in_range(return_type.span().end, name_start));
     // A documentation line stays in the header so it cannot document a later declaration.
     let keeps_documentation = line_comment.is_some_and(Comment::is_documentation);
-    let line_comment_conflicts =
-        line_comment.is_some_and(|comment| signature.line_comment_follows(comment, f));
+    let following_line_comment =
+        line_comment.and_then(|comment| signature.following_line_comment(comment, f));
+    let line_comment_conflicts = following_line_comment.is_some();
+    let params_start = signature.parameters.span.start;
+    let opening_comment_conflicts = following_line_comment.is_some_and(|following| {
+        if !matches!(name_break, NameBreak::Never)
+            || !signature.parameters.span.contains_inclusive(following.span)
+            || comments.all_comments_in_range(name_start, params_start).next().is_some()
+        {
+            return false;
+        }
+        let open_end = comments.position_after_character(params_start, b'(');
+        comments
+            .same_line_comments_after(open_end)
+            .first()
+            .is_some_and(|comment| comment.span == following.span)
+    });
     let trailing = format_once(|f| type_params.format_trailing_comments(f)).memoized();
     if comment_break.is_none() {
         trailing.fmt(f);
@@ -361,7 +385,12 @@ where
         if comment_break.is_some() {
             trailing.fmt(f);
         }
-        if keeps_documentation || (line_comment.is_some() && !line_comment_conflicts) {
+        // When the type keeps the name and opening parenthesis on its line,
+        // their comment needs a break before the return type.
+        if keeps_documentation
+            || opening_comment_conflicts
+            || (line_comment.is_some() && !line_comment_conflicts)
+        {
             next_line.fmt(f);
         } else {
             write!(f, [space(), result_through_throws]);
