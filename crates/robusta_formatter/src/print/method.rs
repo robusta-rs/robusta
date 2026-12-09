@@ -9,7 +9,7 @@ use crate::print::parameters::{format_empty_parameters, format_parameter_list};
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::print::{
     FormatWrite, NameBreak, comments_move_name, format_name_after_type_with_indent,
-    keyword_type_keeps_name, keyword_width_keeps_name,
+    format_wrapped_continuation, keyword_type_keeps_name, keyword_width_keeps_name,
 };
 use crate::utils::braced_body::format_head_body;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -235,33 +235,52 @@ where
 {
     let Some(return_type) = signature.return_type else {
         let Some(type_params) = &signature.type_params else {
-            return format_name_through_throws(f, signature);
+            return format_name_through_throws(f, signature, None);
         };
         if !signature.name_moves(f) {
             type_params.fmt(f);
             space().fmt(f);
-            return format_name_through_throws(f, signature);
+            return format_name_through_throws(f, signature, None);
         }
         // The name moves to the next line, as after a return type.
         let name_start = signature.name.span().start;
         format_content_without_comments_after(type_params, type_params.span.end, f);
         let mut header_end = 0;
-        let rest = format_once(|f| header_end = format_name_through_throws(f, signature));
+        let rest = format_once(|f| header_end = format_name_through_throws(f, signature, None));
         format_name_after_type_with_indent(name_start, &rest, NameBreak::IfNotFits, true, f);
         return header_end;
     };
+    let type_params_id = signature.type_params.as_ref().map(|type_params| {
+        let id = f.state().group_id("type_parameters");
+        let content = format_once(|f| {
+            format_content_without_comments_after(type_params, type_params.span.end, f);
+        });
+        write!(f, [group(&content).with_group_id(Some(id))]);
+        id
+    });
+    let comments = f.comments();
+    let line_end = signature
+        .type_params
+        .as_ref()
+        .map_or(&[][..], |params| comments.end_of_line_comments_after(params.span.end));
+    let line_comment = line_end.last().filter(|comment| comment.is_line());
+    let line_comment_conflicts =
+        line_comment.is_some_and(|comment| signature.following_line_comment(comment, f).is_some());
+    // A documentation line stays in the header so it cannot document a later declaration.
+    let keeps_documentation = line_comment.is_some_and(Comment::is_documentation);
     let mut header_end = 0;
     // Measured flat, the return type and name reach the `(`, so a break after
     // the type parameters comes before one inside the return type.
     let measure_flat = signature.type_params.is_some();
     let name_break = if signature.result_keeps_name(&return_type, f) {
         NameBreak::Never
-    } else if measure_flat {
+    } else if measure_flat && !line_comment_conflicts {
         NameBreak::IfNotFitsFlat
     } else {
         NameBreak::IfNotFits
     };
     let return_type_breaks = Cell::new(false);
+    let has_opening_comment = Cell::new(false);
     let result_through_throws = format_once(|f| {
         let ty = format_once(|f| {
             format_content_without_comments_after(&return_type, return_type.span().end, f);
@@ -275,7 +294,11 @@ where
         } else {
             ty.fmt(f);
         }
-        let rest = format_once(|f| header_end = format_name_through_throws(f, signature));
+        let rest = format_once(|f| {
+            let opening_comment =
+                (line_comment_conflicts && !keeps_documentation).then_some(&has_opening_comment);
+            header_end = format_name_through_throws(f, signature, opening_comment);
+        });
         let name_start = signature.name.span().start;
         let name = format_once(|f| {
             format_name_after_type_with_indent(name_start, &rest, name_break, true, f);
@@ -285,27 +308,18 @@ where
         let wrapped = return_type.inner().as_type().is_some_and(|ty| type_wraps_line(f, ty));
         format_on_wrapped_line_with_indent(wrapped, true, &name, f);
     });
-    let Some(type_params) = &signature.type_params else {
+    let (Some(type_params), Some(type_params_id)) = (&signature.type_params, type_params_id) else {
         result_through_throws.fmt(f);
         return header_end;
     };
-    // The header breaks after type parameters that fit on their line.
-    let type_params_id = f.state().group_id("type_parameters");
-    let type_params_only = format_once(|f| {
-        format_content_without_comments_after(type_params, type_params.span.end, f);
-    });
-    write!(f, [group(&type_params_only).with_group_id(Some(type_params_id))]);
     // Outside the group, a line comment after `>` does not break the list. Nor
     // do comments that end that line with a block comment among them: they
     // stay there while the line fits, and `comment_break` breaks before them
     // when it does not.
-    let comments = f.comments();
-    let line_end = comments.end_of_line_comments_after(type_params.span.end);
     let comment_break = line_end
         .iter()
         .any(Comment::is_block)
         .then(|| f.state().group_id("type_parameters_comments"));
-    let line_comment = line_end.last().filter(|comment| comment.is_line());
     let return_type_start = return_type.span().start;
     let name_start = signature.name.span().start;
     // A multiline comment that shares the return type's line already breaks
@@ -317,25 +331,6 @@ where
             .any(Comment::is_multiline_block);
     let name_moves =
         comments_move_name(comments.comments_in_range(return_type.span().end, name_start));
-    // A documentation line stays in the header so it cannot document a later declaration.
-    let keeps_documentation = line_comment.is_some_and(Comment::is_documentation);
-    let following_line_comment =
-        line_comment.and_then(|comment| signature.following_line_comment(comment, f));
-    let line_comment_conflicts = following_line_comment.is_some();
-    let params_start = signature.parameters.span.start;
-    let opening_comment_conflicts = following_line_comment.is_some_and(|following| {
-        if !matches!(name_break, NameBreak::Never)
-            || !signature.parameters.span.contains_inclusive(following.span)
-            || comments.all_comments_in_range(name_start, params_start).next().is_some()
-        {
-            return false;
-        }
-        let open_end = comments.position_after_character(params_start, b'(');
-        comments
-            .same_line_comments_after(open_end)
-            .first()
-            .is_some_and(|comment| comment.span == following.span)
-    });
     let trailing = format_once(|f| type_params.format_trailing_comments(f)).memoized();
     if comment_break.is_none() {
         trailing.fmt(f);
@@ -385,15 +380,23 @@ where
         if comment_break.is_some() {
             trailing.fmt(f);
         }
-        // When the type keeps the name and opening parenthesis on its line,
-        // their comment needs a break before the return type.
-        if keeps_documentation
-            || opening_comment_conflicts
-            || (line_comment.is_some() && !line_comment_conflicts)
-        {
+        if keeps_documentation || (line_comment.is_some() && !line_comment_conflicts) {
             next_line.fmt(f);
         } else {
-            write!(f, [space(), result_through_throws]);
+            if line_comment_conflicts && matches!(name_break, NameBreak::Never) {
+                result_through_throws.inspect(f);
+            }
+            if matches!(name_break, NameBreak::Never) && has_opening_comment.get() {
+                format_wrapped_continuation(
+                    soft_line_break_or_space(),
+                    &result_through_throws,
+                    false,
+                    true,
+                    f,
+                );
+            } else {
+                write!(f, [space(), result_through_throws]);
+            }
         }
     });
     write!(
@@ -410,6 +413,7 @@ where
 fn format_name_through_throws<'parent, 'a, Name: GetSpan>(
     f: &mut JavaFormatter<'_, 'a>,
     signature: &Signature<'parent, 'a, Name>,
+    opening_comment: Option<&Cell<bool>>,
 ) -> u32
 where
     AstNode<'parent, 'a, Name>: Format<'a, JavaFormatContext<'a>>,
@@ -426,7 +430,7 @@ where
     let clause = FormatDeclarationClause::types("throws", signature.throws);
     format_declaration_header(f, head_end, clause, |f| {
         expand_after_multiline_comment(f, name_end, params_start);
-        let list = format_parameter_list(f, &signature.parameters);
+        let list = format_parameter_list(f, &signature.parameters, opening_comment);
         if let Some(dimensions) = signature.dimensions {
             format_array_type_dimensions_with_indent(f, params_end, &dimensions, false, true);
         }
