@@ -4,6 +4,11 @@ use robusta_str::Ident;
 
 use super::imports_java_lang_type;
 
+/// Whether this file supplies a binding for the type name, including inheritance.
+pub fn has_type_binding(semantic: &Semantic<'_>, name: &IdentifierReference<'_>) -> bool {
+    type_symbol(semantic, name.reference_id(), &mut Vec::new()).is_some()
+}
+
 /// Whether the simple type name `name` names `java.lang`'s type of that name,
 /// as far as this file shows.
 ///
