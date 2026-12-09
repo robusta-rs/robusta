@@ -65,7 +65,8 @@ public final class CommandLineArguments {
 
         if (quote != 0) {
             throw new RobustaPluginException(
-                    "Cannot parse " + optionLabel + ": unmatched " + quote + " quote");
+                "Cannot parse " + optionLabel + ": unmatched " + quote + " quote"
+            );
         }
         if (started) {
             arguments.add(argument.toString());
@@ -78,8 +79,8 @@ public final class CommandLineArguments {
             return character == '"' || character == '\\';
         }
         return Character.isWhitespace(character)
-                || character == '\''
-                || character == '"'
-                || character == '\\';
+            || character == '\''
+            || character == '"'
+            || character == '\\';
     }
 }

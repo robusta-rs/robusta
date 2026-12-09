@@ -1,10 +1,5 @@
 package rs.robusta.gradle;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static rs.robusta.gradle.FunctionalTestSupport.createProject;
-import static rs.robusta.gradle.FunctionalTestSupport.runner;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -19,8 +14,12 @@ import org.gradle.util.GradleVersion;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-
 import rs.robusta.plugin.common.FakeRobusta;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.gradle.FunctionalTestSupport.createProject;
+import static rs.robusta.gradle.FunctionalTestSupport.runner;
 
 /**
  * Runs the published plugin classes on each supported consumer JVM.
@@ -34,8 +33,11 @@ class JvmCompatibilityFunctionalTest {
     // The consumer build reports the JVM that loaded the plugin, so a daemon that ignored the
     // requested Java home fails the case instead of passing it on the JVM running the tests.
     private static final String REPORTED_JVM = "robusta-consumer-jvm=";
-    private static final String BUILD_SCRIPT = "plugins { id(\"rs.robusta\") }\n"
-            + "println(\"" + REPORTED_JVM + "\" + System.getProperty(\"java.specification.version\"))\n";
+    private static final String BUILD_SCRIPT =
+        "plugins { id(\"rs.robusta\") }\n"
+        + "println(\""
+        + REPORTED_JVM
+        + "\" + System.getProperty(\"java.specification.version\"))\n";
 
     @TestKitTempDir Path temporaryDirectory;
 
@@ -73,25 +75,29 @@ class JvmCompatibilityFunctionalTest {
     }
 
     private static Stream<Arguments> targets() {
-        List<Arguments> configured =
-            Arrays.stream(System.getProperty(TARGETS_PROPERTY, "").split(","))
-                .map(String::trim)
-                .filter(target -> !target.isEmpty())
-                .map(target -> target.split("\\|", 3))
-                .map(fields -> Arguments.of(fields[0], fields[1], fields[2]))
-                .toList();
+        List<Arguments> configured = Arrays.stream(
+            System.getProperty(TARGETS_PROPERTY, "").split(",")
+        )
+            .map(String::trim)
+            .filter(target -> !target.isEmpty())
+            .map(target -> target.split("\\|", 3))
+            .map(fields -> Arguments.of(fields[0], fields[1], fields[2]))
+            .toList();
         if (!configured.isEmpty()) {
             return configured.stream();
         }
-        return Stream.of(Arguments.of(
-            System.getProperty("java.specification.version"),
-            GradleVersion.current().getVersion(),
-            System.getProperty("java.home")
-        ));
+        return Stream.of(
+            Arguments.of(
+                System.getProperty("java.specification.version"),
+                GradleVersion.current().getVersion(),
+                System.getProperty("java.home")
+            )
+        );
     }
 
     private static List<String> recordedArguments(Path record) throws IOException {
-        return Files.readAllLines(record, StandardCharsets.UTF_8).stream()
+        return Files.readAllLines(record, StandardCharsets.UTF_8)
+            .stream()
             .filter(line -> line.startsWith("arg["))
             .toList();
     }

@@ -8,7 +8,6 @@ import java.util.List;
 import org.gradle.api.GradleException;
 import org.gradle.api.services.BuildService;
 import org.gradle.api.services.BuildServiceParameters;
-
 import rs.robusta.plugin.common.SourceDirectories;
 
 /** Serializes Robusta tasks and tracks successfully processed source directories. */

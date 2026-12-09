@@ -4,6 +4,7 @@ import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.gradle.api.tasks.Delete
 import org.gradle.api.tasks.compile.JavaCompile
 import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+import rs.robusta.gradle.RobustaFixedCommandTask
 
 // The plugins and the binary jars publish through Vanniktech, whose Maven
 // Central build service is shared across the build. Sibling projects loading the
@@ -11,6 +12,12 @@ import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 // is put on the root classpath once.
 plugins {
     id("com.vanniktech.maven.publish") version "0.37.0" apply false
+    id("rs.robusta") version "0.1.0"
+}
+
+// Select the JVM configuration explicitly so nested fixture configs cannot override it.
+tasks.withType<RobustaFixedCommandTask>().configureEach {
+    arguments.convention(sourceDirectory.map { listOf("--config", "robusta.yaml") }.orElse(emptyList()))
 }
 
 // Conventions shared by every JVM module. Each plugin project keeps only what is

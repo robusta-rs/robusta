@@ -1,0 +1,9 @@
+format:
+  indent-width: 4
+ignore-patterns:
+  - "**/src/**/resources/**"
+  - generated/
+lint:
+  options:
+    deny-warnings: true
+    report-unused-suppressions: deny

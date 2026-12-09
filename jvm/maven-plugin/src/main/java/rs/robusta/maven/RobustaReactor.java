@@ -11,7 +11,6 @@ import java.util.function.BiPredicate;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.project.MavenProject;
-
 import rs.robusta.plugin.common.SourceDirectories;
 
 /** Root discovery and goal skipping for one Maven reactor. */
@@ -40,7 +39,9 @@ final class RobustaReactor {
         sourceDirectories = outermost(selected, SourceDirectories::covers);
         // An enclosing module's run serves the modules inside it: its configuration file applies
         // there too, and it reports the same CLI version.
-        configDirectories = outermost(selected, (outer, inner) -> inner.toPath().startsWith(outer.toPath()));
+        configDirectories = outermost(selected, (outer, inner) ->
+            inner.toPath().startsWith(outer.toPath())
+        );
     }
 
     private static List<File> outermost(List<File> selected, BiPredicate<File, File> covers) {
@@ -85,7 +86,8 @@ final class RobustaReactor {
         return root;
     }
 
-    boolean skips(MavenProject project, boolean commandLine, boolean source) throws MojoExecutionException {
+    boolean skips(MavenProject project, boolean commandLine, boolean source)
+            throws MojoExecutionException {
         List<File> outermost = source ? sourceDirectories : configDirectories;
         return commandLine && !outermost.contains(directory(project.getBasedir()));
     }

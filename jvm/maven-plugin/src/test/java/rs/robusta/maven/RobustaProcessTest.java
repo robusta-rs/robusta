@@ -1,7 +1,5 @@
 package rs.robusta.maven;
 
-import static org.junit.jupiter.api.Assertions.*;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +15,8 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+
+import static org.junit.jupiter.api.Assertions.*;
 
 @Timeout(30)
 class RobustaProcessTest {
@@ -34,8 +34,12 @@ class RobustaProcessTest {
     @Test
     void releasesTheSlotWhenStartingFails() throws Exception {
         ReentrantLock lock = new ReentrantLock();
-        assertThrows(IOException.class, () -> RobustaProcess.run(
-                new ProcessBuilder(temporaryDirectory.resolve("missing-executable").toString()), lock));
+        assertThrows(IOException.class, () ->
+            RobustaProcess.run(
+                new ProcessBuilder(temporaryDirectory.resolve("missing-executable").toString()),
+                lock
+            )
+        );
         assertFalse(lock.isLocked());
         assertEquals(0, RobustaProcess.run(builder(), lock));
     }
@@ -70,13 +74,19 @@ class RobustaProcessTest {
         ReentrantLock lock = new ReentrantLock();
         AtomicReference<Throwable> firstFailure = new AtomicReference<>();
         AtomicReference<Throwable> secondFailure = new AtomicReference<>();
-        Thread first = worker(builder("--activity=" + activity, "--await-release"), lock, firstFailure);
+        Thread first = worker(
+            builder("--activity=" + activity, "--await-release"),
+            lock,
+            firstFailure
+        );
         Thread second = null;
         ProcessHandle child = null;
         try {
             first.start();
             await(() -> Files.exists(activity.resolve("waiting")));
-            long pid = Long.parseLong(Files.readAllLines(activity.resolve("events")).get(0).split(" ")[1]);
+            long pid = Long.parseLong(
+                Files.readAllLines(activity.resolve("events")).get(0).split(" ")[1]
+            );
             child = ProcessHandle.of(pid).orElseThrow();
             ProcessHandle runningChild = child;
             Path marker = temporaryDirectory.resolve("next-process");
@@ -84,7 +94,10 @@ class RobustaProcessTest {
                 try {
                     lock.lockInterruptibly();
                     try {
-                        assertFalse(runningChild.isAlive(), "the cancelled child still owns native work");
+                        assertFalse(
+                            runningChild.isAlive(),
+                            "the cancelled child still owns native work"
+                        );
                         assertEquals(0, RobustaProcess.run(builder("--record=" + marker), lock));
                     } finally {
                         lock.unlock();
@@ -117,7 +130,11 @@ class RobustaProcessTest {
         }
     }
 
-    private Thread worker(ProcessBuilder builder, ReentrantLock lock, AtomicReference<Throwable> failure) {
+    private Thread worker(
+        ProcessBuilder builder,
+        ReentrantLock lock,
+        AtomicReference<Throwable> failure
+    ) {
         return new Thread(() -> {
             try {
                 RobustaProcess.run(builder, lock);
@@ -128,7 +145,9 @@ class RobustaProcessTest {
     }
 
     private ProcessBuilder builder(String... arguments) throws Exception {
-        List<String> command = new ArrayList<>(List.of(System.getProperty("robusta.fake.executable")));
+        List<String> command = new ArrayList<>(
+            List.of(System.getProperty("robusta.fake.executable"))
+        );
         command.addAll(List.of(arguments));
         // The fake reads a behavior file from its working directory or any ancestor.
         return new ProcessBuilder(command).directory(temporaryDirectory.toFile()).inheritIO();

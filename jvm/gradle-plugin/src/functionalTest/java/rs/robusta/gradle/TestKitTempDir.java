@@ -31,13 +31,15 @@ import org.junit.platform.commons.support.ReflectionSupport;
 @interface TestKitTempDir {
     final class Extension implements BeforeEachCallback {
         private static final ExtensionContext.Namespace NAMESPACE =
-                ExtensionContext.Namespace.create(Extension.class);
+            ExtensionContext.Namespace.create(Extension.class);
 
         @Override
         public void beforeEach(ExtensionContext context) throws Exception {
             for (Object instance : context.getRequiredTestInstances().getAllInstances()) {
                 List<Field> fields = AnnotationSupport.findAnnotatedFields(
-                        instance.getClass(), TestKitTempDir.class);
+                    instance.getClass(),
+                    TestKitTempDir.class
+                );
                 for (Field field : fields) {
                     Path directory = Files.createTempDirectory("junit-");
                     context.getStore(NAMESPACE).put(field, new DeletedDirectory(directory));

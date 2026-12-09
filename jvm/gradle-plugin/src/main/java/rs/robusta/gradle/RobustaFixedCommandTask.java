@@ -9,7 +9,6 @@ import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
-
 import rs.robusta.plugin.common.RobustaFixedCommand;
 
 /** Executes one fixed cwd-native Robusta command. */
@@ -47,14 +46,20 @@ public abstract class RobustaFixedCommandTask extends AbstractRobustaTask {
             int fix = extraArguments.indexOf("--fix");
             int optionsEnd = extraArguments.indexOf("--");
             if (fix >= 0 && (optionsEnd < 0 || fix < optionsEnd)) {
-                throw new InvalidUserDataException("--fix cannot be used with " + getName()
-                    + ". Run " + fixTask.gradleTaskName() + " to write fixes.");
+                throw new InvalidUserDataException(
+                    "--fix cannot be used with "
+                        + getName()
+                        + ". Run "
+                        + fixTask.gradleTaskName()
+                        + " to write fixes."
+                );
             }
         }
 
         List<String> arguments = new ArrayList<>(command.arguments());
         RobustaSourceRuns.Run sourceRun = getSourceDirectory().isPresent()
-            ? new RobustaSourceRuns.Run(this) : null;
+            ? new RobustaSourceRuns.Run(this)
+            : null;
         if (sourceRun != null) {
             if (!sourceRun.directory.equals(sourceRun.workingDirectory)) {
                 arguments.add(sourceRun.directory.getPath());

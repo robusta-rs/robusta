@@ -1,17 +1,5 @@
 package rs.robusta.gradle;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static rs.robusta.gradle.FunctionalTestSupport.assertTaskHelp;
-import static rs.robusta.gradle.FunctionalTestSupport.copyFixture;
-import static rs.robusta.gradle.FunctionalTestSupport.occurrences;
-import static rs.robusta.gradle.FunctionalTestSupport.realExecutable;
-import static rs.robusta.gradle.FunctionalTestSupport.realRunner;
-import static rs.robusta.gradle.FunctionalTestSupport.runner;
-import static rs.robusta.plugin.common.FakeRobusta.readInvocations;
-
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,9 +17,20 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
-
 import rs.robusta.plugin.common.FakeRobusta;
 import rs.robusta.plugin.common.FakeRobusta.Invocation;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.gradle.FunctionalTestSupport.assertTaskHelp;
+import static rs.robusta.gradle.FunctionalTestSupport.copyFixture;
+import static rs.robusta.gradle.FunctionalTestSupport.occurrences;
+import static rs.robusta.gradle.FunctionalTestSupport.realExecutable;
+import static rs.robusta.gradle.FunctionalTestSupport.realRunner;
+import static rs.robusta.gradle.FunctionalTestSupport.runner;
+import static rs.robusta.plugin.common.FakeRobusta.readInvocations;
 
 class RobustaWorkflowFunctionalTest {
     private static final String PLUGIN_BUILD = "plugins { id(\"rs.robusta\") }\n";
@@ -67,11 +66,7 @@ class RobustaWorkflowFunctionalTest {
             "Applies formatting and lint fixes with Robusta.",
             List.of("check", "--fix")
         ),
-        new WorkflowCase(
-            "robustaFormat",
-            "Verifies formatting with Robusta.",
-            List.of("format")
-        ),
+        new WorkflowCase("robustaFormat", "Verifies formatting with Robusta.", List.of("format")),
         new WorkflowCase(
             "robustaFormatDiff",
             "Prints formatting diffs with Robusta.",
@@ -82,11 +77,7 @@ class RobustaWorkflowFunctionalTest {
             "Applies formatting fixes with Robusta.",
             List.of("format", "--fix")
         ),
-        new WorkflowCase(
-            "robustaLint",
-            "Verifies lint findings with Robusta.",
-            List.of("lint")
-        ),
+        new WorkflowCase("robustaLint", "Verifies lint findings with Robusta.", List.of("lint")),
         new WorkflowCase(
             "robustaLintDiff",
             "Prints lint-fix diffs with Robusta.",
@@ -142,22 +133,20 @@ class RobustaWorkflowFunctionalTest {
         for (WorkflowCase workflow : WORKFLOWS) {
             gradleArguments.add(workflow.taskName());
             gradleArguments.add(
-                "--args=" + workflow.taskName()
+                "--args="
+                    + workflow.taskName()
                     + " \"two words\" 'single quoted' --option=\"value with spaces\""
             );
         }
 
-        BuildResult result = runner(
-            project,
-            gradleArguments.toArray(String[]::new)
-        ).build();
+        BuildResult result = runner(project, gradleArguments.toArray(String[]::new)).build();
 
         for (WorkflowCase workflow : WORKFLOWS) {
             assertEquals(TaskOutcome.SUCCESS, result.task(":" + workflow.taskName()).getOutcome());
         }
         List<List<String>> expected = WORKFLOWS.stream()
-            .map(
-                workflow -> Stream.concat(
+            .map(workflow ->
+                Stream.concat(
                     workflow.arguments().stream(),
                     Stream.of(
                         ".",
@@ -204,11 +193,7 @@ class RobustaWorkflowFunctionalTest {
         Path record = project.resolve("invocations.txt");
         FakeRobusta.writeBehavior(project, record, 0);
 
-        BuildResult result = runner(
-            project,
-            "robustaCheck",
-            "robustaLint"
-        ).build();
+        BuildResult result = runner(project, "robustaCheck", "robustaLint").build();
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":robustaCheck").getOutcome());
         assertEquals(TaskOutcome.SUCCESS, result.task(":robustaLint").getOutcome());
@@ -227,7 +212,8 @@ class RobustaWorkflowFunctionalTest {
             "robustaCheck"
         ).buildAndFail();
         assertTrue(
-            verificationFailure.getOutput()
+            verificationFailure
+                .getOutput()
                 .contains("Robusta reported problems in the analyzed source (exit code 1).")
         );
 
@@ -238,8 +224,7 @@ class RobustaWorkflowFunctionalTest {
             "robustaLintFix"
         ).buildAndFail();
         assertTrue(
-            operationalFailure.getOutput()
-                .contains("Robusta failed with operational exit code 2.")
+            operationalFailure.getOutput().contains("Robusta failed with operational exit code 2.")
         );
     }
 
@@ -249,16 +234,8 @@ class RobustaWorkflowFunctionalTest {
         Path record = project.resolve("invocations.txt");
         FakeRobusta.writeBehavior(project, record, 0);
 
-        BuildResult first = runner(
-            project,
-            "robustaCheck",
-            "--configuration-cache"
-        ).build();
-        BuildResult second = runner(
-            project,
-            "robustaCheck",
-            "--configuration-cache"
-        ).build();
+        BuildResult first = runner(project, "robustaCheck", "--configuration-cache").build();
+        BuildResult second = runner(project, "robustaCheck", "--configuration-cache").build();
 
         assertEquals(TaskOutcome.SUCCESS, first.task(":robustaCheck").getOutcome());
         assertEquals(TaskOutcome.SUCCESS, second.task(":robustaCheck").getOutcome());
@@ -316,11 +293,7 @@ class RobustaWorkflowFunctionalTest {
             assertTrue(
                 tasks.getOutput().contains(workflow.taskName() + " - " + workflow.description())
             );
-            BuildResult help = assertTaskHelp(
-                project,
-                workflow.taskName(),
-                workflow.description()
-            );
+            BuildResult help = assertTaskHelp(project, workflow.taskName(), workflow.description());
             assertTrue(help.getOutput().contains("--args"));
             assertFalse(help.getOutput().contains("sourceRoots"));
             assertFalse(help.getOutput().contains("reportFile"));
@@ -370,7 +343,8 @@ class RobustaWorkflowFunctionalTest {
             "org.gradle.jvmargs=-Dfile.encoding=windows-1252\n",
             StandardCharsets.UTF_8
         );
-        String source = "// \033[2J\033]0;title\007\b\000\177\u0085\n"
+        String source =
+            "// \033[2J\033]0;title\007\b\000\177\u0085\n"
             + "import java.util.Li\033cst;\nclass Example {}\n";
         Path sourcePath = project.resolve("Example.java");
         Files.writeString(sourcePath, source, StandardCharsets.UTF_8);
@@ -400,11 +374,11 @@ class RobustaWorkflowFunctionalTest {
             Path clean = createProject(scope.command() + "-clean", "clean", PLUGIN_BUILD);
             Path cleanSource = onlyJavaSource(clean);
             String cleanBytes = Files.readString(cleanSource, StandardCharsets.UTF_8);
-            BuildResult cleanResult = realRunner(
-                clean,
-                scope.taskName()
-            ).build();
-            assertEquals(TaskOutcome.SUCCESS, cleanResult.task(":" + scope.taskName()).getOutcome());
+            BuildResult cleanResult = realRunner(clean, scope.taskName()).build();
+            assertEquals(
+                TaskOutcome.SUCCESS,
+                cleanResult.task(":" + scope.taskName()).getOutcome()
+            );
             assertEquals(cleanBytes, Files.readString(cleanSource, StandardCharsets.UTF_8));
 
             Path readOnly = createProject(
@@ -414,20 +388,14 @@ class RobustaWorkflowFunctionalTest {
             );
             Path readOnlySource = onlyJavaSource(readOnly);
             String original = Files.readString(readOnlySource, StandardCharsets.UTF_8);
-            BuildResult verification = realRunner(
-                readOnly,
-                scope.taskName()
-            ).buildAndFail();
+            BuildResult verification = realRunner(readOnly, scope.taskName()).buildAndFail();
             assertEquals(
                 TaskOutcome.FAILED,
                 verification.task(":" + scope.taskName()).getOutcome()
             );
             assertEquals(original, Files.readString(readOnlySource, StandardCharsets.UTF_8));
 
-            BuildResult diff = realRunner(
-                readOnly,
-                scope.diffTaskName()
-            ).buildAndFail();
+            BuildResult diff = realRunner(readOnly, scope.diffTaskName()).buildAndFail();
             assertEquals(TaskOutcome.FAILED, diff.task(":" + scope.diffTaskName()).getOutcome());
             assertTrue(diff.getOutput().contains("@@"), diff.getOutput());
             assertEquals(original, Files.readString(readOnlySource, StandardCharsets.UTF_8));
@@ -446,23 +414,14 @@ class RobustaWorkflowFunctionalTest {
             Path directSource = onlyJavaSource(directFix);
             String beforeFix = Files.readString(pluginSource, StandardCharsets.UTF_8);
 
-            BuildResult fixed = realRunner(
-                pluginFix,
-                scope.fixTaskName()
-            ).build();
+            BuildResult fixed = realRunner(pluginFix, scope.fixTaskName()).build();
             assertEquals(TaskOutcome.SUCCESS, fixed.task(":" + scope.fixTaskName()).getOutcome());
             runDirect(executable, directFix, scope.command(), "--fix");
 
             String pluginCandidate = Files.readString(pluginSource, StandardCharsets.UTF_8);
             assertNotEquals(beforeFix, pluginCandidate);
-            assertEquals(
-                Files.readString(directSource, StandardCharsets.UTF_8),
-                pluginCandidate
-            );
-            BuildResult verified = realRunner(
-                pluginFix,
-                scope.taskName()
-            ).build();
+            assertEquals(Files.readString(directSource, StandardCharsets.UTF_8), pluginCandidate);
+            BuildResult verified = realRunner(pluginFix, scope.taskName()).build();
             assertEquals(TaskOutcome.SUCCESS, verified.task(":" + scope.taskName()).getOutcome());
         }
     }
@@ -480,11 +439,18 @@ class RobustaWorkflowFunctionalTest {
             "--args=--list-different --reporter json"
         ).buildAndFail();
         assertTrue(listed.getOutput().contains("\"files\""), listed.getOutput());
-        assertTrue(listed.getOutput().contains(source.getFileName().toString()), listed.getOutput());
+        assertTrue(
+            listed.getOutput().contains(source.getFileName().toString()),
+            listed.getOutput()
+        );
         assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
 
-        String message = "--fix cannot be used with " + scope.taskName()
-            + ". Run " + scope.fixTaskName() + " to write fixes.";
+        String message =
+            "--fix cannot be used with "
+            + scope.taskName()
+            + ". Run "
+            + scope.fixTaskName()
+            + " to write fixes.";
         BuildResult fromCommandLine = realRunner(
             project,
             scope.taskName(),
@@ -495,11 +461,13 @@ class RobustaWorkflowFunctionalTest {
 
         Files.writeString(
             project.resolve("build.gradle.kts"),
-            PLUGIN_BUILD + """
+            PLUGIN_BUILD
+                + """
                 tasks.named<rs.robusta.gradle.RobustaFixedCommandTask>("%s") {
                     arguments.add("--fix")
                 }
-                """.formatted(scope.taskName()),
+                """
+                    .formatted(scope.taskName()),
             StandardCharsets.UTF_8
         );
         BuildResult fromScript = realRunner(project, scope.taskName()).buildAndFail();
@@ -581,7 +549,8 @@ class RobustaWorkflowFunctionalTest {
     }
 
     private static Map<List<String>, Long> argumentCounts(List<List<String>> arguments) {
-        return arguments.stream()
+        return arguments
+            .stream()
             .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
     }
 

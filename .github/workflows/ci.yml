@@ -230,6 +230,10 @@ jobs:
           cache-provider: basic
           cache-read-only: true
 
+      - name: Check Java formatting and lint
+        working-directory: jvm
+        run: ./gradlew :robustaCheck
+
       - name: Build plugin test fake
         run: cargo build --locked --bin robusta_plugin_fake
 

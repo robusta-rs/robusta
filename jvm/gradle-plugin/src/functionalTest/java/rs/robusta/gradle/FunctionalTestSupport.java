@@ -1,7 +1,5 @@
 package rs.robusta.gradle;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.net.URISyntaxException;
@@ -18,10 +16,11 @@ import java.util.stream.Stream;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Assumptions;
-
 import rs.robusta.plugin.common.RobustaBinary;
 import rs.robusta.plugin.common.RobustaPlatform;
 import rs.robusta.plugin.common.RobustaPluginException;
+
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class FunctionalTestSupport {
     private static final String FAKE_EXECUTABLE_PROPERTY = "robusta.fake.executable";
@@ -40,11 +39,11 @@ final class FunctionalTestSupport {
     static Path createProject(Path parent, String name, String buildScript) throws IOException {
         Path project = Files.createDirectories(parent.resolve(name));
         Files.writeString(
-                project.resolve("settings.gradle.kts"),
-                "rootProject.name = \"fixture\"\n",
-                StandardCharsets.UTF_8);
-        Files.writeString(
-                project.resolve("build.gradle.kts"), buildScript, StandardCharsets.UTF_8);
+            project.resolve("settings.gradle.kts"),
+            "rootProject.name = \"fixture\"\n",
+            StandardCharsets.UTF_8
+        );
+        Files.writeString(project.resolve("build.gradle.kts"), buildScript, StandardCharsets.UTF_8);
         return project;
     }
 
@@ -76,7 +75,12 @@ final class FunctionalTestSupport {
 
     /** Runs the plugin with the native fake as its binary. */
     static GradleRunner runner(Path project, String... arguments) {
-        return runner(project, FakeRepository.INIT_SCRIPT, SharedTestKitDirectories.FAKE, arguments);
+        return runner(
+            project,
+            FakeRepository.INIT_SCRIPT,
+            SharedTestKitDirectories.FAKE,
+            arguments
+        );
     }
 
     /**
@@ -85,7 +89,12 @@ final class FunctionalTestSupport {
      */
     static GradleRunner realRunner(Path project, String... arguments) {
         assumeRealBundle();
-        return runner(project, RealRepository.INIT_SCRIPT, SharedTestKitDirectories.REAL, arguments);
+        return runner(
+            project,
+            RealRepository.INIT_SCRIPT,
+            SharedTestKitDirectories.REAL,
+            arguments
+        );
     }
 
     /**
@@ -93,13 +102,17 @@ final class FunctionalTestSupport {
      * plugin repositories.
      */
     static GradleRunner runner(
-            Path project, Path initScript, Path testKitDirectory, String... arguments) {
+        Path project,
+        Path initScript,
+        Path testKitDirectory,
+        String... arguments
+    ) {
         List<String> allArguments = mutableArguments(arguments);
         allArguments.add("--init-script");
         allArguments.add(initScript.toString());
         return runner(project, allArguments)
-                .withPluginClasspath()
-                .withTestKitDir(testKitDirectory.toFile());
+            .withPluginClasspath()
+            .withTestKitDir(testKitDirectory.toFile());
     }
 
     /**
@@ -110,16 +123,27 @@ final class FunctionalTestSupport {
         assumeRealBundle();
         RobustaPlatform platform = BinaryRepository.hostPlatform();
         Path module = Path.of(System.getProperty(BINARY_REPOSITORY_PROPERTY))
-                .resolve(RobustaBinary.GROUP.replace('.', '/'))
-                .resolve(RobustaBinary.ARTIFACT)
-                .resolve(pluginVersion());
+            .resolve(RobustaBinary.GROUP.replace('.', '/'))
+            .resolve(RobustaBinary.ARTIFACT)
+            .resolve(pluginVersion());
         try (Stream<Path> files = Files.list(module)) {
             Path jar = files
-                    .filter(file -> file.getFileName().toString().endsWith("-" + platform.triple() + ".jar"))
-                    .findFirst()
-                    .orElseThrow(() -> new IllegalStateException("No published binary jar in " + module));
+                .filter(file ->
+                    file
+                        .getFileName()
+                        .toString()
+                        .endsWith("-" + platform.triple() + ".jar")
+                )
+                .findFirst()
+                .orElseThrow(
+                    () -> new IllegalStateException("No published binary jar in " + module)
+                );
             return RobustaBinary.obtain(
-                    jar, platform, SharedTestKitDirectories.REAL.resolve("caches/robusta"), pluginVersion());
+                jar,
+                platform,
+                SharedTestKitDirectories.REAL.resolve("caches/robusta"),
+                pluginVersion()
+            );
         } catch (IOException error) {
             throw new UncheckedIOException(error);
         } catch (RobustaPluginException failure) {
@@ -141,14 +165,16 @@ final class FunctionalTestSupport {
         String value = System.getProperty(name);
         if (value == null) {
             throw new IllegalStateException(
-                    "Run the suite through its Gradle task, which sets " + name);
+                "Run the suite through its Gradle task, which sets " + name
+            );
         }
         return value;
     }
 
     static Path newTestKitDirectory(String name) throws IOException {
         String configuredRoot = System.getProperty(TEST_KIT_ROOT_PROPERTY);
-        Path root = configuredRoot == null
+        Path root =
+            configuredRoot == null
                 ? Path.of(System.getProperty("java.io.tmpdir"))
                 : Path.of(configuredRoot);
         Files.createDirectories(root);
@@ -157,8 +183,9 @@ final class FunctionalTestSupport {
 
     static void assumeRealBundle() {
         Assumptions.assumeTrue(
-                Boolean.getBoolean(REAL_BUNDLED_PROPERTY),
-                "Pass -Drobusta.real.bundled=true with bundled resources to run acceptance checks");
+            Boolean.getBoolean(REAL_BUNDLED_PROPERTY),
+            "Pass -Drobusta.real.bundled=true with bundled resources to run acceptance checks"
+        );
     }
 
     static BuildResult assertTaskHelp(Path project, String task, String description) {
@@ -184,9 +211,7 @@ final class FunctionalTestSupport {
     }
 
     private static GradleRunner runner(Path project, List<String> arguments) {
-        return GradleRunner.create()
-                .withProjectDir(project.toFile())
-                .withArguments(arguments);
+        return GradleRunner.create().withProjectDir(project.toFile()).withArguments(arguments);
     }
 
     private static List<String> mutableArguments(String... arguments) {
@@ -202,9 +227,14 @@ final class FunctionalTestSupport {
             Path directory = SharedTestKitDirectories.FAKE.resolve("binary");
             try {
                 return BinaryRepository.initScript(
-                        directory, BinaryRepository.createFake(directory.resolve("repository"), true));
+                    directory,
+                    BinaryRepository.createFake(directory.resolve("repository"), true)
+                );
             } catch (IOException error) {
-                throw new UncheckedIOException("Failed to create the fake binary repository", error);
+                throw new UncheckedIOException(
+                    "Failed to create the fake binary repository",
+                    error
+                );
             }
         }
     }
@@ -217,10 +247,14 @@ final class FunctionalTestSupport {
         private static Path create() {
             try {
                 return BinaryRepository.initScript(
-                        SharedTestKitDirectories.REAL.resolve("binary"),
-                        Path.of(requiredProperty(BINARY_REPOSITORY_PROPERTY)));
+                    SharedTestKitDirectories.REAL.resolve("binary"),
+                    Path.of(requiredProperty(BINARY_REPOSITORY_PROPERTY))
+                );
             } catch (IOException error) {
-                throw new UncheckedIOException("Failed to write the binary repository init script", error);
+                throw new UncheckedIOException(
+                    "Failed to write the binary repository init script",
+                    error
+                );
             }
         }
     }
@@ -236,7 +270,9 @@ final class FunctionalTestSupport {
                 return newTestKitDirectory(name);
             } catch (IOException error) {
                 throw new UncheckedIOException(
-                        "Failed to create the shared TestKit directory", error);
+                    "Failed to create the shared TestKit directory",
+                    error
+                );
             }
         }
     }

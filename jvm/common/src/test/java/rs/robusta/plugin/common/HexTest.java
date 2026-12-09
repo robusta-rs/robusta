@@ -1,12 +1,12 @@
 package rs.robusta.plugin.common;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
 import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class HexTest {
     @Test
@@ -33,10 +33,12 @@ class HexTest {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
 
         assertEquals(
-                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-                Hex.encode(digest.digest(new byte[0])));
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            Hex.encode(digest.digest(new byte[0]))
+        );
         assertEquals(
-                "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
-                Hex.encode(digest.digest("foo".getBytes(StandardCharsets.UTF_8))));
+            "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+            Hex.encode(digest.digest("foo".getBytes(StandardCharsets.UTF_8)))
+        );
     }
 }

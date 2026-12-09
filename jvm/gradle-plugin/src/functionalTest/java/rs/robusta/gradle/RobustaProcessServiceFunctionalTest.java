@@ -1,10 +1,5 @@
 package rs.robusta.gradle;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-import static rs.robusta.gradle.FunctionalTestSupport.runner;
-import static rs.robusta.plugin.common.FakeRobusta.assertSerialActivity;
-
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -19,6 +14,11 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.gradle.FunctionalTestSupport.runner;
+import static rs.robusta.plugin.common.FakeRobusta.assertSerialActivity;
+
 @Timeout(120)
 class RobustaProcessServiceFunctionalTest {
     @TestKitTempDir Path temporaryDirectory;
@@ -29,8 +29,11 @@ class RobustaProcessServiceFunctionalTest {
             throws Exception {
         Path project = project();
         String[] arguments = {
-            ":alpha:" + first, ":beta:" + second, "--parallel", "--max-workers=3",
-            "--configuration-cache"
+            ":alpha:" + first,
+            ":beta:" + second,
+            "--parallel",
+            "--max-workers=3",
+            "--configuration-cache",
         };
 
         BuildResult stored = runner(project, arguments).build();
@@ -49,15 +52,28 @@ class RobustaProcessServiceFunctionalTest {
     @ValueSource(ints = {1, 2})
     void releasesCapacityAfterNativeFailure(int exitCode) throws Exception {
         Path project = project();
-        Files.writeString(project.resolve("alpha/build.gradle"), """
+        Files.writeString(
+            project.resolve("alpha/build.gradle"),
+            """
             tasks.named("robustaFormatFix") { arguments.add("--exit=%d") }
-            """.formatted(exitCode), java.nio.file.StandardOpenOption.APPEND);
-        Files.writeString(project.resolve("beta/build.gradle"), """
+            """
+                .formatted(exitCode),
+            java.nio.file.StandardOpenOption.APPEND
+        );
+        Files.writeString(
+            project.resolve("beta/build.gradle"),
+            """
             tasks.named("robustaVersion") { mustRunAfter(":alpha:robustaFormatFix") }
-            """, java.nio.file.StandardOpenOption.APPEND);
+            """,
+            java.nio.file.StandardOpenOption.APPEND
+        );
         String[] arguments = {
-            ":alpha:robustaFormatFix", ":beta:robustaVersion", "--parallel", "--max-workers=3",
-            "--continue", "--configuration-cache"
+            ":alpha:robustaFormatFix",
+            ":beta:robustaVersion",
+            "--parallel",
+            "--max-workers=3",
+            "--continue",
+            "--configuration-cache",
         };
 
         BuildResult failed = runner(project, arguments).buildAndFail();
@@ -75,10 +91,16 @@ class RobustaProcessServiceFunctionalTest {
     @Test
     void unrelatedGradleWorkCanRunWhileANativeProcessWaits() throws Exception {
         Path project = project();
-        Files.writeString(project.resolve("alpha/build.gradle"), """
+        Files.writeString(
+            project.resolve("alpha/build.gradle"),
+            """
             tasks.named("robustaFormatFix") { arguments.add("--await-release") }
-            """, java.nio.file.StandardOpenOption.APPEND);
-        Files.writeString(project.resolve("other/build.gradle"), """
+            """,
+            java.nio.file.StandardOpenOption.APPEND
+        );
+        Files.writeString(
+            project.resolve("other/build.gradle"),
+            """
             abstract class ReleaseNative extends DefaultTask {
                 @Internal abstract DirectoryProperty getActivityDirectory()
 
@@ -98,10 +120,15 @@ class RobustaProcessServiceFunctionalTest {
             tasks.register("releaseNative", ReleaseNative) {
                 activityDirectory.set(rootProject.layout.projectDirectory.dir("activity"))
             }
-            """);
+            """
+        );
         String[] arguments = {
-            ":alpha:robustaFormatFix", ":beta:robustaConfigShow", ":other:releaseNative",
-            "--parallel", "--max-workers=3", "--configuration-cache"
+            ":alpha:robustaFormatFix",
+            ":beta:robustaConfigShow",
+            ":other:releaseNative",
+            "--parallel",
+            "--max-workers=3",
+            "--configuration-cache",
         };
 
         runner(project, arguments).build();
@@ -119,19 +146,25 @@ class RobustaProcessServiceFunctionalTest {
 
     private Path project() throws Exception {
         Path project = Files.createDirectories(temporaryDirectory.resolve("project"));
-        Files.writeString(project.resolve("settings.gradle.kts"), """
+        Files.writeString(
+            project.resolve("settings.gradle.kts"),
+            """
             plugins { id("rs.robusta") }
             rootProject.name = "process-service"
             include("alpha", "beta", "other")
-            """);
+            """
+        );
         Files.createDirectory(project.resolve("activity"));
         for (String name : List.of("alpha", "beta", "other")) {
             Path child = Files.createDirectory(project.resolve(name));
-            Files.writeString(child.resolve("build.gradle"), """
+            Files.writeString(
+                child.resolve("build.gradle"),
+                """
                 tasks.withType(rs.robusta.gradle.AbstractRobustaTask).configureEach {
                     arguments.add("--activity=" + rootProject.file("activity").absolutePath)
                 }
-                """);
+                """
+            );
         }
         return project;
     }
