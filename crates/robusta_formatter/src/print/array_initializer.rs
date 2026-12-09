@@ -41,7 +41,7 @@ where
         let span = self.elements.parent().span();
         let group_id = f
             .context()
-            .array_initializer_group
+            .closing_bracket_group
             .filter(|(initializer, _)| *initializer == span)
             .map(|(_, id)| id);
         let Some(first) = self.elements.first() else {

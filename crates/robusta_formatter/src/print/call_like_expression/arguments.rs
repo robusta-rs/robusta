@@ -6,7 +6,7 @@ use robusta_ast::{
     match_class_type,
 };
 use robusta_formatter_core::{
-    BestFittingElement, FormatElement, FormatElements, format_args, write,
+    BestFittingElement, FormatElement, FormatElements, GroupId, format_args, write,
 };
 use robusta_span::{GetSpan, Span};
 
@@ -82,15 +82,20 @@ pub fn format_arguments<'p, 'a, T: Argument<'a>>(
         let comma = f.comments().position_after_character(pair[0].span().end, b',');
         line_breaks(f.source_text().slice_range(comma, pair[1].span().start)).nth(1).is_some()
     });
+    let group_id = f
+        .context()
+        .closing_bracket_group
+        .filter(|(call, _)| *call == arguments.parent().span())
+        .map(|(_, id)| id);
 
     if has_empty_line || T::is_function_composition(arguments) {
-        format_all_args_broken_out(arguments, true, f);
+        format_all_args_broken_out(arguments, group_id, true, f);
     } else if !f.comments().opening_bracket_line_comment(first.span().start).is_empty() {
-        format_all_args_broken_out(arguments, false, f);
+        format_all_args_broken_out(arguments, group_id, false, f);
     } else if let Some(group_layout) = T::grouped_layout(arguments, f) {
-        write_grouped_arguments(arguments, group_layout, f);
+        write_grouped_arguments(arguments, group_layout, group_id, f);
     } else {
-        format_all_args_broken_out(arguments, false, f);
+        format_all_args_broken_out(arguments, group_id, false, f);
     }
 }
 
@@ -137,6 +142,7 @@ pub fn is_function_like(expression: &Expression<'_>) -> bool {
 /// the blank lines of the source between them.
 fn format_all_args_broken_out<'p, 'a, T: Argument<'a>>(
     node: &AstNode<'p, 'a, Vec<'a, T>>,
+    group_id: Option<GroupId>,
     expand: bool,
     f: &mut JavaFormatter<'_, 'a>,
 ) where
@@ -167,6 +173,7 @@ fn format_all_args_broken_out<'p, 'a, T: Argument<'a>>(
             })),
             ")",
         ))
+        .with_group_id(group_id)
         .should_expand(expand)]
     );
 }
@@ -185,7 +192,7 @@ fn format_last_delimited_entry<'ast>(
 
 fn format_all_elements_broken_out<'a>(
     elements: impl Iterator<Item = Option<FormatElement<'a>>>,
-    expand: bool,
+    group_id: Option<GroupId>,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     write!(
@@ -205,7 +212,8 @@ fn format_all_elements_broken_out<'a>(
             })),
             ")",
         ))
-        .should_expand(expand)]
+        .with_group_id(group_id)
+        .should_expand(true)]
     );
 }
 
@@ -492,6 +500,7 @@ fn can_group_lambda_argument(
 fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
     node: &AstNode<'p, 'a, Vec<'a, T>>,
     group_layout: GroupedCallArgumentLayout,
+    group_id: Option<GroupId>,
     f: &mut JavaFormatter<'_, 'a>,
 ) where
     AstNode<'p, 'a, T>: Format<'a, JavaFormatContext<'a>>,
@@ -543,12 +552,12 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
     // If any of the not grouped elements break, then fall back to the variant where
     // all arguments are printed in expanded mode.
     if non_grouped_breaks {
-        return format_all_elements_broken_out(elements.into_iter(), true, f);
+        return format_all_elements_broken_out(elements.into_iter(), group_id, f);
     }
 
     // First write the most expanded variant because it needs `arguments`.
     let most_expanded = best_fitting_variant(f, |f| {
-        format_all_elements_broken_out(elements.iter().cloned(), true, f);
+        format_all_elements_broken_out(elements.iter().cloned(), group_id, f);
     });
 
     // Now reformat the first or last argument if it happens to be a lambda.
@@ -587,7 +596,7 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
 
         if let Some(interned) = interned {
             if interned.will_break() {
-                return format_all_elements_broken_out(grouped.into_iter(), true, f);
+                return format_all_elements_broken_out(grouped.into_iter(), group_id, f);
             }
 
             // No break; it should print the element without soft lines.
@@ -610,6 +619,14 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
         }));
     }
 
+    // In the grouped layouts the closing parenthesis shares its line.
+    let close = format_with(|f| {
+        if group_id.is_some() {
+            group(&")").with_group_id(group_id).fmt(f);
+        } else {
+            ")".fmt(f);
+        }
+    });
     // Write the second variant that forces the group of the first/last argument to expand.
     let middle_variant = best_fitting_variant(f, |f| {
         write!(
@@ -642,7 +659,7 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
                         }
                     }
                 }),
-                ")"
+                close
             ]
         );
     });
@@ -670,7 +687,7 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
                             },
                         ));
                     }),
-                    ")",
+                    close,
                 ]
             );
         });
