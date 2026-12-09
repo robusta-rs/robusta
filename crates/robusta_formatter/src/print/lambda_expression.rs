@@ -17,7 +17,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LambdaExpression<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         // Handed over by the assignment-like whose right side this lambda is.
         // The span key ensures only this lambda can consume it.
-        let assignment = f.context_mut().take_lambda_assignment_layout(self.span);
+        let assignment = f.context_mut().take_assignment_layout(self.span);
         let options = FormatLambdaExpressionOptions {
             assignment_layout: assignment.map(|(layout, _)| layout),
             comment_break: assignment.and_then(|(_, comment_break)| comment_break),
@@ -528,7 +528,7 @@ fn format_signature<'a, 'b>(
 ) -> impl Format<'a, JavaFormatContext<'a>> + 'b {
     format_with(move |f| {
         let header_span = lambda.params.span;
-        let content = format_with(|f| group(&lambda.params()).fmt(f));
+        let content = format_with(|f| group(&lambda.params()).first_operand().fmt(f));
         let format_head = FormatContentWithCacheMode::new(header_span, content, cache_mode);
 
         if is_grouped_call_argument {

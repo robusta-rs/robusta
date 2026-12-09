@@ -130,7 +130,7 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
         // A consequent's closing brackets that start their line come back to
         // the `:`, while its other lines stay past it.
         let dedents =
-            matches!(line, OperatorLine::AfterBrackets(_)) && closes_on_own_line(&when_true, f);
+            matches!(line, OperatorLine::AfterBrackets { .. }) && closes_on_own_line(&when_true, f);
         line.write_operator_and_operand("?", &consequent, when_true.span(), dedents, f);
         format_operator_and_break(":", when_false.span(), f);
         format_branch(&when_false, f);
@@ -169,15 +169,14 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
                 } else {
                     // The `?` follows the closing brackets that end the test
                     // on a line of their own.
-                    let line = if self.test_closes_on_own_line(f) {
-                        let id = f.state().group_id("conditional_test");
-                        let test = format_once(|f| self.format_test(f));
-                        write!(f, [group(&test).with_group_id(Some(id))]);
-                        OperatorLine::AfterBrackets(id)
-                    } else {
-                        self.format_test(f);
-                        OperatorLine::Break
-                    };
+                    let id = self
+                        .test_closes_on_own_line(f)
+                        .then(|| f.state().group_id("conditional_test"));
+                    let test = format_once(|f| self.format_test(f));
+                    write!(f, [group(&test).with_group_id(id).first_operand()]);
+                    let line = id.map_or(OperatorLine::Break, |brackets| {
+                        OperatorLine::AfterBrackets { brackets, operator_line: None }
+                    });
                     indent(&format_once(|f| self.format_consequent_and_alternate(line, f))).fmt(f);
                 }
                 if closes_member_object {

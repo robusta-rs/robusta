@@ -524,13 +524,16 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             rest: self.first_line_end(f).map_or(0, |end| end + 1),
             dart: is_header_condition(root.parent(), root.span()),
         };
+        // The first line of a broken chain is its first operand, which stays
+        // on one line after an assignment operator while it can.
+        let format_head = format_with(|f| write_group(f, &head));
         let format_expanded = format_with(|f| {
             if let Some(id) = lines.follows_call[0].and_then(ClosingBrackets::id) {
-                write_group(f, &head);
+                write!(f, [group(&format_head).first_operand()]);
                 lines.write_after_brackets(f, 0, id);
             } else if lines.follows_call[0].is_some() {
                 let id = f.state().group_id("member_chain_head");
-                write!(f, [group(&format_with(|f| write_group(f, &head))).with_group_id(Some(id))]);
+                write!(f, [group(&format_head).with_group_id(Some(id)).first_operand()]);
                 lines.write_after_brackets(f, 0, id);
             } else if lines.rest > 0 {
                 // The groups that end the first line join the head where the
@@ -539,10 +542,10 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
                     write_group(f, &head);
                     lines.write_first_line(f, 0);
                 });
-                write!(f, [group(&first_line)]);
+                write!(f, [group(&first_line).first_operand()]);
                 lines.write_own_lines(f, lines.rest);
             } else {
-                write_group(f, &head);
+                write!(f, [group(&format_head).first_operand()]);
                 lines.write_own_lines(f, 0);
             }
         });

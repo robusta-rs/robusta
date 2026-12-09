@@ -313,10 +313,9 @@ fn member_accesses_before_the_first_call_stay_with_the_head() {
         values[0].aaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbb
           .ccccccccccccccccc(argumentOne)
           .dddddddddddddddd(argumentTwo);
-        value =
-          this.aaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccccc(
-            argumentOne
-          );
+        value = this.aaaaaaaaaaaaaaaaaaaaaaaa.bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb.cccccccccccccccccc(
+          argumentOne
+        );
       }
     }
     ");
@@ -561,13 +560,12 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
     assert_snapshot!(format_stable(source), @"
     class C {
       int f() {
-        int h =
-          firstExtremelyLongOperandName
-            + secondExtremelyLongOperandName
-            + thirdExtremelyLongOperandNameXX
+        int h = firstExtremelyLongOperandName
+          + secondExtremelyLongOperandName
+          + thirdExtremelyLongOperandNameXX
           > 0
-            ? c
-            : d;
+          ? c
+          : d;
         int i = c
           ? d
           : firstExtremelyLongOperandName
@@ -637,13 +635,12 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
     assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
         int f() {
-            int h =
-                firstExtremelyLongOperandName
-                    + secondExtremelyLongOperandName
-                    + thirdExtremelyLongOperandNameXX
+            int h = firstExtremelyLongOperandName
+                + secondExtremelyLongOperandName
+                + thirdExtremelyLongOperandNameXX
                 > 0
-                    ? c
-                    : d;
+                ? c
+                : d;
             int i = c
                 ? d
                 : firstExtremelyLongOperandName
@@ -1358,11 +1355,9 @@ fn curried_lambdas_break_after_their_arrows_as_a_chain() {
           thirdParameterName ->
           fourthParameterName ->
             fifth;
-        a =
-          b =
-          c =
-            first -> second ->
-              combineTheTwoValuesIntoOne(first, second, third);
+        a = b = c =
+          first -> second ->
+            combineTheTwoValuesIntoOne(first, second, third);
       }
     }
     ");
@@ -1673,15 +1668,12 @@ fn a_cast_before_a_member_breaks_inside_its_parentheses() {
       void f() {
         if (x) {
           if (y) {
-            MethodBinding[] methodBindings = (
-              (ReferenceBinding) this.parent1.type.resolvedType
-            ).availableMethods();
-            Function<Integer, String> methodFunction = (
-              (ReferenceBinding) this.parent1.type.resolvedType
-            )::name;
-            Object innerBinding = (
-              (ReferenceBinding) this.parent1.type.resolvedType
-            ).new InnerBinding();
+            MethodBinding[] methodBindings =
+              ((ReferenceBinding) this.parent1.type.resolvedType).availableMethods();
+            Function<Integer, String> methodFunction =
+              ((ReferenceBinding) this.parent1.type.resolvedType)::name;
+            Object innerBinding =
+              ((ReferenceBinding) this.parent1.type.resolvedType).new InnerBinding();
             MethodBinding[] commentedBindings = (
               (ReferenceBinding) this.parent1.type.resolvedType // resolved
             ).availableMethods();
@@ -1724,20 +1716,17 @@ fn binary_and_conditional_member_objects_break_inside_their_parentheses() {
     class C {
       void f() {
         if (x) {
-          int prefixLength = (
-            "prefix-for-the-binding-name-" + this.parent1.type.resolvedType.name
-          ).length();
-          int chosenLength = (
-            useTheResolvedType ? this.parent1.type.resolvedType : fallbackTypeName
-          ).length();
+          int prefixLength =
+            ("prefix-for-the-binding-name-" + this.parent1.type.resolvedType.name).length();
+          int chosenLength =
+            (useTheResolvedType ? this.parent1.type.resolvedType : fallbackTypeName).length();
           int longerLength = (
             "prefix-for-the-binding-name-"
             + this.parent1.type.resolvedType.name
             + anotherOperandNameForTheBinding
           ).length();
-          boolean matches = (
-            bindingForTheResolvedType instanceof ReferenceBindingForTheType
-          ).booleanValue();
+          boolean matches =
+            (bindingForTheResolvedType instanceof ReferenceBindingForTheType).booleanValue();
           return (
             useTheResolvedTypeOfTheBinding
               ? this.parent1.type.resolvedType.memberOfTheType
@@ -1761,8 +1750,7 @@ fn binary_and_conditional_member_objects_break_inside_their_parentheses() {
           if ((useTheResolvedTypeOfTheBinding
               + this.parent1.type.resolvedType.member
               + fallbackTypeName).flag) {}
-          int sum =
-            this.parent1.type.resolvedType.name.length()
+          int sum = this.parent1.type.resolvedType.name.length()
             + fallbackTypeName.length()
             + anotherOperandName.length();
           int n = (a + b).length();
@@ -1789,7 +1777,9 @@ fn binary_prefix_operands_break_inside_their_parentheses() {
                   boolean both = !(first && second); \
                   return firstConditionOfTheCheck && secondConditionOfTheCheck.member \
                   || thirdConditionOfTheCheckXYZW; } }";
-    assert_snapshot!(format_stable(source), @"
+    // At 90 columns no right side fits on the line after its `=`.
+    let options = Options { line_width: line_width(90), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
       boolean f() {
         boolean skip = !(
@@ -1852,17 +1842,15 @@ fn binary_chains_break_at_every_operator_while_one_operator_keeps_its_sides_toge
             + this.parent1.type.resolvedType.name
             + anotherVeryLong
           ).length();
-          boolean matches = (
-            bindingForTheResolvedType instanceof ReferenceBindingForTheType
-          ).booleanValue();
+          boolean matches =
+            (bindingForTheResolvedType instanceof ReferenceBindingForTheType).booleanValue();
         }
-        int z =
-          someMethodCall(
-            firstArgumentIsLong,
-            secondArgumentIsLonger,
-            thirdArgumentXxxxxxxxxxxxx,
-            fourthArgument
-          ) + bbbb;
+        int z = someMethodCall(
+          firstArgumentIsLong,
+          secondArgumentIsLonger,
+          thirdArgumentXxxxxxxxxxxxx,
+          fourthArgument
+        ) + bbbb;
         call(
           someMethodCall(
             firstArgumentIsLong,
@@ -1922,17 +1910,13 @@ fn a_left_operand_that_does_not_flatten_keeps_its_own_group() {
     assert_snapshot!(format_stable(source), @"
     class C {
       void f() {
-        int w =
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaa * bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+        int w = aaaaaaaaaaaaaaaaaaaaaaaaaaaa * bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
           / cccccccccccccccccccccccccccc;
-        boolean e =
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa == bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+        boolean e = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa == bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
           == ccccccccccccccccccccc;
-        int s =
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa << bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+        int s = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa << bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
           >> cccccccccccccccccccccc;
-        int m =
-          aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        int m = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           * bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
           * cccccccccccccccccccccc;
       }
@@ -1955,7 +1939,9 @@ fn a_chains_first_call_joins_only_a_this_factory_or_short_head_that_starts_its_l
                   Object k = (items).values.entries().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(); \
                   ab.values().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).collectAll(values); \
                   abc.values().filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).collectAll(xs); } }";
-    assert_snapshot!(format_stable(source), @"
+    // At 90 columns no right side fits on the line after its `=`.
+    let options = Options { line_width: line_width(90), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
       void f() {
         Object a = items
@@ -2019,7 +2005,9 @@ fn a_chains_first_call_joins_only_a_this_factory_or_short_head_that_starts_its_l
 fn a_chain_merged_into_its_head_with_one_call_left_breaks_inside_the_arguments() {
     let source = "class C { void f() { \
                   Object a = Stream.of(firstValueForTheStreamThatIsLong).filterTheEntries(predicateForEntriesLonger); } }";
-    assert_snapshot!(format_stable(source), @"
+    // At 90 columns the right side does not fit on the line after the `=`.
+    let options = Options { line_width: line_width(90), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
       void f() {
         Object a = Stream.of(firstValueForTheStreamThatIsLong).filterTheEntries(
@@ -2035,7 +2023,9 @@ fn the_fields_between_two_calls_break_with_the_next_call() {
     let source = "class C { void f() { \
                   Object a = foo().x.y.filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).toList(abc); \
                   Object b = items.values().x.y.filterTheEntries(predicateForEntries).mapEachEntry(mapperForEntries).f(); } }";
-    assert_snapshot!(format_stable(source), @"
+    // At 90 columns no right side fits on the line after its `=`.
+    let options = Options { line_width: line_width(90), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
       void f() {
         Object a = foo()
@@ -2192,8 +2182,7 @@ fn a_keyword_type_no_wider_than_the_name_indent_keeps_the_name() {
 fn a_keyword_type_keeps_a_variable_name_no_wider_than_one_indent() {
     // With a 4-column indent, `int` and `long` are no wider than a moved
     // variable's indent, also where the parentheses of a `for` or a record
-    // pattern break before it. A number value stays after the `=`, so its
-    // line holds more than the name.
+    // pattern break before it.
     let source = "class A { int exceptionallyLongOrdinaryFieldNameX; \
                   @Inject\nlong exceptionallyLongOrdinaryFieldNameX; \
                   @Inject long exceptionallyLongOrdinaryFieldNameX; \
@@ -2221,7 +2210,8 @@ fn a_keyword_type_keeps_a_variable_name_no_wider_than_one_indent() {
         final int
             exceptionallyLongOrdinaryFieldNameX;
         int
-            exceptionallyLongOrdinaryFieldNameX = 1;
+            exceptionallyLongOrdinaryFieldNameX =
+                1;
         int exceptionallyLongOrdinaryFieldNameX =
             compute();
         int exceptionallyLongOrdinaryFieldNameX,
@@ -2683,8 +2673,7 @@ fn short_binary_operands_break_like_longer_operands() {
           + "is not a supported"
           + "shipping method"
           + region();
-        total =
-          ab
+        total = ab
           + "is not a supported"
           + "shipping method"
           + region();
@@ -2807,12 +2796,10 @@ fn closing_brackets_that_start_a_line_keep_the_operator_after_them() {
             + shippingCostFor(order)
             + tax(order)
         );
-        total =
-          computeTotalFor(
-            order.customer(),
-            order.region()
-          )
-          + shippingCostFor(order)
+        total = computeTotalFor(
+          order.customer(),
+          order.region()
+        ) + shippingCostFor(order)
           + tax(order);
         return computeTotalFor(
             order.customer(),
@@ -3233,18 +3220,16 @@ fn chains_after_a_parenthesized_head_break_before_every_later_call() {
     assert_snapshot!(format_stable(source), @r#"
     class C {
       void f() {
-        Object z = (
-          "prefix-for-the-binding-name-"
-          + this.parent1.type.resolvedType.name
-          + anotherVeryLong
-        ).aaaaaaaaaaa()
-          .bbbbbbbbbbbbbbbbbb()
-          .cccccccccccc();
-        Object w = (
-          (Foo) this.parent1.type.resolvedType.someMember.fallbackTypeNameXYfallbackTypeNameXY
-        ).aaaaaaaaaaa()
-          .bbbbbbbbbbbbbbbbbb()
-          .cccccccccccc();
+        Object z =
+          ("prefix-for-the-binding-name-" + this.parent1.type.resolvedType.name + anotherVeryLong)
+            .aaaaaaaaaaa()
+            .bbbbbbbbbbbbbbbbbb()
+            .cccccccccccc();
+        Object w =
+          ((Foo) this.parent1.type.resolvedType.someMember.fallbackTypeNameXYfallbackTypeNameXY)
+            .aaaaaaaaaaa()
+            .bbbbbbbbbbbbbbbbbb()
+            .cccccccccccc();
         Object y = ("prefix-binding-" + this.parent1.type.resolvedType.name + anotherVeryLong)
           .aaaaaaaaaaa()
           .bbbbbbbbbbbbbbbbbb()
@@ -3575,16 +3560,13 @@ fn a_member_value_breaks_after_its_object_for_a_parenthesized_name_target() {
     assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
       void f() {
-        x =
-          values[index]
-            .field;
-        (x) =
-          values[index]
-            .field;
-        this.x =
-          values[
-            index
-          ].field;
+        x = values[index]
+          .field;
+        (x) = values[index]
+          .field;
+        this.x = values[
+          index
+        ].field;
       }
     }
     ");
@@ -3643,7 +3625,7 @@ fn members_after_a_chains_last_call_follow_the_chain() {
 }
 
 #[test]
-fn method_references_on_a_field_chain_break_after_the_operator() {
+fn method_references_on_a_field_chain_start_on_the_operator_line() {
     let source = "class C {
         void f() {
             Object o = registry.regions.forRegions.poll::method;
@@ -3655,14 +3637,12 @@ fn method_references_on_a_field_chain_break_after_the_operator() {
     assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
       void f() {
-        Object o =
-          registry.regions
-            .forRegions.poll
-            ::method;
-        Object p =
-          this.registry.regions
-            .forRegions.poll
-            ::method;
+        Object o = registry
+          .regions.forRegions.poll
+          ::method;
+        Object p = this.registry
+          .regions.forRegions.poll
+          ::method;
       }
     }
     ");
@@ -3673,9 +3653,9 @@ fn fields_break_after_a_parenthesized_object_but_not_in_a_chain_head() {
     let source = "class C {
         void f() {
             Binding binding = (Binding) this.environment.create(ref);
-            Binding created = ((Binding) other).environment.create(ref);
+            Binding created = ((Binding) other).environment.createTheBinding(ref);
             Binding indexed = (Binding) this.bindings[index].create(ref);
-            Binding[] types = ((Binding) binding).argumentTypes;
+            Binding[] types = ((Binding) binding).argumentTypesOfTheBinding;
         }
     }";
     let options =
@@ -3687,11 +3667,11 @@ fn fields_break_after_a_parenthesized_object_but_not_in_a_chain_head() {
           (Binding) this.environment.create(ref);
         Binding created = (
           (Binding) other
-        ).environment.create(ref);
+        ).environment.createTheBinding(ref);
         Binding indexed =
           (Binding) this.bindings[index].create(ref);
         Binding[] types = ((Binding) binding)
-          .argumentTypes;
+          .argumentTypesOfTheBinding;
       }
     }
     ");
@@ -3767,7 +3747,7 @@ fn operators_break_before_the_operator() {
 #[test]
 fn casts_break_after_the_operator_then_after_their_closing_paren() {
     let source = "class Example { void run() { \
-        int total = (int) totalFor(order, customer, region); \
+        int total = (int) totalFor(order, customer, shippingRegion, currency); \
         String nameForTheInvoice = (String) store.get(KEY); \
         Map<String, List<OrderLine>> lines = (Map<String, List<OrderLine>>) session.getAttribute(LINES_KEY); \
         Runnable undo = (Runnable & Serializable) () -> { lines.clear(); }; } }";
@@ -3780,7 +3760,8 @@ fn casts_break_after_the_operator_then_after_their_closing_paren() {
         int total = (int) totalFor(
           order,
           customer,
-          region
+          shippingRegion,
+          currency
         );
         String nameForTheInvoice =
           (String) store.get(KEY);

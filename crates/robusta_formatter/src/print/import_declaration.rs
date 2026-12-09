@@ -4,7 +4,7 @@ use crate::ir_transform::sort_imports::{
     FormattedImports, SortableImport, import_sort_key, sort_imports_chunk,
 };
 use crate::print::semicolon::FormatContentWithSemicolon;
-use crate::print::{FormatWrite, format_dot_before_nodeless_operand};
+use crate::print::{FormatWrite, nodeless_operand_start, write_dot_before_nodeless_operand};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use robusta_allocator::Vec;
 use robusta_ast::{ImportDeclaration, ImportKind};
@@ -67,7 +67,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ImportDeclaration<'a>> {
                 space().fmt(f);
                 if on_demand {
                     format_content_without_comments_after(&self.name(), name.end, f);
-                    format_dot_before_nodeless_operand(name, &"*", f);
+                    let start = nodeless_operand_start(name, f);
+                    write_dot_before_nodeless_operand(name, start, &"*", f);
                 } else {
                     self.name().fmt(f);
                 }
