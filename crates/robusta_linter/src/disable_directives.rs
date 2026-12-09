@@ -16,7 +16,7 @@ use robusta_syntax::{
 
 use crate::{
     LintDiagnostic, RuleId, suppression_pruner,
-    utils::{names_java_lang_type, removal_span},
+    utils::{has_type_binding, names_java_lang_type, removal_span},
 };
 
 const SUPPRESS_WARNINGS: &str = "SuppressWarnings";
@@ -312,7 +312,7 @@ fn names_jdk_annotation<'source>(semantic: &Semantic<'source>, name: &TypeName<'
     matches!(&lang.qualifier, TypeName::Identifier(java)
         if lang.name.name == "lang"
             && java.name == "java"
-            && semantic.scoping().reference(java.reference_id()).symbol_id().is_none())
+            && !has_type_binding(semantic, java))
 }
 
 fn suppressed_rules<'source>(
@@ -697,6 +697,7 @@ mod tests {
         let annotation = "@interface SuppressWarnings { String value(); }";
         let member = "@SuppressWarnings({\"robusta:uppercase-long-suffix\", \
             \"robusta:modifier-order\"}) long value = 1l;";
+        let qualified_member = member.cow_replace("@S", "@java.lang.S");
         for source in [
             format!("{annotation} class A {{ {member} }}"),
             format!("class A {{ {annotation} {member} }}"),
@@ -725,7 +726,11 @@ mod tests {
             format!("import static a.B.SuppressWarnings; class A {{ {member} }}"),
             format!("class A {{ {} }}", member.cow_replace("@S", "@A.S")),
             format!("class A {{ {} }}", member.cow_replace("@S", "@lang.S")),
-            format!("class A {{ class java {{}} {} }}", member.cow_replace("@S", "@java.lang.S")),
+            format!("class A {{ class java {{}} {qualified_member} }}"),
+            format!(
+                "class B {{ static class java {{ static class lang {{ @interface SuppressWarnings \
+                {{ String[] value(); }} }} }} }} class A extends B {{ {qualified_member} }}"
+            ),
         ] {
             assert_eq!(rule_ids(&lint(&source)), ["uppercase-long-suffix"], "{source}");
             assert!(audit(&source, &RULES).is_empty(), "{source}");
@@ -733,11 +738,12 @@ mod tests {
     }
 
     #[test]
-    fn simple_jdk_annotation_suppresses_outside_the_scope_of_one_the_file_declares() {
+    fn jdk_annotation_suppresses_without_a_shadowing_type() {
         let annotation = "@interface SuppressWarnings { String value(); }";
         let suppression =
             "@SuppressWarnings({\"robusta:uppercase-long-suffix\", \"robusta:modifier-order\"})";
         let member = format!("{suppression} long value = 1l;");
+        let qualified_member = member.cow_replace("@S", "@java.lang.S");
         for source in [
             format!("class Other {{ {annotation} }} class A {{ {member} }}"),
             format!("class B {{ private {annotation} }} class A extends B {{ {member} }}"),
@@ -747,6 +753,12 @@ mod tests {
             ),
             // Cyclic inheritance does not compile, but the lookup ends.
             format!("class A extends B {{ {member} }} class B extends A {{}}"),
+            format!("{annotation} class A {{ {qualified_member} }}"),
+            format!(
+                "class B {{ private static class java {{}} }} \
+                class A extends B {{ {qualified_member} }}"
+            ),
+            format!("class A extends B {{ {qualified_member} }} class B extends A {{}}"),
         ] {
             assert!(lint(&source).is_empty(), "{source}");
             assert_eq!(
@@ -762,13 +774,6 @@ mod tests {
         let unused = audit(&source, &RULES);
         assert_eq!(messages(&unused), ["unused suppression for rule `modifier-order`"]);
         assert!(source[..unused[0].span().start as usize].contains("class A"));
-    }
-
-    #[test]
-    fn qualified_jdk_annotation_suppresses_beside_one_the_file_declares() {
-        let source = "@interface SuppressWarnings { String value(); }\n\
-            class A { @java.lang.SuppressWarnings(\"robusta:uppercase-long-suffix\") long value = 1l; }";
-        assert!(lint(source).is_empty());
     }
 
     #[test]
