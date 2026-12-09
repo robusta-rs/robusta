@@ -49,6 +49,39 @@ class CommandLineArgumentsTest {
         assertEquals(Collections.emptyList(), parse(""));
     }
 
+    @Test
+    void pathsExcludeOptionsAndTheirValues() {
+        assertEquals(
+            List.of("app", "-", ""),
+            CommandLineArguments.paths(
+                List.of(
+                    "--config",
+                    "shared/robusta.yaml",
+                    "-c",
+                    "robusta.yaml",
+                    "--ignore-path",
+                    "-",
+                    "--threads=1",
+                    "-Dstyle",
+                    "--fix",
+                    "app",
+                    "-",
+                    ""
+                )
+            )
+        );
+    }
+
+    @Test
+    void pathsIncludeEverythingAfterTheSeparator() {
+        assertEquals(
+            List.of("--threads", "lib"),
+            CommandLineArguments.paths(
+                List.of("--reporter", "--deny-warnings", "--", "--threads", "lib")
+            )
+        );
+    }
+
     private static List<String> parse(String commandLine) throws RobustaPluginException {
         return CommandLineArguments.parse(commandLine, "--args");
     }

@@ -19,10 +19,10 @@ mod walk;
 pub use config_file::ConfigFile;
 pub use output_formatter::get_all_rules_json;
 
-/// The command surface, for documentation generation.
+/// The command surface, for generated documentation and plugin policy.
 ///
-/// The website generators render these parsers rather than restating the
-/// flags, which is what keeps a generated reference and `--help` one contract.
+/// The website and JVM generators render these parsers rather than restating
+/// the flags, which is what keeps generated files and `--help` one contract.
 pub mod cli {
     pub use crate::command::{
         Command, check_command, config_command, format_command, init_command, lint_command, robusta,

@@ -1209,7 +1209,9 @@ dependencies = [
 name = "robusta_jvm_codegen"
 version = "0.1.0"
 dependencies = [
+ "bpaf",
  "cow-utils",
+ "robusta_cli",
  "robusta_config",
  "serde_json",
 ]

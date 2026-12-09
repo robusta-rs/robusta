@@ -4,14 +4,16 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Generates shared JVM policy from native configuration."
+description = "Generates shared JVM policy from the native CLI and configuration."
 
 [lints]
 workspace = true
 
 [dependencies]
+robusta_cli = { workspace = true }
 robusta_config = { workspace = true }
 
+bpaf = { workspace = true, features = ["docgen"] }
 serde_json = { workspace = true }
 
 [dev-dependencies]

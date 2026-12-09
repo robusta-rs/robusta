@@ -163,7 +163,7 @@ autoinherit:
 
 # ==================== GRADLE AND MAVEN PLUGINS ====================
 
-# Regenerate the JVM traversal policy from the native configuration.
+# Regenerate the JVM policy from the native CLI and configuration.
 jvmgen:
   cargo run -p robusta_jvm_codegen
 

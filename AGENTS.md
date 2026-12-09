@@ -65,7 +65,7 @@ just conformance     # Run coverage tests (alias: cargo coverage)
 just ready           # Optional broad checkpoint (see below)
 just ast             # Update generated files (robusta_ast changes)
 just config-schema   # Update robusta.schema.json (config or rule changes)
-just jvmgen          # Update the JVM traversal policy (robusta_config traversal changes)
+just jvmgen          # Update the JVM policy (robusta_config traversal or CLI option changes)
 just allocs          # Update allocation snapshots (parser, semantic, or formatter changes)
 
 # JVM plugins (not part of just ready)
