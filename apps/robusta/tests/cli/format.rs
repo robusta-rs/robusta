@@ -869,11 +869,8 @@ format:
 
     class Uses {
       void f() {
-        extremelyLongTargetName = call(
-          alphaAlphaAlpha,
-          betaBetaBeta,
-          gammaGammaGamma
-        );
+        extremelyLongTargetName =
+          call(alphaAlphaAlpha, betaBetaBeta, gammaGammaGamma);
       }
     }
     ");

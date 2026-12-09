@@ -18,7 +18,7 @@ use robusta_ast::{
     AssignmentExpression, AssignmentTarget, Comment, ElementValuePair, Expression,
     IdentifierReference, VariableDeclarator,
 };
-use robusta_formatter_core::{FormatElements, format_args, text_width, write};
+use robusta_formatter_core::{FormatElements, GroupId, format_args, text_width, write};
 use robusta_span::GetSpan;
 
 #[derive(Clone, Copy)]
@@ -31,16 +31,17 @@ pub enum AssignmentLike<'a, 'b> {
 /// How an assignment-like breaks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AssignmentLikeLayout {
+    /// The first layout that fits: the right-hand side on the operator's line
+    /// or the next, on one line, breaking inside with its first operand on one
+    /// line, or with its first operand broken too. The id is that of the group
+    /// that breaks after the operator.
+    FirstThatFits(GroupId),
     /// First break the right-hand side, then after the operator.
     Fluid,
     /// First break after the operator, then the right-hand side on its own line.
     BreakAfterOperator,
     /// Break only inside the right-hand side.
     NeverBreakAfterOperator,
-    /// A link inside an assignment chain, such as `b` in `a = b = c = 0`.
-    Chain,
-    /// The value that ends an assignment chain, such as `0` in `a = b = c = 0`.
-    ChainTail,
     /// A lambda chain that ends an assignment chain, such as `x -> y -> 0` in
     /// `a = b = x -> y -> 0`. Its signatures break before its body.
     ChainTailLambda,
@@ -246,15 +247,24 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
     ) -> AssignmentLikeLayout {
         let right = self.right_expression();
         let right_shape = right.map(|right| right.inner());
-        if let Some(layout) = self.chain_formatting_layout(right_shape) {
-            return layout;
+        if self.is_chain_tail_lambda(right_shape) {
+            return AssignmentLikeLayout::ChainTailLambda;
         }
 
         let leading = self.leading_after_operator_line(f);
+        // Only a comment followed by a newline forces the break, and with
+        // `text_blocks`, an opening `"""` starts a wrapped line.
         if has_line_comment_on_operator_line
             || leading.iter().any(|&comment| is_alignable_block_comment(comment, f))
-            || self.should_break_after_operator(right, is_left_short, f)
+            || leading.iter().any(Comment::followed_by_newline)
+            || right.is_some_and(|right| breaks_before_text_block(right.inner(), f))
         {
+            return AssignmentLikeLayout::BreakAfterOperator;
+        }
+        if !self.has_kind_layout(right_shape) {
+            return AssignmentLikeLayout::FirstThatFits(f.state().group_id("assignment_like"));
+        }
+        if right.is_some_and(|right| should_break_after_operator(right, is_left_short, f)) {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
 
@@ -286,51 +296,34 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    /// The layout of an assignment inside a chain of at least three, such as `b = c = 0` in `a = b = c = 0`.
-    fn chain_formatting_layout(
-        &self,
-        right_shape: Option<&Expression<'a>>,
-    ) -> Option<AssignmentLikeLayout> {
-        let right_is_tail = !matches!(right_shape, Some(Expression::Assignment(_)));
-        let Self::AssignmentExpression(assignment) = self else {
-            return None;
-        };
-        // Two assignments are not a chain: `a = b = 0;`, `int a = b = 0;`, and `() -> a = b = 0`.
-        let upper_chain_is_eligible = match assignment.parent() {
-            AstNodes::VariableDeclarator(_) => !right_is_tail,
-            AstNodes::AssignmentExpression(parent) => {
-                !right_is_tail
-                    || !matches!(
-                        parent.parent(),
-                        AstNodes::LambdaExpression(_) | AstNodes::ExpressionStatement(_)
-                    )
-            }
-            _ => false,
-        };
-
-        upper_chain_is_eligible.then_some(match right_shape {
-            Some(Expression::Lambda(lambda))
-                if matches!(lambda.get_expression(), Some(Expression::Lambda(_))) =>
-            {
-                AssignmentLikeLayout::ChainTailLambda
-            }
-            _ if right_is_tail => AssignmentLikeLayout::ChainTail,
-            _ => AssignmentLikeLayout::Chain,
-        })
+    /// Whether the right side keeps a layout chosen by its kind rather than
+    /// [AssignmentLikeLayout::FirstThatFits]: an annotation's value, or a
+    /// lambda with an expression body.
+    fn has_kind_layout(&self, right_shape: Option<&Expression<'a>>) -> bool {
+        matches!(self, Self::ElementValuePair(_))
+            || matches!(right_shape, Some(Expression::Lambda(lambda)) if lambda.get_expression().is_some())
     }
 
-    /// Checks if the current assignment is eligible for [AssignmentLikeLayout::BreakAfterOperator]
-    fn should_break_after_operator(
-        &self,
-        right: Option<AstNode<'_, 'a, Expression<'a>>>,
-        is_left_short: bool,
-        f: &JavaFormatter<'_, 'a>,
-    ) -> bool {
-        // Only a comment followed by a newline forces the break.
-        if self.leading_after_operator_line(f).iter().any(Comment::followed_by_newline) {
-            return true;
-        }
-        right.is_some_and(|right| should_break_after_operator(right, is_left_short, f))
+    /// Whether the right side is a lambda chain that ends an assignment
+    /// chain, such as `x -> y -> 0` in `a = b = x -> y -> 0`.
+    fn is_chain_tail_lambda(&self, right_shape: Option<&Expression<'a>>) -> bool {
+        let Self::AssignmentExpression(assignment) = self else {
+            return false;
+        };
+        // Two assignments are not a chain: `a = b = 0;`, `int a = b = 0;`, and `() -> a = b = 0`.
+        let is_chain_tail = match assignment.parent() {
+            AstNodes::AssignmentExpression(parent) => !matches!(
+                parent.parent(),
+                AstNodes::LambdaExpression(_) | AstNodes::ExpressionStatement(_)
+            ),
+            _ => false,
+        };
+        is_chain_tail
+            && matches!(
+                right_shape,
+                Some(Expression::Lambda(lambda))
+                    if matches!(lambda.get_expression(), Some(Expression::Lambda(_)))
+            )
     }
 }
 
@@ -353,14 +346,7 @@ fn should_break_after_operator<'a>(
     is_left_short: bool,
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
-    if breaks_before_text_block(right.inner(), f) {
-        return true;
-    }
     match right.inner() {
-        // head is a long chain, meaning that right -> right are both assignment expressions
-        Expression::Assignment(assignment) => {
-            matches!(assignment.value, Expression::Assignment(_))
-        }
         // `&&` and `||` never inline their right side, as no Java operand is an object literal.
         Expression::Binary(_) | Expression::Instanceof(_) => true,
         Expression::Conditional(conditional) => {
@@ -578,14 +564,24 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
                                     && next.span.end <= self.right_start()
                             })
                     });
-        let layout =
-            self.layout(is_left_short, left_may_break, has_line_comment_on_operator_line, f);
         // Block comments on the operator's line stay there while it fits; this group breaks before
         // them when it does not.
         let comment_break = operator_line_run
             .last()
             .is_some_and(Comment::is_block)
             .then(|| f.state().group_id("operator_line_comments"));
+        let layout = match self.layout(
+            is_left_short,
+            left_may_break,
+            has_line_comment_on_operator_line,
+            f,
+        ) {
+            // The code such comments lead starts the next line where it does not fit after them.
+            AssignmentLikeLayout::FirstThatFits(_) if comment_break.is_some() => {
+                AssignmentLikeLayout::BreakAfterOperator
+            }
+            layout => layout,
+        };
 
         let left = format_once(move |f| {
             for element in formatted_left {
@@ -593,11 +589,22 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
             }
         });
         let right = format_with(|f| {
-            // A lambda chain needs the layout inside its `write`, which is
-            // reached through the generated `fmt`, so the span-keyed context
-            // slot hands it across that frame.
-            if let Some(Expression::Lambda(lambda)) = self.right_expression().as_deref() {
-                f.context_mut().set_lambda_assignment_layout(lambda.span, layout, comment_break);
+            // A lambda chain or a binary expression, also as a conditional's
+            // test, needs the layout inside its `write`, which is reached
+            // through the generated `fmt`, so the span-keyed context slot hands
+            // it across that frame.
+            let right = self.right_expression();
+            let receiver = match right.as_deref() {
+                Some(Expression::Conditional(conditional)) => Some(&conditional.condition),
+                right => right,
+            };
+            if let Some(
+                receiver @ (Expression::Lambda(_)
+                | Expression::Binary(_)
+                | Expression::Instanceof(_)),
+            ) = receiver
+            {
+                f.context_mut().set_assignment_layout(receiver.span(), layout, comment_break);
             }
             self.write_right(f);
         });
@@ -605,6 +612,18 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
         let write_layout = |right: &dyn Format<'a, JavaFormatContext<'a>>,
                             f: &mut JavaFormatter<'_, 'a>| {
             match layout {
+                AssignmentLikeLayout::FirstThatFits(group_id) => {
+                    write!(
+                        f,
+                        [
+                            group(&indent(&soft_line_break_or_space()))
+                                .with_group_id(Some(group_id))
+                                .tries_layouts(),
+                            line_suffix_boundary(),
+                            indent_if_group_breaks(&right, group_id)
+                        ]
+                    );
+                }
                 AssignmentLikeLayout::Fluid => {
                     let group_id = f.state().group_id("assignment_like");
                     write!(
@@ -628,12 +647,6 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
                 AssignmentLikeLayout::NeverBreakAfterOperator
                 | AssignmentLikeLayout::ChainTailLambda => {
                     write!(f, [space(), right]);
-                }
-                AssignmentLikeLayout::Chain => {
-                    write!(f, [soft_line_break_or_space(), right]);
-                }
-                AssignmentLikeLayout::ChainTail => {
-                    write!(f, [soft_line_indent_or_space(&right)]);
                 }
             }
         };
@@ -678,15 +691,6 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
             write!(f, [group(&left)]);
             format_on_wrapped_line(wrapped, &rest, f);
         });
-
-        match layout {
-            // Layouts that don't need enclosing group
-            AssignmentLikeLayout::Chain | AssignmentLikeLayout::ChainTail => {
-                inner_content.fmt(f);
-            }
-            _ => {
-                write!(f, [group(&inner_content)]);
-            }
-        }
+        write!(f, [group(&inner_content)]);
     }
 }

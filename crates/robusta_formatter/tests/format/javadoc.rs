@@ -615,8 +615,8 @@ fn javadoc_before_an_assignment_operator_formats_in_one_pass() {
     assert_snapshot!(fmt_with_options(source, &options), @"
     class A {
       void f() {
-        int
-          local /** x */ = 1; /* local declaration */
+        int local /** x */ =
+          1; /* local declaration */
       }
     }
     ");

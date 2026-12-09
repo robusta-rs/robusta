@@ -52,9 +52,8 @@ fn array_assignment_layout_respects_breakable_receivers() {
         firstLongArgumentName,
         secondLongArgumentName
       )[index];
-      Object conditionalArrayValue = (
-        condition ? firstArray : secondArray
-      )[index];
+      Object conditionalArrayValue =
+        (condition ? firstArray : secondArray)[index];
       Object chainedArrayValue = source
         .first(firstArgument)
         .second(secondArgument)[index];
@@ -68,7 +67,7 @@ fn array_assignment_layout_respects_breakable_receivers() {
 }
 
 #[test]
-fn assignments_break_after_the_operator_before_a_binary_value() {
+fn binary_values_take_the_first_assignment_layout_that_fits() {
     let source = r"class A {
     String field = order.customer().displayName() + suffix + more;
     @Size(maximum = firstLimit.value() + secondLimit.value() + offset)
@@ -104,17 +103,14 @@ fn assignments_break_after_the_operator_before_a_binary_value() {
         String fits = order.customer() + suffix;
         boolean ok =
           a.isActive() && b.isPaid() && c.isShipped();
-        boolean is =
-          order.customer().displayName()
+        boolean is = order.customer().displayName()
           instanceof LongerLabel;
-        total +=
-          basePrice * quantity
+        total += basePrice * quantity
           + shippingCost
           - discountAmount;
-        String state =
-          left > right
-            ? firstValueLonger
-            : secondValueLonger;
+        String state = left > right
+          ? firstValueLonger
+          : secondValueLonger;
         try (
           Reader reader =
             first.open() + second.open() + third.open()
@@ -125,7 +121,125 @@ fn assignments_break_after_the_operator_before_a_binary_value() {
 }
 
 #[test]
-fn assignment_chains_break_every_link() {
+fn the_code_after_an_assignment_operator_takes_the_first_of_six_layouts_that_fits() {
+    let source = r#"class A { void m() {
+    int count = orders.size();
+    static final Column<Order> STATUS = Columns.of("status", TEXT, Row::status);
+    List<String> names = orders.stream().map(Order::name).toList();
+    String[] shippingRegionNames = {"north", "south", "east"};
+    subtotalOfTheOrder = totalOfTheOrder = priceOf(order);
+    boolean downloadReport = status == COMPLETED || status == STOPPED || status == FAILED;
+    String label = order.total() > limit ? largeOrderLabel(order) : smallOrderLabel(order);
+    Invoice invoice = invoiceService.createInvoice(customer, items, shippingRegion);
+    String greeting = """
+      Hello
+      """ + name;
+    boolean ready = isEligible(order.customer(), order.region()) && isShippable(order);
+    Comparator<Order> byTotalAmountDescending = (first, second) -> { return compare(second, first); };
+    Map<String, Class<?>> types = ImmutableMap.<String, Class<?>>builder().put("date", Date.class).put("time", Time.class).build();
+    List<Customer> customers = this.orders.values().stream().filter(order -> order.isOpen()).toList();
+    boolean shippable = isEligible(order.customerWithAddress(), order.shippingRegion()) && isShippable(order);
+    BiConsumer<Order, Customer> notifyCustomer = (orderWithAllOfItsShipmentLines, customerWithDeliveryAddress) -> { mailer.send(); };
+    boolean deliverable = isEligibleForTheShippingRegionOfIt(order.customer()) && isShippable(order);
+    boolean wrapped = (isEligible(order.customer(), order.region()) && isShippable(order));
+} }"#;
+    // The class and method add 4 columns to the design's 50-column example.
+    let options = Options {
+        line_width: crate::fixtures::line_width(54),
+        indent_width: crate::fixtures::indent_width(2),
+        ..Options::default()
+    };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        int count = orders.size();
+        static final Column<Order> STATUS =
+          Columns.of("status", TEXT, Row::status);
+        List<String> names =
+          orders.stream().map(Order::name).toList();
+        String[] shippingRegionNames =
+          {"north", "south", "east"};
+        subtotalOfTheOrder =
+          totalOfTheOrder = priceOf(order);
+        boolean downloadReport = status == COMPLETED
+          || status == STOPPED
+          || status == FAILED;
+        String label = order.total() > limit
+          ? largeOrderLabel(order)
+          : smallOrderLabel(order);
+        Invoice invoice = invoiceService.createInvoice(
+          customer,
+          items,
+          shippingRegion
+        );
+        String greeting = """
+          Hello
+          """ + name;
+        boolean ready =
+          isEligible(order.customer(), order.region())
+          && isShippable(order);
+        Comparator<Order> byTotalAmountDescending =
+          (first, second) -> {
+            return compare(second, first);
+          };
+        Map<String, Class<?>> types =
+          ImmutableMap.<String, Class<?>>builder()
+            .put("date", Date.class)
+            .put("time", Time.class)
+            .build();
+        List<Customer> customers =
+          this.orders.values().stream()
+            .filter(order -> order.isOpen())
+            .toList();
+        boolean shippable = isEligible(
+          order.customerWithAddress(),
+          order.shippingRegion()
+        ) && isShippable(order);
+        BiConsumer<Order, Customer> notifyCustomer = (
+          orderWithAllOfItsShipmentLines,
+          customerWithDeliveryAddress
+        ) -> {
+          mailer.send();
+        };
+        boolean deliverable =
+          isEligibleForTheShippingRegionOfIt(
+            order.customer()
+          ) && isShippable(order);
+        boolean wrapped =
+          (isEligible(order.customer(), order.region())
+            && isShippable(order));
+      }
+    }
+    "#);
+}
+
+#[test]
+fn code_after_a_block_comment_kept_on_the_operator_line_starts_the_next_line() {
+    let source = "class A { void m() {
+        codes[(KIND_TEXT << 4) + KIND_TEXT] = /* text to text */
+            (KIND_OBJECT << 16) + (KIND_TEXT << 12) + (KIND_OBJECT << 8) + KIND_FLAG;
+        codes[KIND_TEXT] = /* text */ (KIND_OBJECT << 16) + KIND_FLAG;
+        codes[(KIND_OBJECT << 4) + KIND_TEXT] = /* object to text, as the conversion table below converts both kinds */
+            (KIND_OBJECT << 16) + (KIND_TEXT << 12) + (KIND_OBJECT << 8) + KIND_FLAG;
+    } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void m() {
+        codes[(KIND_TEXT << 4) + KIND_TEXT] = /* text to text */
+          (KIND_OBJECT << 16) + (KIND_TEXT << 12) + (KIND_OBJECT << 8) + KIND_FLAG;
+        codes[KIND_TEXT] = /* text */ (KIND_OBJECT << 16) + KIND_FLAG;
+        codes[(KIND_OBJECT << 4) + KIND_TEXT] =
+          /* object to text, as the conversion table below converts both kinds */ (KIND_OBJECT << 16)
+          + (KIND_TEXT << 12)
+          + (KIND_OBJECT << 8)
+          + KIND_FLAG;
+      }
+    }
+    ");
+}
+
+#[test]
+fn every_link_of_an_assignment_chain_takes_the_first_layout_that_fits() {
     let source = r"class A {
     void m() {
         first = second = third = order.customer().displayName() + suffix;
@@ -137,14 +251,10 @@ fn assignment_chains_break_every_link() {
     assert_snapshot!(fmt_with_options(source, &options), @"
     class A {
       void m() {
-        first =
-          second =
-          third =
-            order.customer().displayName() + suffix;
-        int count =
-          first =
-          second =
-            order.customer().displayName() + suffix;
+        first = second =
+          third = order.customer().displayName() + suffix;
+        int count = first = second =
+          order.customer().displayName() + suffix;
         first = second =
           order.customer().displayName() + suffix + other;
       }
@@ -333,8 +443,10 @@ fn line_comments_glued_to_the_left_side_do_not_ride_past_the_operator() {
       void m() {
         a = // c
           b;
-        a = 1; // c
-        a += 1; // c
+        a = // c
+          1;
+        a += // c
+          1;
         a = // c
           /* d */ 1;
         x = (
@@ -387,8 +499,8 @@ fn documentation_comments_glued_to_the_left_side_stay_before_the_semicolon() {
     }";
     assert_snapshot!(fmt(source), @"
     class A {
-      int a = 1 /// B
-      ;
+      int a = /// B
+        1;
       int b;
 
       @interface C {
@@ -550,8 +662,7 @@ Coffee
                 Green
         Coffee
         """;
-      String greeting =
-        """
+      String greeting = """
         Hello
         """ + name;
       String footerWithStoreAddressAndOpeningHours =
@@ -2027,13 +2138,12 @@ fn assignments_break_after_the_operator_before_a_prefix_increment_in_a_short_cha
       void m() {
         counter =
           someObject.compute(++index);
-        counter = someObject.compute(
-          index++
-        );
+        counter =
+          someObject.compute(index++);
         counter =
           ++holder.compute(argument).count;
-        counter = holder.compute(argument)
-          .count++;
+        counter =
+          holder.compute(argument).count++;
       }
     }
     ");
@@ -2376,8 +2486,7 @@ fn line_comments_after_an_operator_ending_its_line_trail_the_left_operand() {
     }"#;
     assert_snapshot!(fmt(source), @r#"
     class A {
-      String s =
-        "a" // first
+      String s = "a" // first
         + "b" // second
         + "c";
     }
@@ -2492,18 +2601,18 @@ fn compound_token_gap_line_comments_keep_every_internal_side() {
     class A {
       Object qualified(A outer) {
         return outer // before dot
-        // after dot
-        .new // after new
-        Inner();
+          // after dot
+          .new // after new
+          Inner();
       }
 
       Object genericQualified(A outer) {
         return outer // generic before dot
-        // generic after dot
-        .new // generic after new
-        < // generic after open
-          String
-        > Inner();
+          // generic after dot
+          .new // generic after new
+          < // generic after open
+            String
+          > Inner();
       }
 
       Object call(A receiver) {
@@ -2612,13 +2721,10 @@ fn field_initializer_expressions_wrap_through_the_flat_ir() {
     let options = Options { line_width: crate::fixtures::line_width(98), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @"
     class A {
-      String chained = someRatherLongReceiverName
-        .firstSelector()
-        .secondSelector(alpha, beta)
-        .thirdSelector();
-      int conditional = predicateValueName
-        ? someVeryLongConsequentExpression
-        : someVeryLongAlternative;
+      String chained =
+        someRatherLongReceiverName.firstSelector().secondSelector(alpha, beta).thirdSelector();
+      int conditional =
+        predicateValueName ? someVeryLongConsequentExpression : someVeryLongAlternative;
     }
     ");
 }
@@ -2728,12 +2834,10 @@ Supplier<Order> next = queue // oldest first
     assert_snapshot!(format_stable(source), @"
     class Order {
       void f() {
-        int timeout =
-          config.defaults() // read at startup
-            .timeout;
-        Supplier<Order> next =
-          queue // oldest first
-            ::poll;
+        int timeout = config.defaults() // read at startup
+          .timeout;
+        Supplier<Order> next = queue // oldest first
+          ::poll;
       }
     }
     ");

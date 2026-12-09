@@ -710,11 +710,8 @@ int total = totalFor(order, customer, shippingRegion); // note
         ; // second
         int n = 2 // seed
         ; /* counted */
-        int total = totalFor(
-          order,
-          customer,
-          shippingRegion
-        ); // note
+        int total =
+          totalFor(order, customer, shippingRegion); // note
       }
     }
     ");
@@ -1180,8 +1177,7 @@ b = a // first
     assert_snapshot!(fmt(source), @"
     class A {
       void f(int a, int b, boolean c) {
-        b =
-          a++ // first
+        b = a++ // first
           + 1;
         call(
           a++, // first
@@ -1195,8 +1191,7 @@ b = a // first
         /* block */
         while (c);
         b = a /* kept */++ + 1;
-        b =
-          a++
+        b = a++
           // own line
           /* block */ + 1;
         call(
@@ -1216,12 +1211,10 @@ b = a // first
           a++ // first
           /* block */
         ] = 1;
-        b =
-          a++ // first
+        b = a++ // first
           // second
           * 1;
-        b =
-          a++ /// first
+        b = a++ /// first
           /// second
           + 1;
         b = a++ // first
@@ -1299,8 +1292,7 @@ return c ? 1 : a // first
       ; /* block */ // second
 
       int f(int a, int b, boolean c) {
-        b =
-          x * a++ // first
+        b = x * a++ // first
           + 1;
         b = c ? 1 : a++; // first
         call(
@@ -1371,8 +1363,7 @@ Runnable l = () -> a
           ? a++
           // consequent
           : 2;
-        b =
-          x * a++
+        b = x * a++
           // right side
           + 1;
         b = c ? 1 : a++;

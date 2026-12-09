@@ -213,6 +213,10 @@ impl<'a> Printer<'a> {
                             // Thus, just continue in flat mode
                             PrintMode::Flat
                         }
+                        _ if group.tries_layouts() => {
+                            let id = group.id().expect("a group that tries layouts has an id");
+                            self.layouts_mode(id, queue, stack, indent_stack)?
+                        }
                         // The printer is either in expanded mode or it's necessary to re-measure if the group fits
                         // because the printer printed a line break
                         _ => {
@@ -374,6 +378,40 @@ impl<'a> Printer<'a> {
         let result = measure.fits(&mut AllPredicate);
         measure.finish();
         result
+    }
+
+    /// The mode of a group that [tries layouts](crate::format_element::tag::Group::with_tries_layouts):
+    /// that of the first layout that fits.
+    fn layouts_mode(
+        &mut self,
+        id: GroupId,
+        queue: &PrintQueue<'a>,
+        stack: &mut PrintCallStack,
+        indent_stack: &PrintIndentStack,
+    ) -> PrintResult<PrintMode> {
+        const LAYOUTS: [(PrintMode, ContentLayout); 5] = [
+            (PrintMode::Flat, ContentLayout::OneLine),
+            (PrintMode::Expanded, ContentLayout::OneLine),
+            (PrintMode::Flat, ContentLayout::FirstLine),
+            (PrintMode::Expanded, ContentLayout::FirstLine),
+            (PrintMode::Flat, ContentLayout::FirstLineBroken),
+        ];
+        let args = stack.top();
+        self.state.measured_group_fits = true;
+        for (mode, content) in LAYOUTS {
+            self.state.group_modes.insert_print_mode(id, mode);
+            stack.push(TagKind::Group, args.with_print_mode(mode));
+            let mut measure = FitsMeasurer::new(queue, stack, indent_stack, self);
+            measure.layout =
+                Some(LayoutMeasure { group: id, content, breaks_before: mode.is_expanded() });
+            let fits = measure.fits(&mut AllPredicate);
+            measure.finish();
+            stack.pop(TagKind::Group)?;
+            if fits? {
+                return Ok(mode);
+            }
+        }
+        Ok(PrintMode::Expanded)
     }
 
     fn flush_line_suffixes(
@@ -1075,6 +1113,32 @@ struct FitsMeasurer<'a, 'print> {
     /// The separator mode above only applies to entries of the fill the printer is currently printing (depth 0),
     /// not to entries of nested fills the walk enters on its own.
     fill_depth: u32,
+    /// The layout of a group that tries layouts, which this measurement tests.
+    layout: Option<LayoutMeasure>,
+    /// How the walk measures the content of `layout`'s group while it is inside it.
+    content: Option<ContentLayout>,
+}
+
+/// A layout that [`Printer::layouts_mode`] measures.
+#[derive(Clone, Copy)]
+struct LayoutMeasure {
+    /// The group that tries layouts.
+    group: GroupId,
+    content: ContentLayout,
+    /// Whether the group's line break, measured broken, is still ahead: the
+    /// content then starts the next line.
+    breaks_before: bool,
+}
+
+/// How a layout measures the content after a group that tries layouts.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum ContentLayout {
+    /// The whole content on one line.
+    OneLine,
+    /// The content's first line, with its first operands on one line.
+    FirstLine,
+    /// The content's first line, with its first operands broken too.
+    FirstLineBroken,
 }
 
 impl<'a, 'print> FitsMeasurer<'a, 'print> {
@@ -1141,6 +1205,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             allow_fallback_breaks: false,
             fill_separator_mode,
             fill_depth: 0,
+            layout: None,
+            content: None,
             printer,
         }
     }
@@ -1306,17 +1372,16 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     return Ok(fits);
                 }
                 if args.mode().is_flat() {
+                    if self.content == Some(ContentLayout::OneLine) {
+                        return Ok(Fits::No);
+                    }
                     match line_mode {
                         LineMode::Hard | LineMode::Empty if args.fits_all_lines() => {
                             // The measurement goes on past the line it ends, so check that line here
                             if self.overflows() {
                                 return Ok(Fits::No);
                             }
-                            self.state.line_width = 0;
-                            self.state.pending_space = false;
-                            self.state.pending_line_space = false;
-                            self.state.line_indent =
-                                LineIndention::new(self.indent_stack.indention());
+                            self.start_line(self.indent_stack.indention());
                         }
                         LineMode::Literal if args.fits_all_lines() => {
                             // A literal line keeps pending whitespace, and the next line starts at
@@ -1379,6 +1444,18 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     // is what the mode's initialized to by default
                     // This means, the printer is outside of the current element at this point and any
                     // line break should be printed as regular line break -> Fits
+                    if let Some(layout) = &mut self.layout
+                        && std::mem::take(&mut layout.breaks_before)
+                    {
+                        // The line break of the group that tries layouts: its content starts the next line.
+                        if self.overflows() {
+                            return Ok(Fits::No);
+                        }
+                        self.state.has_line_suffix = false;
+                        self.state.line_suffix_after_content = false;
+                        self.start_line(self.indent_stack.indention());
+                        return Ok(Fits::Maybe);
+                    }
                     if !args.fits_last_line() {
                         return Ok(Fits::Yes);
                     }
@@ -1416,7 +1493,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             }
 
             FormatElement::ExpandParent => {
-                if self.must_be_flat {
+                if self.must_be_flat || self.content == Some(ContentLayout::OneLine) {
                     return Ok(Fits::No);
                 }
             }
@@ -1474,11 +1551,19 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             }
 
             FormatElement::Tag(StartGroup(group)) => {
-                if self.must_be_flat && !group.mode().is_flat() {
+                if (self.must_be_flat || self.content == Some(ContentLayout::OneLine))
+                    && !group.mode().is_flat()
+                {
                     return Ok(Fits::No);
                 }
 
                 let group_mode = match group.mode() {
+                    mode if mode.is_flat()
+                        && group.first_operand()
+                        && self.content == Some(ContentLayout::FirstLine) =>
+                    {
+                        PrintMode::Flat
+                    }
                     GroupMode::MeasureFlat if !self.allow_fallback_breaks => PrintMode::Flat,
                     GroupMode::LastResort => PrintMode::Flat,
                     GroupMode::Flat | GroupMode::MeasureFlat => args.mode(),
@@ -1515,6 +1600,18 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             FormatElement::Tag(StartIndentIfGroupBreaks(id, align)) => {
                 let group_mode =
                     self.group_modes().get_print_mode(*id).unwrap_or_else(|| args.mode());
+                // The content of the group that tries layouts, measured as the layout says.
+                let args = match self.layout {
+                    Some(layout) if layout.group == *id => {
+                        self.content = Some(layout.content);
+                        args.with_print_mode(if layout.content == ContentLayout::OneLine {
+                            PrintMode::Flat
+                        } else {
+                            PrintMode::Expanded
+                        })
+                    }
+                    _ => args,
+                };
 
                 match group_mode {
                     PrintMode::Flat => {
@@ -1586,6 +1683,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.stack.pop(tag.kind())?;
             }
             FormatElement::Tag(tag @ EndIndentIfGroupBreaks(group_id)) => {
+                if self.layout.is_some_and(|layout| layout.group == *group_id) {
+                    self.content = None;
+                }
                 let group_mode =
                     self.group_modes().get_print_mode(*group_id).unwrap_or_else(|| args.mode());
                 if group_mode == PrintMode::Expanded {
@@ -1647,7 +1747,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                         return Fits::Maybe;
                     }
                     // The width is checked at the `Fits::Yes` exit, see `overflows`
-                    return Fits::from(!self.must_be_flat);
+                    return Fits::from(
+                        !self.must_be_flat && self.content != Some(ContentLayout::OneLine),
+                    );
                 }
             }
         }
@@ -1659,13 +1761,18 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         Fits::Maybe
     }
 
-    /// Starts a line that counts only if the `fits_last_line` group ends on it.
-    fn skip_line(&mut self, indent: Indention) {
-        self.state.skips_lines = true;
+    /// Starts a measured line at `indent`.
+    fn start_line(&mut self, indent: Indention) {
         self.state.line_width = 0;
         self.state.pending_space = false;
         self.state.pending_line_space = false;
         self.state.line_indent = LineIndention::new(indent);
+    }
+
+    /// Starts a line that counts only if the `fits_last_line` group ends on it.
+    fn skip_line(&mut self, indent: Indention) {
+        self.state.skips_lines = true;
+        self.start_line(indent);
     }
 
     fn finish(self) {
@@ -3114,6 +3221,69 @@ Group 1 breaks"
         // whether the boundary is measured expanded or flat.
         assert_eq!(print(false), "{\na // c\nb\n}, x");
         assert_eq!(print(true), "{\na // c\nb\n}, x");
+    }
+
+    /// Prints `x = f(aaaa) && b;` at `width`, with a group that tries layouts
+    /// after the `=` and `f(aaaa)` as the first operand of what follows.
+    fn print_layouts(width: u32) -> String {
+        use crate::builders::indent_if_group_breaks;
+
+        let allocator = Allocator::default();
+        let arguments = test_format_with(|f| {
+            write!(
+                f,
+                [group(&format_args!(
+                    token("f("),
+                    indent(&format_args!(soft_line_break(), token("aaaa"))),
+                    soft_line_break(),
+                    token(")")
+                ))]
+            );
+        });
+        let code = test_format_with(|f| {
+            write!(
+                f,
+                [group(&format_args!(
+                    group(&arguments).first_operand(),
+                    soft_line_break_or_space(),
+                    token("&& b")
+                ))]
+            );
+        });
+        let content = test_format_with(|f| {
+            let id = f.state().group_id("operator_line");
+            let line_break = soft_line_break_or_space();
+            let line_break = indent(&line_break);
+            write!(
+                f,
+                [group(&format_args!(
+                    token("x ="),
+                    group(&line_break).with_group_id(Some(id)).tries_layouts(),
+                    indent_if_group_breaks(&code, id),
+                    token(";")
+                ))]
+            );
+        });
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(width), ..PrinterOptions::default() };
+        format_simple_with_options(&allocator, &content, options).as_code().to_string()
+    }
+
+    #[test]
+    fn a_group_that_tries_layouts_takes_the_first_that_fits() {
+        // 1. On the operator's line, on one line.
+        assert_eq!(print_layouts(17), "x = f(aaaa) && b;");
+        // 2. On the next line, on one line.
+        assert_eq!(print_layouts(15), "x =\n  f(aaaa) && b;");
+        // 3. From the operator's line, breaking inside.
+        assert_eq!(print_layouts(11), "x = f(aaaa)\n&& b;");
+        // 4. From the next line, breaking inside, as the first operand stays on one line:
+        // `x = f(` would fit.
+        assert_eq!(print_layouts(9), "x =\n  f(aaaa)\n  && b;");
+        // 5. As 3, with the first operand broken.
+        assert_eq!(print_layouts(6), "x = f(\n  aaaa\n)\n&& b;");
+        // 6. As 4, with the first operand broken.
+        assert_eq!(print_layouts(5), "x =\n  f(\n    aaaa\n  )\n  && b;");
     }
 
     struct FormatArrayElements<'a> {

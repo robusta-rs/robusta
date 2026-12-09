@@ -199,6 +199,8 @@ pub struct Group {
     mode: Cell<GroupMode>,
     fits_all_lines: bool,
     fits_last_line: bool,
+    tries_layouts: bool,
+    first_operand: bool,
 }
 
 impl Group {
@@ -208,6 +210,8 @@ impl Group {
             mode: Cell::new(GroupMode::Flat),
             fits_all_lines: false,
             fits_last_line: false,
+            tries_layouts: false,
+            first_operand: false,
         }
     }
 
@@ -233,6 +237,40 @@ impl Group {
 
     pub fn fits_last_line(&self) -> bool {
         self.fits_last_line
+    }
+
+    /// The group holds the line break before the content of the
+    /// [`IndentIfGroupBreaks`](Tag::StartIndentIfGroupBreaks) with its id, and
+    /// is flat or broken by the first of these layouts that fits:
+    ///
+    /// 1. The content on one line, after the group flat.
+    /// 2. The same after the group broken.
+    /// 3. The content's first line, with its [first operands](Self::with_first_operand)
+    ///    flat, after the group flat.
+    /// 4. The same after the group broken.
+    /// 5. The content's first line, with its first operands broken too, after the group flat.
+    ///
+    /// Otherwise the group breaks.
+    #[must_use]
+    pub fn with_tries_layouts(mut self, tries_layouts: bool) -> Self {
+        self.tries_layouts = tries_layouts;
+        self
+    }
+
+    pub fn tries_layouts(&self) -> bool {
+        self.tries_layouts
+    }
+
+    /// Measured flat in the layouts that keep a content's first operands on
+    /// one line; see [`Self::with_tries_layouts`].
+    #[must_use]
+    pub fn with_first_operand(mut self, first_operand: bool) -> Self {
+        self.first_operand = first_operand;
+        self
+    }
+
+    pub fn first_operand(&self) -> bool {
+        self.first_operand
     }
 
     #[must_use]

@@ -1615,10 +1615,9 @@ record Pair(String leftValueThatIsQuiteLong, String rightValueThatIsLongerStill,
         ][ // columns
           columns
         ];
-        T top =
-          items[ // newest
-            items.length - 1
-          ];
+        T top = items[ // newest
+          items.length - 1
+        ];
         T first = this.< // narrowed
           T
         >pick(items);
@@ -2014,23 +2013,12 @@ fn type_annotations_with_comments_keep_the_surrounding_layout() {
     class Report {
       java.lang.@Size( // columns
         6
-      ) String[] titles = {
-        northColumnTitle,
-        eastColumnTitle,
-        southColumnTitle,
-        westColumnTitle,
-        centreTitle,
-      };
+      ) String[] titles =
+        {northColumnTitle, eastColumnTitle, southColumnTitle, westColumnTitle, centreTitle};
       int @Size( // rows
         4
-      ) [] counts = {
-        firstRowCount,
-        secondRowCount,
-        thirdRowCount,
-        fourthRowCount,
-        fifthRowCount,
-        sixth,
-      };
+      ) [] counts =
+        {firstRowCount, secondRowCount, thirdRowCount, fourthRowCount, fifthRowCount, sixth};
 
       void fill() {
         cells = new @Range( // percent
@@ -2094,13 +2082,8 @@ fn inline_annotations_with_comments_keep_the_surrounding_layout() {
         for (
           @Size( // one per step
             4
-          ) int[] steps = {
-            firstStepLength,
-            secondStepLength,
-            thirdStepLength,
-            fourthStepLength,
-            fifthStepLength,
-          };
+          ) int[] steps =
+            {firstStepLength, secondStepLength, thirdStepLength, fourthStepLength, fifthStepLength};
           ;
         ) {}
       }
@@ -2125,13 +2108,8 @@ fn declarations_continue_at_their_indent_after_annotated_modifiers() {
     class Report {
       private @Size( // columns
         6
-      ) String[] titles = {
-        firstColumnTitle,
-        secondColumnTitle,
-        thirdColumnTitle,
-        fourthColumnTitle,
-        fifthColumnTitle,
-      };
+      ) String[] titles =
+        {firstColumnTitle, secondColumnTitle, thirdColumnTitle, fourthColumnTitle, fifthColumnTitle};
 
       void fill() {
         final @Size( // rows
@@ -2887,8 +2865,7 @@ fn multi_line_trailing_block_comments_keep_their_lines_on_a_second_pass() {
         call(); /* plain
                        continuation
                          deeper */
-        x =
-          y /* op
+        x = y /* op
                      comment */ + z;
       }
     }
@@ -2921,8 +2898,7 @@ fn only_star_aligned_blocks_force_a_break_after_assignment_operators() {
       void f() {
         int x = /* a
                    b */ 5;
-        y =
-          a
+        y = a
           + /* c
                    d */ b;
         z +=
@@ -2996,8 +2972,7 @@ fn multiline_blocks_lead_conditional_and_instanceof_operands() {
           ? d
           : /* a
                    b */ e;
-        boolean q =
-          o
+        boolean q = o
           instanceof /* a
                    b */ String;
       }
@@ -3053,18 +3028,15 @@ fn multiline_blocks_lead_operands_after_casts_unary_operators_and_dots() {
         foo
           /* a
                    b */ .bar();
-        y =
-          foo./* a
+        y = foo./* a
                    b */ bar;
         java.util./* a
                    b */ List<String> l;
-        o =
-          Outer./* a
+        o = Outer./* a
                    b */ this;
         o = Outer./* a
                    b */ super.f;
-        k =
-          String./* a
+        k = String./* a
                    b */ class;
         o = outer./* a
                    b */ new Inner(1);
@@ -3106,12 +3078,10 @@ fn comments_around_nodeless_tokens_keep_their_line_and_side() {
 
     class A {
       void f() {
-        o =
-          Outer
+        o = Outer
           // b
           .this;
-        k =
-          String
+        k = String
           /* c */
           .class;
         m = new int[3][
@@ -3194,14 +3164,12 @@ fn multiline_blocks_lead_reference_operands_and_array_lengths() {
     assert_snapshot!(fmt(source), @"
     class A {
       void f() {
-        r =
-          Foo::/* a
+        r = Foo::/* a
                    b */ <T>bar;
         r = Outer.super
           ::/* a
                    b */ m;
-        r =
-          Foo::/* a
+        r = Foo::/* a
                    b */ new;
         m = new int[
           /* a
@@ -3240,16 +3208,14 @@ fn multiline_block_comment_in_an_array_index_breaks_the_brackets() {
     assert_snapshot!(fmt(source), @"
     class A {
       void f() {
-        z =
-          arr[
-            /* a
+        z = arr[
+          /* a
                    b */ i
-          ];
-        z =
-          arr[
-            /* a
+        ];
+        z = arr[
+          /* a
              b */ i
-          ];
+        ];
       }
     }
     ");

@@ -371,13 +371,35 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentExpression<'a>> {
 
 /// The `.` after `qualifier`, then `operand`, which starts with a token the
 /// AST keeps no node for: `Outer.this`, `String.class`, `outer.new Inner()`.
+/// As after a field's object, a comment's line break starts a wrapped line.
 pub fn format_dot_before_nodeless_operand<'a>(
     qualifier: Span,
     operand: &impl Format<'a, JavaFormatContext<'a>>,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    let start =
-        f.comments().token_start_after(f.comments().position_after_character(qualifier.end, b'.'));
+    let start = nodeless_operand_start(qualifier, f);
+    let member = format_once(|f| write_dot_before_nodeless_operand(qualifier, start, operand, f));
+    let ends_line = |comment: &Comment| comment.is_line() || comment.followed_by_newline();
+    if f.comments().comments_before(start).iter().any(ends_line) {
+        wrapped_indent(false, &member).fmt(f);
+    } else {
+        member.fmt(f);
+    }
+}
+
+/// Where the operand after `qualifier` and its `.` starts.
+pub fn nodeless_operand_start(qualifier: Span, f: &JavaFormatter<'_, '_>) -> u32 {
+    f.comments().token_start_after(f.comments().position_after_character(qualifier.end, b'.'))
+}
+
+/// [`format_dot_before_nodeless_operand`] without the wrapped line, for an
+/// import's `.*`.
+pub fn write_dot_before_nodeless_operand<'a>(
+    qualifier: Span,
+    start: u32,
+    operand: &impl Format<'a, JavaFormatContext<'a>>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
     format_comments_around_member_separator(qualifier, start, ".", f);
     format_member_separator(".", start, f);
     operand.fmt(f);

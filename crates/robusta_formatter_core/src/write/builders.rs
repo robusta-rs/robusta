@@ -758,6 +758,8 @@ pub fn group<'ast, C>(content: &impl Format<'ast, C>) -> Group<'_, 'ast, C> {
         mode: GroupMode::Flat,
         fits_all_lines: false,
         fits_last_line: false,
+        tries_layouts: false,
+        first_operand: false,
     }
 }
 
@@ -769,6 +771,8 @@ pub struct Group<'fmt, 'ast, C> {
     mode: GroupMode,
     fits_all_lines: bool,
     fits_last_line: bool,
+    tries_layouts: bool,
+    first_operand: bool,
 }
 
 impl<C> Group<'_, '_, C> {
@@ -813,6 +817,22 @@ impl<C> Group<'_, '_, C> {
         self.fits_last_line = fits_last_line;
         self
     }
+
+    /// Break the line before the content after the group by layouts; see
+    /// [tag::Group::with_tries_layouts].
+    #[must_use]
+    pub fn tries_layouts(mut self) -> Self {
+        self.tries_layouts = true;
+        self
+    }
+
+    /// Keep the group flat in the layouts that keep first operands on one line;
+    /// see [tag::Group::with_first_operand].
+    #[must_use]
+    pub fn first_operand(mut self) -> Self {
+        self.first_operand = true;
+        self
+    }
 }
 
 impl<'ast, C> Format<'ast, C> for Group<'_, 'ast, C> {
@@ -822,7 +842,9 @@ impl<'ast, C> Format<'ast, C> for Group<'_, 'ast, C> {
                 .with_id(self.group_id)
                 .with_mode(self.mode)
                 .with_fits_all_lines(self.fits_all_lines)
-                .with_fits_last_line(self.fits_last_line),
+                .with_fits_last_line(self.fits_last_line)
+                .with_tries_layouts(self.tries_layouts)
+                .with_first_operand(self.first_operand),
         )));
 
         Arguments::from(&self.content).fmt(f);
@@ -838,6 +860,8 @@ impl<C> std::fmt::Debug for Group<'_, '_, C> {
             .field("mode", &self.mode)
             .field("fits_all_lines", &self.fits_all_lines)
             .field("fits_last_line", &self.fits_last_line)
+            .field("tries_layouts", &self.tries_layouts)
+            .field("first_operand", &self.first_operand)
             .field("content", &"{{content}}")
             .finish()
     }
