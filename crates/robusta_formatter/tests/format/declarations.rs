@@ -1079,6 +1079,24 @@ fn generic_header_comments_can_ride_past_a_parameter_list_that_breaks_after_its_
 }
 
 #[test]
+fn generic_header_comments_leave_room_for_an_exact_width_type_parameter_list() {
+    for name in ["Box", "void run"] {
+        let source = format!(
+            "class Box {{ <T extends Comparable<T>, R> /* first\n second */ // header\n\
+             {name}( // inside\n) {{}} int next; }}"
+        );
+        for width in [29, 30, 31] {
+            for javadoc in [None, Some(JavadocOptions::default())] {
+                let options =
+                    Options { line_width: line_width(width), javadoc, ..Options::default() };
+                let output = format_stable_with_options(&source, &options);
+                assert_eq!(output.contains("  <T extends Comparable<T>, R>\n"), width >= 30);
+            }
+        }
+    }
+}
+
+#[test]
 fn documentation_after_method_type_parameters_stays_before_the_return_type() {
     let source = "class Box { <T> /// Before the return type.\nvoid run( /* first */ // second\n) {} \
                   <T> /// Before the return type.\nvoid reset() {} int next; }";
