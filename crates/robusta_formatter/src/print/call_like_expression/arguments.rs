@@ -36,6 +36,10 @@ pub trait Argument<'a>: AstNodeListElement + Sized {
     fn as_lambda<'p>(
         argument: &AstNode<'p, 'a, Self>,
     ) -> Option<AstNode<'p, 'a, LambdaExpression<'a>>>;
+
+    /// Whether the argument, grouped last, is grouped only where it does not
+    /// fit on a line of its own, and otherwise each argument takes its own line.
+    fn prefers_own_line(argument: &Self) -> bool;
 }
 
 impl<'a> Argument<'a> for Expression<'a> {
@@ -54,6 +58,16 @@ impl<'a> Argument<'a> for Expression<'a> {
         argument: &AstNode<'p, 'a, Self>,
     ) -> Option<AstNode<'p, 'a, LambdaExpression<'a>>> {
         argument.as_lambda()
+    }
+
+    /// An array creation, read through casts, as the Google Java Style Guide
+    /// prefers the break at the higher syntactic level.
+    fn prefers_own_line(argument: &Self) -> bool {
+        match argument {
+            Expression::ArrayCreation(_) => true,
+            Expression::Cast(cast) => Self::prefers_own_line(&cast.operand),
+            _ => false,
+        }
     }
 }
 
@@ -195,31 +209,41 @@ fn format_last_delimited_entry<'ast>(
     format_trailing_comments(Span::new(last.start, close), last, 0).fmt(f);
 }
 
+/// The arguments' entries, each on its own line. With `flat_lines`, the
+/// entries are flat, and the group fits only where each of its lines does.
 fn format_all_elements_broken_out<'p, 'a, T>(
     node: &AstNode<'p, 'a, Vec<'a, T>>,
     elements: impl Iterator<Item = Option<FormatElement<'a>>>,
+    flat_lines: bool,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    let arguments = format_once(|f| {
-        write!(
-            f,
-            [group(&format_args!(
-                "(",
-                soft_block_indent(&format_once(move |f| {
-                    for (index, element) in elements.enumerate() {
-                        if let Some(element) = element {
-                            if index > 0 {
-                                soft_line_break_or_space().fmt(f);
-                            }
-
-                            f.write_element(element);
-                        }
+    let entries = format_once(move |f| {
+        for (index, element) in elements.enumerate() {
+            if let Some(element) = element {
+                if index > 0 {
+                    if flat_lines {
+                        hard_line_break().fmt(f);
+                    } else {
+                        soft_line_break_or_space().fmt(f);
                     }
-                })),
-                ")",
-            ))
-            .should_expand(true)]
-        );
+                }
+
+                f.write_element(element);
+            }
+        }
+    });
+    let arguments = format_once(|f| {
+        if flat_lines {
+            write!(
+                f,
+                [group(&format_args!("(", block_indent(&entries), ")")).fits_all_lines(true)]
+            );
+        } else {
+            write!(
+                f,
+                [group(&format_args!("(", soft_block_indent(&entries), ")")).should_expand(true)]
+            );
+        }
     });
     write_broken_out(node.parent().span(), &arguments, f);
 }
@@ -489,12 +513,22 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
     // If any of the not grouped elements break, then fall back to the variant where
     // all arguments are printed in expanded mode.
     if non_grouped_breaks {
-        return format_all_elements_broken_out(node, elements.into_iter(), f);
+        return format_all_elements_broken_out(node, elements.into_iter(), false, f);
     }
 
     // First write the most expanded variant because it needs `arguments`.
     let most_expanded = best_fitting_variant(f, |f| {
-        format_all_elements_broken_out(node, elements.iter().cloned(), f);
+        format_all_elements_broken_out(node, elements.iter().cloned(), false, f);
+    });
+
+    // Each argument flat on its own line, where every line then fits.
+    let flat_lines = (group_layout.is_grouped_last()
+        && !grouped_breaks
+        && T::prefers_own_line(&node[last_index]))
+    .then(|| {
+        best_fitting_variant(f, |f| {
+            format_all_elements_broken_out(node, elements.iter().cloned(), true, f);
+        })
     });
 
     // A placed lambda keeps its first format, for a line of its own.
@@ -536,7 +570,7 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
 
         if let Some(interned) = interned {
             if interned.will_break() {
-                return format_all_elements_broken_out(node, grouped.into_iter(), f);
+                return format_all_elements_broken_out(node, grouped.into_iter(), false, f);
             }
 
             // No break; it should print the element without soft lines.
@@ -636,11 +670,17 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
             );
         });
 
-        Vec::from_iter_in([most_flat, middle_variant, most_expanded], f)
+        match flat_lines {
+            Some(flat_lines) => {
+                Vec::from_iter_in([most_flat, flat_lines, middle_variant, most_expanded], f)
+            }
+            None => Vec::from_iter_in([most_flat, middle_variant, most_expanded], f),
+        }
     };
 
     // SAFETY: Safe because variants is guaranteed to contain at least 2 entries:
     // * most flat (optional)
+    // * each argument flat on its own line (optional)
     // * middle
     // * most expanded
     // ... and best fitting only requires the most flat/and expanded.

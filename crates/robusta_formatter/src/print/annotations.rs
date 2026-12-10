@@ -257,6 +257,11 @@ impl<'a> Argument<'a> for AnnotationArgument<'a> {
     ) -> Option<AstNode<'p, 'a, LambdaExpression<'a>>> {
         argument.as_lambda()
     }
+
+    /// An array value always starts on the line of the `(`.
+    fn prefers_own_line(_argument: &Self) -> bool {
+        false
+    }
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ElementValuePair<'a>> {
