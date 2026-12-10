@@ -1,13 +1,14 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_formatter/src/utils/member_chain/mod.rs
 
 mod chain_member;
+mod groups;
 pub mod simple_argument;
 
 pub use chain_member::MemberChainSegment;
+pub use groups::{MemberGroups, MemberKind};
 
 use crate::JavaLabels;
 use crate::ast_nodes::AstNode;
-use crate::formatter::Comments;
 use crate::formatter::prelude::*;
 use crate::print::call_like_expression::arguments::{arguments_grouped_layout, is_function_like};
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
@@ -15,15 +16,13 @@ use crate::source_text::{character_end, line_breaks};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::{is_header_condition, starts_line};
 use fast_glob::glob_match;
+use groups::{ClosingBrackets, Group, TailLines, intern_group, will_break, write_group};
 use robusta_allocator::Vec;
-use robusta_ast::{ArrayAccess, Expression, MethodCall};
-use robusta_formatter_core::{
-    FormatElement, FormatElements, GroupId, IndentWidth, LabelId, best_fitting, text_width, write,
-};
-use robusta_span::{GetSpan, Span};
+use robusta_ast::{Expression, MethodCall};
+use robusta_formatter_core::{IndentWidth, LabelId, best_fitting, text_width, write};
+use robusta_span::GetSpan;
 use simple_argument::SimpleArgument;
 use smallvec::SmallVec;
-use std::ops::Range;
 
 /// Format the chain that ends at `root`, the call whose `write` called this.
 ///
@@ -108,7 +107,7 @@ impl<'p, 'a> MemberChain<'p, 'a> {
                 tail.push(index);
             }
         }
-        let layout = MemberChainLayout::new(head.inner(), groups.count(), merges);
+        let layout = MemberChainLayout::new(head.inner(), &groups, merges);
         Self { head, segments, tail, layout, has_comment }
     }
 
@@ -184,142 +183,25 @@ impl<'p, 'a> MemberChain<'p, 'a> {
     }
 }
 
-/// A group of members, formatted once for every layout that prints it.
-type Group<'a> = Option<FormatElement<'a>>;
-
-fn write_group<'a>(f: &mut JavaFormatter<'_, 'a>, group: &Group<'a>) {
-    if let Some(group) = group {
-        f.write_element(group.clone());
-    }
-}
-
-/// The groups after a broken chain's head, each on a line of its own, as in
-/// Oxc only the members after the head indent.
-struct TailLines<'t, 'a> {
-    tail: &'t [Group<'a>],
-    /// Whether a blank line comes before each group.
-    empty_lines: &'t [bool],
-    /// Whether each group can follow the brackets that close the call before
-    /// it: [`MemberChain::follows_call`], without a blank line before it.
-    follows_call: SmallVec<[Option<ClosingBrackets>; 4]>,
-    /// The groups before `rest` end the first line where it fits.
-    rest: usize,
-    /// Whether the groups take a header condition's double indent.
-    dart: bool,
-}
-
-impl<'a> TailLines<'_, 'a> {
-    fn write_lines(&self, f: &mut JavaFormatter<'_, 'a>, groups: Range<usize>, line: Line) {
-        for index in groups {
-            if self.empty_lines[index] {
-                write!(f, [empty_line()]);
-            } else {
-                write!(f, [line]);
-            }
-            write_group(f, &self.tail[index]);
-        }
-    }
-
-    /// Write the groups from `start` to `rest`, which join the line before
-    /// them where they fit.
-    fn write_first_line(&self, f: &mut JavaFormatter<'_, 'a>, start: usize) {
-        let groups = format_with(|f| self.write_lines(f, start..self.rest, soft_line_break()));
-        wrapped_indent(self.dart, &groups).fmt(f);
-    }
-
-    /// Write the groups from `start` on lines of their own.
-    fn write_own_lines(&self, f: &mut JavaFormatter<'_, 'a>, start: usize) {
-        let groups =
-            format_with(|f| self.write_lines(f, start..self.tail.len(), hard_line_break()));
-        wrapped_indent(self.dart, &groups).fmt(f);
-    }
-
-    /// Write the groups from `start` after the head or group `previous`. When
-    /// `previous` breaks, its closing brackets end up alone on their line, so
-    /// group `start` follows them instead of starting a further-indented line.
-    fn write_after_brackets(&self, f: &mut JavaFormatter<'_, 'a>, start: usize, previous: GroupId) {
-        let attached = format_with(|f| {
-            let id = f.state().group_id("member_chain_group");
-            let group_content = format_with(|f| write_group(f, &self.tail[start]));
-            write!(f, [group(&group_content).with_group_id(Some(id))]);
-            if let Some(Some(brackets)) = self.follows_call.get(start + 1) {
-                self.write_after_brackets(f, start + 1, brackets.id().unwrap_or(id));
-            } else {
-                self.write_rest(f, start + 1);
-            }
-        });
-        let own_lines = format_with(|f| self.write_rest(f, start));
-        write!(
-            f,
-            [
-                if_group_breaks(&attached).with_group_id(Some(previous)),
-                if_group_fits_on_line(&own_lines).with_group_id(Some(previous)),
-            ]
-        );
-    }
-
-    /// Write the groups from `start` as a chain writes them after its head.
-    fn write_rest(&self, f: &mut JavaFormatter<'_, 'a>, start: usize) {
-        if start == self.tail.len() {
-            return;
-        }
-        if start < self.rest {
-            write!(f, [group(&format_with(|f| self.write_first_line(f, start)))]);
-        }
-        self.write_own_lines(f, start.max(self.rest));
-    }
-}
-
-#[derive(Clone, Copy)]
-enum ClosingBrackets {
-    EnclosingGroup,
-    DelimitedGroup(Span, GroupId),
-}
-
-impl ClosingBrackets {
-    fn id(self) -> Option<GroupId> {
-        match self {
-            Self::EnclosingGroup => None,
-            Self::DelimitedGroup(_, id) => Some(id),
-        }
-    }
-}
-
-fn intern_group<'a>(
-    f: &mut JavaFormatter<'_, 'a>,
-    brackets: Option<ClosingBrackets>,
-    content: impl FnOnce(&mut JavaFormatter<'_, 'a>),
-) -> Group<'a> {
-    f.intern(&format_once(|f| {
-        if let Some(ClosingBrackets::DelimitedGroup(span, id)) = brackets {
-            let previous = f.context_mut().closing_bracket_group.replace((span, id));
-            content(f);
-            f.context_mut().closing_bracket_group = previous;
-        } else {
-            content(f);
-        }
-    }))
-}
-
-fn will_break(group: &Group<'_>) -> bool {
-    group.as_ref().is_some_and(FormatElement::will_break)
-}
-
 /// Where a chain breaks when it does not fit.
 pub struct MemberChainLayout {
     /// The groups that start a line when the chain breaks.
     tail: usize,
     merges_first_group: bool,
     head_is_indivisible: bool,
+    /// Whether the chain, its head included, has only two calls.
+    has_two_calls: bool,
 }
 
 impl MemberChainLayout {
-    /// The layout of a chain of `group_count` groups after `head`.
-    pub fn new(head: &Expression<'_>, group_count: usize, merges_first_group: bool) -> Self {
+    /// The layout of a chain of `groups` after `head`.
+    pub fn new(head: &Expression<'_>, groups: &MemberGroups, merges_first_group: bool) -> Self {
+        let calls = groups.calls() + usize::from(matches!(head, Expression::MethodCall(_)));
         Self {
-            tail: group_count - usize::from(merges_first_group),
+            tail: groups.count() - usize::from(merges_first_group),
             merges_first_group,
             head_is_indivisible: head_is_indivisible(head),
+            has_two_calls: calls == 2,
         }
     }
 
@@ -329,70 +211,23 @@ impl MemberChainLayout {
         self.tail > 1 || (self.tail > 0 && self.head_is_indivisible)
     }
 
+    /// Whether a chain of only two calls breaks between them only where each
+    /// then fits on one line. Oxc breaks such a chain only inside its calls,
+    /// unless a receiver before them takes a line of its own.
+    pub fn breaks_between_two_calls(&self) -> bool {
+        self.has_two_calls && !self.is_member_call_chain()
+    }
+
     /// Whether the chain can break. It also can before one group when a
-    /// comment or blank line separates its members, which `separated` tells.
+    /// comment or blank line separates its members, which `separated` tells,
+    /// or between two calls.
     pub fn can_break(&self, separated: bool) -> bool {
-        self.is_member_call_chain() || (self.tail > 0 && separated)
+        self.is_member_call_chain() || (self.tail > 0 && (separated || self.has_two_calls))
     }
 
     /// Whether group `group` starts a line when the chain breaks.
     pub fn starts_line(&self, group: usize) -> bool {
         group > 0 || !self.merges_first_group
-    }
-}
-
-/// What a chain member is, as [`MemberGroups`] reads it.
-#[derive(Clone, Copy)]
-pub enum MemberKind {
-    /// `.name`
-    Field,
-    /// `.name(arguments)`
-    Call,
-    /// `[index]`, where `attached` keeps it in its target's group.
-    Index { attached: bool },
-}
-
-impl MemberKind {
-    pub(crate) fn index(access: &ArrayAccess<'_>, comments: &Comments<'_, '_>) -> Self {
-        let attached = matches!(access.index, Expression::IntLiteral(_))
-            || comments.comment_ends_line_before_opener(access.array.span().end);
-        Self::Index { attached }
-    }
-}
-
-/// Numbers a chain's groups in source order. As in Oxc, a field, call, or
-/// index other than an attached one starts a group after a call, so the
-/// members between two calls join the next call: `a()`, `.b.c()`, `[i].d()`.
-/// A comment before a member also starts one.
-pub struct MemberGroups {
-    count: usize,
-    after_call: bool,
-}
-
-impl Default for MemberGroups {
-    fn default() -> Self {
-        Self { count: 0, after_call: true }
-    }
-}
-
-impl MemberGroups {
-    /// Record the next member, and return the group it starts.
-    pub fn push(&mut self, kind: MemberKind, has_comment: bool) -> Option<usize> {
-        let starts = has_comment
-            || (self.after_call && !matches!(kind, MemberKind::Index { attached: true }));
-        match kind {
-            MemberKind::Call => self.after_call = true,
-            MemberKind::Field | MemberKind::Index { attached: false } => self.after_call = false,
-            MemberKind::Index { attached: true } => {}
-        }
-        starts.then(|| {
-            self.count += 1;
-            self.count - 1
-        })
-    }
-
-    pub fn count(&self) -> usize {
-        self.count
     }
 }
 
@@ -475,6 +310,10 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             // One line is the only layout. Nothing in it breaks outside its
             // own groups, so it needs neither interning nor a group.
             format_head(f, self.segments.len());
+            return;
+        }
+        if !separated && self.layout.breaks_between_two_calls() {
+            self.format_two_calls(f, format_head);
             return;
         }
 
@@ -565,6 +404,51 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
 }
 
 impl<'a> MemberChain<'_, 'a> {
+    /// Format a chain of only two calls that
+    /// [breaks between them](MemberChainLayout::breaks_between_two_calls), as
+    /// a longer chain does, where each call then fits on one line.
+    fn format_two_calls(
+        &self,
+        f: &mut JavaFormatter<'_, 'a>,
+        format_head: impl FnOnce(&mut JavaFormatter<'_, 'a>, usize),
+    ) {
+        // Such a chain has one group after its head.
+        let start = self.tail[0];
+        let head = intern_group(f, None, |f| format_head(f, start));
+        let call = intern_group(f, None, |f| self.format_group(f, start, self.segments.len()));
+        if will_break(&head) || will_break(&call) {
+            // A call that breaks does not fit on one line.
+            write_group(f, &head);
+            write_group(f, &call);
+            return;
+        }
+
+        let root = *self.segments.last().expect("a chain ends with its root call");
+        let dart = is_header_condition(root.parent(), root.span());
+        let id = f.state().group_id("member_chain_calls");
+        let format_head = format_with(|f| write_group(f, &head));
+        let format_call = format_with(|f| write_group(f, &call));
+        // The call on its own line is a group, as the head is, so the chain
+        // breaks between its calls only where the call fits there flat, a
+        // grouped argument included.
+        let call_line = format_with(|f| write!(f, [soft_line_break(), group(&format_call)]));
+        // The first line of the chain broken between its calls is its first
+        // operand, which stays on one line after an assignment operator while
+        // it can.
+        let lines = format_with(|f| {
+            write!(
+                f,
+                [
+                    group(&format_head).first_operand(),
+                    if_group_breaks(&wrapped_indent(dart, &call_line)).with_group_id(Some(id)),
+                    if_group_fits_on_line(&format_call).with_group_id(Some(id)),
+                ]
+            );
+        });
+        let chain = group(&lines).with_group_id(Some(id)).breaks_into_flat_lines();
+        write!(f, [labelled(LabelId::of(JavaLabels::MemberChain), &chain)]);
+    }
+
     /// The tail group that ends the first line when the chain breaks: the one
     /// with the chain's first call that `chain_break_after` names. There is
     /// none when that call is on the head's line already or in the last group,

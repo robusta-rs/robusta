@@ -335,7 +335,7 @@ impl ClosedSelectors<'_> {
                 group
             })
             .collect();
-        let layout = MemberChainLayout::new(head, groups.count(), merges);
+        let layout = MemberChainLayout::new(head, &groups, merges);
         let breaks = layout.can_break(separated);
         for (&(_, target, _), group) in members.iter().rev().zip(starts) {
             if !(breaks && group.is_some_and(|group| layout.starts_line(group))) {
@@ -589,10 +589,10 @@ mod tests {
             ("a.b.call()", vec![true, false]),
             ("new C().call()", vec![false]),
             ("a.b().c()", vec![true, true]),
-            ("Stream.of(a).b()", vec![false, false]),
+            ("Stream.of(a).b()", vec![false, true]),
             ("Stream.of(a).b().c()", vec![false, true, true]),
             ("this.a(b).c(d).e()", vec![false, true, true]),
-            ("a().x.y.b()", vec![false, false, false]),
+            ("a().x.y.b()", vec![true, false, false]),
             ("a().x.b().c()", vec![true, false, true]),
             ("a.b(c).d()", vec![true, true]),
             ("\"text\".call(c)", vec![true]),
@@ -606,7 +606,7 @@ mod tests {
             ("a.b()[i].c()", vec![true, false]),
             ("Stream.of(a) /* c */ .b()", vec![false, true]),
             ("Stream.of(a)\n\n.b()", vec![false, true]),
-            ("Stream.of(a)\n.\nb()", vec![false, false]),
+            ("Stream.of(a)\n.\nb()", vec![false, true]),
             ("this.a.b.c(d)", vec![true, true, false]),
             ("this.a /* c */ .b.c(d)", vec![true, true, true]),
             ("f(a.b(), c.d())", vec![false, false]),
@@ -698,6 +698,14 @@ mod tests {
     #[test]
     fn a_two_segment_chain_is_still_a_miss() {
         assert_eq!(causes("class A {\n    aaaaaaaa.bbbb(c).dddd();\n}\n"), [WideLineCause::Miss]);
+    }
+
+    #[test]
+    fn a_chain_of_two_calls_can_break_between_them() {
+        assert_eq!(
+            causes("class A {\nvoid m() {\n    aaaaaaaa().bbbbbbbb();\n}\n}\n"),
+            [WideLineCause::Miss]
+        );
     }
 
     #[test]

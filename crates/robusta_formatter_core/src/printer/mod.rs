@@ -239,7 +239,22 @@ impl<'a> Printer<'a> {
                                 self.fits(queue, stack, indent_stack, group.mode().is_fallback())?;
                             stack.pop(TagKind::Group)?;
 
-                            if fits { PrintMode::Flat } else { PrintMode::Expanded }
+                            if fits {
+                                PrintMode::Flat
+                            } else if group.mode() == GroupMode::FlatLines
+                                && !self.fits_flat_lines(group, queue, stack, indent_stack)?
+                            {
+                                // The content prints as it would without the group, which
+                                // counts as flat for the content conditional on it.
+                                self.state.measured_group_fits = false;
+                                if let Some(id) = group.id() {
+                                    self.state.group_modes.insert_print_mode(id, PrintMode::Flat);
+                                }
+                                stack.push(TagKind::Group, args);
+                                return Ok(());
+                            } else {
+                                PrintMode::Expanded
+                            }
                         }
                     }
                 } else {
@@ -416,6 +431,29 @@ impl<'a> Printer<'a> {
             }
         }
         Ok(PrintMode::Expanded)
+    }
+
+    /// Whether each line of a group that [breaks into flat lines](GroupMode::FlatLines)
+    /// fits with the group broken and the groups inside it flat.
+    fn fits_flat_lines(
+        &mut self,
+        group: &tag::Group,
+        queue: &PrintQueue<'a>,
+        stack: &mut PrintCallStack,
+        indent_stack: &PrintIndentStack,
+    ) -> PrintResult<bool> {
+        let args = stack.top();
+        if let Some(id) = group.id() {
+            self.state.group_modes.insert_print_mode(id, PrintMode::Expanded);
+        }
+        stack.push(TagKind::Group, args.with_print_mode(PrintMode::Expanded));
+        let mut measure = FitsMeasurer::new(queue, stack, indent_stack, self);
+        measure.group_break_ahead = true;
+        measure.flat_groups_ahead = true;
+        let fits = measure.fits(&mut AllPredicate);
+        measure.finish();
+        stack.pop(TagKind::Group)?;
+        fits
     }
 
     /// Whether the content after a group that tries layouts fits in `layout`.
@@ -1147,6 +1185,9 @@ struct FitsMeasurer<'a, 'print> {
     group_break_ahead: bool,
     /// The groups the walk is inside within the group of `group_break_ahead`.
     break_ahead_depth: usize,
+    /// Whether the groups inside the group of `group_break_ahead` are measured
+    /// flat, for a group that [breaks into flat lines](GroupMode::FlatLines).
+    flat_groups_ahead: bool,
 }
 
 /// The layouts of a group that [tries layouts](crate::format_element::tag::Group::with_tries_layouts),
@@ -1265,6 +1306,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             content: None,
             group_break_ahead: false,
             break_ahead_depth: 0,
+            flat_groups_ahead: false,
             printer,
         }
     }
@@ -1623,13 +1665,39 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     self.stack.push(TagKind::Group, args.with_print_mode(nested.mode()));
                     return Ok(Fits::Maybe);
                 }
-                if (self.must_be_flat || self.content == Some(ContentLayout::OneLine))
+                let flat_ahead = self.flat_groups_ahead && self.group_break_ahead;
+                if (self.must_be_flat || flat_ahead || self.content == Some(ContentLayout::OneLine))
                     && !group.mode().is_flat()
                 {
                     return Ok(Fits::No);
                 }
+                if group.mode() == GroupMode::FlatLines
+                    && args.mode().is_expanded()
+                    && !self.group_break_ahead
+                    && let Some(content) = self.content
+                {
+                    // A layout that keeps first operands on one line measures the group
+                    // broken, through each of its lines; one that breaks them measures
+                    // the content as without the group.
+                    let broken = content == ContentLayout::FirstLine;
+                    if let Some(id) = group.id() {
+                        let mode = if broken { PrintMode::Expanded } else { PrintMode::Flat };
+                        self.group_modes_mut().insert_print_mode(id, mode);
+                    }
+                    self.group_break_ahead = broken;
+                    self.flat_groups_ahead = broken;
+                    self.break_ahead_depth = 0;
+                    let args = if broken {
+                        args.with_fits_all_lines(false).with_fits_last_line(false)
+                    } else {
+                        args
+                    };
+                    self.stack.push(TagKind::Group, args);
+                    return Ok(Fits::Maybe);
+                }
 
                 let group_mode = match group.mode() {
+                    _ if flat_ahead => PrintMode::Flat,
                     mode if mode.is_flat()
                         && group.first_operand()
                         && self.content == Some(ContentLayout::FirstLine) =>
@@ -1638,7 +1706,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     }
                     GroupMode::MeasureFlat if !self.allow_fallback_breaks => PrintMode::Flat,
                     GroupMode::LastResort => PrintMode::Flat,
-                    GroupMode::Flat | GroupMode::MeasureFlat => args.mode(),
+                    GroupMode::Flat | GroupMode::MeasureFlat | GroupMode::FlatLines => args.mode(),
                     GroupMode::Expand | GroupMode::Propagated | GroupMode::ExpandAlone => {
                         PrintMode::Expanded
                     }
@@ -1760,9 +1828,11 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 if self.group_break_ahead {
                     // The walk leaves the group that tries layouts once it is not inside a group
                     // within it.
-                    match self.break_ahead_depth.checked_sub(1) {
-                        Some(depth) => self.break_ahead_depth = depth,
-                        None => self.group_break_ahead = false,
+                    if let Some(depth) = self.break_ahead_depth.checked_sub(1) {
+                        self.break_ahead_depth = depth;
+                    } else {
+                        self.group_break_ahead = false;
+                        self.flat_groups_ahead = false;
                     }
                 }
                 // The group's last line continues after it.
@@ -3581,6 +3651,69 @@ Group 1 breaks"
         assert_eq!(print_layouts(6), "x = f(\n  aaaa\n)\n&& b;");
         // 6. As 4, with the first operand broken.
         assert_eq!(print_layouts(5), "x =\n  f(\n    aaaa\n  )\n  && b;");
+    }
+
+    /// Writes `<head>.g(<argument>)` in a group that breaks into flat lines
+    /// before `.g`, with `head` as its first operand.
+    fn write_flat_lines<'a>(
+        f: &mut crate::Formatter<'_, 'a, TestContext<'a>>,
+        head: &dyn Format<'a, TestContext<'a>>,
+        argument: &'static str,
+    ) {
+        use crate::builders::{if_group_breaks, indent_if_group_breaks};
+
+        let id = f.state().group_id("lines");
+        let tail = test_format_with(|f| {
+            let line = soft_line_break();
+            write!(f, [if_group_breaks(&line).with_group_id(Some(id))]);
+            write!(f, [parenthesized(".g(", argument)]);
+        });
+        let lines = test_format_with(|f| {
+            write!(f, [group(&head).first_operand(), indent_if_group_breaks(&tail, id)]);
+        });
+        write!(f, [group(&lines).with_group_id(Some(id)).breaks_into_flat_lines()]);
+    }
+
+    /// Prints `f(aaaa).g(<argument>);` at `width`.
+    fn print_flat_lines(width: u32, argument: &'static str) -> String {
+        let content = test_format_with(|f| {
+            write_flat_lines(f, &parenthesized("f(", "aaaa"), argument);
+            write!(f, [token(";")]);
+        });
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(width), ..PrinterOptions::default() };
+        format_simple_with_options(&Allocator::default(), &content, options).as_code().to_string()
+    }
+
+    #[test]
+    fn a_group_that_breaks_into_flat_lines_breaks_only_where_each_line_fits() {
+        assert_eq!(print_flat_lines(16, "bbbb"), "f(aaaa).g(bbbb);");
+        assert_eq!(print_flat_lines(11, "bbbb"), "f(aaaa)\n  .g(bbbb);");
+        // `  .g(bbbb);` does not fit, so the groups inside break as they would
+        // without the group: `f(aaaa).g(` fits.
+        assert_eq!(print_flat_lines(10, "bbbb"), "f(aaaa).g(\n  bbbb\n);");
+        assert_eq!(print_flat_lines(9, "bbbb"), "f(\n  aaaa\n).g(\n  bbbb\n);");
+    }
+
+    /// Prints `x = ffff().g(bbbbbbbbbbbb);` at `width`, with the group after
+    /// the `=` trying layouts.
+    fn print_flat_lines_layouts(width: u32) -> String {
+        let code = test_format_with(|f| write_flat_lines(f, &token("ffff()"), "bbbbbbbbbbbb"));
+        print_assignment(&Allocator::default(), width, &code, false)
+    }
+
+    #[test]
+    fn a_layout_measures_a_group_that_breaks_into_flat_lines_as_it_prints() {
+        // 1. On the operator's line, on one line.
+        assert_eq!(print_flat_lines_layouts(27), "x = ffff().g(bbbbbbbbbbbb);");
+        // 2. On the next line, on one line.
+        assert_eq!(print_flat_lines_layouts(25), "x =\n  ffff().g(bbbbbbbbbbbb);");
+        // 3. From the operator's line, broken into flat lines.
+        assert_eq!(print_flat_lines_layouts(24), "x = ffff()\n  .g(bbbbbbbbbbbb);");
+        // 5. `  .g(bbbbbbbbbbbb);` does not fit, so the first line runs to `.g(`.
+        assert_eq!(print_flat_lines_layouts(18), "x = ffff().g(\n  bbbbbbbbbbbb\n);");
+        // 6. `x = ffff()` fits, but `x = ffff().g(` does not.
+        assert_eq!(print_flat_lines_layouts(12), "x =\n  ffff().g(\n    bbbbbbbbbbbb\n  );");
     }
 
     struct FormatArrayElements<'a> {

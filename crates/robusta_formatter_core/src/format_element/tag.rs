@@ -175,6 +175,13 @@ pub enum GroupMode {
     /// Keep the group flat when measuring any other layout, a fallback included.
     LastResort,
 
+    /// Where the group does not fit on one line, break it only when each of
+    /// its lines then fits with the groups inside it flat. Otherwise its
+    /// content prints as it would without the group, and the content
+    /// conditional on the group prints as in a flat group, so the group writes
+    /// its own line breaks, and their indent, conditional on its id.
+    FlatLines,
+
     /// The group should be printed in expanded mode
     Expand,
 
@@ -189,7 +196,10 @@ pub enum GroupMode {
 
 impl GroupMode {
     pub const fn is_flat(self) -> bool {
-        matches!(self, GroupMode::Flat | GroupMode::MeasureFlat | GroupMode::LastResort)
+        matches!(
+            self,
+            GroupMode::Flat | GroupMode::MeasureFlat | GroupMode::LastResort | GroupMode::FlatLines
+        )
     }
 
     /// Whether the group expands the groups around it.
