@@ -759,6 +759,7 @@ pub fn group<'ast, C>(content: &impl Format<'ast, C>) -> Group<'_, 'ast, C> {
         fits_all_lines: false,
         fits_last_line: false,
         tries_layouts: false,
+        nests_layouts: false,
         first_operand: false,
     }
 }
@@ -772,6 +773,7 @@ pub struct Group<'fmt, 'ast, C> {
     fits_all_lines: bool,
     fits_last_line: bool,
     tries_layouts: bool,
+    nests_layouts: bool,
     first_operand: bool,
 }
 
@@ -826,6 +828,15 @@ impl<C> Group<'_, '_, C> {
         self
     }
 
+    /// Try the layouts of the first group in the content that tries layouts
+    /// too, each with this group flat and then broken; see
+    /// [tag::Group::with_nests_layouts].
+    #[must_use]
+    pub fn nests_layouts(mut self, nests_layouts: bool) -> Self {
+        self.nests_layouts = nests_layouts;
+        self
+    }
+
     /// Keep the group flat in the layouts that keep first operands on one line;
     /// see [tag::Group::with_first_operand].
     #[must_use]
@@ -844,6 +855,7 @@ impl<'ast, C> Format<'ast, C> for Group<'_, 'ast, C> {
                 .with_fits_all_lines(self.fits_all_lines)
                 .with_fits_last_line(self.fits_last_line)
                 .with_tries_layouts(self.tries_layouts)
+                .with_nests_layouts(self.nests_layouts)
                 .with_first_operand(self.first_operand),
         )));
 
@@ -861,6 +873,7 @@ impl<C> std::fmt::Debug for Group<'_, '_, C> {
             .field("fits_all_lines", &self.fits_all_lines)
             .field("fits_last_line", &self.fits_last_line)
             .field("tries_layouts", &self.tries_layouts)
+            .field("nests_layouts", &self.nests_layouts)
             .field("first_operand", &self.first_operand)
             .field("content", &"{{content}}")
             .finish()

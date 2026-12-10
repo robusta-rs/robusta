@@ -1618,7 +1618,7 @@ fn header_conditions_that_cannot_break_break_inside_their_parentheses() {
         while (anotherVeryLongConditionVariableNameHereXYZ) { a(); } \
         do { a(); } while (anotherVeryLongConditionVariableNameHereXYZ); \
         switch (aVeryLongSelectorVariableNameThatOverflows) { default -> {} } \
-        int code = switch (aVeryLongSelectorVariableName) { default -> 1; }; \
+        int code = switch (aVeryLongSelectorVariableNameThatOverflows) { default -> 1; }; \
         synchronized (aVeryLongLockObjectVariableNameThatOverflow) { a(); } \
         if (/* checked */ aVeryLongConditionVariableNameXY) a(); \
         if (anyMatch(candidates, candidate -> candidate.isEligible())) { a(); } \
@@ -1649,7 +1649,7 @@ fn header_conditions_that_cannot_break_break_inside_their_parentheses() {
           default -> {}
         }
         int code = switch (
-          aVeryLongSelectorVariableName
+          aVeryLongSelectorVariableNameThatOverflows
         ) {
           default -> 1;
         };

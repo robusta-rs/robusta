@@ -7,8 +7,11 @@ use crate::formatter::prelude::*;
 use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
 use crate::print::text_block::is_array_like_text_block;
-use crate::utils::assignment_like::AssignmentLikeLayout;
+use crate::utils::assignment_like::{
+    AssignmentLikeLayout, layouts_line_break, set_operands_layout, starts_next_line,
+};
 use crate::utils::braced_body::format_head_body;
+use crate::utils::is_call;
 use robusta_ast::{Comment, Expression, LambdaBody, LambdaExpression, match_expression};
 use robusta_formatter_core::{GroupId, format_args, write};
 use robusta_span::{GetSpan, Span};
@@ -103,21 +106,37 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for FormatLambdaExpression<'a, '_> {
             ]
         );
         let format_body = format_body(lambda, cache_mode);
+        let Some(expression) = lambda.get_expression() else {
+            format_body.fmt(f);
+            return;
+        };
 
-        // A lambda breaks after its `->` and an array creation inside its
-        // braces, so neither needs a soft line break after the `->`:
+        // An argument's lambda breaks after its `->` and an array creation
+        // inside its braces, so neither needs a soft line break after the `->`:
         //
         //   names.map(name -> new String[] {
         //     name.first(),
         //     name.last(),
         //   });
-        let body_has_soft_line_break = lambda.get_expression().is_none_or(|expression| {
-            is_hugging_body(expression, f) && !has_own_line_comment_before_body(lambda, f)
-        });
+        let is_argument = is_call(lambda.parent());
+        let body_has_soft_line_break = is_argument
+            && is_hugging_body(expression, f)
+            && !has_own_line_comment_before_body(lambda, f);
 
         if body_has_soft_line_break {
             write_space_before_body(lambda, f);
             format_body.fmt(f);
+        } else if !is_argument && body_takes_layouts(lambda, f) {
+            let group_id = f.state().group_id("lambda_body");
+            let layout = AssignmentLikeLayout::FirstThatFits(group_id);
+            set_operands_layout(expression, layout, None, f);
+            write!(
+                f,
+                [
+                    layouts_line_break(group_id, false),
+                    indent_if_group_breaks(&format_body, group_id)
+                ]
+            );
         } else {
             let is_last_call_arg = matches!(
                 self.options.call_argument_layout,
@@ -449,6 +468,18 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
     }
 }
 
+/// Whether the lambda's expression body takes the layouts of an assignment's
+/// right side after its `->`: one that is not a lambda, that no comment
+/// starting its line leads, and that does not [start the next
+/// line](starts_next_line) anyway. Otherwise it starts the next line.
+pub fn body_takes_layouts(lambda: &LambdaExpression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
+    lambda.get_expression().is_some_and(|body| {
+        !matches!(body, Expression::Lambda(_))
+            && !comments_leading_body(lambda, f).any(Comment::preceded_by_newline)
+            && !starts_next_line(comments_leading_body(lambda, f), Some(body), f)
+    })
+}
+
 /// Whether the body breaks inside itself and can start after the `->`: a
 /// lambda, an array creation with an initializer, or a text block that reads
 /// as an array literal.
@@ -462,20 +493,28 @@ fn is_hugging_body(expression: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bo
 
 /// Whether an own-line comment sits between the lambda's signature and its
 /// body, other than one staying before the `->`.
+fn has_own_line_comment_before_body(
+    lambda: &LambdaExpression<'_>,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    comments_leading_body(lambda, f).any(Comment::followed_by_newline)
+}
+
+/// The comments between the lambda's signature and its body, other than
+/// those staying before the `->`.
 ///
 /// Queried by position because as a grouped call argument this decision runs
 /// again in the re-format pass, after the first pass claimed the comments.
-fn has_own_line_comment_before_body<'a>(
-    lambda: &AstNode<'_, 'a, LambdaExpression<'a>>,
-    f: &JavaFormatter<'_, 'a>,
-) -> bool {
+fn comments_leading_body<'f>(
+    lambda: &LambdaExpression<'_>,
+    f: &'f JavaFormatter<'_, '_>,
+) -> impl Iterator<Item = &'f Comment> {
     let comments = f.comments();
     let signature_end = lambda.params.span.end;
     let arrow_start = comments.position_after_character(signature_end, b'-') - 1;
     comments
         .all_comments_in_range(signature_end, body_span(lambda).start)
-        .skip_while(|comment| comment.span.start < arrow_start && stays_before_arrow(comment))
-        .any(Comment::followed_by_newline)
+        .skip_while(move |comment| comment.span.start < arrow_start && stays_before_arrow(comment))
 }
 
 /// Whether `comment`, from the run before a lambda's `->`, stays there. A line

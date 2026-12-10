@@ -120,6 +120,16 @@ fn binary_values_take_the_first_assignment_layout_that_fits() {
     ");
 }
 
+/// The design's example width of 50, with the 4 columns of the class and
+/// method around the code.
+fn design_example_options() -> Options {
+    Options {
+        line_width: crate::fixtures::line_width(54),
+        indent_width: crate::fixtures::indent_width(2),
+        ..Options::default()
+    }
+}
+
 #[test]
 fn the_code_after_an_assignment_operator_takes_the_first_of_six_layouts_that_fits() {
     let source = r#"class A { void m() {
@@ -143,12 +153,7 @@ fn the_code_after_an_assignment_operator_takes_the_first_of_six_layouts_that_fit
     boolean deliverable = isEligibleForTheShippingRegionOfIt(order.customer()) && isShippable(order);
     boolean wrapped = (isEligible(order.customer(), order.region()) && isShippable(order));
 } }"#;
-    // The class and method add 4 columns to the design's 50-column example.
-    let options = Options {
-        line_width: crate::fixtures::line_width(54),
-        indent_width: crate::fixtures::indent_width(2),
-        ..Options::default()
-    };
+    let options = design_example_options();
     assert_snapshot!(fmt_with_options(source, &options), @r#"
     class A {
       void m() {
@@ -211,6 +216,220 @@ fn the_code_after_an_assignment_operator_takes_the_first_of_six_layouts_that_fit
       }
     }
     "#);
+}
+
+#[test]
+fn a_lambda_after_an_assignment_operator_tries_each_layout_of_its_body_on_its_line_then_the_next() {
+    let source = "class A { void m() {
+    Predicate<Order> open = order -> order.isOpen();
+    Predicate<Order> openAndNotOnHold = order -> order.isOpen() && !order.isOnHold();
+    Comparator<Order> byTotal = (first, second) -> first.total().compareTo(second.total());
+    Predicate<Order> isOpen = order -> order.isOpen() && !order.isOnHold() && order.total() > limitOfIt;
+    Predicate<Order> isOpenAndNotOnHold = order -> order.isOpen() && !order.isOnHold() && order.total() > limitOfIt;
+    Predicate<Plan> isUnchanged = plan -> !changedPlanIds.contains(plan.exchangeId()) && !changedPlanIds.contains(plan.sourceId());
+} }";
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        Predicate<Order> open = order -> order.isOpen();
+        Predicate<Order> openAndNotOnHold =
+          order -> order.isOpen() && !order.isOnHold();
+        Comparator<Order> byTotal = (first, second) ->
+          first.total().compareTo(second.total());
+        Predicate<Order> isOpen = order -> order.isOpen()
+          && !order.isOnHold()
+          && order.total() > limitOfIt;
+        Predicate<Order> isOpenAndNotOnHold =
+          order -> order.isOpen()
+            && !order.isOnHold()
+            && order.total() > limitOfIt;
+        Predicate<Plan> isUnchanged = plan ->
+          !changedPlanIds.contains(plan.exchangeId())
+          && !changedPlanIds.contains(plan.sourceId());
+      }
+    }
+    ");
+}
+
+#[test]
+fn the_code_after_a_switch_rules_arrow_takes_the_first_of_six_layouts_that_fits() {
+    let source = "class A { void m() {
+    boolean shippable = switch (kind) {
+        case A -> isShippable(order);
+        case B -> isEligibleForTheRegion(customer, region);
+        case C -> invoiceService.createInvoice(customer, items, shippingRegion);
+        case D -> isEligible(order.customer(), order.region()) && isShippable(order);
+        case E -> isEligible(order.customerWithAddress(), order.shippingRegion()) && isShippable(order);
+        case F -> isEligibleForTheShippingRegionOfTheCustomer(order.customer()) && isShippable(order);
+        default -> throw new IllegalStateException(message);
+    };
+} }";
+    let options = design_example_options();
+    // A, B, and default take layouts 1 and 2; C to F take layouts 3 to 6.
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        boolean shippable = switch (kind) {
+          case A -> isShippable(order);
+          case B ->
+            isEligibleForTheRegion(customer, region);
+          case C -> invoiceService.createInvoice(
+            customer,
+            items,
+            shippingRegion
+          );
+          case D ->
+            isEligible(order.customer(), order.region())
+            && isShippable(order);
+          case E -> isEligible(
+            order.customerWithAddress(),
+            order.shippingRegion()
+          ) && isShippable(order);
+          case F ->
+            isEligibleForTheShippingRegionOfTheCustomer(
+              order.customer()
+            ) && isShippable(order);
+          default ->
+            throw new IllegalStateException(message);
+        };
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_switch_expressions_first_line_after_an_operator_is_its_whole_header() {
+    let source = r#"class A { Object m() {
+    String statusLabelOfTheOrder = switch (order.status()) { case OPEN -> "open"; default -> "closed"; };
+    Function<Order, String> label = order -> switch (order.status()) { case OPEN -> "open"; default -> "closed"; };
+    return switch (kind) { case NESTED -> switch (order.statusOfTheOrderAndItsLines()) { case OPEN -> "open"; default -> "closed"; }; default -> "none"; };
+} }"#;
+    // Each header fits only on the next line, so it starts there unbroken.
+    assert_snapshot!(fmt_with_options(source, &design_example_options()), @r#"
+    class A {
+      Object m() {
+        String statusLabelOfTheOrder =
+          switch (order.status()) {
+            case OPEN -> "open";
+            default -> "closed";
+          };
+        Function<Order, String> label =
+          order -> switch (order.status()) {
+            case OPEN -> "open";
+            default -> "closed";
+          };
+        return switch (kind) {
+          case NESTED ->
+            switch (order.statusOfTheOrderAndItsLines()) {
+              case OPEN -> "open";
+              default -> "closed";
+            };
+          default -> "none";
+        };
+      }
+    }
+    "#);
+}
+
+#[test]
+fn a_switch_rules_body_continues_the_last_line_of_a_wrapped_label() {
+    let source = "class A { Object m() {
+    return switch (kind) {
+        case OPEN, PAID, PACKED, SHIPPED, DELIVERED, INVOICED -> invoiceService.createInvoice(customer, items);
+        case LOST, // reported by the carrier
+            RETURNED -> throw new IllegalStateException(message);
+        case Order order when order.isEligibleForTheShippingRegion() -> shipTheOrder(order);
+        case CLOSED, // archived
+            CANCELLED -> {
+            yield null;
+        }
+        default -> null;
+    };
+} }";
+    // Layouts 3 and 2 after a label that breaks; a block keeps its own lines.
+    assert_snapshot!(fmt_with_options(source, &design_example_options()), @"
+    class A {
+      Object m() {
+        return switch (kind) {
+          case OPEN,
+            PAID,
+            PACKED,
+            SHIPPED,
+            DELIVERED,
+            INVOICED -> invoiceService.createInvoice(
+              customer,
+              items
+            );
+          case LOST, // reported by the carrier
+            RETURNED ->
+              throw new IllegalStateException(message);
+          case Order order
+            when order.isEligibleForTheShippingRegion() ->
+              shipTheOrder(order);
+          case CLOSED, // archived
+            CANCELLED -> {
+            yield null;
+          }
+          default -> null;
+        };
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_lambda_body_outside_an_assignment_takes_the_first_of_six_layouts_that_fits() {
+    let source = "class A {
+    Predicate<Order> open() { return order -> order.isOpen(); }
+    Predicate<Order> eligible() { return order -> isEligibleForTheRegion(customer, region); }
+    Function<Order, Invoice> invoice() { return order -> invoiceService.createInvoice(customer, items, shippingRegion); }
+    Predicate<Order> ready() { return order -> isEligible(order.customer(), order.region()) && isShippable(order); }
+    Predicate<Order> shippable() { return order -> isEligible(order.customerWithAddress(), order.shippingRegion()) && isShippable(order); }
+    Predicate<Order> deliverable() { return order -> isEligibleForTheShippingRegionOfTheCustomer(order.customer()) && isShippable(order); }
+}";
+    let options = design_example_options();
+    // Layouts 1 to 6 in turn.
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      Predicate<Order> open() {
+        return order -> order.isOpen();
+      }
+
+      Predicate<Order> eligible() {
+        return order ->
+          isEligibleForTheRegion(customer, region);
+      }
+
+      Function<Order, Invoice> invoice() {
+        return order -> invoiceService.createInvoice(
+          customer,
+          items,
+          shippingRegion
+        );
+      }
+
+      Predicate<Order> ready() {
+        return order ->
+          isEligible(order.customer(), order.region())
+          && isShippable(order);
+      }
+
+      Predicate<Order> shippable() {
+        return order -> isEligible(
+          order.customerWithAddress(),
+          order.shippingRegion()
+        ) && isShippable(order);
+      }
+
+      Predicate<Order> deliverable() {
+        return order ->
+          isEligibleForTheShippingRegionOfTheCustomer(
+            order.customer()
+          ) && isShippable(order);
+      }
+    }
+    ");
 }
 
 #[test]
@@ -1947,13 +2166,13 @@ fn trailing_initializer_comments_follow_configured_contracts() {
 #[test]
 fn typed_lambda_parameter_lists_break_like_parameter_lists() {
     let source = "class C { void f() { consume = (ExtremelyLongBuilderTypeName firstParameter, \
-                  AnotherExtremelyLongTypeName secondParameter) -> firstParameter; } }";
+                  AnotherExtremelyLongTypeName secondParameterName) -> firstParameter; } }";
     assert_snapshot!(fmt(source), @"
     class C {
       void f() {
         consume = (
           ExtremelyLongBuilderTypeName firstParameter,
-          AnotherExtremelyLongTypeName secondParameter
+          AnotherExtremelyLongTypeName secondParameterName
         ) -> firstParameter;
       }
     }

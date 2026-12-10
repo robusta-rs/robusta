@@ -1178,11 +1178,10 @@ fn switch_arrow_bodies_break_at_narrow_widths() {
         return switch (value) {
           case FIRST_CONSTANT ->
             firstExtremelyLongResultValue;
-          case SECOND ->
-            calculate(
-              firstArgument,
-              secondArgument
-            );
+          case SECOND -> calculate(
+            firstArgument,
+            secondArgument
+          );
           default ->
             throw new IllegalStateException();
         };
@@ -1269,14 +1268,17 @@ fn receiver_headed_chain_keeps_its_only_selector() {
 #[test]
 fn lambda_expression_body_takes_the_arrow_break_only_when_it_has_to() {
     let source = "class C { void f() { first = value -> value.name(); \
-                  second = value -> value.qualifiedName(); } }";
+                  second = value -> value.qualifiedName(); \
+                  third = value -> value.qualifiedNameOfIt(); } }";
     let options = Options { line_width: line_width(40), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @"
     class C {
       void f() {
         first = value -> value.name();
-        second = value ->
-          value.qualifiedName();
+        second =
+          value -> value.qualifiedName();
+        third = value ->
+          value.qualifiedNameOfIt();
       }
     }
     ");
@@ -1883,10 +1885,9 @@ fn binary_chains_break_at_every_operator_while_one_operator_keeps_its_sides_toge
               + thirdExtremelyLongOperandNameXX
             > 0
           : d;
-        Supplier<Boolean> f = () ->
-          firstExtremelyLongOperandName
-            + secondExtremelyLongOperandName
-            + thirdExtremelyLongOperandNameXX
+        Supplier<Boolean> f = () -> firstExtremelyLongOperandName
+          + secondExtremelyLongOperandName
+          + thirdExtremelyLongOperandNameXX
           > 0;
         for (
           ;
@@ -2320,10 +2321,9 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
             .count()
         );
         switch (kind) {
-          case OPEN ->
-            ab.lines()
-              .filter(line -> line.isOpen())
-              .forEach(line -> line.ship());
+          case OPEN -> ab.lines()
+            .filter(line -> line.isOpen())
+            .forEach(line -> line.ship());
           default -> {}
         }
         totals = ab

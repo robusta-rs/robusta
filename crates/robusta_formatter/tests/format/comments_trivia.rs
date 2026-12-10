@@ -1392,21 +1392,17 @@ fn a_line_comment_before_a_creations_arguments_moves_after_its_parenthesis_in_an
     assert_snapshot!(format_stable(source), @"
     class Orders {
       void load(Kind kind) {
-        Supplier<Cart> carts = () ->
-          new Cart( // emptied nightly
-            store
-          );
-        Supplier<Cart> spares = () ->
-          new Cart( // never shared
-          );
+        Supplier<Cart> carts = () -> new Cart( // emptied nightly
+          store
+        );
+        Supplier<Cart> spares = () -> new Cart( // never shared
+        );
         switch (kind) {
-          case RUSH ->
-            throw new RushClosed( // reopens at nine
-            );
-          default ->
-            throw new UnknownKind( // logged by the caller
-              kind
-            );
+          case RUSH -> throw new RushClosed( // reopens at nine
+          );
+          default -> throw new UnknownKind( // logged by the caller
+            kind
+          );
         }
       }
     }
@@ -2867,6 +2863,46 @@ fn multi_line_trailing_block_comments_keep_their_lines_on_a_second_pass() {
                          deeper */
         x = y /* op
                      comment */ + z;
+      }
+    }
+    ");
+}
+
+#[test]
+fn only_star_aligned_blocks_force_a_break_after_an_arrow() {
+    let source = concat!(
+        "class A {\n",
+        "    void f() {\n",
+        "        p = x -> /* a\n",
+        "               b */ x.isOpen();\n",
+        "        q = x -> /*\n",
+        "         * e\n",
+        "         */ x.isOpen();\n",
+        "        switch (k) {\n",
+        "            case 1 -> /*\n",
+        "             * e\n",
+        "             */ foo();\n",
+        "            default -> {}\n",
+        "        }\n",
+        "    }\n",
+        "}\n",
+    );
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void f() {
+        p = x -> /* a
+                   b */ x.isOpen();
+        q = x ->
+          /*
+           * e
+           */ x.isOpen();
+        switch (k) {
+          case 1 ->
+            /*
+             * e
+             */ foo();
+          default -> {}
+        }
       }
     }
     ");

@@ -16,7 +16,7 @@ use unicode_width::UnicodeWidthChar;
 use crate::{
     ActualStart, BestFittingElement, Condition, DedentMode, FormatElement, GroupId, GroupMode,
     IndentStyle, InvalidDocumentError, LineMode, PrintError, PrintMode, Tag, TagKind,
-    format_element::TextWidth,
+    format_element::{TextWidth, tag},
 };
 
 use self::call_stack::{
@@ -214,8 +214,7 @@ impl<'a> Printer<'a> {
                             PrintMode::Flat
                         }
                         _ if group.tries_layouts() => {
-                            let id = group.id().expect("a group that tries layouts has an id");
-                            self.layouts_mode(id, queue, stack, indent_stack)?
+                            self.layouts_mode(group, queue, stack, indent_stack)?
                         }
                         // The printer is either in expanded mode or it's necessary to re-measure if the group fits
                         // because the printer printed a line break
@@ -384,34 +383,56 @@ impl<'a> Printer<'a> {
     /// that of the first layout that fits.
     fn layouts_mode(
         &mut self,
-        id: GroupId,
+        group: &tag::Group,
         queue: &PrintQueue<'a>,
         stack: &mut PrintCallStack,
         indent_stack: &PrintIndentStack,
     ) -> PrintResult<PrintMode> {
-        const LAYOUTS: [(PrintMode, ContentLayout); 5] = [
-            (PrintMode::Flat, ContentLayout::OneLine),
-            (PrintMode::Expanded, ContentLayout::OneLine),
-            (PrintMode::Flat, ContentLayout::FirstLine),
-            (PrintMode::Expanded, ContentLayout::FirstLine),
-            (PrintMode::Flat, ContentLayout::FirstLineBroken),
-        ];
-        let args = stack.top();
+        let id = group.id().expect("a group that tries layouts has an id");
+        let measure = |mode, content, nested| LayoutMeasure { group: id, mode, content, nested };
         self.state.measured_group_fits = true;
+        if group.nests_layouts() {
+            // The nested group's last layout, broken, ends the measurement at its line break.
+            let nested_layouts = LAYOUTS.into_iter().map(Some).chain([None]);
+            for layout in nested_layouts {
+                for mode in [PrintMode::Flat, PrintMode::Expanded] {
+                    let nested = NestedMeasure { layout, group: None };
+                    let layout = measure(mode, ContentLayout::FirstLine, Some(nested));
+                    if self.layout_fits(layout, queue, stack, indent_stack)? {
+                        return Ok(mode);
+                    }
+                }
+            }
+            let broken = measure(PrintMode::Flat, ContentLayout::FirstLineBroken, None);
+            let fits = self.layout_fits(broken, queue, stack, indent_stack)?;
+            return Ok(if fits { PrintMode::Flat } else { PrintMode::Expanded });
+        }
         for (mode, content) in LAYOUTS {
-            self.state.group_modes.insert_print_mode(id, mode);
-            stack.push(TagKind::Group, args.with_print_mode(mode));
-            let mut measure = FitsMeasurer::new(queue, stack, indent_stack, self);
-            measure.layout =
-                Some(LayoutMeasure { group: id, content, breaks_before: mode.is_expanded() });
-            let fits = measure.fits(&mut AllPredicate);
-            measure.finish();
-            stack.pop(TagKind::Group)?;
-            if fits? {
+            if self.layout_fits(measure(mode, content, None), queue, stack, indent_stack)? {
                 return Ok(mode);
             }
         }
         Ok(PrintMode::Expanded)
+    }
+
+    /// Whether the content after a group that tries layouts fits in `layout`.
+    fn layout_fits(
+        &mut self,
+        layout: LayoutMeasure,
+        queue: &PrintQueue<'a>,
+        stack: &mut PrintCallStack,
+        indent_stack: &PrintIndentStack,
+    ) -> PrintResult<bool> {
+        let args = stack.top();
+        self.state.group_modes.insert_print_mode(layout.group, layout.mode);
+        stack.push(TagKind::Group, args.with_print_mode(layout.mode));
+        let mut measure = FitsMeasurer::new(queue, stack, indent_stack, self);
+        measure.group_break_ahead = layout.mode.is_expanded();
+        measure.layout = Some(layout);
+        let fits = measure.fits(&mut AllPredicate);
+        measure.finish();
+        stack.pop(TagKind::Group)?;
+        fits
     }
 
     fn flush_line_suffixes(
@@ -1115,19 +1136,49 @@ struct FitsMeasurer<'a, 'print> {
     fill_depth: u32,
     /// The layout of a group that tries layouts, which this measurement tests.
     layout: Option<LayoutMeasure>,
-    /// How the walk measures the content of `layout`'s group while it is inside it.
+    /// How the walk measures the content of `layout`'s group, or of its
+    /// nested group, while it is inside it.
     content: Option<ContentLayout>,
+    /// Whether the next line break measured broken is that of `layout`'s
+    /// group or of its nested group, after which its content starts the next line.
+    group_break_ahead: bool,
 }
+
+/// The layouts of a group that [tries layouts](crate::format_element::tag::Group::with_tries_layouts),
+/// in the order it tries them before it breaks.
+const LAYOUTS: [(PrintMode, ContentLayout); 5] = [
+    (PrintMode::Flat, ContentLayout::OneLine),
+    (PrintMode::Expanded, ContentLayout::OneLine),
+    (PrintMode::Flat, ContentLayout::FirstLine),
+    (PrintMode::Expanded, ContentLayout::FirstLine),
+    (PrintMode::Flat, ContentLayout::FirstLineBroken),
+];
 
 /// A layout that [`Printer::layouts_mode`] measures.
 #[derive(Clone, Copy)]
 struct LayoutMeasure {
     /// The group that tries layouts.
     group: GroupId,
+    mode: PrintMode,
     content: ContentLayout,
-    /// Whether the group's line break, measured broken, is still ahead: the
-    /// content then starts the next line.
-    breaks_before: bool,
+    /// The layout of the group that [nests](crate::format_element::tag::Group::with_nests_layouts).
+    nested: Option<NestedMeasure>,
+}
+
+/// A layout of a nested group that tries layouts, measured with the layout of
+/// the group that nests it.
+#[derive(Clone, Copy)]
+struct NestedMeasure {
+    /// One of [`LAYOUTS`], or `None` for the group broken.
+    layout: Option<(PrintMode, ContentLayout)>,
+    /// The nested group, once the walk meets it.
+    group: Option<GroupId>,
+}
+
+impl NestedMeasure {
+    fn mode(self) -> PrintMode {
+        self.layout.map_or(PrintMode::Expanded, |(mode, _)| mode)
+    }
 }
 
 /// How a layout measures the content after a group that tries layouts.
@@ -1207,6 +1258,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             fill_depth: 0,
             layout: None,
             content: None,
+            group_break_ahead: false,
             printer,
         }
     }
@@ -1444,9 +1496,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     // is what the mode's initialized to by default
                     // This means, the printer is outside of the current element at this point and any
                     // line break should be printed as regular line break -> Fits
-                    if let Some(layout) = &mut self.layout
-                        && std::mem::take(&mut layout.breaks_before)
-                    {
+                    if std::mem::take(&mut self.group_break_ahead) {
                         // The line break of the group that tries layouts: its content starts the next line.
                         if self.overflows() {
                             return Ok(Fits::No);
@@ -1551,6 +1601,16 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             }
 
             FormatElement::Tag(StartGroup(group)) => {
+                if let Some(nested) = self.unmet_nested_group(group) {
+                    nested.group = group.id();
+                    let nested = *nested;
+                    self.group_break_ahead = nested.layout.is_some() && nested.mode().is_expanded();
+                    if let Some(id) = group.id() {
+                        self.group_modes_mut().insert_print_mode(id, nested.mode());
+                    }
+                    self.stack.push(TagKind::Group, args.with_print_mode(nested.mode()));
+                    return Ok(Fits::Maybe);
+                }
                 if (self.must_be_flat || self.content == Some(ContentLayout::OneLine))
                     && !group.mode().is_flat()
                 {
@@ -1601,16 +1661,25 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 let group_mode =
                     self.group_modes().get_print_mode(*id).unwrap_or_else(|| args.mode());
                 // The content of the group that tries layouts, measured as the layout says.
-                let args = match self.layout {
-                    Some(layout) if layout.group == *id => {
-                        self.content = Some(layout.content);
-                        args.with_print_mode(if layout.content == ContentLayout::OneLine {
+                let content = self.layout.and_then(|layout| match layout.nested {
+                    _ if layout.group == *id => Some(layout.content),
+                    Some(NestedMeasure { layout: Some((_, content)), group: Some(nested) })
+                        if nested == *id =>
+                    {
+                        Some(content)
+                    }
+                    _ => None,
+                });
+                let args = match content {
+                    Some(content) => {
+                        self.content = Some(content);
+                        args.with_print_mode(if content == ContentLayout::OneLine {
                             PrintMode::Flat
                         } else {
                             PrintMode::Expanded
                         })
                     }
-                    _ => args,
+                    None => args,
                 };
 
                 match group_mode {
@@ -1683,8 +1752,12 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.stack.pop(tag.kind())?;
             }
             FormatElement::Tag(tag @ EndIndentIfGroupBreaks(group_id)) => {
-                if self.layout.is_some_and(|layout| layout.group == *group_id) {
-                    self.content = None;
+                if let Some(layout) = self.layout {
+                    if layout.group == *group_id {
+                        self.content = None;
+                    } else if layout.nested.is_some_and(|nested| nested.group == Some(*group_id)) {
+                        self.content = Some(layout.content);
+                    }
                 }
                 let group_mode =
                     self.group_modes().get_print_mode(*group_id).unwrap_or_else(|| args.mode());
@@ -1718,6 +1791,18 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         }
 
         Ok(Fits::Maybe)
+    }
+
+    /// The layout of the nested group when `group` is it: the first group
+    /// that tries layouts inside the content of `layout`'s group.
+    fn unmet_nested_group(&mut self, group: &tag::Group) -> Option<&mut NestedMeasure> {
+        if !group.tries_layouts() || self.content.is_none() {
+            return None;
+        }
+        self.layout
+            .as_mut()
+            .and_then(|layout| layout.nested.as_mut())
+            .filter(|nested| nested.group.is_none())
     }
 
     fn fits_text(&mut self, text: Text) -> Fits {
@@ -3223,50 +3308,121 @@ Group 1 breaks"
         assert_eq!(print(true), "{\na // c\nb\n}, x");
     }
 
-    /// Prints `x = f(aaaa) && b;` at `width`, with a group that tries layouts
-    /// after the `=` and `f(aaaa)` as the first operand of what follows.
-    fn print_layouts(width: u32) -> String {
-        use crate::builders::indent_if_group_breaks;
-
-        let allocator = Allocator::default();
-        let arguments = test_format_with(|f| {
+    /// `open`, `content`, and `)`, breaking inside the parentheses.
+    fn parenthesized<'a>(
+        open: &'static str,
+        content: &'static str,
+    ) -> impl Format<'a, TestContext<'a>> {
+        test_format_with(move |f| {
             write!(
                 f,
                 [group(&format_args!(
-                    token("f("),
-                    indent(&format_args!(soft_line_break(), token("aaaa"))),
+                    token(open),
+                    indent(&format_args!(soft_line_break(), token(content))),
                     soft_line_break(),
                     token(")")
                 ))]
             );
-        });
-        let code = test_format_with(|f| {
+        })
+    }
+
+    /// `f(aaaa)` and `tail`, with `f(aaaa)` as the first operand.
+    fn operands<'a>(tail: &'static str) -> impl Format<'a, TestContext<'a>> {
+        test_format_with(move |f| {
             write!(
                 f,
                 [group(&format_args!(
-                    group(&arguments).first_operand(),
+                    group(&parenthesized("f(", "aaaa")).first_operand(),
                     soft_line_break_or_space(),
-                    token("&& b")
+                    token(tail)
                 ))]
             );
-        });
+        })
+    }
+
+    /// Writes `code` after an operator, with the line break before it in a
+    /// group `id` that tries layouts.
+    fn write_after_operator<'a>(
+        f: &mut crate::Formatter<'_, 'a, TestContext<'a>>,
+        id: crate::GroupId,
+        code: &impl Format<'a, TestContext<'a>>,
+        nests_layouts: bool,
+    ) {
+        use crate::builders::indent_if_group_breaks;
+
+        let line_break = soft_line_break_or_space();
+        let line_break = indent(&line_break);
+        write!(
+            f,
+            [
+                group(&line_break)
+                    .with_group_id(Some(id))
+                    .tries_layouts()
+                    .nests_layouts(nests_layouts),
+                indent_if_group_breaks(code, id)
+            ]
+        );
+    }
+
+    /// Prints `x = <code>;` at `width`, with a group that tries layouts after
+    /// the `=`, nesting those of `code` with `nests_layouts`.
+    fn print_assignment<'a>(
+        allocator: &'a Allocator,
+        width: u32,
+        code: &impl Format<'a, TestContext<'a>>,
+        nests_layouts: bool,
+    ) -> String {
         let content = test_format_with(|f| {
             let id = f.state().group_id("operator_line");
-            let line_break = soft_line_break_or_space();
-            let line_break = indent(&line_break);
-            write!(
-                f,
-                [group(&format_args!(
-                    token("x ="),
-                    group(&line_break).with_group_id(Some(id)).tries_layouts(),
-                    indent_if_group_breaks(&code, id),
-                    token(";")
-                ))]
-            );
+            write!(f, [token("x =")]);
+            write_after_operator(f, id, code, nests_layouts);
+            write!(f, [token(";")]);
         });
+        let content = test_format_with(|f| write!(f, [group(&content)]));
         let options =
             PrinterOptions { print_width: PrintWidth::new(width), ..PrinterOptions::default() };
-        format_simple_with_options(&allocator, &content, options).as_code().to_string()
+        format_simple_with_options(allocator, &content, options).as_code().to_string()
+    }
+
+    /// Prints `x = f(aaaa) && b;` at `width`, with `f(aaaa)` as the first
+    /// operand of the code after the `=`.
+    fn print_layouts(width: u32) -> String {
+        print_assignment(&Allocator::default(), width, &operands("&& b"), false)
+    }
+
+    /// Prints `x = (pp) -> f(aaaa) && bbbbbbbbbb;` at `width`, with the group
+    /// after the `=` nesting the layouts of the group after the `->`, and
+    /// `(pp)` and `f(aaaa)` as first operands.
+    fn print_nested_layouts(width: u32) -> String {
+        let lambda = test_format_with(|f| {
+            let id = f.state().group_id("arrow_line");
+            write!(f, [group(&parenthesized("(", "pp")).first_operand(), token(" ->")]);
+            write_after_operator(f, id, &operands("&& bbbbbbbbbb"), false);
+        });
+        print_assignment(&Allocator::default(), width, &lambda, true)
+    }
+
+    #[test]
+    fn a_group_that_nests_layouts_tries_each_nested_layout_on_its_line_and_then_the_next() {
+        // 1. Lambda on the operator's line, body on one line.
+        assert_eq!(print_nested_layouts(34), "x = (pp) -> f(aaaa) && bbbbbbbbbb;");
+        // 1. Lambda on the next line, before its body moves below the `->`.
+        assert_eq!(print_nested_layouts(32), "x =\n  (pp) -> f(aaaa) && bbbbbbbbbb;");
+        // 2. Lambda on the operator's line, body below on one line.
+        assert_eq!(print_nested_layouts(24), "x = (pp) ->\n  f(aaaa) && bbbbbbbbbb;");
+        // 3. Lambda on the operator's line, body beside, breaking.
+        assert_eq!(print_nested_layouts(19), "x = (pp) -> f(aaaa)\n&& bbbbbbbbbb;");
+        // 3. Lambda on the next line, before its body moves below the `->`.
+        assert_eq!(print_nested_layouts(17), "x =\n  (pp) -> f(aaaa)\n  && bbbbbbbbbb;");
+        // 4. Lambda on the operator's line, body below, breaking.
+        assert_eq!(print_nested_layouts(11), "x = (pp) ->\n  f(aaaa)\n  && bbbbbbbbbb;");
+        // 6. Lambda on the next line, body below with its first operand broken.
+        assert_eq!(
+            print_nested_layouts(10),
+            "x =\n  (pp) ->\n    f(\n      aaaa\n    )\n    && bbbbbbbbbb;"
+        );
+        // None fits: the lambda's parameters break on the operator's line.
+        assert_eq!(print_nested_layouts(8), "x = (\n  pp\n) -> f(\n  aaaa\n)\n&& bbbbbbbbbb;");
     }
 
     #[test]
