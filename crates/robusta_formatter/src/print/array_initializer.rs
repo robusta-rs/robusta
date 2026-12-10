@@ -39,30 +39,28 @@ where
 {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         let span = self.elements.parent().span();
-        let group_id = f
-            .context()
-            .closing_bracket_group
-            .filter(|(initializer, _)| *initializer == span)
-            .map(|(_, id)| id);
-        let Some(first) = self.elements.first() else {
-            if let Some(id) = group_id {
-                let brackets = format_once(|f| format_empty_brackets(f, "{", "}", span));
-                group(&brackets).with_group_id(Some(id)).fmt(f);
-            } else {
+        let initializer = format_once(|f| {
+            let Some(first) = self.elements.first() else {
                 format_empty_brackets(f, "{", "}", span);
-            }
-            return;
-        };
-        let open = format_opening_bracket("{", first.span().start);
-        let group_id = group_id.unwrap_or_else(|| f.state().group_id("array"));
-        let elements = ArrayElementList::new(self.elements, group_id, self.fill);
-        group(&format_once(|f| {
-            open.fmt(f);
-            indent(&elements).fmt(f);
-            soft_line_break().fmt(f);
-        }))
-        .with_group_id(Some(group_id))
-        .fmt(f);
-        "}".fmt(f);
+                return;
+            };
+            let open = format_opening_bracket("{", first.span().start);
+            let group_id = f.state().group_id("array");
+            let elements = ArrayElementList::new(self.elements, group_id, self.fill);
+            group(&format_once(|f| {
+                open.fmt(f);
+                indent(&elements).fmt(f);
+                soft_line_break().fmt(f);
+            }))
+            .with_group_id(Some(group_id))
+            .fmt(f);
+            "}".fmt(f);
+        });
+        // Where it ends a broken method chain's head, it moves in with its
+        // lines to line up with the chain's lines after it.
+        match f.context().moved_in_brackets(span) {
+            Some(dart) => wrapped_indent(dart, &initializer).fmt(f),
+            None => initializer.fmt(f),
+        }
     }
 }

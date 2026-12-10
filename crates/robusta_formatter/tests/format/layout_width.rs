@@ -516,7 +516,7 @@ fn a_comment_before_a_chains_next_line_keeps_its_stream_call_apart() {
 }
 
 #[test]
-fn a_chain_whose_head_breaks_puts_its_stream_call_after_the_bracket() {
+fn a_chain_whose_head_breaks_puts_its_stream_call_on_a_line_of_its_own() {
     let source = "class C { \
                   Object a() { return findOrders(customerIdentifier, regionIdentifier).stream().filter(order -> order.isOpen()).toList(); } \
                   Object b() { return load(key, k -> { return fetch(k); }).stream().filter(order -> order.isOpen()).toList(); } \
@@ -526,17 +526,19 @@ fn a_chain_whose_head_breaks_puts_its_stream_call_after_the_bracket() {
     class C {
       Object a() {
         return findOrders(
-          customerIdentifier,
-          regionIdentifier
-        ).stream()
+            customerIdentifier,
+            regionIdentifier
+          )
+          .stream()
           .filter(order -> order.isOpen())
           .toList();
       }
 
       Object b() {
         return load(key, k -> {
-          return fetch(k);
-        }).stream()
+            return fetch(k);
+          })
+          .stream()
           .filter(order -> order.isOpen())
           .toList();
       }
@@ -545,6 +547,22 @@ fn a_chain_whose_head_breaks_puts_its_stream_call_after_the_bracket() {
         return this // open
           .orders
           .stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_call_head_on_one_line_keeps_its_stream_call() {
+    let source = "class C { Object a() { \
+                  return findOrders(customerIdentifier).stream().filter(order -> order.isOpen()).toList(); } }";
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      Object a() {
+        return findOrders(customerIdentifier).stream()
           .filter(order -> order.isOpen())
           .toList();
       }
@@ -1620,7 +1638,7 @@ run(() -> { process(order); }, a.b.c.d);
 }
 
 #[test]
-fn a_chain_call_follows_the_parenthesis_of_fully_broken_grouped_arguments() {
+fn fully_broken_grouped_arguments_move_in_before_the_chain_calls() {
     let source = "class C { void f() { \
                   CompletableFuture.supplyAsync(() -> { return compute(); }, executor)\
                       .thenApply(value -> value + 1).join(); \
@@ -1636,11 +1654,12 @@ fn a_chain_call_follows_the_parenthesis_of_fully_broken_grouped_arguments() {
     class C {
       void f() {
         CompletableFuture.supplyAsync(
-          () -> {
-            return compute();
-          },
-          executor
-        ).thenApply(value -> value + 1)
+            () -> {
+              return compute();
+            },
+            executor
+          )
+          .thenApply(value -> value + 1)
           .join();
         Tasks.supplyAsync(() -> {
           return compute();
@@ -1648,21 +1667,23 @@ fn a_chain_call_follows_the_parenthesis_of_fully_broken_grouped_arguments() {
           .thenApply(value -> value + 1)
           .join();
         assertThat(
-          veryLongResult,
-          reallyLongStatus
-        ).defer(
-          () -> {
-            return compute();
-          },
-          executorWithLongerDescriptiveName
-        ).finish()
+            veryLongResult,
+            reallyLongStatus
+          )
+          .defer(
+            () -> {
+              return compute();
+            },
+            executorWithLongerDescriptiveName
+          )
+          .finish()
           .clear();
         CompletableFuture.supplyAsync(
-          () -> {
-            return compute();
-          },
-          executor
-        ) // keep
+            () -> {
+              return compute();
+            },
+            executor
+          ) // keep
           .thenApply(value -> value + 1)
           .join();
       }
@@ -2270,10 +2291,11 @@ fn a_chain_breaks_when_its_head_breaks() {
     class C {
       void f() {
         Object h = new Runnable() {
-          public void run() {
-            work();
+            public void run() {
+              work();
+            }
           }
-        }.toString()
+          .toString()
           .trim();
         Object t = """
           text
@@ -2286,22 +2308,117 @@ fn a_chain_breaks_when_its_head_breaks() {
 }
 
 #[test]
-fn short_lines_keep_the_next_call_of_their_chain() {
+fn closing_brackets_move_in_before_a_line_indented_further() {
     // The design's examples at a width of 40 past the method body's indent.
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    let examples = [
+        "class A {
+  void m() {
+    assertThat(
+      totalFor(order, customer, region)
+    ).isEqualTo(expected);
+    supplyAsync(() -> {
+      return totalFor(order);
+    }).thenAccept(total -> {
+      charge(customer, total);
+    });
+    boolean deliverable =
+      isEligibleForTheRegion(
+        order.customer()
+      ) && inStock;
+  }
+}
+",
+        "class A {
+  void m() {
+    assertThat(
+        totalFor(order, customer, region)
+      )
+      .isPositive()
+      .isEqualTo(expected);
+    assertThat(
+        totalFor(order, customer, region)
+      )
+      .isBetween(
+        lowestExpectedTotal,
+        highestExpectedTotal
+      )
+      .isEqualTo(expected);
+  }
+}
+",
+        "class A {
+  void m() {
+    if (findDeclaredMethod(
+      enumType,
+      \"valueOf\"
+    ).isStatic()) {
+      register(enumType);
+    }
+    if (findDeclaredMethod(
+          enumType,
+          \"valueOf\"
+        ) == null) {
+      return;
+    }
+    if (findDeclaredMethod(
+          enumType,
+          \"valueOf\"
+        ).isStatic()
+        && ready) {
+      register(enumType);
+    }
+    if (isShippable(
+      order.customer(),
+      order.region()
+    )) return ship(order);
+  }
+}
+",
+    ];
+    assert_examples_print_as_shown(&examples, &options);
+}
+
+#[test]
+fn closing_brackets_that_end_a_chain_head_in_a_header_move_in_by_its_indent() {
+    let source = "class A { void m() { \
+                  if (findDeclaredMethod(enumType, \"valueOf\").getReturnType().isStatic()) { register(enumType); } \
+                  while (new String[] {\"northern\", \"southern\"}.clone().toString().isBlank()) { register(enumType); } } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        if (findDeclaredMethod(
+              enumType,
+              "valueOf"
+            )
+            .getReturnType()
+            .isStatic()) {
+          register(enumType);
+        }
+        while (new String[] {
+              "northern",
+              "southern",
+            }
+            .clone()
+            .toString()
+            .isBlank()) {
+          register(enumType);
+        }
+      }
+    }
+    "#);
+}
+
+#[test]
+fn a_short_receiver_keeps_the_first_call_of_its_chain() {
+    // The design's example at a width of 40 past the method body's indent.
     let options =
         Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
     let examples = ["class A {
   void m() {
-    assertThat(
-      totalFor(order, customer, region)
-    ).isPositive()
-      .isEqualTo(expected);
-    assertThat(
-      totalFor(order, customer, region)
-    ).isBetween(
-      lowestExpectedTotal,
-      highestExpectedTotal
-    ).isEqualTo(expected);
     totals.add(
       o.lines()
         .filter(line -> line.isOpen())
@@ -2637,23 +2754,6 @@ fn operators_join_after_closing_brackets_but_break_after_short_operands() {
   }
 }
 "#];
-    assert_examples_print_as_shown(&examples, &options);
-}
-
-#[test]
-fn short_lines_keep_the_unbraced_body_after_them() {
-    // The design's example at a width of 40 past the method body's indent.
-    let options =
-        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
-    let examples = ["class A {
-  void m() {
-    if (isShippable(
-      order.customer(),
-      order.region()
-    )) return ship(order);
-  }
-}
-"];
     assert_examples_print_as_shown(&examples, &options);
 }
 
@@ -3250,7 +3350,7 @@ fn a_text_block_follows_the_operator_on_its_new_line() {
 }
 
 #[test]
-fn closing_brackets_keep_the_next_call_of_their_chain() {
+fn closing_brackets_that_end_a_chain_head_move_in_before_its_calls() {
     let source = "class C { void f() { \
                   assertThat(totalFor(order, customer, region)).isBetween(lowestTotal, highestTotal).isEqualTo(expected).describedAs(totalDescription); \
                   assertThat(totalFor(order, customer, region)) // total\n.isPositive().isEqualTo(expected); \
@@ -3266,20 +3366,34 @@ fn closing_brackets_keep_the_next_call_of_their_chain() {
     class C {
       void f() {
         assertThat(
-          totalFor(order, customer, region)
-        ).isBetween(
-          lowestTotal,
-          highestTotal
-        ).isEqualTo(expected)
+            totalFor(
+              order,
+              customer,
+              region
+            )
+          )
+          .isBetween(
+            lowestTotal,
+            highestTotal
+          )
+          .isEqualTo(expected)
           .describedAs(totalDescription);
         assertThat(
-          totalFor(order, customer, region)
-        ) // total
+            totalFor(
+              order,
+              customer,
+              region
+            )
+          ) // total
           .isPositive()
           .isEqualTo(expected);
         assertThat(
-          totalFor(order, customer, region)
-        )
+            totalFor(
+              order,
+              customer,
+              region
+            )
+          )
           // total
           .isPositive()
           .isEqualTo(expected);
@@ -3300,15 +3414,17 @@ fn closing_brackets_keep_the_next_call_of_their_chain() {
           .isNotEmpty()
           .isEqualTo(expected);
         new Thread() {
-          public void run() {
-            work();
+            public void run() {
+              work();
+            }
           }
-        }.start()
+          .start()
           .join();
         metastore = (
-          (MetastoreConnector)
-            runner.coordinator()
-        ).injector()
+            (MetastoreConnector)
+              runner.coordinator()
+          )
+          .injector()
           .getInstance(Metastore.class);
         schedule(() -> {
           work();

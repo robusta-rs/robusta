@@ -1,8 +1,8 @@
 InventoryLedger.java:
   file size: 17473 # 17.47 kB
-  sys allocs: 130
+  sys allocs: 127
   sys reallocs: 18
-  sys deallocs: 129
+  sys deallocs: 126
   sys alloc bytes: 30704 # 30.70 kB
   sys peak growth: 18549 # 18.55 kB
   arena allocs: 447

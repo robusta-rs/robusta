@@ -9,18 +9,20 @@ pub use groups::{MemberGroups, MemberKind};
 use crate::JavaLabels;
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
-use crate::print::call_like_expression::arguments::{arguments_grouped_layout, is_function_like};
+use crate::print::call_like_expression::arguments::{
+    arguments_grouped_layout, can_group_array_argument, is_function_like,
+};
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
 use crate::source_text::{character_end, line_breaks};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::small_expression::is_small_expression;
 use crate::utils::{is_header_condition, starts_line};
 use fast_glob::glob_match;
-use groups::{ClosingBrackets, Group, TailLines, intern_group, will_break, write_group};
+use groups::{Group, TailLines, will_break, write_group};
 use robusta_allocator::Vec;
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{IndentWidth, LabelId, best_fitting, text_width, write};
-use robusta_span::GetSpan;
+use robusta_span::{GetSpan, Span};
 use smallvec::SmallVec;
 
 /// Format the chain that ends at `root`, the call whose `write` called this.
@@ -176,6 +178,16 @@ impl<'p, 'a> MemberChain<'p, 'a> {
     }
 }
 
+/// What moves in to line up with a broken chain's lines after its head.
+#[derive(Clone, Copy)]
+enum MovedIn {
+    /// The head, with every line after its first.
+    Head,
+    /// The call's arguments or the array initializer at this span, where they
+    /// break onto lines of their own.
+    Brackets(Span),
+}
+
 /// Where a chain breaks when it does not fit.
 pub struct MemberChainLayout {
     /// The groups that start a line when the chain breaks.
@@ -310,28 +322,30 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             return;
         }
 
-        let mut follows_call: SmallVec<[_; 4]> = empty_lines
-            .iter()
-            .zip(&self.tail)
-            .map(|(&empty, &start)| {
-                if empty || self.segments[start].has_comment(f) {
-                    None
-                } else {
-                    self.delimited_group_before(start, f)
-                }
-            })
-            .collect();
-        let head = intern_group(f, follows_call[0], |f| format_head(f, self.tail[0]));
+        let root = *self.segments.last().expect("a chain ends with its root call");
+        let dart = is_header_condition(root.parent(), root.span());
+        // The first line of a broken chain is its first operand, which stays
+        // on one line after an assignment operator while it can. The lines
+        // after it start wrapped lines, so closing brackets that end the head
+        // on a line of their own move in to line up with them, as dart format
+        // lines them up.
+        let moved_in = self.moved_in(f);
+        let moved_in_brackets = match moved_in {
+            Some(MovedIn::Brackets(span)) => Some((span, dart)),
+            Some(MovedIn::Head) | None => None,
+        };
+        let head = f.intern(&format_once(|f| {
+            let previous =
+                std::mem::replace(&mut f.context_mut().moved_in_brackets, moved_in_brackets);
+            format_head(f, self.tail[0]);
+            f.context_mut().moved_in_brackets = previous;
+        }));
         let ends = self.tail.iter().copied().skip(1).chain([self.segments.len()]);
         let tail: SmallVec<[Group<'a>; 4]> = self
             .tail
             .iter()
             .zip(ends)
-            .enumerate()
-            .map(|(index, (&start, end))| {
-                let brackets = follows_call.get(index + 1).copied().flatten();
-                intern_group(f, brackets, |f| self.format_group(f, start, end))
-            })
+            .map(|(&start, end)| f.intern(&format_once(|f| self.format_group(f, start, end))))
             .collect();
 
         let format_one_line = format_with(|f| {
@@ -341,45 +355,49 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             }
         });
 
-        for ((&start, &empty), brackets) in
-            self.tail.iter().zip(&empty_lines).zip(&mut follows_call)
-        {
-            if !empty {
-                *brackets = self.follows_call(start, *brackets, f);
-            }
-        }
-        let root = *self.segments.last().expect("a chain ends with its root call");
         let lines = TailLines {
             tail: &tail,
             empty_lines: &empty_lines,
-            follows_call,
             rest: self.first_line_end(f).map_or(0, |end| end + 1),
-            dart: is_header_condition(root.parent(), root.span()),
+            dart,
         };
-        // The first line of a broken chain is its first operand, which stays
-        // on one line after an assignment operator while it can.
-        let format_head = format_with(|f| write_group(f, &head));
+        let format_head = format_with(|f| {
+            let head = format_with(|f| write_group(f, &head));
+            if matches!(moved_in, Some(MovedIn::Head)) {
+                write!(f, [wrapped_indent(lines.dart, &head)]);
+            } else {
+                write!(f, [head]);
+            }
+        });
         let format_expanded = format_with(|f| {
-            if let Some(id) = lines.follows_call[0].and_then(ClosingBrackets::id) {
+            if lines.rest == 0 {
                 write!(f, [group(&format_head).first_operand()]);
-                lines.write_after_brackets(f, 0, id);
-            } else if lines.follows_call[0].is_some() {
+            } else if moved_in.is_some() {
+                // The head alone is the first operand. The groups that end the
+                // first line join it where it stays on one line and the whole
+                // line fits; after its closing brackets they take lines of
+                // their own.
                 let id = f.state().group_id("member_chain_head");
                 write!(f, [group(&format_head).with_group_id(Some(id)).first_operand()]);
-                lines.write_after_brackets(f, 0, id);
-            } else if lines.rest > 0 {
+                let first_line = format_with(|f| lines.write_first_line(f));
+                write!(
+                    f,
+                    [
+                        if_group_fits_on_line(&group(&first_line)).with_group_id(Some(id)),
+                        if_group_breaks(&group(&first_line).should_expand(true))
+                            .with_group_id(Some(id)),
+                    ]
+                );
+            } else {
                 // The groups that end the first line join the head where the
                 // whole line fits.
                 let first_line = format_with(|f| {
-                    write_group(f, &head);
-                    lines.write_first_line(f, 0);
+                    write!(f, [format_head]);
+                    lines.write_first_line(f);
                 });
                 write!(f, [group(&first_line).first_operand()]);
-                lines.write_own_lines(f, lines.rest);
-            } else {
-                write!(f, [group(&format_head).first_operand()]);
-                lines.write_own_lines(f, 0);
             }
+            lines.write_own_lines(f);
         });
 
         let format_content = format_with(|f| {
@@ -396,7 +414,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
     }
 }
 
-impl<'a> MemberChain<'_, 'a> {
+impl<'p, 'a> MemberChain<'p, 'a> {
     /// Format a chain of only two calls that
     /// [breaks between them](MemberChainLayout::breaks_between_two_calls), as
     /// a longer chain does, where each call then fits on one line.
@@ -407,8 +425,8 @@ impl<'a> MemberChain<'_, 'a> {
     ) {
         // Such a chain has one group after its head.
         let start = self.tail[0];
-        let head = intern_group(f, None, |f| format_head(f, start));
-        let call = intern_group(f, None, |f| self.format_group(f, start, self.segments.len()));
+        let head = f.intern(&format_once(|f| format_head(f, start)));
+        let call = f.intern(&format_once(|f| self.format_group(f, start, self.segments.len())));
         if will_break(&head) || will_break(&call) {
             // A call that breaks does not fit on one line.
             write_group(f, &head);
@@ -462,73 +480,49 @@ impl<'a> MemberChain<'_, 'a> {
         (!separated).then_some(end)
     }
 
-    /// Whether the group at `start` can follow the closing brackets of the call
-    /// that ends the head or the group before it, or of a parenthesized head:
-    /// they can start a line, and no comment comes before the group.
-    fn follows_call(
-        &self,
-        start: usize,
-        delimited: Option<ClosingBrackets>,
-        f: &JavaFormatter<'_, 'a>,
-    ) -> Option<ClosingBrackets> {
-        if self.segments[start].has_comment(f) {
-            return None;
-        }
-        if let Some(call) = self.call_before(start) {
-            let args = call.args();
-            if !can_break_before_closing_parenthesis(&args, f) {
-                return None;
-            }
-            if groups_first_argument(&args, f) {
-                return delimited;
-            }
-            return Some(ClosingBrackets::EnclosingGroup);
-        }
-        if start == 0 {
-            delimited.or_else(|| {
-                closes_on_own_line(&self.head, f).then_some(ClosingBrackets::EnclosingGroup)
-            })
+    /// What moves in when the head breaks: the whole head where closing
+    /// brackets end it on a line of their own whenever it breaks, or only the
+    /// arguments or array initializer that end it where they break onto lines
+    /// of their own. Grouping the first argument, or breaking before an array
+    /// initializer, ends the head with other code.
+    fn moved_in(&self, f: &JavaFormatter<'_, 'a>) -> Option<MovedIn> {
+        let arguments = if let Some(last) = self.tail[0].checked_sub(1) {
+            let MemberChainSegment::Method(call, _) = self.segments[last] else { return None };
+            call.args()
+        } else if let Some(array) = self.head.as_array_creation() {
+            let init = array.init.as_ref()?;
+            return can_group_array_argument(init.span, init.elements.is_empty(), f)
+                .then_some(MovedIn::Brackets(init.span));
+        } else if let Some(arguments) = self.head_arguments(f) {
+            arguments
         } else {
+            return closes_on_own_line(&self.head, f).then_some(MovedIn::Head);
+        };
+        if !can_break_before_closing_parenthesis(&arguments, f) {
             None
+        } else if groups_first_argument(&arguments, f) {
+            Some(MovedIn::Brackets(arguments.parent().span()))
+        } else {
+            Some(MovedIn::Head)
         }
     }
 
-    fn delimited_group_before(
+    /// The arguments of a head that is a call, or a class instance creation
+    /// without a body.
+    fn head_arguments(
         &self,
-        start: usize,
         f: &JavaFormatter<'_, 'a>,
-    ) -> Option<ClosingBrackets> {
-        if let Some(call) = self.call_before(start)
-            && matches!(&call.args[..], [first, _] if is_function_like(first))
-        {
-            return Some(ClosingBrackets::DelimitedGroup(
-                call.span,
-                f.state().group_id("arguments"),
-            ));
+    ) -> Option<AstNode<'p, 'a, Vec<'a, Expression<'a>>>> {
+        let allocator = f.allocator();
+        if let Some(call) = self.head.as_method_call() {
+            return Some(call.in_arena(allocator).args());
         }
-        if start == 0
-            && let Some(array) = self.head.as_array_creation()
-            && let Some(init) = &array.init
-        {
-            let span = init.span;
-            // An empty initializer needs a comment to break inside its braces.
-            if !init.elements.is_empty()
-                || f.comments().all_comments_in_range(span.start, span.end).next().is_some()
-            {
-                return Some(ClosingBrackets::DelimitedGroup(span, f.state().group_id("array")));
-            }
+        if let Some(creation) = self.head.as_class_instance_creation() {
+            let creation = creation.in_arena(allocator);
+            return creation.body.is_none().then(|| creation.args());
         }
-        None
-    }
-
-    fn call_before(&self, start: usize) -> Option<AstNode<'_, 'a, MethodCall<'a>>> {
-        match start.checked_sub(1) {
-            None => self.head.as_method_call(),
-            Some(index) => match self.segments[index] {
-                MemberChainSegment::Method(call, _) => Some(*call),
-                _ => None,
-            },
-        }
+        let creation = self.head.as_qualified_class_instance_creation()?.in_arena(allocator);
+        creation.body.is_none().then(|| creation.args())
     }
 
     /// Whether the chain cannot break before its only call: the head is a

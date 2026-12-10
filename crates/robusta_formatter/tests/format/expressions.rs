@@ -1810,7 +1810,7 @@ fn array_member_chains_stay_flat() {
 }
 
 #[test]
-fn the_first_call_follows_a_broken_array_initializer() {
+fn a_broken_array_initializer_moves_in_before_the_calls() {
     let source = "class Routes { void print() {
         new String[] {\"northern region\", \"southern region\", \"east\"}.clone().toString().length();
         print(new String[] {\"northern region\", \"southern region\", \"east\"}.clone().toString().length());
@@ -1818,18 +1818,20 @@ fn the_first_call_follows_a_broken_array_initializer() {
     let expected = "class Routes {
   void print() {
     new String[] {
-      \"northern region\",
-      \"southern region\",
-      \"east\",
-    }.clone()
+        \"northern region\",
+        \"southern region\",
+        \"east\",
+      }
+      .clone()
       .toString()
       .length();
     print(
       new String[] {
-        \"northern region\",
-        \"southern region\",
-        \"east\",
-      }.clone()
+          \"northern region\",
+          \"southern region\",
+          \"east\",
+        }
+        .clone()
         .toString()
         .length()
     );
@@ -1843,7 +1845,7 @@ fn the_first_call_follows_a_broken_array_initializer() {
 }
 
 #[test]
-fn the_first_call_follows_the_brace_only_if_the_initializer_breaks() {
+fn an_array_initializer_moves_in_only_where_it_breaks() {
     let source = "class Routes { void print() {
         new String[] { // empty
         }.clone().toString().length();
@@ -1854,7 +1856,8 @@ fn the_first_call_follows_the_brace_only_if_the_initializer_breaks() {
     let expected = "class Routes {
   void print() {
     new String[] { // empty
-    }.clone()
+      }
+      .clone()
       .toString()
       .length();
     new String @LongAnnotation(

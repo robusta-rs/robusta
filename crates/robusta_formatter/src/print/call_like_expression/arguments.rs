@@ -3,7 +3,7 @@
 use robusta_allocator::Vec;
 use robusta_ast::{ArrayCreation, Comment, Expression, LambdaExpression, MethodCall};
 use robusta_formatter_core::{
-    BestFittingElement, FormatElement, FormatElements, GroupId, format_args, write,
+    BestFittingElement, FormatElement, FormatElements, format_args, write,
 };
 use robusta_span::{GetSpan, Span};
 
@@ -79,20 +79,14 @@ pub fn format_arguments<'p, 'a, T: Argument<'a>>(
         let comma = f.comments().position_after_character(pair[0].span().end, b',');
         line_breaks(f.source_text().slice_range(comma, pair[1].span().start)).nth(1).is_some()
     });
-    let group_id = f
-        .context()
-        .closing_bracket_group
-        .filter(|(call, _)| *call == arguments.parent().span())
-        .map(|(_, id)| id);
-
     if has_empty_line || T::is_function_composition(arguments) {
-        format_all_args_broken_out(arguments, group_id, true, f);
+        format_all_args_broken_out(arguments, true, f);
     } else if !f.comments().opening_bracket_line_comment(first.span().start).is_empty() {
-        format_all_args_broken_out(arguments, group_id, false, f);
+        format_all_args_broken_out(arguments, false, f);
     } else if let Some(group_layout) = T::grouped_layout(arguments, f) {
-        write_grouped_arguments(arguments, group_layout, group_id, f);
+        write_grouped_arguments(arguments, group_layout, f);
     } else {
-        format_all_args_broken_out(arguments, group_id, false, f);
+        format_all_args_broken_out(arguments, false, f);
     }
 }
 
@@ -139,7 +133,6 @@ pub fn is_function_like(expression: &Expression<'_>) -> bool {
 /// the blank lines of the source between them.
 fn format_all_args_broken_out<'p, 'a, T: Argument<'a>>(
     node: &AstNode<'p, 'a, Vec<'a, T>>,
-    group_id: Option<GroupId>,
     expand: bool,
     f: &mut JavaFormatter<'_, 'a>,
 ) where
@@ -148,31 +141,46 @@ fn format_all_args_broken_out<'p, 'a, T: Argument<'a>>(
     let last_index = node.len() - 1;
     let first_start = node.first().expect("argument").span().start;
     let last = node.last().expect("argument").span();
-    write!(
-        f,
-        [group(&format_args!(
-            format_opening_bracket("(", first_start),
-            soft_block_indent(&format_once(|f| {
-                for (index, argument) in node.iter().enumerate() {
-                    if index > 0 {
-                        match f.lines_before(argument.span()) {
-                            0 | 1 => soft_line_break_or_space().fmt(f),
-                            _ => empty_line().fmt(f),
+    let arguments = format_once(|f| {
+        write!(
+            f,
+            [group(&format_args!(
+                format_opening_bracket("(", first_start),
+                soft_block_indent(&format_once(|f| {
+                    for (index, argument) in node.iter().enumerate() {
+                        if index > 0 {
+                            match f.lines_before(argument.span()) {
+                                0 | 1 => soft_line_break_or_space().fmt(f),
+                                _ => empty_line().fmt(f),
+                            }
+                        }
+
+                        if index == last_index {
+                            format_last_delimited_entry(f, last, &argument);
+                        } else {
+                            write!(f, [argument, ","]);
                         }
                     }
+                })),
+                ")",
+            ))
+            .should_expand(expand)]
+        );
+    });
+    write_broken_out(node.parent().span(), &arguments, f);
+}
 
-                    if index == last_index {
-                        format_last_delimited_entry(f, last, &argument);
-                    } else {
-                        write!(f, [argument, ","]);
-                    }
-                }
-            })),
-            ")",
-        ))
-        .with_group_id(group_id)
-        .should_expand(expand)]
-    );
+/// Writes `arguments` of the call at `span`, broken onto lines of their own,
+/// moved in where they end a broken method chain's head.
+fn write_broken_out<'a>(
+    span: Span,
+    arguments: &impl Format<'a, JavaFormatContext<'a>>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    match f.context().moved_in_brackets(span) {
+        Some(dart) => wrapped_indent(dart, arguments).fmt(f),
+        None => arguments.fmt(f),
+    }
 }
 
 /// An argument list's last entry, whose span is `last`. The list has no node
@@ -187,31 +195,33 @@ fn format_last_delimited_entry<'ast>(
     format_trailing_comments(Span::new(last.start, close), last, 0).fmt(f);
 }
 
-fn format_all_elements_broken_out<'a>(
+fn format_all_elements_broken_out<'p, 'a, T>(
+    node: &AstNode<'p, 'a, Vec<'a, T>>,
     elements: impl Iterator<Item = Option<FormatElement<'a>>>,
-    group_id: Option<GroupId>,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    write!(
-        f,
-        [group(&format_args!(
-            "(",
-            soft_block_indent(&format_once(move |f| {
-                for (index, element) in elements.enumerate() {
-                    if let Some(element) = element {
-                        if index > 0 {
-                            soft_line_break_or_space().fmt(f);
-                        }
+    let arguments = format_once(|f| {
+        write!(
+            f,
+            [group(&format_args!(
+                "(",
+                soft_block_indent(&format_once(move |f| {
+                    for (index, element) in elements.enumerate() {
+                        if let Some(element) = element {
+                            if index > 0 {
+                                soft_line_break_or_space().fmt(f);
+                            }
 
-                        f.write_element(element);
+                            f.write_element(element);
+                        }
                     }
-                }
-            })),
-            ")",
-        ))
-        .with_group_id(group_id)
-        .should_expand(true)]
-    );
+                })),
+                ")",
+            ))
+            .should_expand(true)]
+        );
+    });
+    write_broken_out(node.parent().span(), &arguments, f);
 }
 
 pub fn arguments_grouped_layout<'a>(
@@ -419,7 +429,6 @@ pub fn can_group_array_argument(span: Span, is_empty: bool, f: &JavaFormatter<'_
 fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
     node: &AstNode<'p, 'a, Vec<'a, T>>,
     group_layout: GroupedCallArgumentLayout,
-    group_id: Option<GroupId>,
     f: &mut JavaFormatter<'_, 'a>,
 ) where
     AstNode<'p, 'a, T>: Format<'a, JavaFormatContext<'a>>,
@@ -480,12 +489,12 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
     // If any of the not grouped elements break, then fall back to the variant where
     // all arguments are printed in expanded mode.
     if non_grouped_breaks {
-        return format_all_elements_broken_out(elements.into_iter(), group_id, f);
+        return format_all_elements_broken_out(node, elements.into_iter(), f);
     }
 
     // First write the most expanded variant because it needs `arguments`.
     let most_expanded = best_fitting_variant(f, |f| {
-        format_all_elements_broken_out(elements.iter().cloned(), group_id, f);
+        format_all_elements_broken_out(node, elements.iter().cloned(), f);
     });
 
     // A placed lambda keeps its first format, for a line of its own.
@@ -527,7 +536,7 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
 
         if let Some(interned) = interned {
             if interned.will_break() {
-                return format_all_elements_broken_out(grouped.into_iter(), group_id, f);
+                return format_all_elements_broken_out(node, grouped.into_iter(), f);
             }
 
             // No break; it should print the element without soft lines.
@@ -552,13 +561,7 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
     }
 
     // In the grouped layouts the closing parenthesis shares its line.
-    let close = format_with(|f| {
-        if group_id.is_some() {
-            group(&")").with_group_id(group_id).fmt(f);
-        } else {
-            ")".fmt(f);
-        }
-    });
+    let close = ")";
     // Write the second variant that forces the group of the first/last argument to expand.
     let middle_variant = best_fitting_variant(f, |f| {
         if let Some(own_line) = &own_line {

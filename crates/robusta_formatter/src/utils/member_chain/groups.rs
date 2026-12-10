@@ -3,9 +3,8 @@
 use crate::formatter::Comments;
 use crate::formatter::prelude::*;
 use robusta_ast::{ArrayAccess, Expression};
-use robusta_formatter_core::{FormatElement, FormatElements, GroupId, write};
-use robusta_span::{GetSpan, Span};
-use smallvec::SmallVec;
+use robusta_formatter_core::{FormatElement, FormatElements, write};
+use robusta_span::GetSpan;
 use std::ops::Range;
 
 /// A group of members, formatted once for every layout that prints it.
@@ -17,15 +16,11 @@ pub(super) fn write_group<'a>(f: &mut JavaFormatter<'_, 'a>, group: &Group<'a>) 
     }
 }
 
-/// The groups after a broken chain's head, each on a line of its own, as in
-/// Oxc only the members after the head indent.
+/// The groups after a broken chain's head, each on a line of its own.
 pub(super) struct TailLines<'t, 'a> {
     pub(super) tail: &'t [Group<'a>],
     /// Whether a blank line comes before each group.
     pub(super) empty_lines: &'t [bool],
-    /// Whether each group can follow the brackets that close the call before
-    /// it: [`super::MemberChain::follows_call`], without a blank line before it.
-    pub(super) follows_call: SmallVec<[Option<ClosingBrackets>; 4]>,
     /// The groups before `rest` end the first line where it fits.
     pub(super) rest: usize,
     /// Whether the groups take a header condition's double indent.
@@ -44,90 +39,19 @@ impl<'a> TailLines<'_, 'a> {
         }
     }
 
-    /// Write the groups from `start` to `rest`, which join the line before
-    /// them where they fit.
-    pub(super) fn write_first_line(&self, f: &mut JavaFormatter<'_, 'a>, start: usize) {
-        let groups = format_with(|f| self.write_lines(f, start..self.rest, soft_line_break()));
+    /// Write the groups before `rest`, which join the line before them where
+    /// they fit.
+    pub(super) fn write_first_line(&self, f: &mut JavaFormatter<'_, 'a>) {
+        let groups = format_with(|f| self.write_lines(f, 0..self.rest, soft_line_break()));
         wrapped_indent(self.dart, &groups).fmt(f);
     }
 
-    /// Write the groups from `start` on lines of their own.
-    pub(super) fn write_own_lines(&self, f: &mut JavaFormatter<'_, 'a>, start: usize) {
+    /// Write the groups from `rest` on lines of their own.
+    pub(super) fn write_own_lines(&self, f: &mut JavaFormatter<'_, 'a>) {
         let groups =
-            format_with(|f| self.write_lines(f, start..self.tail.len(), hard_line_break()));
+            format_with(|f| self.write_lines(f, self.rest..self.tail.len(), hard_line_break()));
         wrapped_indent(self.dart, &groups).fmt(f);
     }
-
-    /// Write the groups from `start` after the head or group `previous`. When
-    /// `previous` breaks, its closing brackets end up alone on their line, so
-    /// group `start` follows them instead of starting a further-indented line.
-    pub(super) fn write_after_brackets(
-        &self,
-        f: &mut JavaFormatter<'_, 'a>,
-        start: usize,
-        previous: GroupId,
-    ) {
-        let attached = format_with(|f| {
-            let id = f.state().group_id("member_chain_group");
-            let group_content = format_with(|f| write_group(f, &self.tail[start]));
-            write!(f, [group(&group_content).with_group_id(Some(id))]);
-            if let Some(Some(brackets)) = self.follows_call.get(start + 1) {
-                self.write_after_brackets(f, start + 1, brackets.id().unwrap_or(id));
-            } else {
-                self.write_rest(f, start + 1);
-            }
-        });
-        let own_lines = format_with(|f| self.write_rest(f, start));
-        write!(
-            f,
-            [
-                if_group_breaks(&attached).with_group_id(Some(previous)),
-                if_group_fits_on_line(&own_lines).with_group_id(Some(previous)),
-            ]
-        );
-    }
-
-    /// Write the groups from `start` as a chain writes them after its head.
-    pub(super) fn write_rest(&self, f: &mut JavaFormatter<'_, 'a>, start: usize) {
-        if start == self.tail.len() {
-            return;
-        }
-        if start < self.rest {
-            write!(f, [group(&format_with(|f| self.write_first_line(f, start)))]);
-        }
-        self.write_own_lines(f, start.max(self.rest));
-    }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum ClosingBrackets {
-    EnclosingGroup,
-    DelimitedGroup(Span, GroupId),
-}
-
-impl ClosingBrackets {
-    pub(super) fn id(self) -> Option<GroupId> {
-        match self {
-            Self::EnclosingGroup => None,
-            Self::DelimitedGroup(_, id) => Some(id),
-        }
-    }
-}
-
-pub(super) fn intern_group<'a>(
-    f: &mut JavaFormatter<'_, 'a>,
-    brackets: Option<ClosingBrackets>,
-    content: impl FnOnce(&mut JavaFormatter<'_, 'a>),
-) -> Group<'a> {
-    f.intern(&format_once(|f| {
-        if let Some(ClosingBrackets::DelimitedGroup(span, id)) = brackets {
-            let previous = f.context_mut().closing_bracket_group.replace((span, id));
-            content(f);
-            f.context_mut().closing_bracket_group = previous;
-        } else {
-            content(f);
-        }
-    }))
 }
 
 pub(super) fn will_break(group: &Group<'_>) -> bool {
