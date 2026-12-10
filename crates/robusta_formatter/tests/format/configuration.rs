@@ -395,13 +395,11 @@ fn text_blocks_setting_breaks_the_groups_around_a_text_block() {
           two
           """,
         };
-        assertThat(error)
-          .hasMessageThat()
-          .contains(
-            """
-            Paid
-            """
-          );
+        assertThat(error).hasMessageThat().contains(
+          """
+          Paid
+          """
+        );
       }
     }
     "#);

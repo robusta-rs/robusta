@@ -4,6 +4,7 @@ pub mod conditional;
 pub mod expression;
 pub mod format_node_without_trailing_comments;
 pub mod member_chain;
+pub mod small_expression;
 pub mod statement_body;
 
 use crate::ast_nodes::AstNodes;

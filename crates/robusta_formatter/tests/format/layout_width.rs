@@ -1582,6 +1582,44 @@ foo(() -> { use("""
 }
 
 #[test]
+fn a_first_lambda_is_grouped_only_before_a_small_argument() {
+    let source = "class C { void f() {
+run(() -> { process(order); }, executor);
+run(() -> { process(order); }, index + 1);
+run(() -> { process(order); }, pools.forRegion(region, zone));
+run(() -> { process(order); }, pools.forRegion(order.region()));
+run(() -> { process(order); }, a.b.c.d);
+} }";
+    assert_snapshot!(format_stable(source), @"
+    class C {
+      void f() {
+        run(() -> {
+          process(order);
+        }, executor);
+        run(() -> {
+          process(order);
+        }, index + 1);
+        run(() -> {
+          process(order);
+        }, pools.forRegion(region, zone));
+        run(
+          () -> {
+            process(order);
+          },
+          pools.forRegion(order.region())
+        );
+        run(
+          () -> {
+            process(order);
+          },
+          a.b.c.d
+        );
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_chain_call_follows_the_parenthesis_of_fully_broken_grouped_arguments() {
     let source = "class C { void f() { \
                   CompletableFuture.supplyAsync(() -> { return compute(); }, executor)\
@@ -2145,6 +2183,82 @@ fn a_chain_of_more_than_two_calls_with_a_complex_argument_breaks_even_when_it_fi
       }
     }
     ");
+}
+
+#[test]
+fn a_chain_of_more_than_two_calls_breaks_on_an_argument_that_is_not_small() {
+    let source = r#"class C { void f() {
+x.f(a.b.c).g().h();
+x.f(this.size.value).g().h();
+x.f(index + 1).g().h();
+x.f(owner.find(a, b)).g().h();
+x.f(new Order(id)).g().h();
+x.f(values[i]).g().h();
+x.f(-(int) count, !done).g().h();
+x.f(String[]::new).g().h();
+x.f(value instanceof Order).g().h();
+x.f(Order.class).g().h();
+x.f(new ArrayList<>()).g().h();
+x.f(new String[0]).g().h();
+x.f((index + 1)).g().h();
+x.f(a.b.c.d).g().h();
+x.f(a + b + c).g().h();
+x.f(owner.find(id).name()).g().h();
+x.f(find(a, b, c)).g().h();
+x.f(find(order.id())).g().h();
+x.f(values[i + 1]).g().h();
+x.f(new int[] {1}).g().h();
+x.f(ready ? a : b).g().h();
+assertThat(map.headMap("two", false).values()).containsExactly(3, 5).inOrder();
+name = map.get(index + 1).trim().strip();
+} }"#;
+    assert_snapshot!(format_stable(source), @r#"
+    class C {
+      void f() {
+        x.f(a.b.c).g().h();
+        x.f(this.size.value).g().h();
+        x.f(index + 1).g().h();
+        x.f(owner.find(a, b)).g().h();
+        x.f(new Order(id)).g().h();
+        x.f(values[i]).g().h();
+        x.f(-(int) count, !done).g().h();
+        x.f(String[]::new).g().h();
+        x.f(value instanceof Order).g().h();
+        x.f(Order.class).g().h();
+        x.f(new ArrayList<>()).g().h();
+        x.f(new String[0]).g().h();
+        x.f((index + 1)).g().h();
+        x.f(a.b.c.d)
+          .g()
+          .h();
+        x.f(a + b + c)
+          .g()
+          .h();
+        x.f(owner.find(id).name())
+          .g()
+          .h();
+        x.f(find(a, b, c))
+          .g()
+          .h();
+        x.f(find(order.id()))
+          .g()
+          .h();
+        x.f(values[i + 1])
+          .g()
+          .h();
+        x.f(new int[] {1})
+          .g()
+          .h();
+        x.f(ready ? a : b)
+          .g()
+          .h();
+        assertThat(map.headMap("two", false).values())
+          .containsExactly(3, 5)
+          .inOrder();
+        name = map.get(index + 1).trim().strip();
+      }
+    }
+    "#);
 }
 
 #[test]

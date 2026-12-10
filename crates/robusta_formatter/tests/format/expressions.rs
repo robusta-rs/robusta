@@ -1099,7 +1099,7 @@ fn text_block_lines_keep_the_white_space_the_compiler_keeps() {
 }
 
 #[test]
-fn text_block_arguments_keep_a_chain_on_one_line_as_array_initializers_do() {
+fn a_text_block_is_a_small_chain_argument_and_an_array_initializer_is_not() {
     let source = r#"class A { void m() {
         assertThat(error).hasMessageThat().contains(new String[] {
             "Paid",
@@ -1114,17 +1114,17 @@ fn text_block_arguments_keep_a_chain_on_one_line_as_array_initializers_do() {
     assert_snapshot!(fmt(source), @r#"
     class A {
       void m() {
-        assertThat(error).hasMessageThat().contains(new String[] {"Paid"});
+        assertThat(error)
+          .hasMessageThat()
+          .contains(new String[] {"Paid"});
         assertThat(error).hasMessageThat().contains("""
           Paid
           """);
-        assertThat(error)
-          .hasMessageThat()
-          .contains(
-            format("""
-              Paid
-              """)
-          );
+        assertThat(error).hasMessageThat().contains(
+          format("""
+            Paid
+            """)
+        );
       }
     }
     "#);
