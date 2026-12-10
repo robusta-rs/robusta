@@ -253,6 +253,107 @@ fn a_lambda_after_an_assignment_operator_tries_each_layout_of_its_body_on_its_li
 }
 
 #[test]
+fn a_lambda_argument_tries_each_layout_of_its_body_on_the_calls_line_then_its_own() {
+    let source = r#"class A { Object m() {
+    names.forEach(name -> log.info(name));
+    names.forEach(name -> log.info("Processing order for " + name));
+    handlers.forEach(handler -> registry.registerHandler(handler, context));
+    executor.execute(context, handler -> registry.registerHandler(handler, context));
+    var merged = totals.reduce((previousOrderTotal, currentOrderTotal) -> previousOrderTotal.plus(currentOrderTotal));
+    var combined = totalsByRegionAndCustomer.reduce((first, second) -> combineTotals(first, second, mode));
+    var totals = regions.map(region -> region.orders().stream().filter(order -> order.isOpen()).count());
+    var open = orders.filter(order -> order.isOpen() && !order.isOnHold() && order.total() > 0);
+    var labels = orders.map(o -> switch (o.status()) { case OPEN -> "open"; default -> "closed"; });
+    var unchanged = plans.filter(plan -> !changedPlanIds.contains(plan.exchangeId()) && !changedPlanIds.contains(plan.sourceId()));
+    var lineLabels = orders.map(o -> switch (o.statusOfTheOrderAndAllItsLines()) { case OPEN -> "open"; default -> "closed"; });
+    var active = plans.filter(plan -> isUnchangedInTheRegistry(plan.exchangeId(), plan.sourceId()) && plan.isActive());
+    var stale = plans.filter(planWithItsExchange -> isUnchangedInTheRegistryOfExchanges(planWithItsExchange.exchangeId()) && planWithItsExchange.isActive());
+    var expired = plansOfTheRegion.filter(planWithItsExchange -> isUnchangedInTheRegistryOfExchanges(planWithItsExchange.exchangeId()) && planWithItsExchange.isActive());
+    orders.sort(order -> order.region(), order -> totalForTheOrderAndCustomer(order, customer));
+    return provider.orElseThrow(() -> new CoreException(BEAN_NOT_FOUND, "The provider must be a Spring bean"));
+} }"#;
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      Object m() {
+        names.forEach(name -> log.info(name));
+        names.forEach(
+          name -> log.info("Processing order for " + name)
+        );
+        handlers.forEach(handler ->
+          registry.registerHandler(handler, context)
+        );
+        executor.execute(context, handler ->
+          registry.registerHandler(handler, context)
+        );
+        var merged = totals.reduce(
+          (previousOrderTotal, currentOrderTotal) ->
+            previousOrderTotal.plus(currentOrderTotal)
+        );
+        var combined = totalsByRegionAndCustomer.reduce(
+          (first, second) ->
+            combineTotals(first, second, mode)
+        );
+        var totals = regions.map(
+          region -> region.orders().stream()
+            .filter(order -> order.isOpen())
+            .count()
+        );
+        var open = orders.filter(
+          order -> order.isOpen()
+            && !order.isOnHold()
+            && order.total() > 0
+        );
+        var labels = orders.map(
+          o -> switch (o.status()) {
+            case OPEN -> "open";
+            default -> "closed";
+          }
+        );
+        var unchanged = plans.filter(plan ->
+          !changedPlanIds.contains(plan.exchangeId())
+          && !changedPlanIds.contains(plan.sourceId())
+        );
+        var lineLabels = orders.map(o ->
+          switch (o.statusOfTheOrderAndAllItsLines()) {
+            case OPEN -> "open";
+            default -> "closed";
+          }
+        );
+        var active = plans.filter(
+          plan -> isUnchangedInTheRegistry(
+            plan.exchangeId(),
+            plan.sourceId()
+          ) && plan.isActive()
+        );
+        var stale = plans.filter(planWithItsExchange ->
+          isUnchangedInTheRegistryOfExchanges(
+            planWithItsExchange.exchangeId()
+          ) && planWithItsExchange.isActive()
+        );
+        var expired = plansOfTheRegion.filter(
+          planWithItsExchange ->
+            isUnchangedInTheRegistryOfExchanges(
+              planWithItsExchange.exchangeId()
+            ) && planWithItsExchange.isActive()
+        );
+        orders.sort(
+          order -> order.region(),
+          order ->
+            totalForTheOrderAndCustomer(order, customer)
+        );
+        return provider.orElseThrow(
+          () -> new CoreException(
+            BEAN_NOT_FOUND,
+            "The provider must be a Spring bean"
+          )
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
 fn the_code_after_a_switch_rules_arrow_takes_the_first_of_six_layouts_that_fits() {
     let source = "class A { void m() {
     boolean shippable = switch (kind) {
@@ -1022,9 +1123,11 @@ fn text_block_lambda_bodies_stay_on_the_arrow_line() {
         supplier = () -> """
           text
           """;
-        run(() -> /* c */ """
-          text
-          """);
+        run(
+          () -> /* c */ """
+            text
+            """
+        );
         chain = a -> () -> """
           text
           """;

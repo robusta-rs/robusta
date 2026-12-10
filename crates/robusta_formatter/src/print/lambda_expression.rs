@@ -11,7 +11,6 @@ use crate::utils::assignment_like::{
     AssignmentLikeLayout, layouts_line_break, set_operands_layout, starts_next_line,
 };
 use crate::utils::braced_body::format_head_body;
-use crate::utils::is_call;
 use robusta_ast::{Comment, Expression, LambdaBody, LambdaExpression, match_expression};
 use robusta_formatter_core::{GroupId, format_args, write};
 use robusta_span::{GetSpan, Span};
@@ -43,6 +42,10 @@ pub struct FormatLambdaExpressionOptions {
     /// line; once it breaks, the chain starts on the comments' line.
     pub comment_break: Option<GroupId>,
     pub call_argument_layout: Option<GroupedCallArgumentLayout>,
+    /// The group that holds the line break after the `->` of a body that takes
+    /// the layouts, shared by the lambda's formats as a grouped argument and on
+    /// a line of its own, whose body is formatted once.
+    pub body_group: Option<GroupId>,
     // Determine whether the signature and body should be cached.
     pub cache_mode: FunctionCacheMode,
 }
@@ -111,32 +114,33 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for FormatLambdaExpression<'a, '_> {
             return;
         };
 
-        // An argument's lambda breaks after its `->` and an array creation
-        // inside its braces, so neither needs a soft line break after the `->`:
-        //
-        //   names.map(name -> new String[] {
-        //     name.first(),
-        //     name.last(),
-        //   });
-        let is_argument = is_call(lambda.parent());
-        let body_has_soft_line_break = is_argument
-            && is_hugging_body(expression, f)
-            && !has_own_line_comment_before_body(lambda, f);
-
-        if body_has_soft_line_break {
-            write_space_before_body(lambda, f);
-            format_body.fmt(f);
-        } else if !is_argument && body_takes_layouts(lambda, f) {
-            let group_id = f.state().group_id("lambda_body");
-            let layout = AssignmentLikeLayout::FirstThatFits(group_id);
-            set_operands_layout(expression, layout, None, f);
-            write!(
-                f,
-                [
-                    layouts_line_break(group_id, false),
-                    indent_if_group_breaks(&format_body, group_id)
-                ]
-            );
+        if body_takes_layouts(lambda, f) {
+            let group_id =
+                self.options.body_group.unwrap_or_else(|| f.state().group_id("lambda_body"));
+            if self.options.call_argument_layout.is_some() {
+                // On the call's line, the body starts below the `->`. It is
+                // formatted already, for the lambda on a line of its own.
+                write!(
+                    f,
+                    [
+                        group(&indent(&soft_line_break_or_space()))
+                            .with_group_id(Some(group_id))
+                            .tries_layouts()
+                            .should_expand(true),
+                        indent_if_group_breaks(&format_body, group_id)
+                    ]
+                );
+            } else {
+                let layout = AssignmentLikeLayout::FirstThatFits(group_id);
+                set_operands_layout(expression, layout, None, f);
+                write!(
+                    f,
+                    [
+                        layouts_line_break(group_id, false),
+                        indent_if_group_breaks(&format_body, group_id)
+                    ]
+                );
+            }
         } else {
             let is_last_call_arg = matches!(
                 self.options.call_argument_layout,

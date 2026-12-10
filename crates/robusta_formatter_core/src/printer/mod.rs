@@ -208,9 +208,12 @@ impl<'a> Printer<'a> {
             FormatElement::Tag(StartGroup(group)) => {
                 let group_mode = if group.mode().is_flat() {
                     match args.mode() {
-                        PrintMode::Flat if self.state.measured_group_fits => {
+                        PrintMode::Flat
+                            if self.state.measured_group_fits && !group.nests_layouts() =>
+                        {
                             // A parent group has already verified that this group fits on a single line
-                            // Thus, just continue in flat mode
+                            // Thus, just continue in flat mode. A group that nests layouts tries
+                            // them still, as the parent measured it only flat.
                             PrintMode::Flat
                         }
                         _ if group.tries_layouts() => {
@@ -1139,9 +1142,11 @@ struct FitsMeasurer<'a, 'print> {
     /// How the walk measures the content of `layout`'s group, or of its
     /// nested group, while it is inside it.
     content: Option<ContentLayout>,
-    /// Whether the next line break measured broken is that of `layout`'s
-    /// group or of its nested group, after which its content starts the next line.
+    /// Whether the walk is inside `layout`'s group, or its nested group,
+    /// measured broken: each line break inside it starts the next line.
     group_break_ahead: bool,
+    /// The groups the walk is inside within the group of `group_break_ahead`.
+    break_ahead_depth: usize,
 }
 
 /// The layouts of a group that [tries layouts](crate::format_element::tag::Group::with_tries_layouts),
@@ -1259,6 +1264,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             layout: None,
             content: None,
             group_break_ahead: false,
+            break_ahead_depth: 0,
             printer,
         }
     }
@@ -1496,8 +1502,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     // is what the mode's initialized to by default
                     // This means, the printer is outside of the current element at this point and any
                     // line break should be printed as regular line break -> Fits
-                    if std::mem::take(&mut self.group_break_ahead) {
-                        // The line break of the group that tries layouts: its content starts the next line.
+                    if self.group_break_ahead {
+                        // A line break of the group that tries layouts: the measurement goes on
+                        // past it, to its content.
                         if self.overflows() {
                             return Ok(Fits::No);
                         }
@@ -1604,7 +1611,12 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 if let Some(nested) = self.unmet_nested_group(group) {
                     nested.group = group.id();
                     let nested = *nested;
+                    // An expanded group takes only the layouts that break it.
+                    if nested.mode().is_flat() && !group.mode().is_flat() {
+                        return Ok(Fits::No);
+                    }
                     self.group_break_ahead = nested.layout.is_some() && nested.mode().is_expanded();
+                    self.break_ahead_depth = 0;
                     if let Some(id) = group.id() {
                         self.group_modes_mut().insert_print_mode(id, nested.mode());
                     }
@@ -1636,6 +1648,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                         .with_fits_all_lines(group.fits_all_lines())
                         .with_fits_last_line(group.fits_last_line()),
                 );
+                if self.group_break_ahead {
+                    self.break_ahead_depth += 1;
+                }
 
                 if let Some(id) = group.id() {
                     self.group_modes_mut().insert_print_mode(id, group_mode);
@@ -1740,6 +1755,14 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             }
             FormatElement::Tag(EndGroup) => {
                 let group_args = self.stack.pop(TagKind::Group)?;
+                if self.group_break_ahead {
+                    // The walk leaves the group that tries layouts once it is not inside a group
+                    // within it.
+                    match self.break_ahead_depth.checked_sub(1) {
+                        Some(depth) => self.break_ahead_depth = depth,
+                        None => self.group_break_ahead = false,
+                    }
+                }
                 // The group's last line continues after it.
                 if group_args.fits_last_line() && !self.stack.top().fits_last_line() {
                     self.state.skips_lines = false;
@@ -3423,6 +3446,96 @@ Group 1 breaks"
         );
         // None fits: the lambda's parameters break on the operator's line.
         assert_eq!(print_nested_layouts(8), "x = (\n  pp\n) -> f(\n  aaaa\n)\n&& bbbbbbbbbb;");
+    }
+
+    /// Prints `c(g(a), (pp) -> f(aaaa) && bbbbbbbbbb);` at `width`, with the
+    /// group around `c(g(a), ` nesting the layouts of the group after the
+    /// `->`, which is expanded while the group around `c(` is flat.
+    fn print_nested_layouts_after_lines(width: u32) -> String {
+        use crate::builders::{if_group_breaks, if_group_fits_on_line, indent_if_group_breaks};
+
+        let content = test_format_with(|f| {
+            let id = f.state().group_id("arguments");
+            let arrow = f.state().group_id("arrow_line");
+            let lambda = |expand: bool| {
+                test_format_with(move |f| {
+                    write!(
+                        f,
+                        [
+                            token("(pp) ->"),
+                            group(&indent(&soft_line_break_or_space()))
+                                .with_group_id(Some(arrow))
+                                .tries_layouts()
+                                .should_expand(expand),
+                            indent_if_group_breaks(&operands("&& bbbbbbbbbb"), arrow)
+                        ]
+                    );
+                })
+            };
+            let leading = test_format_with(|f| {
+                write!(
+                    f,
+                    [
+                        soft_line_break(),
+                        parenthesized("g(", "a"),
+                        token(","),
+                        soft_line_break_or_space()
+                    ]
+                );
+            });
+            let (on_call_line, on_own_line) = (lambda(true), lambda(false));
+            let lambda = test_format_with(|f| {
+                write!(
+                    f,
+                    [
+                        if_group_fits_on_line(&on_call_line).with_group_id(Some(id)),
+                        if_group_breaks(&on_own_line).with_group_id(Some(id))
+                    ]
+                );
+            });
+            write!(
+                f,
+                [
+                    group(&format_args!(token("c("), indent(&leading)))
+                        .with_group_id(Some(id))
+                        .tries_layouts()
+                        .nests_layouts(true),
+                    group(&format_args!(indent_if_group_breaks(&lambda, id), soft_line_break()))
+                        .should_expand(true),
+                    token(");")
+                ]
+            );
+        });
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(width), ..PrinterOptions::default() };
+        format_simple_with_options(&Allocator::default(), &content, options).as_code().to_string()
+    }
+
+    #[test]
+    fn a_group_that_nests_layouts_measures_its_lines_and_an_expanded_nested_group_broken() {
+        let own_line = |lambda: &str| format!("c(\n  g(a),\n  {lambda}\n);");
+        // 1. Lambda on its own line: flat, the nested group would start its body below.
+        assert_eq!(print_nested_layouts_after_lines(40), own_line("(pp) -> f(aaaa) && bbbbbbbbbb"));
+        // 2. Lambda on the line of `c(`, body below on one line.
+        assert_eq!(
+            print_nested_layouts_after_lines(23),
+            "c(g(a), (pp) ->\n  f(aaaa) && bbbbbbbbbb\n);"
+        );
+        // 3. Lambda on its own line, body beside, breaking.
+        assert_eq!(
+            print_nested_layouts_after_lines(17),
+            own_line("(pp) -> f(aaaa)\n  && bbbbbbbbbb")
+        );
+        // 4. Lambda on the line of `c(`, body below, breaking.
+        assert_eq!(
+            print_nested_layouts_after_lines(15),
+            "c(g(a), (pp) ->\n  f(aaaa)\n  && bbbbbbbbbb\n);"
+        );
+        // 4. Lambda on its own line, where `g(a)` breaks on lines of its own.
+        assert_eq!(
+            print_nested_layouts_after_lines(11),
+            own_line("(pp) ->\n    f(aaaa)\n    && bbbbbbbbbb")
+        );
     }
 
     #[test]
