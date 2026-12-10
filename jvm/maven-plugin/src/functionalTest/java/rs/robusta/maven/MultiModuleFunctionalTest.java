@@ -4,6 +4,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -417,6 +418,71 @@ class MultiModuleFunctionalTest {
         );
         assertTrue(selected.output().contains("on 2 files with"), selected.output());
         assertFalse(Files.exists(root.resolve("app/robusta-suppressions.json")));
+    }
+
+    @Test
+    void realNativeRunKeepsExtraPathsInsideTheModule() throws Exception {
+        Path root = reactor();
+        Path wrapper = wrapper();
+        Files.createDirectories(root.resolve("shared config"));
+        Files.writeString(root.resolve("shared config/robusta.yaml"), "lint:\n  rules: {}\n");
+        String dirty = "class Dirty{}\n";
+        String formatted = "class Dirty {}\n";
+        Path app = root.resolve("app/Dirty.java");
+        Path sibling = root.resolve("sibling/Dirty.java");
+        Path outside = temporaryDirectory.resolve("outside/Dirty.java");
+        for (Path file : List.of(app, sibling, outside)) {
+            writeJavaSource(file.getParent(), "Dirty.java", dirty);
+        }
+
+        String appScope =
+            "robusta.args can only select paths inside " + root.resolve("app").toRealPath();
+        Map<String, String> rejections = Map.of(
+            "--threads 1 sibling",
+            appScope + ", not sibling.",
+            "--threads 1 -- sibling/Dirty.java",
+            appScope + ", not sibling/Dirty.java.",
+            "'" + sibling + "'",
+            appScope + ", not " + sibling + "."
+        );
+        for (Map.Entry<String, String> rejection : rejections.entrySet()) {
+            Result rejected = runMaven(
+                root,
+                temporaryDirectory.resolve("local-repo"),
+                wrapper,
+                "-pl",
+                "app",
+                "-Drobusta.args=" + rejection.getKey(),
+                goalCoordinate("format-fix")
+            );
+            assertEquals(1, rejected.exitCode(), rejected.output());
+            assertTrue(rejected.output().contains(rejection.getValue()), rejected.output());
+        }
+        Result rootRejected = runMaven(
+            root,
+            temporaryDirectory.resolve("local-repo"),
+            wrapper,
+            "-N",
+            "-Drobusta.args='" + outside + "'",
+            goalCoordinate("format-fix")
+        );
+        assertEquals(1, rootRejected.exitCode(), rootRejected.output());
+        assertTrue(rootRejected.output().contains(", not " + outside + "."), rootRejected.output());
+        for (Path file : List.of(app, sibling, outside)) {
+            assertEquals(dirty, Files.readString(file));
+        }
+
+        runReal(
+            root,
+            wrapper,
+            "-pl",
+            "app",
+            "-Drobusta.args=--threads 1 --reporter json"
+                + " --config 'shared config/robusta.yaml' app/Dirty.java",
+            goalCoordinate("format-fix")
+        );
+        assertEquals(formatted, Files.readString(app));
+        assertEquals(dirty, Files.readString(sibling));
     }
 
     private Path reactor() throws Exception {
