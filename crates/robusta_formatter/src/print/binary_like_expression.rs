@@ -4,8 +4,8 @@ use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::format_hoisted_leading_comments;
 use crate::utils::assignment_like::AssignmentLikeLayout;
-use crate::utils::is_header_condition;
 use crate::utils::member_chain::closes_on_own_line;
+use crate::utils::{is_call, is_header_condition};
 use robusta_allocator::Allocator;
 use robusta_ast::{BinaryExpression, Comment, Expression, InstanceofExpression};
 use robusta_formatter_core::{GroupId, write};
@@ -146,8 +146,9 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
         } else if should_not_indent_if_parent_indents(parent)
             || should_indent_if_parent_inlines(parent)
         {
-            // The right side of an assignment, or its conditional's test, starts on the
-            // operator's line while the group that breaks after the operator stays flat.
+            // The code after an assignment's operator or a `->`, or its conditional's test,
+            // starts on the operator's line while the group that breaks after the operator
+            // stays flat.
             let indent = match f.context_mut().take_assignment_layout(self.span()) {
                 Some((AssignmentLikeLayout::FirstThatFits(id), _)) => {
                     OperatorIndent::OnOperatorLine(id)
@@ -186,8 +187,8 @@ enum OperatorIndent {
     /// They do, so closing brackets that start a line keep the operator after them.
     Indent,
     /// As [`Self::Indent`] while the group that breaks after an assignment's
-    /// operator stays flat, and the chain starts on the operator's line, and
-    /// as [`Self::None`] once it breaks.
+    /// operator or a `->` stays flat, and the chain starts on the operator's
+    /// line, and as [`Self::None`] once it breaks.
     OnOperatorLine(GroupId),
 }
 
@@ -356,7 +357,7 @@ fn is_followed_by_operator(parent: &AstNodes<'_, '_>, span: Span) -> bool {
 /// Whether the parent indents the expression already, so its operators do not indent again.
 fn should_not_indent_if_parent_indents(parent: &AstNodes<'_, '_>) -> bool {
     match parent {
-        AstNodes::ForStatement(_) | AstNodes::LambdaExpression(_) => true,
+        AstNodes::ForStatement(_) | AstNodes::LambdaExpression(_) | AstNodes::SwitchRule(_) => true,
         // The parentheses of a conditional's test break inside, and the
         // conditional decides as if they were absent: `(a || b) ? c : d`.
         AstNodes::ParenthesizedExpression(parenthesized) => {
@@ -364,17 +365,14 @@ fn should_not_indent_if_parent_indents(parent: &AstNodes<'_, '_>) -> bool {
                 && should_not_indent_if_parent_indents(parenthesized.parent())
         }
         AstNodes::ConditionalExpression(conditional) => {
+            let parent = conditional.parent();
             !matches!(
-                conditional.parent(),
+                parent,
                 AstNodes::ReturnStatement(_)
                     | AstNodes::ThrowStatement(_)
                     | AstNodes::YieldStatement(_)
-                    | AstNodes::MethodCall(_)
-                    | AstNodes::ClassInstanceCreation(_)
-                    | AstNodes::QualifiedClassInstanceCreation(_)
-                    | AstNodes::ConstructorInvocation(_)
-                    | AstNodes::EnumConstant(_)
-            ) && !is_header_condition(conditional.parent(), conditional.span)
+            ) && !is_call(parent)
+                && !is_header_condition(parent, conditional.span)
         }
         _ => false,
     }
@@ -426,7 +424,7 @@ pub enum OperatorLine {
     /// A space where the group of the operand before breaks, whose closing
     /// brackets then start their line, and otherwise [`Self::Break`]. With an
     /// `operator_line`, only while that group, which breaks after an
-    /// assignment's operator, stays flat.
+    /// assignment's operator or a `->`, stays flat.
     AfterBrackets { brackets: GroupId, operator_line: Option<GroupId> },
 }
 

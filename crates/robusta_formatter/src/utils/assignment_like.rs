@@ -10,6 +10,7 @@ use crate::formatter::trivia::{
 use crate::print::array_dimension::{
     array_type_dimensions_wrap_line, format_array_type_dimensions,
 };
+use crate::print::lambda_expression::body_takes_layouts;
 use crate::print::text_block::breaks_before_text_block;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::member_chain::MemberChain;
@@ -252,13 +253,7 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
 
         let leading = self.leading_after_operator_line(f);
-        // Only a comment followed by a newline forces the break, and with
-        // `text_blocks`, an opening `"""` starts a wrapped line.
-        if has_line_comment_on_operator_line
-            || leading.iter().any(|&comment| is_alignable_block_comment(comment, f))
-            || leading.iter().any(Comment::followed_by_newline)
-            || right.is_some_and(|right| breaks_before_text_block(right.inner(), f))
-        {
+        if has_line_comment_on_operator_line || starts_next_line(leading, right.as_deref(), f) {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
         if !self.has_kind_layout(right_shape) {
@@ -298,10 +293,14 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
 
     /// Whether the right side keeps a layout chosen by its kind rather than
     /// [AssignmentLikeLayout::FirstThatFits]: an annotation's value, or a
-    /// lambda with an expression body.
+    /// lambda whose body is a lambda.
     fn has_kind_layout(&self, right_shape: Option<&Expression<'a>>) -> bool {
         matches!(self, Self::ElementValuePair(_))
-            || matches!(right_shape, Some(Expression::Lambda(lambda)) if lambda.get_expression().is_some())
+            || matches!(
+                right_shape,
+                Some(Expression::Lambda(lambda))
+                    if matches!(lambda.get_expression(), Some(Expression::Lambda(_)))
+            )
     }
 
     /// Whether the right side is a lambda chain that ends an assignment
@@ -336,6 +335,59 @@ pub fn stays_after_operator(right: Option<&Expression<'_>>) -> bool {
             Expression::BooleanLiteral(_) | Expression::IntLiteral(_) | Expression::FloatLiteral(_)
         )
     )
+}
+
+/// Whether the code after an operator starts the next line whatever its
+/// layout. Only a leading comment followed by a newline or an alignable block
+/// comment forces the break, and with `text_blocks`, an opening `"""` starts a
+/// wrapped line.
+pub fn starts_next_line<'c>(
+    leading: impl IntoIterator<Item = &'c Comment>,
+    code: Option<&Expression<'_>>,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    leading
+        .into_iter()
+        .any(|&comment| comment.followed_by_newline() || is_alignable_block_comment(comment, f))
+        || code.is_some_and(|code| breaks_before_text_block(code, f))
+}
+
+/// The line break after an operator, in the group `group_id`, before code that
+/// takes the first of the layouts of an assignment's right side that fits.
+/// The code follows in `indent_if_group_breaks` with the same id. With
+/// `nests_layouts`, the code is a lambda whose body takes the layouts after its
+/// `->`, each tried with the lambda on the operator's line and then on the
+/// next line.
+pub fn layouts_line_break<'a>(
+    group_id: GroupId,
+    nests_layouts: bool,
+) -> impl Format<'a, JavaFormatContext<'a>> {
+    format_with(move |f| {
+        group(&indent(&soft_line_break_or_space()))
+            .with_group_id(Some(group_id))
+            .tries_layouts()
+            .nests_layouts(nests_layouts)
+            .fmt(f);
+    })
+}
+
+/// Hands `layout` to the binary expression that `code` is, or that is the
+/// test of the conditional `code` is. It needs the layout inside its `write`,
+/// which is reached through the generated `fmt`, so the span-keyed context
+/// slot hands it across that frame.
+pub fn set_operands_layout(
+    code: &Expression<'_>,
+    layout: AssignmentLikeLayout,
+    comment_break: Option<GroupId>,
+    f: &mut JavaFormatter<'_, '_>,
+) {
+    let operands = match code {
+        Expression::Conditional(conditional) => &conditional.condition,
+        code => code,
+    };
+    if matches!(operands, Expression::Binary(_) | Expression::Instanceof(_)) {
+        f.context_mut().set_assignment_layout(operands.span(), layout, comment_break);
+    }
 }
 
 /// Checks if the function is entitled to be printed with layout [AssignmentLikeLayout::BreakAfterOperator]
@@ -588,26 +640,25 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
                 f.write_element(element);
             }
         });
+        let right_expression = self.right_expression();
         let right = format_with(|f| {
-            // A lambda chain or a binary expression, also as a conditional's
-            // test, needs the layout inside its `write`, which is reached
-            // through the generated `fmt`, so the span-keyed context slot hands
-            // it across that frame.
-            let right = self.right_expression();
-            let receiver = match right.as_deref() {
-                Some(Expression::Conditional(conditional)) => Some(&conditional.condition),
-                right => right,
-            };
-            if let Some(
-                receiver @ (Expression::Lambda(_)
-                | Expression::Binary(_)
-                | Expression::Instanceof(_)),
-            ) = receiver
-            {
-                f.context_mut().set_assignment_layout(receiver.span(), layout, comment_break);
+            // A lambda chain needs the layout inside its `write`, as an operand
+            // does, so the span-keyed context slot hands it across that frame.
+            match right_expression.as_deref() {
+                Some(lambda @ Expression::Lambda(_)) => {
+                    f.context_mut().set_assignment_layout(lambda.span(), layout, comment_break);
+                }
+                Some(right) => set_operands_layout(right, layout, comment_break, f),
+                None => {}
             }
             self.write_right(f);
         });
+        // A lambda whose body takes the layouts too tries each of them with the
+        // lambda on the operator's line, then on the next line.
+        let nests_layouts = matches!(
+            right_expression.as_deref(),
+            Some(Expression::Lambda(lambda)) if body_takes_layouts(lambda, f)
+        );
 
         let write_layout = |right: &dyn Format<'a, JavaFormatContext<'a>>,
                             f: &mut JavaFormatter<'_, 'a>| {
@@ -616,9 +667,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
                     write!(
                         f,
                         [
-                            group(&indent(&soft_line_break_or_space()))
-                                .with_group_id(Some(group_id))
-                                .tries_layouts(),
+                            layouts_line_break(group_id, nests_layouts),
                             line_suffix_boundary(),
                             indent_if_group_breaks(&right, group_id)
                         ]

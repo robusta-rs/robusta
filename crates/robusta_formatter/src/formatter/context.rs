@@ -24,9 +24,10 @@ pub struct JavaFormatContext<'a> {
     /// whose comments can only be printed once.
     pub cached_elements: FxHashMap<Span, FormatElement<'a>>,
     /// One-shot handoff of the assignment layout to the lambda or binary expression on the right
-    /// side of an assignment-like, keyed by its span so no other node can consume it, with the
-    /// group that breaks before the comments the assignment-like keeps on its operator's line.
-    /// Set by the assignment-like before formatting the right side, taken by its `write`.
+    /// side of an assignment-like, or to the binary expression after a `->`, keyed by its span so
+    /// no other node can consume it, with the group that breaks before the comments the
+    /// assignment-like keeps on its operator's line. Set before formatting that code, taken by
+    /// its `write`.
     assignment_layout: Option<(Span, AssignmentLikeLayout, Option<GroupId>)>,
     /// While a record's clause formats, the group of the record's components.
     /// The clause's type argument lists wrap differently once it breaks, and

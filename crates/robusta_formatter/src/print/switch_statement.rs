@@ -6,6 +6,9 @@ use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::binary_like_expression::format_operator_and_break;
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::print::{FormatWrite, format_header_condition};
+use crate::utils::assignment_like::{
+    AssignmentLikeLayout, layouts_line_break, set_operands_layout, starts_next_line,
+};
 use crate::utils::braced_body::{format_attached_braced_body, format_head_body};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::keyword_end;
@@ -13,10 +16,10 @@ use crate::utils::statement_body::{
     FormatStatementBody, comments_staying_before_attached_opener, format_unbraced_body,
 };
 use robusta_ast::{
-    CaseLabel, CasePatternLabel, Statement, SwitchCase, SwitchExpression, SwitchRule,
+    CaseLabel, CasePatternLabel, Comment, Statement, SwitchCase, SwitchExpression, SwitchRule,
     SwitchRuleBody, SwitchStatement, match_expression,
 };
-use robusta_formatter_core::write;
+use robusta_formatter_core::{GroupId, write};
 use robusta_span::{GetSpan, Span};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchStatement<'a>> {
@@ -38,7 +41,16 @@ fn format_switch<'a>(f: &mut JavaFormatter<'_, 'a>, switch: AstNodes<'_, 'a>) {
     };
     "switch".fmt(f);
     space().fmt(f);
-    format_header_condition(f, span.start, &selector);
+    if matches!(switch, AstNodes::SwitchExpression(_)) {
+        // As the code after an operator, the switch keeps its header on its
+        // first line, as a lambda keeps its parameters.
+        let header = format_with(|f| {
+            format_header_condition(f, span.start, &selector);
+        });
+        group(&header).first_operand().fmt(f);
+    } else {
+        format_header_condition(f, span.start, &selector);
+    }
     let selector_end = f.comments().position_after_character(selector.span().end, b')');
     format_attached_braced_body(f, selector_end, cases.is_empty(), span, |f| {
         f.join_nodes_with_hardline().entries(cases.iter());
@@ -49,7 +61,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchCase<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         let lone_block = matches!(node.statements[..], [Statement::Block(_)]);
-        format_label(self.as_ast_nodes(), lone_block.then_some(b':'), f);
+        format_label(self.as_ast_nodes(), lone_block.then_some(b':'), None, f);
         ":".fmt(f);
         if node.statements.is_empty() {
             return;
@@ -79,7 +91,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchRule<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         let before_block = matches!(node.body, SwitchRuleBody::Block(_));
-        format_label(self.as_ast_nodes(), before_block.then_some(b'-'), f);
+        let label = f.state().group_id("switch_rule_label");
+        format_label(self.as_ast_nodes(), before_block.then_some(b'-'), Some(label), f);
         group(&indent(&format_once(|f| {
             write!(f, [soft_line_break_or_space(), "->"]);
         })))
@@ -89,12 +102,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchRule<'a>> {
             SwitchRuleBody::Block(_) => {
                 format_head_body(&body.as_block().expect("block variant"), f);
             }
-            SwitchRuleBody::Throw(_) => format_arrow_body(f, |f| {
+            SwitchRuleBody::Throw(_) => format_arrow_body(&node.body, label, f, |f| {
                 format_unbraced_body(body.span().end, f, |f| body.fmt(f));
             }),
             // The `;` belongs to the rule (JLS 14.11.1).
             it @ match_expression!(SwitchRuleBody) => {
-                let content = format_with(|f| format_arrow_body(f, |f| body.fmt(f)));
+                let content = format_with(|f| {
+                    format_arrow_body(&node.body, label, f, |f| body.fmt(f));
+                });
                 let end = it.to_expression().span().end;
                 FormatContentWithSemicolon::new(&content, end, node.span.end)
                     .moving_documentation_comments()
@@ -109,10 +124,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchRule<'a>> {
 /// takes the comments after it as a label would. Before a block, the comments
 /// before the `:` or `->` that stay there follow the label. Those that would
 /// end its line move after the block's `{` with the comments after the
-/// separator, as [`format_head_body`] places them.
+/// separator, as [`format_head_body`] places them. Otherwise the label's own
+/// code, without the comments after it, is in the group `label_group`.
 fn format_label<'a>(
     item: AstNodes<'_, 'a>,
     block_separator: Option<u8>,
+    label_group: Option<GroupId>,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     let (label, following_start) = match item {
@@ -126,10 +143,15 @@ fn format_label<'a>(
     let end =
         label.map_or_else(|| keyword_end(f, item.span().start, "default"), |it| it.span().end);
     match (label, block_separator) {
+        (Some(label), None) if label_group.is_some() => {
+            let code = format_with(|f| format_content_without_comments_after(&label, end, f));
+            group(&code).with_group_id(label_group).fmt(f);
+            label.format_trailing_comments(f);
+        }
         (Some(label), None) => label.fmt(f),
         (Some(label), Some(_)) => format_content_without_comments_after(&label, end, f),
         (None, None) => {
-            "default".fmt(f);
+            group(&"default").with_group_id(label_group).fmt(f);
             let keyword = Span::new(item.span().start, end);
             format_child_trailing_comments(&item, keyword, following_start, f);
         }
@@ -142,13 +164,39 @@ fn format_label<'a>(
     }
 }
 
-/// Format a switch-rule value after `->`: beside the arrow if it fits,
-/// otherwise on an indented line.
+/// Format a switch rule's `body` after `->`, an expression or a `throw`
+/// statement, by the first of the layouts of an assignment's right side that
+/// fits. After a comment that starts its line, which stays there, the body
+/// starts the next line, as it does where [`starts_next_line`] says so.
+/// Where the group of the rule's `label` breaks, the body continues the
+/// label's last line as a wrapped line.
 fn format_arrow_body<'ast>(
+    body: &SwitchRuleBody<'ast>,
+    label: GroupId,
     f: &mut JavaFormatter<'_, 'ast>,
     render: impl FnOnce(&mut JavaFormatter<'_, 'ast>),
 ) {
-    group(&soft_line_indent_or_space(&format_once(render))).fmt(f);
+    let expression = match body {
+        it @ match_expression!(SwitchRuleBody) => Some(it.to_expression()),
+        _ => None,
+    };
+    let render = format_once(render);
+    let leading = f.comments().comments_before(body.span().start);
+    let content = format_once(|f| {
+        if leading.iter().any(Comment::preceded_by_newline)
+            || starts_next_line(leading, expression, f)
+        {
+            group(&soft_line_indent_or_space(&render)).fmt(f);
+            return;
+        }
+        let group_id = f.state().group_id("switch_rule_body");
+        if let Some(expression) = expression {
+            let layout = AssignmentLikeLayout::FirstThatFits(group_id);
+            set_operands_layout(expression, layout, None, f);
+        }
+        write!(f, [layouts_line_break(group_id, false), indent_if_group_breaks(&render, group_id)]);
+    });
+    indent_if_group_breaks(&content, label).fmt(f);
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CaseLabel<'a>> {

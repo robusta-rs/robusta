@@ -64,6 +64,19 @@ fn header_condition_span(parent: &AstNodes<'_, '_>) -> Option<Span> {
     Some(condition.span())
 }
 
+/// Whether `node` takes arguments: a method call, a class instance creation,
+/// a constructor invocation, or an enum constant.
+pub fn is_call(node: &AstNodes<'_, '_>) -> bool {
+    matches!(
+        node,
+        AstNodes::MethodCall(_)
+            | AstNodes::ClassInstanceCreation(_)
+            | AstNodes::QualifiedClassInstanceCreation(_)
+            | AstNodes::ConstructorInvocation(_)
+            | AstNodes::EnumConstant(_)
+    )
+}
+
 /// Whether the expression at `span` starts its line wherever it breaks: as a
 /// statement, a lambda's or switch rule's body, an argument, an array
 /// initializer's element, or the first operand of one.

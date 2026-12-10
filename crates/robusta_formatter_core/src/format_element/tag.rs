@@ -200,6 +200,7 @@ pub struct Group {
     fits_all_lines: bool,
     fits_last_line: bool,
     tries_layouts: bool,
+    nests_layouts: bool,
     first_operand: bool,
 }
 
@@ -211,6 +212,7 @@ impl Group {
             fits_all_lines: false,
             fits_last_line: false,
             tries_layouts: false,
+            nests_layouts: false,
             first_operand: false,
         }
     }
@@ -259,6 +261,23 @@ impl Group {
 
     pub fn tries_layouts(&self) -> bool {
         self.tries_layouts
+    }
+
+    /// The group [tries layouts](Self::with_tries_layouts) for the first group
+    /// in its content that tries layouts too, the nested group. Each layout of
+    /// the nested group is measured after this group flat and then broken, with
+    /// the first operands before the nested group on one line. The nested
+    /// group's last layout, broken, is measured to its line break. Where none
+    /// fits, this group is flat when the content's first line, with its first
+    /// operands broken, fits after it, and otherwise breaks.
+    #[must_use]
+    pub fn with_nests_layouts(mut self, nests_layouts: bool) -> Self {
+        self.nests_layouts = nests_layouts;
+        self
+    }
+
+    pub fn nests_layouts(&self) -> bool {
+        self.nests_layouts
     }
 
     /// Measured flat in the layouts that keep a content's first operands on

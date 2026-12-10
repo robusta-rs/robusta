@@ -493,7 +493,7 @@ bar();",
         ),
         (
             "switch (x) { case 1 -> throw e() // x\n; /// d\n\ndefault -> {} }",
-            "switch (x) {\n  case 1 ->\n    throw e() // x\n    ; /// d\n\n  default -> {}\n}\n",
+            "switch (x) {\n  case 1 -> throw e() // x\n  ; /// d\n\n  default -> {}\n}\n",
         ),
         (
             "switch (x) { case 1 -> foo() // x\n; /// d  \n/// more\ndefault -> {} }",
@@ -1103,9 +1103,8 @@ a // only
               ++ // second
             ) {}
             switch (a) {
-              case 1 ->
-                a // first
-                ++; // second
+              case 1 -> a // first
+              ++; // second
               default -> a++; // only
             }
             a++; // only

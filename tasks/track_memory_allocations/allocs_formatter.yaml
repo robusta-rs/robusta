@@ -5,7 +5,7 @@ InventoryLedger.java:
   sys deallocs: 120
   sys alloc bytes: 30704 # 30.70 kB
   sys peak growth: 18549 # 18.55 kB
-  arena allocs: 410
+  arena allocs: 411
   arena reallocs: 2
   arena size: 270536 # 270.54 kB
 
