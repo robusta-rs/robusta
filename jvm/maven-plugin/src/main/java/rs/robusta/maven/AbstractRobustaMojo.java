@@ -26,6 +26,7 @@ import rs.robusta.plugin.common.RobustaBinary;
 import rs.robusta.plugin.common.RobustaFixedCommand;
 import rs.robusta.plugin.common.RobustaPlatform;
 import rs.robusta.plugin.common.RobustaPluginException;
+import rs.robusta.plugin.common.SourceDirectories;
 
 /** Shared external-process boundary for Robusta goals. */
 abstract class AbstractRobustaMojo extends AbstractMojo {
@@ -83,6 +84,16 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
         if (source) {
             workingDirectory = RobustaReactor.get(session).root();
             File directory = RobustaReactor.directory(project.getBasedir());
+            try {
+                SourceDirectories.requireInside(
+                    directory,
+                    workingDirectory,
+                    extraArguments,
+                    "robusta.args"
+                );
+            } catch (RobustaPluginException failure) {
+                throw new MojoExecutionException(failure.getMessage(), failure);
+            }
             if (!directory.equals(workingDirectory)) {
                 Path path = directory.toPath();
                 Path root = workingDirectory.toPath();

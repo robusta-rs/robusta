@@ -9,8 +9,8 @@ import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
-import rs.robusta.plugin.common.CommandLineArguments;
 import rs.robusta.plugin.common.RobustaFixedCommand;
+import rs.robusta.plugin.common.RobustaPluginException;
 import rs.robusta.plugin.common.SourceDirectories;
 
 /** Executes one fixed cwd-native Robusta command. */
@@ -63,21 +63,15 @@ public abstract class RobustaFixedCommandTask extends AbstractRobustaTask {
             ? new RobustaSourceRuns.Run(this)
             : null;
         if (sourceRun != null) {
-            for (String path : CommandLineArguments.paths(extraArguments)) {
-                if (!SourceDirectories.contains(
+            try {
+                SourceDirectories.requireInside(
                     sourceRun.directory,
                     sourceRun.workingDirectory,
-                    path
-                )) {
-                    throw new InvalidUserDataException(
-                        getPath()
-                            + " can only select paths inside "
-                            + sourceRun.directory
-                            + ", not "
-                            + path
-                            + "."
-                    );
-                }
+                    extraArguments,
+                    getPath()
+                );
+            } catch (RobustaPluginException failure) {
+                throw new InvalidUserDataException(failure.getMessage(), failure);
             }
             if (!sourceRun.directory.equals(sourceRun.workingDirectory)) {
                 arguments.add(sourceRun.directory.getPath());

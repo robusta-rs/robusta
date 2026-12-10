@@ -81,7 +81,7 @@ public final class CommandLineArguments {
      * @return those after {@code --}, and before it those that are neither an option nor an
      *     option's value
      */
-    public static List<String> paths(List<String> arguments) {
+    static List<String> paths(List<String> arguments) {
         List<String> paths = new ArrayList<>();
         boolean optionsEnded = false;
         for (int index = 0; index < arguments.size(); index++) {
