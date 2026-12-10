@@ -485,6 +485,119 @@ fn the_code_after_a_switch_rules_arrow_takes_the_first_of_six_layouts_that_fits(
 }
 
 #[test]
+fn the_code_after_an_enhanced_for_colon_takes_the_first_of_six_layouts_that_fits() {
+    let source = "class A { void m() {
+    for (Order order : orders) { ship(order); }
+    for (ResourceGroupFactory factory : plugin.resourceGroupFactories()) { register(factory); }
+    for (Factory factory : plugin.factoriesFor(currentRegionOfIt, currentCustomerOfIt)) { register(factory); }
+    for (Order order : ordersInTheRegion.stream().filter(order -> order.isOpen()).toList()) { ship(order); }
+    for (ResourceGroupFactory factory : this.plugins.values().stream().filter(plugin -> plugin.isEnabled()).toList()) { register(factory); }
+    for (Order order : isEligible(order.customer(), region) ? openOrders : closedOrders) { ship(order); }
+    for (Order order : isEligible(order.customerWithAddress(), order.shippingRegion()) ? openOrders : closedOrders) { ship(order); }
+    for (ResourceGroupFactory factory : isEligibleForTheShippingRegionOfIt(order.customer()) ? openOrders : closedOrders) { register(factory); }
+} }";
+    // The loops take layouts 1, 2, 3 twice, 4 twice, 5, and 6. The code's
+    // own wrapped lines indent twice, as the `for` parentheses wrap as an
+    // `if`'s.
+    assert_snapshot!(format_stable_with_options(source, &design_example_options()), @"
+    class A {
+      void m() {
+        for (Order order : orders) {
+          ship(order);
+        }
+        for (ResourceGroupFactory factory :
+            plugin.resourceGroupFactories()) {
+          register(factory);
+        }
+        for (Factory factory : plugin.factoriesFor(
+          currentRegionOfIt,
+          currentCustomerOfIt
+        )) {
+          register(factory);
+        }
+        for (Order order : ordersInTheRegion.stream()
+            .filter(order -> order.isOpen())
+            .toList()) {
+          ship(order);
+        }
+        for (ResourceGroupFactory factory :
+            this.plugins.values().stream()
+                .filter(plugin -> plugin.isEnabled())
+                .toList()) {
+          register(factory);
+        }
+        for (Order order :
+            isEligible(order.customer(), region)
+                ? openOrders
+                : closedOrders) {
+          ship(order);
+        }
+        for (Order order : isEligible(
+              order.customerWithAddress(),
+              order.shippingRegion()
+            )
+            ? openOrders
+            : closedOrders) {
+          ship(order);
+        }
+        for (ResourceGroupFactory factory :
+            isEligibleForTheShippingRegionOfIt(
+                  order.customer()
+                )
+                ? openOrders
+                : closedOrders) {
+          register(factory);
+        }
+      }
+    }
+    ");
+}
+
+/// Where the variable moves to a wrapped line, by itself or after a comment,
+/// the code that starts on the `:`'s line indents its own wrapped lines past
+/// that line. Code that starts the next line keeps the header's double indent.
+#[test]
+fn the_code_after_an_enhanced_for_colon_on_a_wrapped_variable_line_indents_past_it() {
+    let source = "class A { void m() {
+    for (ResourceGroupFactory<ConfigurationOfIt> factory : plugin.factoriesFor(currentRegionOfIt, currentCustomerOfIt)) { register(factory); }
+    for (ResourceGroupFactory<ConfigurationOfIt> /* c */ factory : plugin.factoriesFor(currentRegionOfIt, currentCustomerOfIt)) { register(factory); }
+    for (ResourceGroupFactory<ConfigurationOfIt> factory : this.plugins.stream().filter(plugin -> plugin.isEnabled()).toList()) { register(factory); }
+    for (ResourceGroupFactory<ConfigurationOfIt> factory : plugin.resourceGroupFactoriesOfIt()) { register(factory); }
+} }";
+    assert_snapshot!(format_stable_with_options(source, &design_example_options()), @"
+    class A {
+      void m() {
+        for (ResourceGroupFactory<ConfigurationOfIt>
+            factory : plugin.factoriesFor(
+              currentRegionOfIt,
+              currentCustomerOfIt
+            )) {
+          register(factory);
+        }
+        for (ResourceGroupFactory<ConfigurationOfIt>
+            /* c */ factory : plugin.factoriesFor(
+              currentRegionOfIt,
+              currentCustomerOfIt
+            )) {
+          register(factory);
+        }
+        for (ResourceGroupFactory<ConfigurationOfIt>
+            factory : this.plugins.stream()
+                .filter(plugin -> plugin.isEnabled())
+                .toList()) {
+          register(factory);
+        }
+        for (ResourceGroupFactory<ConfigurationOfIt>
+            factory :
+            plugin.resourceGroupFactoriesOfIt()) {
+          register(factory);
+        }
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_switch_expressions_first_line_after_an_operator_is_its_whole_header() {
     let source = r#"class A { Object m() {
     String statusLabelOfTheOrder = switch (order.status()) { case OPEN -> "open"; default -> "closed"; };

@@ -53,7 +53,7 @@ use crate::print::type_parameters::format_type_arguments_before_name;
 
 use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
 use crate::ast_nodes::{AstNode, AstNodes};
-use crate::utils::assignment_like::AssignmentLike;
+use crate::utils::assignment_like::{AssignmentLike, starts_next_line_after_comments};
 use crate::utils::braced_body::format_head_body;
 use crate::utils::conditional::should_extra_indent;
 use crate::utils::expression::{end_before_postfix_comment, moved_postfix_comments};
@@ -543,13 +543,14 @@ fn comments_move_name<'c>(comments: impl IntoIterator<Item = &'c Comment>) -> bo
 /// [`wrapped_indent`] indents them. Comments that end the type's line keep
 /// their place, with the line break after them, while that line fits. When it
 /// does not, those with a block comment among them move past the break, before
-/// the name, as after an assignment's operator.
+/// the name, as after an assignment's operator. Returns the group whose break
+/// moves the name, or none where a comment before the name moves it.
 fn format_separated_name<'a>(
     name_start: u32,
     double: bool,
     name: &impl Format<'a, JavaFormatContext<'a>>,
     f: &mut JavaFormatter<'_, 'a>,
-) {
+) -> Option<GroupId> {
     let comments = f.comments();
     let first = comments.comments_before(name_start).first();
     let line_end = match first {
@@ -583,15 +584,21 @@ fn format_separated_name<'a>(
         });
         let comments = FormatTrailingComments::Comments(line_end);
         comments_before_break(id, double, &comments, &after_break, &after).fmt(f);
-        return;
+        return None;
     }
-    let separator = format_with(|f| match first {
+    let mut name_group = None;
+    let separator = format_once(|f| match first {
         // A space before the comment's hard break would only affect fitting.
         Some(first) if first.preceded_by_newline() => {}
         _ if f.comments().has_leading_own_line_comment(name_start) => space().fmt(f),
-        _ => group(&soft_line_break_or_space()).fmt(f),
+        _ => {
+            let id = f.state().group_id("separated_name");
+            group(&soft_line_break_or_space()).with_group_id(Some(id)).fmt(f);
+            name_group = Some(id);
+        }
     });
     wrapped_indent(double, &format_args!(separator, name)).fmt(f);
+    name_group
 }
 
 // Adapted from https://github.com/oxc-project/oxc/blob/676b7e19e5216d51efe4b12a1bacf7a9aaf2164d/crates/oxc_formatter/src/print/mod.rs
@@ -877,9 +884,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
         let variable_end = node.declaration.span.end;
         let colon_start = f.comments().position_after_character(variable_end, b':') - 1;
         let comments = f.comments().own_line_comments_before(colon_start);
-        if comments.first().is_some_and(|comment| comment.span.start > variable_end) {
-            FormatLeadingComments::Comments(comments).fmt(f);
-        }
+        let statement_comments =
+            if comments.first().is_some_and(|comment| comment.span.start > variable_end) {
+                comments
+            } else {
+                &[]
+            };
+        FormatLeadingComments::Comments(statement_comments).fmt(f);
         let head = format_once(|f| {
             let iterable_span = node.iterable.span();
             format_modifiers_inline(f, &declaration.modifiers());
@@ -892,25 +903,66 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                     declaration.format_trailing_comments(f);
                 }
             });
-            format_separated_name(declarator.name.span.start, true, &name, f);
+            let name_group = format_separated_name(declarator.name.span.start, true, &name, f);
             group(&format_once(|f| {
                 if !dimensions.is_empty() {
                     format_array_type_dimensions(f, declarator.name.span.end, &dimensions);
                     write_comments_before_opener(variable_end, b':', f);
                 }
                 write!(f, [space(), ":"]);
-                // The iterable wraps inside the `for` parentheses, as dart format wraps an `if`.
-                wrapped_indent(
-                    true,
-                    &format_once(|f| {
-                        soft_line_break_or_space().fmt(f);
-                        let after_iterable = Span::empty(iterable_span.end);
-                        let end =
-                            end_before_postfix_comment(&node.iterable, after_iterable, false, f);
-                        format_content_without_comments_after(&self.iterable(), end, f);
-                    }),
-                )
-                .fmt(f);
+                let iterable = format_once(|f| {
+                    let after_iterable = Span::empty(iterable_span.end);
+                    let end = end_before_postfix_comment(&node.iterable, after_iterable, false, f);
+                    format_content_without_comments_after(&self.iterable(), end, f);
+                });
+                // The iterable takes the layouts of an assignment's right side.
+                // On the next line it is a wrapped line of the `for`
+                // parentheses, which wrap as dart format wraps an `if`. It
+                // starts there after a line comment that trails the variable,
+                // which then ends the `:`'s line.
+                let ends_colon_line = dimensions.is_empty()
+                    && f.comments()
+                        .printed_line_comment_after(variable_end)
+                        .is_some_and(|comment| !statement_comments.contains(&comment));
+                let leading = f.comments().comments_before(iterable_span.start);
+                if ends_colon_line
+                    || starts_next_line_after_comments(leading, Some(&node.iterable), f)
+                {
+                    wrapped_indent(true, &format_args!(soft_line_break_or_space(), iterable))
+                        .fmt(f);
+                } else {
+                    let id = f.state().group_id("enhanced_for_iterable");
+                    // On the `:`'s line, the iterable's wrapped lines indent
+                    // past the name's line, which wraps where the name moves.
+                    let iterable = f.intern(&iterable).expect("an iterable");
+                    let iterable = format_with(|f| f.write_element(iterable.clone()));
+                    let on_name_line = format_with(|f| match name_group {
+                        Some(name) => {
+                            let iterable = indent_if_group_breaks(&iterable, name);
+                            indent_if_group_breaks(&iterable, name).fmt(f);
+                        }
+                        None => wrapped_indent(true, &iterable).fmt(f),
+                    });
+                    let content = format_with(|f| {
+                        write!(
+                            f,
+                            [
+                                if_group_breaks(&iterable).with_group_id(Some(id)),
+                                if_group_fits_on_line(&on_name_line).with_group_id(Some(id))
+                            ]
+                        );
+                    });
+                    let content = indent_if_group_breaks(&content, id);
+                    write!(
+                        f,
+                        [
+                            group(&wrapped_indent(true, &soft_line_break_or_space()))
+                                .with_group_id(Some(id))
+                                .tries_layouts(),
+                            indent_if_group_breaks(&content, id)
+                        ]
+                    );
+                }
             }))
             .fmt(f);
             // The head is ungrouped, so a line suffix from these comments

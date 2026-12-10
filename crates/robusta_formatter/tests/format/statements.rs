@@ -1018,6 +1018,39 @@ fn comments_ending_an_enhanced_for_colon_line_trail_the_variable() {
     ");
 }
 
+/// The line comment ends the `:`'s line, so the iterable starts the next line
+/// rather than the comment trailing its first line. An own-line comment that
+/// leads the statement ends no line of the header.
+#[test]
+fn an_iterable_after_a_line_comment_ending_the_colon_line_starts_the_next_line() {
+    let source = "class A { void f() { \
+                  for (Order order : // open\n\
+                  ordersInTheRegion.stream().filter(order -> order.isOpenForTheCustomer()).toList()) {} \
+                  for (Order order // open\n\
+                  : ordersInTheRegion.stream().filter(order -> order.isOpenForTheCustomer()).toList()) {} \
+                  for (Order order\n// open\n\
+                  : ordersInTheRegion.stream().filter(order -> order.isOpenForTheCustomer()).toList()) {} } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void f() {
+        for (Order order : // open
+            ordersInTheRegion.stream()
+                .filter(order -> order.isOpenForTheCustomer())
+                .toList()) {}
+        for (Order order : // open
+            ordersInTheRegion.stream()
+                .filter(order -> order.isOpenForTheCustomer())
+                .toList()) {}
+        // open
+        for (Order order : ordersInTheRegion.stream()
+            .filter(order -> order.isOpenForTheCustomer())
+            .toList()) {}
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
 #[test]
 fn comments_before_an_enhanced_for_close_paren_trail_the_iterable() {
     let source = "class A { void f() { for (int x : xs /* a */) {} for (int x : xs // b\n) {} \
@@ -1093,12 +1126,10 @@ fn enhanced_for_dimension_comments_stay_before_the_colon() {
     class A {
       void f() {
         for (String value // before
-          [] :
-            values) {}
+          [] : values) {}
         for (String value[] /* block */ : values) {}
         for (String value[] // after
-        :
-            values) {}
+        : values) {}
       }
     }
     ");

@@ -496,7 +496,7 @@ impl<'c> Comments<'_, 'c> {
         &self,
         start: u32,
         end: u32,
-    ) -> impl Iterator<Item = &'c Comment> {
+    ) -> impl Iterator<Item = &'c Comment> + Clone {
         let first = self.inner.partition_point(|comment| comment.span.start < start);
         self.inner[first..].iter().take_while(move |comment| comment.span.end <= end)
     }

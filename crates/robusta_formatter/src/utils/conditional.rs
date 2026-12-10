@@ -158,11 +158,11 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
                     let tail = format_once(|f| {
                         self.format_consequent_and_alternate(OperatorLine::Break, f);
                     });
+                    let test = format_once(|f| self.format_test(f));
                     wrapped_indent(
                         true,
                         &format_once(|f| {
-                            self.format_test(f);
-                            tail.fmt(f);
+                            write!(f, [group(&test).first_operand(), tail]);
                         }),
                     )
                     .fmt(f);

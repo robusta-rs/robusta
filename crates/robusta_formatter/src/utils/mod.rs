@@ -18,8 +18,8 @@ pub fn keyword_end(f: &JavaFormatter<'_, '_>, keyword_start: u32, keyword: &str)
 }
 
 /// Whether the expression at `span` is what the parentheses of an `if`,
-/// `while`, `do`, `switch`, or `synchronized` header hold, where wrapped lines
-/// follow dart format.
+/// `while`, `do`, `switch`, or `synchronized` header hold, or the iterable of
+/// an enhanced `for`, where wrapped lines follow dart format.
 ///
 /// Parentheses, prefix operators, casts, and the member accesses after an
 /// object add no indent, so `!(a && b)` and the `a.b()` of `a.b().c` count.
@@ -60,6 +60,7 @@ fn header_condition_span(parent: &AstNodes<'_, '_>) -> Option<Span> {
         AstNodes::SwitchStatement(node) => &node.selector,
         AstNodes::SwitchExpression(node) => &node.selector,
         AstNodes::SynchronizedStatement(node) => &node.lock,
+        AstNodes::EnhancedForStatement(node) => &node.iterable,
         _ => return None,
     };
     Some(condition.span())

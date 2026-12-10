@@ -7,7 +7,7 @@ use crate::print::binary_like_expression::format_operator_and_break;
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::print::{FormatWrite, format_header_condition};
 use crate::utils::assignment_like::{
-    AssignmentLikeLayout, layouts_line_break, set_operands_layout, starts_next_line,
+    AssignmentLikeLayout, layouts_line_break, set_operands_layout, starts_next_line_after_comments,
 };
 use crate::utils::braced_body::{format_attached_braced_body, format_head_body};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -16,7 +16,7 @@ use crate::utils::statement_body::{
     FormatStatementBody, comments_staying_before_attached_opener, format_unbraced_body,
 };
 use robusta_ast::{
-    CaseLabel, CasePatternLabel, Comment, Statement, SwitchCase, SwitchExpression, SwitchRule,
+    CaseLabel, CasePatternLabel, Statement, SwitchCase, SwitchExpression, SwitchRule,
     SwitchRuleBody, SwitchStatement, match_expression,
 };
 use robusta_formatter_core::{GroupId, write};
@@ -166,8 +166,7 @@ fn format_label<'a>(
 
 /// Format a switch rule's `body` after `->`, an expression or a `throw`
 /// statement, by the first of the layouts of an assignment's right side that
-/// fits. After a comment that starts its line, which stays there, the body
-/// starts the next line, as it does where [`starts_next_line`] says so.
+/// fits, unless it [starts the next line](starts_next_line_after_comments).
 /// Where the group of the rule's `label` breaks, the body continues the
 /// label's last line as a wrapped line.
 fn format_arrow_body<'ast>(
@@ -183,9 +182,7 @@ fn format_arrow_body<'ast>(
     let render = format_once(render);
     let leading = f.comments().comments_before(body.span().start);
     let content = format_once(|f| {
-        if leading.iter().any(Comment::preceded_by_newline)
-            || starts_next_line(leading, expression, f)
-        {
+        if starts_next_line_after_comments(leading, expression, f) {
             group(&soft_line_indent_or_space(&render)).fmt(f);
             return;
         }

@@ -7,7 +7,7 @@ use crate::formatter::prelude::*;
 use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
 use crate::utils::assignment_like::{
-    AssignmentLikeLayout, layouts_line_break, set_operands_layout, starts_next_line,
+    AssignmentLikeLayout, layouts_line_break, set_operands_layout, starts_next_line_after_comments,
 };
 use crate::utils::braced_body::format_head_body;
 use robusta_ast::{Comment, Expression, LambdaBody, LambdaExpression, match_expression};
@@ -454,16 +454,12 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
 
 /// Whether the expression body of the lambda, or of the last lambda in the
 /// chain it starts, takes the layouts of an assignment's right side after its
-/// `->`: one that no comment starting its line leads, and that does not
-/// [start the next line](starts_next_line) anyway. Otherwise the last body
-/// starts the next line.
+/// `->`: one that does not [start the next line](starts_next_line_after_comments)
+/// anyway. Otherwise the last body starts the next line.
 pub fn body_takes_layouts(lambda: &LambdaExpression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
     lambda.get_expression().is_some_and(|body| match body {
         Expression::Lambda(next) => body_takes_layouts(next, f),
-        body => {
-            !comments_leading_body(lambda, f).any(Comment::preceded_by_newline)
-                && !starts_next_line(comments_leading_body(lambda, f), Some(body), f)
-        }
+        body => !starts_next_line_after_comments(comments_leading_body(lambda, f), Some(body), f),
     })
 }
 
@@ -484,7 +480,7 @@ fn has_own_line_comment_before_body(
 fn comments_leading_body<'f>(
     lambda: &LambdaExpression<'_>,
     f: &'f JavaFormatter<'_, '_>,
-) -> impl Iterator<Item = &'f Comment> {
+) -> impl Iterator<Item = &'f Comment> + Clone {
     let comments = f.comments();
     let signature_end = lambda.params.span.end;
     let arrow_start = comments.position_after_character(signature_end, b'-') - 1;
