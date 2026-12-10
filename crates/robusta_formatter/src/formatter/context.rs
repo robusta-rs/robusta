@@ -31,8 +31,11 @@ pub struct JavaFormatContext<'a> {
     /// The clause's type argument lists wrap differently once it breaks, and
     /// they sit behind generated node passes that take no arguments.
     record_components_group: Option<GroupId>,
-    /// The delimited group a member chain tests for a closing bracket line.
-    pub(crate) closing_bracket_group: Option<(Span, GroupId)>,
+    /// The call whose arguments, or the array initializer, that end a broken
+    /// method chain's head where they break onto lines of their own, with
+    /// whether the chain takes a header condition's double indent. Broken
+    /// that way, they move in to line up with the chain's lines after them.
+    pub(crate) moved_in_brackets: Option<(Span, bool)>,
     /// End of the body followed by `else` or a `do`'s `while`.
     pub(crate) continuation_body_end: Option<u32>,
     /// End of the unbraced body being formatted.
@@ -60,7 +63,7 @@ impl<'a> JavaFormatContext<'a> {
             cached_elements: FxHashMap::default(),
             assignment_layout: None,
             record_components_group: None,
-            closing_bracket_group: None,
+            moved_in_brackets: None,
             continuation_body_end: None,
             unbraced_body_end: None,
         }
@@ -116,6 +119,13 @@ impl<'a> JavaFormatContext<'a> {
     /// See the [`Self::record_components_group`] field.
     pub(crate) fn set_record_components_group(&mut self, group: Option<GroupId>) {
         self.record_components_group = group;
+    }
+
+    /// Whether the arguments of the call at `span`, or the array initializer
+    /// there, move in where they break, and if so whether by a header
+    /// condition's double indent.
+    pub(crate) fn moved_in_brackets(&self, span: Span) -> Option<bool> {
+        self.moved_in_brackets.filter(|(brackets, _)| *brackets == span).map(|(_, dart)| dart)
     }
 }
 
