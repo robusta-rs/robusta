@@ -2323,6 +2323,10 @@ fn closing_brackets_move_in_before_a_line_indented_further() {
     }).thenAccept(total -> {
       charge(customer, total);
     });
+    return countOf(
+      order.customer(),
+      order.region()
+    ) > limit && isPaid(order);
     boolean deliverable =
       isEligibleForTheRegion(
         order.customer()
@@ -3102,10 +3106,9 @@ fn closing_brackets_that_start_a_line_keep_the_operator_after_them() {
         ) + shippingCostFor(order)
           + tax(order);
         return computeTotalFor(
-            order.customer(),
-            order.region()
-          )
-          + shippingCostFor(order)
+          order.customer(),
+          order.region()
+        ) + shippingCostFor(order)
           + tax(order);
         if (computeTotalFor(
               order.customer(),

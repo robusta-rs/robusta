@@ -353,6 +353,8 @@ fn is_followed_by_operator(parent: &AstNodes<'_, '_>, span: Span) -> bool {
 }
 
 /// Whether the parent indents the expression already, so its operators do not indent again.
+/// `return`, `throw`, and `yield` do not: their value starts on the keyword's line, without
+/// parentheses around it.
 fn should_not_indent_if_parent_indents(parent: &AstNodes<'_, '_>) -> bool {
     match parent {
         AstNodes::ForStatement(_) | AstNodes::LambdaExpression(_) | AstNodes::SwitchRule(_) => true,
@@ -376,23 +378,10 @@ fn should_not_indent_if_parent_indents(parent: &AstNodes<'_, '_>) -> bool {
     }
 }
 
-/// Whether the expression indents as a whole, so the operators of a chain
-/// inside it indent past those that join it:
-///
-/// ```java
-/// return firstOperand
-///     + secondOperand
-///   > limit;
-/// ```
-///
-/// `return`, `throw`, and `yield` take the expression without parentheses of
-/// their own, and a header condition's conditional indents its test with its
-/// branches.
+/// Whether the expression indents as a whole, as the test of a header
+/// condition's conditional does with its branches.
 fn takes_whole_indent(parent: &AstNodes<'_, '_>) -> bool {
     match parent {
-        AstNodes::ReturnStatement(_)
-        | AstNodes::ThrowStatement(_)
-        | AstNodes::YieldStatement(_) => true,
         AstNodes::ConditionalExpression(conditional) => {
             is_header_condition(conditional.parent(), conditional.span)
         }

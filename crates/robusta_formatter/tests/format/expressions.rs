@@ -219,6 +219,51 @@ fn the_code_after_an_assignment_operator_takes_the_first_of_six_layouts_that_fit
 }
 
 #[test]
+fn the_code_after_return_throw_and_yield_takes_the_layouts_that_start_on_the_keyword_line() {
+    let source = r#"class A { Object m() {
+    return orders.size();
+    return status == COMPLETED || status == STOPPED || status == FAILED;
+    return openOrders.stream().map(Order::name).toList();
+    throw new IllegalStateException("No shipping method for " + region);
+    return isEligible(order.customerWithAddress(), order.shippingRegion()) && isShippable(order);
+    return switch (order.status()) {
+      default -> {
+        yield isEligible(order.customerWithAddress(), order.shippingRegion()) && isShippable(order);
+      }
+    };
+} }"#;
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      Object m() {
+        return orders.size();
+        return status == COMPLETED
+          || status == STOPPED
+          || status == FAILED;
+        return openOrders.stream()
+          .map(Order::name)
+          .toList();
+        throw new IllegalStateException(
+          "No shipping method for " + region
+        );
+        return isEligible(
+          order.customerWithAddress(),
+          order.shippingRegion()
+        ) && isShippable(order);
+        return switch (order.status()) {
+          default -> {
+            yield isEligible(
+              order.customerWithAddress(),
+              order.shippingRegion()
+            ) && isShippable(order);
+          }
+        };
+      }
+    }
+    "#);
+}
+
+#[test]
 fn a_lambda_after_an_assignment_operator_tries_each_layout_of_its_body_on_its_line_then_the_next() {
     let source = "class A { void m() {
     Predicate<Order> open = order -> order.isOpen();
@@ -3097,8 +3142,8 @@ fn binary_source_gap_comments_survive_flattened_and_nested_chains() {
     class A {
       boolean f() {
         return firstExtremelyLongOperandName /* L1 */
-            + /* R1 */ secondExtremelyLongOperandName
-            + /* L2 */ /* R2 */ thirdExtremelyLongOperandName * /* nested */ fourthOperand
+          + /* R1 */ secondExtremelyLongOperandName
+          + /* L2 */ /* R2 */ thirdExtremelyLongOperandName * /* nested */ fourthOperand
           > 0;
       }
     }
