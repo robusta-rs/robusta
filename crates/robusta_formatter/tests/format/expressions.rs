@@ -354,6 +354,46 @@ fn a_lambda_argument_tries_each_layout_of_its_body_on_the_calls_line_then_its_ow
 }
 
 #[test]
+fn a_lambda_chain_takes_the_layouts_of_one_lambda() {
+    let source = "class A { void m() {
+    rate = order -> region -> rate(order, region);
+    priceFor = order -> customer -> totalFor(order, customer);
+    pricing = order -> customer -> totalForTheOrder(order, customer);
+    priceByRegion = order -> customer -> shippingRegion -> totalFor(order, customer, shippingRegion);
+    handlers.forEach(handler -> context -> registry.register(handler, context));
+    price = orderWithLines -> customerWithAddress -> shippingRegion -> carrier -> totalFor(orderWithLines, carrier);
+    pricing = (Order... orders) -> customer -> totalForTheOrders(orders, customer);
+} }";
+    let options = design_example_options();
+    check_formatter_contract_with_options(source, &options).unwrap();
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        rate = order -> region -> rate(order, region);
+        priceFor =
+          order -> customer -> totalFor(order, customer);
+        pricing = order -> customer ->
+          totalForTheOrder(order, customer);
+        priceByRegion =
+          order -> customer -> shippingRegion ->
+            totalFor(order, customer, shippingRegion);
+        handlers.forEach(handler -> context ->
+          registry.register(handler, context)
+        );
+        price =
+          orderWithLines ->
+          customerWithAddress ->
+          shippingRegion ->
+          carrier ->
+            totalFor(orderWithLines, carrier);
+        pricing = (Order... orders) -> customer ->
+          totalForTheOrders(orders, customer);
+      }
+    }
+    ");
+}
+
+#[test]
 fn the_code_after_a_switch_rules_arrow_takes_the_first_of_six_layouts_that_fits() {
     let source = "class A { void m() {
     boolean shippable = switch (kind) {
@@ -1471,7 +1511,7 @@ fn a_block_comment_ending_the_operator_line_leads_the_value() {
 #[test]
 fn block_comments_after_an_assignment_operator_keep_its_line() {
     let source = "class A { void m() {
-    pricing = /* per order */ (Order... orders) -> customer -> totalFor(orders, customer);
+    pricingByCustomer = /* per order */ (Order... orders) -> customer -> totalFor(orders, customer);
     totalPrice = /* before tax */ basePrice * quantity + shippingCost + handlingFee;
     Map<String, List<Order>> ordersByCustomer = /* filled lazily */ new HashMap<>();
     rate = /* lead,
@@ -1483,9 +1523,8 @@ fn block_comments_after_an_assignment_operator_keep_its_line() {
     assert_snapshot!(fmt_with_options(source, &options), @"
     class A {
       void m() {
-        pricing = /* per order */
-          (Order... orders) ->
-          customer ->
+        pricingByCustomer = /* per order */
+          (Order... orders) -> customer ->
             totalFor(orders, customer);
         totalPrice = /* before tax */
           basePrice * quantity + shippingCost + handlingFee;
@@ -1541,6 +1580,35 @@ fn a_block_comment_starting_its_line_before_an_assignment_operator_moves_to_its_
       }
     }
     ");
+}
+
+#[test]
+fn comments_before_the_lambdas_and_body_of_a_chain_are_stable() {
+    for (statement, width) in [
+        (
+            "handlers.forEach(handler -> context -> /* c */ registry.register(handler, context));",
+            58,
+        ),
+        (
+            "handlers.forEach(handler -> /* a\n  b */ context -> registry.register(handler, context));",
+            58,
+        ),
+        (
+            "isOpen = order -> /* c */\nregion -> order.isOpen() && !order.isOnHold() && order.total() > 0;",
+            58,
+        ),
+        ("supplier = a -> b -> /* c */ new int[] {100000, 200000, 300000, 400000, 500000};", 34),
+        (
+            "handlers.forEach(handler -> /* c */\ncontext -> registry.register(handler, context));",
+            100,
+        ),
+        ("register(first -> /* c */\nsecond -> new String[] {first.name(), second.name()});", 100),
+    ] {
+        let source = format!("class A {{ void m() {{\n{statement}\n}} }}\n");
+        let options =
+            Options { line_width: crate::fixtures::line_width(width), ..Options::default() };
+        check_formatter_contract_with_options(&source, &options).unwrap();
+    }
 }
 
 #[test]

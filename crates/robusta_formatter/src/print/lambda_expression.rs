@@ -6,7 +6,6 @@ use crate::formatter::comments::stays_on_operator_line;
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
-use crate::print::text_block::is_array_like_text_block;
 use crate::utils::assignment_like::{
     AssignmentLikeLayout, layouts_line_break, set_operands_layout, starts_next_line,
 };
@@ -19,10 +18,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LambdaExpression<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         // Handed over by the assignment-like whose right side this lambda is.
         // The span key ensures only this lambda can consume it.
-        let assignment = f.context_mut().take_assignment_layout(self.span);
         let options = FormatLambdaExpressionOptions {
-            assignment_layout: assignment.map(|(layout, _)| layout),
-            comment_break: assignment.and_then(|(_, comment_break)| comment_break),
+            assignment_layout: f.context_mut().take_assignment_layout(self.span),
             ..FormatLambdaExpressionOptions::default()
         };
         FormatLambdaExpression::new_with_options(self, options).fmt(f);
@@ -38,9 +35,6 @@ pub struct FormatLambdaExpression<'a, 'b> {
 #[derive(Default, Clone, Copy)]
 pub struct FormatLambdaExpressionOptions {
     pub assignment_layout: Option<AssignmentLikeLayout>,
-    /// The group that breaks before the comments the assignment-like keeps on its operator's
-    /// line; once it breaks, the chain starts on the comments' line.
-    pub comment_break: Option<GroupId>,
     pub call_argument_layout: Option<GroupedCallArgumentLayout>,
     /// The group that holds the line break after the `->` of a body that takes
     /// the layouts, shared by the lambda's formats as a grouped argument and on
@@ -115,55 +109,91 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for FormatLambdaExpression<'a, '_> {
         };
 
         if body_takes_layouts(lambda, f) {
-            let group_id =
-                self.options.body_group.unwrap_or_else(|| f.state().group_id("lambda_body"));
-            if self.options.call_argument_layout.is_some() {
-                // On the call's line, the body starts below the `->`. It is
-                // formatted already, for the lambda on a line of its own.
-                write!(
-                    f,
-                    [
-                        group(&indent(&soft_line_break_or_space()))
-                            .with_group_id(Some(group_id))
-                            .tries_layouts()
-                            .should_expand(true),
-                        indent_if_group_breaks(&format_body, group_id)
-                    ]
-                );
-            } else {
-                let layout = AssignmentLikeLayout::FirstThatFits(group_id);
-                set_operands_layout(expression, layout, None, f);
-                write!(
-                    f,
-                    [
-                        layouts_line_break(group_id, false),
-                        indent_if_group_breaks(&format_body, group_id)
-                    ]
-                );
-            }
+            write_body_by_layouts(lambda, expression, self.options, None, f);
         } else {
-            let is_last_call_arg = matches!(
-                self.options.call_argument_layout,
-                Some(GroupedCallArgumentLayout::GroupedLastArgument)
-            );
-            write!(
-                f,
-                [group(&format_args!(
-                    soft_line_indent_or_space(&format_body),
-                    is_last_call_arg.then_some(soft_line_break())
-                ))]
-            );
+            write_body_below_when_broken(&format_body, self.options, f);
         }
     }
+}
+
+/// Writes an expression body that does not take the layouts: after the `->`
+/// where it fits, and otherwise on a line of its own, followed by the closing
+/// `)` of a last call argument.
+fn write_body_below_when_broken<'a>(
+    format_body: &impl Format<'a, JavaFormatContext<'a>>,
+    options: FormatLambdaExpressionOptions,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let is_last_call_arg = matches!(
+        options.call_argument_layout,
+        Some(GroupedCallArgumentLayout::GroupedLastArgument)
+    );
+    write!(
+        f,
+        [group(&format_args!(
+            soft_line_indent_or_space(format_body),
+            is_last_call_arg.then_some(soft_line_break())
+        ))]
+    );
+}
+
+/// Writes the expression body of `lambda` after its `->` by the layouts of an
+/// assignment's right side. For the last lambda of a chain, the chain's
+/// `signatures` group, once broken, starts the body below them.
+fn write_body_by_layouts<'a>(
+    lambda: &AstNode<'_, 'a, LambdaExpression<'a>>,
+    expression: &Expression<'a>,
+    options: FormatLambdaExpressionOptions,
+    signatures: Option<GroupId>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let format_body = format_body(lambda, options.cache_mode);
+    let group_id = options.body_group.unwrap_or_else(|| f.state().group_id("lambda_body"));
+    if options.call_argument_layout.is_some() {
+        // On the call's line, the body starts below the `->`. It is
+        // formatted already, for the lambda on a line of its own.
+        write!(
+            f,
+            [
+                group(&indent(&soft_line_break_or_space()))
+                    .with_group_id(Some(group_id))
+                    .tries_layouts()
+                    .should_expand(true),
+                indent_if_group_breaks(&format_body, group_id)
+            ]
+        );
+        return;
+    }
+    set_operands_layout(expression, AssignmentLikeLayout::FirstThatFits(group_id), f);
+    let line_break = layouts_line_break(group_id, false);
+    if let Some(signatures) = signatures {
+        // Either way the break is a group with the layouts' id, whose mode the
+        // body reads. Below broken signatures, it breaks alone.
+        write!(
+            f,
+            [
+                if_group_fits_on_line(&line_break).with_group_id(Some(signatures)),
+                if_group_breaks(
+                    &group(&indent(&soft_line_break_or_space()))
+                        .with_group_id(Some(group_id))
+                        .expand_alone()
+                )
+                .with_group_id(Some(signatures))
+            ]
+        );
+    } else {
+        line_break.fmt(f);
+    }
+    indent_if_group_breaks(&format_body, group_id).fmt(f);
 }
 
 enum LambdaLayout<'a, 'b> {
     /// A lambda whose body is not a lambda.
     Single(&'b AstNode<'b, 'a, LambdaExpression<'a>>),
 
-    /// A chain of at least two lambdas, each the body of the one before.
-    ///
-    /// A chain breaks after the `->` tokens:
+    /// A chain of at least two lambdas, each the body of the one before,
+    /// placed as one lambda whose parameters are the chain's signatures.
+    /// Where they do not fit on one line, each lambda takes its own line:
     ///
     /// ```java
     /// Function<A, Function<B, C>> combine =
@@ -185,7 +215,6 @@ impl<'a, 'b> LambdaLayout<'a, 'b> {
         let mut head = None;
         let mut middle = Vec::new();
         let mut current = lambda;
-        let mut should_break = false;
         let is_non_grouped_or_grouped_last_argument = matches!(
             options.call_argument_layout,
             None | Some(GroupedCallArgumentLayout::GroupedLastArgument)
@@ -195,10 +224,6 @@ impl<'a, 'b> LambdaLayout<'a, 'b> {
             if is_non_grouped_or_grouped_last_argument
                 && let AstNodeKind::LambdaExpression(next) = current.body().as_kind()
             {
-                should_break = should_break || Self::should_break_chain(current);
-
-                should_break = should_break || Self::should_break_chain(&next);
-
                 if head.is_none() {
                     head = Some(current);
                 } else {
@@ -211,21 +236,11 @@ impl<'a, 'b> LambdaLayout<'a, 'b> {
             }
             break match head {
                 None => LambdaLayout::Single(current),
-                Some(head) => LambdaLayout::Chain(LambdaChain {
-                    head,
-                    middle,
-                    tail: current,
-                    expand_signatures: should_break,
-                    options,
-                }),
+                Some(head) => {
+                    LambdaLayout::Chain(LambdaChain { head, middle, tail: current, options })
+                }
             };
         }
-    }
-
-    /// Whether the lambda's parameters are too complex to print a chain on
-    /// one line: a varargs parameter reads as a rest parameter.
-    fn should_break_chain(lambda: &LambdaExpression<'a>) -> bool {
-        lambda.params.items.iter().any(|param| param.varargs)
     }
 }
 
@@ -241,9 +256,6 @@ struct LambdaChain<'a, 'b> {
     tail: &'b AstNode<'b, 'a, LambdaExpression<'a>>,
 
     options: FormatLambdaExpressionOptions,
-
-    /// Whether the group wrapping the signatures should be expanded or not.
-    expand_signatures: bool,
 }
 
 impl<'a, 'b> LambdaChain<'a, 'b> {
@@ -256,27 +268,19 @@ impl<'a, 'b> LambdaChain<'a, 'b> {
 
 impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
-        let LambdaChain { tail, expand_signatures, .. } = *self;
+        let LambdaChain { tail, .. } = *self;
 
         let is_grouped_call_arg_layout = self.options.call_argument_layout.is_some();
 
-        // An array creation or a block body opens with a brace, which stays
-        // after the last `->` and saves a line holding only the punctuation:
-        //
-        //   foo -> bar -> new int[] {
-        //     a,
-        //     b,
-        //   }
-        //
-        // Any other body takes a line of its own when it breaks.
-        let body_on_separate_line =
-            !tail.get_expression().is_none_or(|expression| is_hugging_body(expression, f));
+        // A block body opens after the last `->`. An expression body that does
+        // not take the layouts takes a line of its own when it breaks, as one
+        // lambda's does.
+        let body_on_separate_line = tail.get_expression().is_some();
 
         // An own-line comment before an expression tail body forces the body
         // onto its own line. Before a block, it moves after the `{`.
         let tail_body_has_leading_own_line_comment =
-            tail.get_expression().is_some() && has_own_line_comment_before_body(tail, f);
-        let body_on_separate_line = body_on_separate_line || tail_body_has_leading_own_line_comment;
+            body_on_separate_line && has_own_line_comment_before_body(tail, f);
 
         // Each non-tail lambda's "body" is the next lambda in the chain,
         // so this covers own-line comments before any chain link as well as before the tail body.
@@ -286,10 +290,6 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
                     .chain(self.middle.iter().copied())
                     .any(|lambda| has_own_line_comment_before_body(lambda, f)));
 
-        // As the right side of an assignment chain, the signatures break first.
-        let break_signatures =
-            matches!(self.options.assignment_layout, Some(AssignmentLikeLayout::ChainTailLambda));
-
         // Lambda chains as the right side of an assignment indent the entire
         // signature chain a single level and do _not_ indent a second level
         // for additional signatures after the first:
@@ -298,13 +298,13 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
         //     b ->
         //     c ->
         //       0;
-        // This tracks that state and is used to prevent the insertion of
-        // additional indents under `format_lambda_signatures`, then also to
-        // add the outer indent under `format_inner`.
-        let has_initial_indent = self
-            .options
-            .assignment_layout
-            .is_some_and(|layout| layout != AssignmentLikeLayout::BreakAfterOperator);
+        // The chain starts that line itself where the group after the `=`
+        // can stay flat; otherwise that group's break starts it.
+        let aligns_signatures = self.options.assignment_layout.is_some();
+        let starts_own_line =
+            matches!(self.options.assignment_layout, Some(AssignmentLikeLayout::FirstThatFits(_)));
+        // The body goes one level past the signatures after the first.
+        let indents_body = starts_own_line || !aligns_signatures;
 
         let format_lambda_signatures = format_with(|f| {
             let join_signatures = format_with(|f| {
@@ -365,7 +365,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
                     // its own indention. This ensures that the first item keeps the same
                     // level as the surrounding content, and then each subsequent item has
                     // one additional level, as shown above.
-                    if is_first_in_chain || has_initial_indent {
+                    if is_first_in_chain || aligns_signatures {
                         is_first_in_chain = false;
                         write!(f, [formatted_signature]);
                     } else {
@@ -380,7 +380,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
                 }
             });
 
-            group(&join_signatures).should_expand(expand_signatures).fmt(f);
+            group(&join_signatures).fmt(f);
         });
 
         let format_tail_body_inner = format_body(tail, self.options.cache_mode);
@@ -389,55 +389,41 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
             if body_on_separate_line {
                 write!(f, [soft_line_indent_or_space(&format_tail_body_inner)]);
             } else {
-                write_space_before_body(tail, f);
                 format_tail_body_inner.fmt(f);
             }
         });
 
         let group_id = f.state().group_id("lambda-chain");
+        let tail_expression = tail.get_expression().filter(|_| body_takes_layouts(self.head, f));
 
-        let comment_break = self.options.comment_break.filter(|_| has_initial_indent);
         let format_inner = format_with(|f| {
-            if let Some(comment_break) = comment_break {
-                // Once the assignment-like breaks before its comments, the chain starts on
-                // their line.
-                let signatures = (&format_lambda_signatures).memoized();
-                write!(
-                    f,
-                    [
-                        if_group_fits_on_line(
-                            &group(&indent(&format_args!(soft_line_break(), signatures)))
-                                .with_group_id(Some(group_id))
-                                .should_expand(break_signatures)
-                        )
-                        .with_group_id(Some(comment_break)),
-                        if_group_breaks(
-                            &group(&signatures)
-                                .with_group_id(Some(group_id))
-                                .should_expand(break_signatures)
-                        )
-                        .with_group_id(Some(comment_break))
-                    ]
-                );
-            } else if has_initial_indent {
+            // The signatures are the parameters of the one lambda the chain is placed as.
+            if starts_own_line {
                 write!(
                     f,
                     [group(&indent(&format_args!(soft_line_break(), format_lambda_signatures)))
                         .with_group_id(Some(group_id))
-                        .should_expand(break_signatures)]
+                        .first_operand()]
                 );
             } else {
                 write!(
                     f,
-                    group(&format_lambda_signatures)
-                        .with_group_id(Some(group_id))
-                        .should_expand(break_signatures)
+                    group(&format_lambda_signatures).with_group_id(Some(group_id)).first_operand()
                 );
             }
 
             write!(f, [space(), "->"]);
 
-            if is_grouped_call_arg_layout {
+            if let Some(expression) = tail_expression {
+                let body = format_with(|f| {
+                    write_body_by_layouts(tail, expression, self.options, Some(group_id), f);
+                });
+                if indents_body {
+                    write!(f, [indent_if_group_breaks(&body, group_id)]);
+                } else {
+                    body.fmt(f);
+                }
+            } else if is_grouped_call_arg_layout {
                 // An own-line comment in the chain breaks the body below the
                 // last `->` and puts the closing `)` on its own line, as an
                 // ungrouped argument would.
@@ -450,21 +436,15 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
                         ))
                         .should_expand(true)]
                     );
+                } else if body_on_separate_line {
+                    write_body_below_when_broken(&format_tail_body_inner, self.options, f);
                 } else {
                     write!(f, [group(&format_tail_body)]);
                 }
-            } else if let Some(comment_break) = comment_break {
-                let tail_body = (&format_tail_body).memoized();
-                write!(
-                    f,
-                    [
-                        if_group_fits_on_line(&indent_if_group_breaks(&tail_body, group_id))
-                            .with_group_id(Some(comment_break)),
-                        if_group_breaks(&tail_body).with_group_id(Some(comment_break))
-                    ]
-                );
-            } else {
+            } else if indents_body {
                 write!(f, [indent_if_group_breaks(&format_tail_body, group_id)]);
+            } else {
+                format_tail_body.fmt(f);
             }
         });
 
@@ -472,27 +452,19 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
     }
 }
 
-/// Whether the lambda's expression body takes the layouts of an assignment's
-/// right side after its `->`: one that is not a lambda, that no comment
-/// starting its line leads, and that does not [start the next
-/// line](starts_next_line) anyway. Otherwise it starts the next line.
+/// Whether the expression body of the lambda, or of the last lambda in the
+/// chain it starts, takes the layouts of an assignment's right side after its
+/// `->`: one that no comment starting its line leads, and that does not
+/// [start the next line](starts_next_line) anyway. Otherwise the last body
+/// starts the next line.
 pub fn body_takes_layouts(lambda: &LambdaExpression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    lambda.get_expression().is_some_and(|body| {
-        !matches!(body, Expression::Lambda(_))
-            && !comments_leading_body(lambda, f).any(Comment::preceded_by_newline)
-            && !starts_next_line(comments_leading_body(lambda, f), Some(body), f)
+    lambda.get_expression().is_some_and(|body| match body {
+        Expression::Lambda(next) => body_takes_layouts(next, f),
+        body => {
+            !comments_leading_body(lambda, f).any(Comment::preceded_by_newline)
+                && !starts_next_line(comments_leading_body(lambda, f), Some(body), f)
+        }
     })
-}
-
-/// Whether the body breaks inside itself and can start after the `->`: a
-/// lambda, an array creation with an initializer, or a text block that reads
-/// as an array literal.
-fn is_hugging_body(expression: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    match expression {
-        Expression::Lambda(_) => true,
-        Expression::ArrayCreation(creation) => creation.init.is_some(),
-        expression => is_array_like_text_block(expression, f),
-    }
 }
 
 /// Whether an own-line comment sits between the lambda's signature and its
@@ -526,14 +498,6 @@ fn comments_leading_body<'f>(
 /// the comments after the `->`.
 fn stays_before_arrow(comment: &Comment) -> bool {
     comment.is_block() && stays_on_operator_line(comment)
-}
-
-/// The separator before an expression body that starts after the `->`. A
-/// block body writes its own.
-fn write_space_before_body(lambda: &LambdaExpression<'_>, f: &mut JavaFormatter<'_, '_>) {
-    if lambda.get_expression().is_some() {
-        space().fmt(f);
-    }
 }
 
 /// The lambda's body. A block places the comments before its `{` through

@@ -477,7 +477,9 @@ pub fn can_group_expression_argument(argument: &Expression<'_>, f: &JavaFormatte
             Expression::Lambda(lambda) if lambda.body.is_expression() => false,
             operand => can_group_expression_argument(operand, f),
         },
-        Expression::Lambda(lambda) => can_group_lambda_argument(lambda, false, f),
+        // A lambda's place follows where its body starts, not the body's kind,
+        // and a chain is placed as one lambda.
+        Expression::Lambda(_) => true,
         expression => {
             is_array_like_text_block(expression, f) || expression.anonymous_class_body().is_some()
         }
@@ -488,20 +490,6 @@ pub fn can_group_expression_argument(argument: &Expression<'_>, f: &JavaFormatte
 /// break over.
 pub fn can_group_array_argument(span: Span, is_empty: bool, f: &JavaFormatter<'_, '_>) -> bool {
     !is_empty || f.comments().has_comment_in_span(span)
-}
-
-fn can_group_lambda_argument(
-    lambda: &LambdaExpression,
-    is_lambda_recursion: bool,
-    f: &JavaFormatter<'_, '_>,
-) -> bool {
-    lambda.get_expression().is_none_or(|expression| match expression {
-        Expression::Lambda(inner_lambda) => can_group_lambda_argument(inner_lambda, true, f),
-        // A lambda's place follows where its body starts, not the body's kind.
-        _ if !is_lambda_recursion => true,
-        Expression::ArrayCreation(creation) => creation.init.is_some(),
-        expression => is_array_like_text_block(expression, f),
-    })
 }
 
 fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(

@@ -192,7 +192,7 @@ fn format_arrow_body<'ast>(
         let group_id = f.state().group_id("switch_rule_body");
         if let Some(expression) = expression {
             let layout = AssignmentLikeLayout::FirstThatFits(group_id);
-            set_operands_layout(expression, layout, None, f);
+            set_operands_layout(expression, layout, f);
         }
         write!(f, [layouts_line_break(group_id, false), indent_if_group_breaks(&render, group_id)]);
     });

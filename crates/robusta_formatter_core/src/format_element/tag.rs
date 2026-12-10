@@ -180,11 +180,21 @@ pub enum GroupMode {
 
     /// Expand mode has been propagated from an enclosing group to this group.
     Propagated,
+
+    /// Print the group expanded without expanding the groups around it, for
+    /// content that prints only while they are expanded: that of
+    /// [`if_group_breaks`](crate::builders::if_group_breaks) for a group they hold.
+    ExpandAlone,
 }
 
 impl GroupMode {
     pub const fn is_flat(self) -> bool {
         matches!(self, GroupMode::Flat | GroupMode::MeasureFlat | GroupMode::LastResort)
+    }
+
+    /// Whether the group expands the groups around it.
+    pub const fn expands_parent(self) -> bool {
+        matches!(self, GroupMode::Expand | GroupMode::Propagated)
     }
 
     /// Whether the group breaks only after the breaks its layout is measured with.

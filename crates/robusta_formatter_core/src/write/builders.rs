@@ -791,6 +791,14 @@ impl<C> Group<'_, '_, C> {
         self
     }
 
+    /// Prints the group expanded without expanding the groups around it; see
+    /// [tag::GroupMode::ExpandAlone].
+    #[must_use]
+    pub fn expand_alone(mut self) -> Self {
+        self.mode = GroupMode::ExpandAlone;
+        self
+    }
+
     /// Try surrounding breaks before breaking this group.
     #[must_use]
     pub fn measure_flat(mut self) -> Self {

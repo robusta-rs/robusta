@@ -1639,7 +1639,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     GroupMode::MeasureFlat if !self.allow_fallback_breaks => PrintMode::Flat,
                     GroupMode::LastResort => PrintMode::Flat,
                     GroupMode::Flat | GroupMode::MeasureFlat => args.mode(),
-                    GroupMode::Expand | GroupMode::Propagated => PrintMode::Expanded,
+                    GroupMode::Expand | GroupMode::Propagated | GroupMode::ExpandAlone => {
+                        PrintMode::Expanded
+                    }
                 };
 
                 self.stack.push(
@@ -3238,6 +3240,32 @@ Group 1 breaks"
         // A last resort counts the fallback breaks after it, as a fallback group does.
         assert_eq!(print(true, GroupMode::Flat), "<\n  bbbbbb\n> cc");
         assert_eq!(print(true, GroupMode::LastResort), "<bbbbbb>\n  cc");
+    }
+
+    #[test]
+    fn a_group_that_expands_alone_leaves_the_groups_around_it_flat() {
+        let allocator = Allocator::default();
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(10), ..PrinterOptions::default() };
+        // A group in `mode` inside a group that fits on the line.
+        let print = |mode| {
+            let root = test_format_with(|f| {
+                let content = test_format_with(|f| {
+                    write!(f, [token("b"), soft_line_break_or_space(), token("c")]);
+                });
+                let inner = match mode {
+                    GroupMode::Expand => group(&content).should_expand(true),
+                    GroupMode::ExpandAlone => group(&content).expand_alone(),
+                    _ => group(&content),
+                };
+                write!(f, [group(&format_args!(token("a"), soft_line_break_or_space(), inner))]);
+            });
+            format_simple_with_options(&allocator, &root, options.clone()).as_code().to_string()
+        };
+
+        assert_eq!(print(GroupMode::Flat), "a b c");
+        assert_eq!(print(GroupMode::Expand), "a\nb\nc");
+        assert_eq!(print(GroupMode::ExpandAlone), "a b\nc");
     }
 
     /// Prints `content` in an expanded `fits_last_line` group followed by `rest`,
