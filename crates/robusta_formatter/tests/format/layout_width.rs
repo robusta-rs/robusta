@@ -1742,6 +1742,39 @@ accept(key, new int[] {100000, 200000, 300000, 400000, 500000, 600000, 700000, 8
 }
 
 #[test]
+fn an_array_creation_argument_is_grouped_only_where_it_does_not_fit_on_a_line_of_its_own() {
+    // The design's examples at a width of 50 past the method body's indent,
+    // then an array creation under a cast, which reads as its operand.
+    let options =
+        Options { line_width: line_width(54), indent_width: indent_width(2), ..Options::default() };
+    let examples = [r#"class A {
+  void m() {
+    recordTotals(
+      new int[] {subtotal, shipping, taxes, fees}
+    );
+    assertTotals(
+      "north",
+      order,
+      new int[] {subtotal, shipping, taxes, fees}
+    );
+    registerRegions(registry, new String[] {
+      "north",
+      "south",
+      "east",
+      "west",
+      "central",
+    });
+    invoke(
+      target,
+      (Object) new String[] {"north", "south", "east"}
+    );
+  }
+}
+"#];
+    assert_examples_print_as_shown(&examples, &options);
+}
+
+#[test]
 fn cast_arguments_group_as_their_operand() {
     let source = "class C { void f() { executor.submit((Runnable) () -> { process(request); }); \
                   call((Runnable) () -> { a(); }, (Runnable) () -> { b(); }); } }";
