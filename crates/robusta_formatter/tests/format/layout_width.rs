@@ -405,6 +405,60 @@ fn a_broken_chains_first_line_runs_through_its_first_stream_call() {
 }
 
 #[test]
+fn a_chain_of_two_calls_breaks_between_them_where_each_call_fits_on_one_line() {
+    // The statements start at column 4, so the lines have the 50 columns the
+    // rule's example gives them.
+    let source = "class C { void f() { \
+                  when(service.getAppointment(context.id())).thenReturn(Optional.of(existing)); \
+                  Mockito.when(service.findOrder(order.id())).thenReturn(Optional.of(existing)); \
+                  service.getAppointment(context.id()).thenReturn(Optional.of(existing)); \
+                  verify(mailer).send(orderConfirmationFor(customer), addressOf(customer)); \
+                  Appointment appointment = when(service.getAppointment(context.id())).thenReturn(Optional.of(existing)); } }";
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    // After the `=`, the chain's first line is its first operand, which
+    // starts the next line rather than break on the line of the `=`.
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      void f() {
+        when(service.getAppointment(context.id()))
+          .thenReturn(Optional.of(existing));
+        Mockito.when(service.findOrder(order.id()))
+          .thenReturn(Optional.of(existing));
+        service
+          .getAppointment(context.id())
+          .thenReturn(Optional.of(existing));
+        verify(mailer).send(
+          orderConfirmationFor(customer),
+          addressOf(customer)
+        );
+        Appointment appointment =
+          when(service.getAppointment(context.id()))
+            .thenReturn(Optional.of(existing));
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_chain_of_two_calls_breaks_before_a_call_whose_lambda_fits_on_its_line() {
+    let source = "class C { void f() { \
+                  when(service.getAppointment(context.id())).thenAnswer(i -> result(i)); \
+                  Stream<Value> values = Stream.of(firstValue, secondValue).filter(value -> value.isPresentAndValid()); } }";
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      void f() {
+        when(service.getAppointment(context.id()))
+          .thenAnswer(i -> result(i));
+        Stream<Value> values =
+          Stream.of(firstValue, secondValue)
+            .filter(value -> value.isPresentAndValid());
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_comment_before_a_chains_next_line_keeps_its_stream_call_apart() {
     let source = "class C { \
                   Object a() { return orders // open\n.stream().filter(order -> order.isOpen()).toList(); } \
@@ -2036,14 +2090,15 @@ fn a_chains_first_call_joins_only_a_this_factory_or_short_head_that_starts_its_l
 #[test]
 fn a_chain_merged_into_its_head_with_one_call_left_breaks_inside_the_arguments() {
     let source = "class C { void f() { \
-                  Object a = Stream.of(firstValueForTheStreamThatIsLong).filterTheEntries(predicateForEntriesLonger); } }";
-    // At 90 columns the right side does not fit on the line after the `=`.
+                  Object a = Stream.of(firstValueForTheStreamThatIsLong).filterTheEntries(predicateForTheEntriesThatIsLongerThanTheLineBelowTheHeadHasRoomFor); } }";
+    // At 90 columns the right side does not fit on the line after the `=`,
+    // and the last call does not fit on a line of its own.
     let options = Options { line_width: line_width(90), ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
       void f() {
         Object a = Stream.of(firstValueForTheStreamThatIsLong).filterTheEntries(
-          predicateForEntriesLonger
+          predicateForTheEntriesThatIsLongerThanTheLineBelowTheHeadHasRoomFor
         );
       }
     }

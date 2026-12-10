@@ -341,6 +341,9 @@ where
                                 GroupMode::LastResort => {
                                     w!(f, [token("last_resort: true,"), space()]);
                                 }
+                                GroupMode::FlatLines => {
+                                    w!(f, [token("flat_lines: true,"), space()]);
+                                }
                                 GroupMode::Expand => {
                                     w!(f, [token("expand: true,"), space()]);
                                 }

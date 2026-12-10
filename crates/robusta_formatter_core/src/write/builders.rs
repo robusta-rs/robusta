@@ -814,6 +814,14 @@ impl<C> Group<'_, '_, C> {
         self
     }
 
+    /// Break the group only where each of its lines then fits with the groups
+    /// inside it flat; see [tag::GroupMode::FlatLines].
+    #[must_use]
+    pub fn breaks_into_flat_lines(mut self) -> Self {
+        self.mode = GroupMode::FlatLines;
+        self
+    }
+
     /// Measure every line of the flat content; see [tag::Group::with_fits_all_lines].
     #[must_use]
     pub fn fits_all_lines(mut self, fits_all_lines: bool) -> Self {
