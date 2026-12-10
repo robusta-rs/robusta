@@ -1309,13 +1309,15 @@ fn lambda_array_creation_body_hugs_the_arrow() {
     assert_snapshot!(fmt_with_options(source, &options), @"
     class C {
       void f() {
-        names.map(name -> new String[] {
-          name.first(),
-          name.middle(),
-          name.last(),
-          name.suffix(),
-          name.title(),
-        });
+        names.map(
+          name -> new String[] {
+            name.first(),
+            name.middle(),
+            name.last(),
+            name.suffix(),
+            name.title(),
+          }
+        );
         supplier = () -> new int[] {
           100000, 200000, 300000, 400000, 500000, 600000, 700000, 800000, 900000,
         };
@@ -1429,7 +1431,7 @@ executor.submit(() -> { process(request); });
 assertThrows(IllegalArgumentException.class, () -> { parser.parse(input); });
 CompletableFuture.supplyAsync(() -> { Order order = load(id); return order.total(); }, executor);
 button.addActionListener(new ActionListener() { @Override public void actionPerformed(ActionEvent event) { save(); } });
-names.forEach(name -> System.out.println("Processing the request with a fairly long message " + name));
+names.forEach(name -> System.out.println("Processing the incoming request with a fairly long message " + name));
 assertEquals(expectedTotalForTheDiscountedOrder, calculator.totalFor(discountedOrderWithFreeShipping), () -> { String summary = describe(order); return "Unexpected total for " + summary; });
 assertAll(() -> assertEquals(1, first), () -> assertEquals(2, second));
 } }"#;
@@ -1454,7 +1456,7 @@ assertAll(() -> assertEquals(1, first), () -> assertEquals(2, second));
           }
         });
         names.forEach(name ->
-          System.out.println("Processing the request with a fairly long message " + name)
+          System.out.println("Processing the incoming request with a fairly long message " + name)
         );
         assertEquals(
           expectedTotalForTheDiscountedOrder,
@@ -1644,6 +1646,37 @@ fn cast_arguments_group_as_their_operand() {
           },
           (Runnable) () -> {
             b();
+          }
+        );
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_cast_lambda_argument_with_an_expression_body_takes_a_line_of_its_own() {
+    // Its body on one line, then beside its `->`, breaking.
+    let source = "class C { void f() { run((Runnable) () -> order.isOpenNow() && ready); \
+                  run((Runnable) () -> first.isOpenAndReady(secondArgument, thirdArgumentOfIt)); \
+                  run((Supplier<int[]>) () -> new int[] {firstValueOfIt, secondValueOfIt, third}); } }";
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      void f() {
+        run(
+          (Runnable) () -> order.isOpenNow() && ready
+        );
+        run(
+          (Runnable) () -> first.isOpenAndReady(
+            secondArgument,
+            thirdArgumentOfIt
+          )
+        );
+        run(
+          (Supplier<int[]>) () -> new int[] {
+            firstValueOfIt,
+            secondValueOfIt,
+            third,
           }
         );
       }
@@ -2102,7 +2135,7 @@ fn short_lines_keep_the_next_call_of_their_chain() {
       lowestExpectedTotal,
       highestExpectedTotal
     ).isEqualTo(expected);
-    var totals = orders.map(o ->
+    totals.add(
       o.lines()
         .filter(line -> line.isOpen())
         .count()
@@ -2266,13 +2299,13 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
     assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
       Object f() {
-        totals = orders.map(ab ->
-          ab.lines()
+        totals = orders.map(
+          ab -> ab.lines()
             .filter(line -> line.isOpen())
             .count()
         );
-        totals = orders.map(abcd ->
-          abcd
+        totals = orders.map(
+          abcd -> abcd
             .lines()
             .filter(line -> line.isOpen())
             .count()
@@ -2314,8 +2347,8 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
               .filter(line -> line.isOpen())
               .count()
         );
-        totals = orders.map(ab ->
-          ab // lines
+        totals = orders.map(
+          ab -> ab // lines
             .lines()
             .filter(line -> line.isOpen())
             .count()
@@ -2348,13 +2381,13 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
     assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
         void f() {
-            totals = orders.map(abcd ->
-                abcd.lines()
+            totals = orders.map(
+                abcd -> abcd.lines()
                     .filter(line -> line.isOpen())
                     .count()
             );
-            totals = orders.map(abcde ->
-                abcde
+            totals = orders.map(
+                abcde -> abcde
                     .lines()
                     .filter(line -> line.isOpen())
                     .count()
@@ -2766,8 +2799,8 @@ fn closing_brackets_that_start_a_line_keep_the_operator_after_them() {
         record(
           order
             .lines()
-            .filter(line ->
-              line.isOpenAndShippable()
+            .filter(
+              line -> line.isOpenAndShippable()
             )
             .count()
             + shippingCostFor(order)
@@ -2862,8 +2895,8 @@ fn closing_brackets_that_start_a_line_keep_the_question_mark_after_them() {
           : hold(order);
         var z = order
           .lines()
-          .filter(line ->
-            line.isOpenAndShippable()
+          .filter(
+            line -> line.isOpenAndShippable()
           )
           .isEmpty()
           ? ship(order)

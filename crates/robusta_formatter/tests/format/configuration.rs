@@ -1661,8 +1661,9 @@ fn header_conditions_that_cannot_break_break_inside_their_parentheses() {
         if (
           /* checked */ aVeryLongConditionVariableNameXY
         ) a();
-        if (anyMatch(candidates, candidate ->
-          candidate.isEligible()
+        if (anyMatch(
+          candidates,
+          candidate -> candidate.isEligible()
         )) {
           a();
         }

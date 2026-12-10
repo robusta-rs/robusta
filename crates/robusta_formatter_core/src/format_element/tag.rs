@@ -241,7 +241,7 @@ impl Group {
         self.fits_last_line
     }
 
-    /// The group holds the line break before the content of the
+    /// The group holds the line breaks before the content of the
     /// [`IndentIfGroupBreaks`](Tag::StartIndentIfGroupBreaks) with its id, and
     /// is flat or broken by the first of these layouts that fits:
     ///
@@ -266,9 +266,10 @@ impl Group {
     /// The group [tries layouts](Self::with_tries_layouts) for the first group
     /// in its content that tries layouts too, the nested group. Each layout of
     /// the nested group is measured after this group flat and then broken, with
-    /// the first operands before the nested group on one line. The nested
-    /// group's last layout, broken, is measured to its line break. Where none
-    /// fits, this group is flat when the content's first line, with its first
+    /// the first operands before the nested group on one line. An expanded
+    /// nested group takes only the layouts that break it. The nested group's
+    /// last layout, broken, is measured to its line break. Where none fits,
+    /// this group is flat when the content's first line, with its first
     /// operands broken, fits after it, and otherwise breaks.
     #[must_use]
     pub fn with_nests_layouts(mut self, nests_layouts: bool) -> Self {

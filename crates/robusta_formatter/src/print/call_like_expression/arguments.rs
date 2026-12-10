@@ -17,7 +17,7 @@ use crate::formatter::trivia::format_trailing_comments;
 use crate::print::array_element_list::can_concisely_print_array_list;
 use crate::print::lambda_expression::{
     FormatLambdaExpression, FormatLambdaExpressionOptions, FunctionCacheMode,
-    GroupedCallArgumentLayout,
+    GroupedCallArgumentLayout, body_takes_layouts,
 };
 use crate::print::text_block::is_array_like_text_block;
 use crate::source_text::line_breaks;
@@ -470,7 +470,13 @@ pub fn can_group_expression_argument(argument: &Expression<'_>, f: &JavaFormatte
             .init
             .as_ref()
             .is_some_and(|init| can_group_array_argument(init.span, init.elements.is_empty(), f)),
-        Expression::Cast(cast) => can_group_expression_argument(&cast.operand, f),
+        // The arguments place a lambda with an expression body on the call's
+        // line only where it is the argument itself, so under a cast it takes
+        // a line of its own.
+        Expression::Cast(cast) => match &cast.operand {
+            Expression::Lambda(lambda) if lambda.body.is_expression() => false,
+            operand => can_group_expression_argument(operand, f),
+        },
         Expression::Lambda(lambda) => can_group_lambda_argument(lambda, false, f),
         expression => {
             is_array_like_text_block(expression, f) || expression.anonymous_class_body().is_some()
@@ -490,9 +496,10 @@ fn can_group_lambda_argument(
     f: &JavaFormatter<'_, '_>,
 ) -> bool {
     lambda.get_expression().is_none_or(|expression| match expression {
-        Expression::ArrayCreation(creation) => creation.init.is_some(),
         Expression::Lambda(inner_lambda) => can_group_lambda_argument(inner_lambda, true, f),
-        Expression::Conditional(_) | Expression::MethodCall(_) => !is_lambda_recursion,
+        // A lambda's place follows where its body starts, not the body's kind.
+        _ if !is_lambda_recursion => true,
+        Expression::ArrayCreation(creation) => creation.init.is_some(),
         expression => is_array_like_text_block(expression, f),
     })
 }
@@ -510,6 +517,14 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
     let mut non_grouped_breaks = false;
     let mut grouped_breaks = false;
     let mut has_cached = false;
+    // A last lambda whose body takes the layouts is placed by them, on the
+    // call's line or on a line of its own.
+    let body_group = (group_layout.is_grouped_last()
+        && node
+            .get(last_index)
+            .and_then(|argument| T::as_lambda(&argument))
+            .is_some_and(|lambda| body_takes_layouts(&lambda, f)))
+    .then(|| f.state().group_id("lambda_body"));
 
     // Pre-format the arguments to determine if they can be grouped.
     let elements = node
@@ -526,6 +541,7 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
                         &lambda,
                         FormatLambdaExpressionOptions {
                             cache_mode: FunctionCacheMode::Cache,
+                            body_group,
                             ..FormatLambdaExpressionOptions::default()
                         },
                     )
@@ -559,6 +575,9 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
     let most_expanded = best_fitting_variant(f, |f| {
         format_all_elements_broken_out(elements.iter().cloned(), group_id, f);
     });
+
+    // A placed lambda keeps its first format, for a line of its own.
+    let own_line = body_group.map(|_| elements[last_index].clone());
 
     // Now reformat the first or last argument if it happens to be a lambda.
     // The grouped lambda removes the soft line breaks from its parameters.
@@ -609,6 +628,7 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
                 FormatLambdaExpressionOptions {
                     cache_mode: FunctionCacheMode::Cache,
                     call_argument_layout: Some(group_layout),
+                    body_group,
                     ..FormatLambdaExpressionOptions::default()
                 },
             )
@@ -629,6 +649,11 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
     });
     // Write the second variant that forces the group of the first/last argument to expand.
     let middle_variant = best_fitting_variant(f, |f| {
+        if let Some(own_line) = &own_line {
+            let (on_call_line, leading) = grouped.split_last().expect("argument");
+            write_placed_lambda(leading, on_call_line.as_ref(), own_line.as_ref(), &close, f);
+            return;
+        }
         write!(
             f,
             [
@@ -677,6 +702,10 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
                 [
                     "(",
                     format_once(|f| {
+                        // Flat, the placed lambda takes its body beside the `->`.
+                        if let Some(own_line) = own_line {
+                            grouped[last_index] = own_line;
+                        }
                         f.join_with(soft_line_break_or_space()).entries(grouped.into_iter().map(
                             |element| {
                                 format_once(move |f| {
@@ -705,4 +734,56 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
             variants,
         )));
     }
+}
+
+/// The arguments with a last lambda whose body takes the layouts, as a
+/// variant that breaks the lambda's line: the lambda `on_call_line` with its
+/// body below the `->`, or `on_own_line` with every argument on a line of
+/// its own. The group before it tries each layout of the body on the call's
+/// line, then on a line of its own; the other arguments, each with its comma,
+/// are `leading`.
+fn write_placed_lambda<'a>(
+    leading: &[Option<FormatElement<'a>>],
+    on_call_line: Option<&FormatElement<'a>>,
+    on_own_line: Option<&FormatElement<'a>>,
+    close: &impl Format<'a, JavaFormatContext<'a>>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let placement = f.state().group_id("lambda_argument");
+    let leading = format_with(|f| {
+        soft_line_break().fmt(f);
+        for element in leading.iter().flatten() {
+            f.write_element(element.clone());
+            soft_line_break_or_space().fmt(f);
+        }
+    });
+    let write = |element: Option<&FormatElement<'a>>, f: &mut JavaFormatter<'_, 'a>| {
+        if let Some(element) = element {
+            f.write_element(element.clone());
+        }
+    };
+    let call_line = format_with(|f| write(on_call_line, f));
+    let own_line = format_with(|f| write(on_own_line, f));
+    let lambda = format_with(|f| {
+        write!(
+            f,
+            [
+                if_group_fits_on_line(&call_line).with_group_id(Some(placement)),
+                if_group_breaks(&own_line).with_group_id(Some(placement)),
+            ]
+        );
+    });
+    write!(
+        f,
+        [
+            group(&format_args!("(", indent(&leading)))
+                .with_group_id(Some(placement))
+                .tries_layouts()
+                .nests_layouts(true),
+            // Expanded, as the `)` starts its line in both layouts.
+            group(&format_args!(indent_if_group_breaks(&lambda, placement), soft_line_break()))
+                .should_expand(true),
+            close
+        ]
+    );
 }
