@@ -2,7 +2,6 @@
 
 mod chain_member;
 mod groups;
-pub mod simple_argument;
 
 pub use chain_member::MemberChainSegment;
 pub use groups::{MemberGroups, MemberKind};
@@ -14,6 +13,7 @@ use crate::print::call_like_expression::arguments::{arguments_grouped_layout, is
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
 use crate::source_text::{character_end, line_breaks};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
+use crate::utils::small_expression::is_small_expression;
 use crate::utils::{is_header_condition, starts_line};
 use fast_glob::glob_match;
 use groups::{ClosingBrackets, Group, TailLines, intern_group, will_break, write_group};
@@ -21,7 +21,6 @@ use robusta_allocator::Vec;
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{IndentWidth, LabelId, best_fitting, text_width, write};
 use robusta_span::GetSpan;
-use simple_argument::SimpleArgument;
 use smallvec::SmallVec;
 
 /// Format the chain that ends at `root`, the call whose `write` called this.
@@ -135,21 +134,15 @@ impl<'p, 'a> MemberChain<'p, 'a> {
     }
 
     /// Whether the groups break onto lines of their own, as in Oxc: when more
-    /// than two calls have one with a complex argument, the head breaks, the
-    /// last call breaks after a call with a lambda, or a group but the last
-    /// breaks.
-    fn groups_should_break(
-        &self,
-        head: &Group<'a>,
-        tail: &[Group<'a>],
-        f: &JavaFormatter<'_, 'a>,
-    ) -> bool {
+    /// than two calls have one with an argument that is not small, the head
+    /// breaks, the last call breaks after a call with a lambda, or a group but
+    /// the last breaks.
+    fn groups_should_break(&self, head: &Group<'a>, tail: &[Group<'a>]) -> bool {
         let mut calls = 0;
         let mut has_complex_args = false;
         for call in self.calls() {
             calls += 1;
-            has_complex_args = has_complex_args
-                || !call.args.iter().all(|argument| SimpleArgument::new(argument, f).is_simple());
+            has_complex_args = has_complex_args || !call.args.iter().all(is_small_expression);
             if calls > 2 && has_complex_args {
                 return true;
             }
@@ -390,7 +383,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
         });
 
         let format_content = format_with(|f| {
-            if separated || self.groups_should_break(&head, &tail, f) {
+            if separated || self.groups_should_break(&head, &tail) {
                 write!(f, [group(&format_expanded)]);
             } else {
                 if will_break(tail.last().unwrap_or(&head)) {
@@ -639,13 +632,5 @@ fn groups_first_argument<'a>(
 /// is what earns a chain of one group the right to break at all. The exception
 /// is deliberate: `"long text".formatted(x)` may wrap before `.formatted`.
 fn head_is_indivisible(head: &Expression<'_>) -> bool {
-    matches!(
-        head,
-        Expression::IntLiteral(_)
-            | Expression::FloatLiteral(_)
-            | Expression::CharLiteral(_)
-            | Expression::StringLiteral(_)
-            | Expression::BooleanLiteral(_)
-            | Expression::NullLiteral(_)
-    )
+    head.is_literal()
 }

@@ -1,10 +1,7 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/crates/oxc_formatter/src/print/call_like_expression/arguments.rs
 
 use robusta_allocator::Vec;
-use robusta_ast::{
-    ArrayCreation, ClassType, Comment, Expression, LambdaExpression, MethodCall, Type,
-    match_class_type,
-};
+use robusta_ast::{ArrayCreation, Comment, Expression, LambdaExpression, MethodCall};
 use robusta_formatter_core::{
     BestFittingElement, FormatElement, FormatElements, GroupId, format_args, write,
 };
@@ -22,7 +19,7 @@ use crate::print::lambda_expression::{
 use crate::print::text_block::is_array_like_text_block;
 use crate::source_text::line_breaks;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::member_chain::simple_argument::SimpleArgument;
+use crate::utils::small_expression::is_small_expression;
 
 /// An entry of an argument list: an expression in a call, or an element
 /// value or pair in an annotation.
@@ -280,7 +277,7 @@ fn should_group_first_argument(
         return false;
     }
 
-    is_relatively_short_argument(second, f)
+    is_small_expression(second)
 }
 
 /// Core logic for checking if the last argument should be grouped.
@@ -388,79 +385,6 @@ fn should_group_last_argument<'a>(
 
     can_group_expression_argument(&last, f)
         && should_group_last_argument_impl(args.len(), penultimate, &last, f)
-}
-
-/// Check if `ty` is a relatively simple type, allowing a few additional cases
-/// through. The simplicity is determined as being a primitive or any
-/// reference type with no type arguments. For example:
-/// ```text
-///     int             => true
-///     String          => true
-///     Map<K, V>       => false
-///     List<String>    => false
-/// ```
-/// This function also introspects into array and generic types to extract the
-/// core type, but only to a limited extent:
-/// ```text
-///     String[]           => String
-///     String[][]         => String
-///     String[][][]       => String[][][]
-///     List<String>[][]   => String
-///     List<String[]>[]   => String[]
-///     List<String[][]>   => String[][]
-/// ```
-fn is_simple_type(ty: &Type<'_>) -> bool {
-    // Reach up to two-levels deep into array types:
-    //     String[]     => String
-    //     String[][]   => String
-    //     String[][][] => String[][][]
-    let extracted_array_type = match ty {
-        Type::Array(array) if array.dims.len() <= 2 => &array.element,
-        _ => ty,
-    };
-
-    // Then, extract the first type argument of a generic as long as it's the
-    // only argument:
-    //     List<Integer> => Integer
-    //     Map<K, V>     => Map<K, V>
-    let extracted_generic_type = match extracted_array_type.as_class_type().map(ClassType::args) {
-        Some([argument]) => argument.as_type().unwrap_or(extracted_array_type),
-        _ => extracted_array_type,
-    };
-
-    // Any reference with no type arguments
-    match extracted_generic_type {
-        Type::Primitive(_) => true,
-        Type::Array(_) => false,
-        it @ match_class_type!(Type) => {
-            it.to_class_type().self_and_qualifiers().all(|ty| ty.args().is_empty())
-        }
-    }
-}
-
-/// Checks if `argument` is "short" enough to be groupable.
-fn is_relatively_short_argument(argument: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    match argument {
-        Expression::Binary(binary) => {
-            SimpleArgument::new(&binary.lhs, f).is_simple_with_depth(1)
-                && SimpleArgument::new(&binary.rhs, f).is_simple_with_depth(1)
-        }
-        Expression::Cast(cast) => {
-            cast.additional_bounds.is_empty()
-                && is_simple_type(&cast.ty)
-                && SimpleArgument::new(&cast.operand, f).is_simple_with_depth(1)
-        }
-        Expression::MethodCall(call) => {
-            call.args.len() <= 1 && SimpleArgument::new(argument, f).is_simple()
-        }
-        Expression::ClassInstanceCreation(creation) => {
-            creation.args.len() <= 1 && SimpleArgument::new(argument, f).is_simple()
-        }
-        Expression::QualifiedClassInstanceCreation(creation) => {
-            creation.args.len() <= 1 && SimpleArgument::new(argument, f).is_simple()
-        }
-        _ => SimpleArgument::new(argument, f).is_simple(),
-    }
 }
 
 /// Checks if `argument` benefits from grouping in call arguments.

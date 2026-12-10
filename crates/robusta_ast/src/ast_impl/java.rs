@@ -64,6 +64,19 @@ impl ConstructorInvocationKind {
 }
 
 impl<'a> Expression<'a> {
+    /// Whether this is a literal (JLS §3.10), a text block included.
+    pub fn is_literal(&self) -> bool {
+        matches!(
+            self,
+            Self::IntLiteral(_)
+                | Self::FloatLiteral(_)
+                | Self::CharLiteral(_)
+                | Self::StringLiteral(_)
+                | Self::BooleanLiteral(_)
+                | Self::NullLiteral(_)
+        )
+    }
+
     /// Whether the outermost expression matches JLS §14.8 `StatementExpression`.
     ///
     /// Parentheses disqualify it: `f();` is legal, `(f());` is not.

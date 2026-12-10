@@ -59,17 +59,7 @@ impl Value {
             (FixKind::UNSAFE_FIX, false)
         } else if standalone {
             (FixKind::UNSAFE_FIX, true)
-        } else if expression.is_some_and(|expression| {
-            matches!(
-                expression,
-                Expression::IntLiteral(_)
-                    | Expression::FloatLiteral(_)
-                    | Expression::CharLiteral(_)
-                    | Expression::StringLiteral(_)
-                    | Expression::BooleanLiteral(_)
-                    | Expression::NullLiteral(_)
-            )
-        }) {
+        } else if expression.is_some_and(Expression::is_literal) {
             (FixKind::SAFE_FIX, false)
         } else {
             (FixKind::UNSAFE_FIX, false)
