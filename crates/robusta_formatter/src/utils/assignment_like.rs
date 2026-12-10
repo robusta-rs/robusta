@@ -311,6 +311,19 @@ pub fn starts_next_line<'c>(
         || code.is_some_and(|code| breaks_before_text_block(code, f))
 }
 
+/// Whether the code after a `->` or an enhanced `for`'s `:`, which `leading`
+/// comments lead, starts the next line whatever its layout: after a comment
+/// that starts its line, which stays there, or where [`starts_next_line`]
+/// says so.
+pub fn starts_next_line_after_comments<'c>(
+    leading: impl IntoIterator<Item = &'c Comment> + Clone,
+    code: Option<&Expression<'_>>,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    leading.clone().into_iter().any(Comment::preceded_by_newline)
+        || starts_next_line(leading, code, f)
+}
+
 /// The line break after an operator, in the group `group_id`, before code that
 /// takes the first of the layouts of an assignment's right side that fits.
 /// The code follows in `indent_if_group_breaks` with the same id. With

@@ -2816,12 +2816,11 @@ fn an_unbraced_loop_body_follows_the_closing_brackets_of_its_header() {
           isShippable(order.customer(), i);
           i++
         ) ship(order);
-        for (Order order :
-            ordersFor(
-              customer.region(),
-              today,
-              carrier
-            ))
+        for (Order order : ordersFor(
+          customer.region(),
+          today,
+          carrier
+        ))
           ship(order);
         while (
           customerIsShippableForTheRegionOfTheOrder
