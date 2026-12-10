@@ -25,10 +25,8 @@ pub struct JavaFormatContext<'a> {
     pub cached_elements: FxHashMap<Span, FormatElement<'a>>,
     /// One-shot handoff of the assignment layout to the lambda or binary expression on the right
     /// side of an assignment-like, or to the binary expression after a `->`, keyed by its span so
-    /// no other node can consume it, with the group that breaks before the comments the
-    /// assignment-like keeps on its operator's line. Set before formatting that code, taken by
-    /// its `write`.
-    assignment_layout: Option<(Span, AssignmentLikeLayout, Option<GroupId>)>,
+    /// no other node can consume it. Set before formatting that code, taken by its `write`.
+    assignment_layout: Option<(Span, AssignmentLikeLayout)>,
     /// While a record's clause formats, the group of the record's components.
     /// The clause's type argument lists wrap differently once it breaks, and
     /// they sit behind generated node passes that take no arguments.
@@ -91,28 +89,20 @@ impl<'a> JavaFormatContext<'a> {
     }
 
     /// See the [`Self::assignment_layout`] field.
-    pub(crate) fn set_assignment_layout(
-        &mut self,
-        span: Span,
-        layout: AssignmentLikeLayout,
-        comment_break: Option<GroupId>,
-    ) {
+    pub(crate) fn set_assignment_layout(&mut self, span: Span, layout: AssignmentLikeLayout) {
         debug_assert!(
             self.assignment_layout.is_none(),
             "a previous assignment layout was not taken"
         );
-        self.assignment_layout = Some((span, layout, comment_break));
+        self.assignment_layout = Some((span, layout));
     }
 
     /// See the [`Self::assignment_layout`] field.
-    pub(crate) fn take_assignment_layout(
-        &mut self,
-        span: Span,
-    ) -> Option<(AssignmentLikeLayout, Option<GroupId>)> {
+    pub(crate) fn take_assignment_layout(&mut self, span: Span) -> Option<AssignmentLikeLayout> {
         match self.assignment_layout {
-            Some((key, layout, comment_break)) if key == span => {
+            Some((key, layout)) if key == span => {
                 self.assignment_layout = None;
-                Some((layout, comment_break))
+                Some(layout)
             }
             _ => None,
         }

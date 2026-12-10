@@ -219,7 +219,7 @@ impl FormatElements for FormatElement<'_> {
     fn will_break(&self) -> bool {
         match self {
             FormatElement::ExpandParent => true,
-            FormatElement::Tag(Tag::StartGroup(group)) => !group.mode().is_flat(),
+            FormatElement::Tag(Tag::StartGroup(group)) => group.mode().expands_parent(),
             FormatElement::Line(line_mode) => line_mode.will_break(),
             FormatElement::Text { text: _, width } => width.propagates_expand(),
             FormatElement::Interned(interned) => interned.will_break(),

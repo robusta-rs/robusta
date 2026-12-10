@@ -2,7 +2,7 @@
 
 use std::iter;
 
-use crate::ast_nodes::{AstNode, AstNodes};
+use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::{
     FormatTrailingComments, comments_before_break, is_alignable_block_comment,
@@ -43,9 +43,6 @@ pub enum AssignmentLikeLayout {
     BreakAfterOperator,
     /// Break only inside the right-hand side.
     NeverBreakAfterOperator,
-    /// A lambda chain that ends an assignment chain, such as `x -> y -> 0` in
-    /// `a = b = x -> y -> 0`. Its signatures break before its body.
-    ChainTailLambda,
 }
 
 /// The minimum number of overlapping characters between left and right hand side
@@ -247,23 +244,19 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         f: &JavaFormatter<'_, 'a>,
     ) -> AssignmentLikeLayout {
         let right = self.right_expression();
-        let right_shape = right.map(|right| right.inner());
-        if self.is_chain_tail_lambda(right_shape) {
-            return AssignmentLikeLayout::ChainTailLambda;
-        }
-
         let leading = self.leading_after_operator_line(f);
         if has_line_comment_on_operator_line || starts_next_line(leading, right.as_deref(), f) {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
-        if !self.has_kind_layout(right_shape) {
+        // Only an annotation's value keeps a layout chosen by its kind.
+        if !matches!(self, Self::ElementValuePair(_)) {
             return AssignmentLikeLayout::FirstThatFits(f.state().group_id("assignment_like"));
         }
         if right.is_some_and(|right| should_break_after_operator(right, is_left_short, f)) {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
 
-        if !left_may_break && (is_left_short || stays_after_operator(right_shape)) {
+        if !left_may_break && (is_left_short || stays_after_operator(right.as_deref())) {
             return AssignmentLikeLayout::NeverBreakAfterOperator;
         }
 
@@ -289,40 +282,6 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             Self::AssignmentExpression(assignment) => Some(assignment.value()),
             Self::ElementValuePair(pair) => pair.value().as_expression(),
         }
-    }
-
-    /// Whether the right side keeps a layout chosen by its kind rather than
-    /// [AssignmentLikeLayout::FirstThatFits]: an annotation's value, or a
-    /// lambda whose body is a lambda.
-    fn has_kind_layout(&self, right_shape: Option<&Expression<'a>>) -> bool {
-        matches!(self, Self::ElementValuePair(_))
-            || matches!(
-                right_shape,
-                Some(Expression::Lambda(lambda))
-                    if matches!(lambda.get_expression(), Some(Expression::Lambda(_)))
-            )
-    }
-
-    /// Whether the right side is a lambda chain that ends an assignment
-    /// chain, such as `x -> y -> 0` in `a = b = x -> y -> 0`.
-    fn is_chain_tail_lambda(&self, right_shape: Option<&Expression<'a>>) -> bool {
-        let Self::AssignmentExpression(assignment) = self else {
-            return false;
-        };
-        // Two assignments are not a chain: `a = b = 0;`, `int a = b = 0;`, and `() -> a = b = 0`.
-        let is_chain_tail = match assignment.parent() {
-            AstNodes::AssignmentExpression(parent) => !matches!(
-                parent.parent(),
-                AstNodes::LambdaExpression(_) | AstNodes::ExpressionStatement(_)
-            ),
-            _ => false,
-        };
-        is_chain_tail
-            && matches!(
-                right_shape,
-                Some(Expression::Lambda(lambda))
-                    if matches!(lambda.get_expression(), Some(Expression::Lambda(_)))
-            )
     }
 }
 
@@ -378,7 +337,6 @@ pub fn layouts_line_break<'a>(
 pub fn set_operands_layout(
     code: &Expression<'_>,
     layout: AssignmentLikeLayout,
-    comment_break: Option<GroupId>,
     f: &mut JavaFormatter<'_, '_>,
 ) {
     let operands = match code {
@@ -386,7 +344,7 @@ pub fn set_operands_layout(
         code => code,
     };
     if matches!(operands, Expression::Binary(_) | Expression::Instanceof(_)) {
-        f.context_mut().set_assignment_layout(operands.span(), layout, comment_break);
+        f.context_mut().set_assignment_layout(operands.span(), layout);
     }
 }
 
@@ -642,13 +600,13 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
         });
         let right_expression = self.right_expression();
         let right = format_with(|f| {
-            // A lambda chain needs the layout inside its `write`, as an operand
-            // does, so the span-keyed context slot hands it across that frame.
+            // A lambda needs the layout inside its `write`, as an operand does,
+            // so the span-keyed context slot hands it across that frame.
             match right_expression.as_deref() {
                 Some(lambda @ Expression::Lambda(_)) => {
-                    f.context_mut().set_assignment_layout(lambda.span(), layout, comment_break);
+                    f.context_mut().set_assignment_layout(lambda.span(), layout);
                 }
-                Some(right) => set_operands_layout(right, layout, comment_break, f),
+                Some(right) => set_operands_layout(right, layout, f),
                 None => {}
             }
             self.write_right(f);
@@ -693,8 +651,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
                         group(&soft_line_indent_or_space(&right)).fmt(f);
                     }
                 }
-                AssignmentLikeLayout::NeverBreakAfterOperator
-                | AssignmentLikeLayout::ChainTailLambda => {
+                AssignmentLikeLayout::NeverBreakAfterOperator => {
                     write!(f, [space(), right]);
                 }
             }

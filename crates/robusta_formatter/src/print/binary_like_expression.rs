@@ -150,9 +150,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
             // starts on the operator's line while the group that breaks after the operator
             // stays flat.
             let indent = match f.context_mut().take_assignment_layout(self.span()) {
-                Some((AssignmentLikeLayout::FirstThatFits(id), _)) => {
-                    OperatorIndent::OnOperatorLine(id)
-                }
+                Some(AssignmentLikeLayout::FirstThatFits(id)) => OperatorIndent::OnOperatorLine(id),
                 _ => OperatorIndent::None,
             };
             write!(f, [group(&Operands { indent, ..operands })]);

@@ -94,7 +94,7 @@ impl Document<'_> {
                         false
                     }
                     FormatElement::Tag(Tag::EndGroup) => match enclosing.pop() {
-                        Some(Enclosing::Group(group)) => !group.mode().is_flat(),
+                        Some(Enclosing::Group(group)) => group.mode().expands_parent(),
                         _ => false,
                     },
                     FormatElement::Interned(interned) => {

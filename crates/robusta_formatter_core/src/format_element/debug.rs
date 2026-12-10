@@ -347,6 +347,9 @@ where
                                 GroupMode::Propagated => {
                                     w!(f, [token("expand: propagated,"), space()]);
                                 }
+                                GroupMode::ExpandAlone => {
+                                    w!(f, [token("expand: alone,"), space()]);
+                                }
                             }
                         }
 

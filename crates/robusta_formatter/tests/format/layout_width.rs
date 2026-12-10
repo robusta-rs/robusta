@@ -1332,24 +1332,23 @@ fn curried_lambdas_break_after_their_arrows_as_a_chain() {
                   register(first -> second -> combineTheTwoValuesIntoOne(first, second, defaultThirdValueForAll)); \
                   register(first -> second -> { combine(first, second); }); \
                   register((String... first) -> second -> combine(first, second)); \
+                  register((String... first) -> second -> combineTheTwoValuesIntoOne(first, second, defaultThird)); \
                   curried = first -> second -> third -> combineTheTwoValuesIntoOne(first, second, third, fourth); \
                   handler = firstParameterName -> secondParameterName -> thirdParameterName -> fourthParameterName -> fifth; \
-                  a = b = c = first -> second -> combineTheTwoValuesIntoOne(first, second, third); } }";
+                  a = b = c = first -> second -> combineTheTwoValuesIntoOne(first, second, thirdValueOfTheChain); } }";
     let options = Options { line_width: line_width(84), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @"
     class C {
       void f() {
-        register(
-          first -> second ->
-            combineTheTwoValuesIntoOne(first, second, defaultThirdValueForAll)
+        register(first -> second ->
+          combineTheTwoValuesIntoOne(first, second, defaultThirdValueForAll)
         );
         register(first -> second -> {
           combine(first, second);
         });
-        register(
-          (String... first) ->
-            second ->
-              combine(first, second)
+        register((String... first) -> second -> combine(first, second));
+        register((String... first) -> second ->
+          combineTheTwoValuesIntoOne(first, second, defaultThird)
         );
         curried = first -> second -> third ->
           combineTheTwoValuesIntoOne(first, second, third, fourth);
@@ -1359,9 +1358,8 @@ fn curried_lambdas_break_after_their_arrows_as_a_chain() {
           thirdParameterName ->
           fourthParameterName ->
             fifth;
-        a = b = c =
-          first -> second ->
-            combineTheTwoValuesIntoOne(first, second, third);
+        a = b = c = first -> second ->
+          combineTheTwoValuesIntoOne(first, second, thirdValueOfTheChain);
       }
     }
     ");
