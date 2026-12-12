@@ -7,7 +7,7 @@ resolver = "3"
 members = ["apps/*", "crates/*", "tasks/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 authors = ["Thomas Ropke"]
 categories = ["development-tools"]
 homepage = "https://robusta.rs"
