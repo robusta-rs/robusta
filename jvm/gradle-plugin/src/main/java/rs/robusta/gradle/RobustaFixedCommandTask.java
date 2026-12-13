@@ -9,6 +9,7 @@ import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.TaskAction;
 import org.gradle.work.DisableCachingByDefault;
+import rs.robusta.plugin.common.CommandLineArguments;
 import rs.robusta.plugin.common.RobustaFixedCommand;
 import rs.robusta.plugin.common.RobustaPluginException;
 import rs.robusta.plugin.common.SourceDirectories;
@@ -64,9 +65,11 @@ public abstract class RobustaFixedCommandTask extends AbstractRobustaTask {
             } catch (RobustaPluginException failure) {
                 throw new InvalidUserDataException(failure.getMessage(), failure);
             }
-            if (!sourceRun.directory.equals(sourceRun.workingDirectory)) {
+            // A standard-input run selects no files, so its virtual path alone keeps it in scope.
+            boolean selectsFiles = CommandLineArguments.stdinFilepath(extraArguments) == null;
+            if (selectsFiles && !sourceRun.directory.equals(sourceRun.workingDirectory)) {
                 arguments.add(sourceRun.directory.getPath());
-            } else if (!sourceRun.arguments.isEmpty()) {
+            } else if (selectsFiles && !sourceRun.arguments.isEmpty()) {
                 // Keep extra paths from replacing the project's scope.
                 arguments.add(".");
             }
