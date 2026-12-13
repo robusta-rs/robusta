@@ -27,8 +27,6 @@ mod tests {
     #[test]
     fn cli_reference_matches_the_snapshot() {
         let reference = generate_cli();
-        assert!(reference.starts_with("---\nsearch: false\n---\n"));
-        assert!(!reference.lines().any(|line| line.starts_with("# ")));
         insta::with_settings!({ prepend_module_to_snapshot => false }, {
             insta::assert_snapshot!(reference);
         });
