@@ -2601,6 +2601,43 @@ fn a_keyword_type_keeps_a_variable_name_no_wider_than_one_indent() {
 }
 
 #[test]
+fn arguments_after_a_short_name_move_in_where_its_chain_starts_below_the_arrow() {
+    let source = "class C { void f() { \
+                  run(openLinesForTheRegionCustomers -> ab.supplyAsyncForTheOrdersOf(() -> { return compute(); }, executor).thenApply(value -> value + 1).join()); \
+                  run(lines -> ab.supplyAsyncForTheOrdersOf(() -> { return compute(); }, executor).thenApply(value -> value + 1).join()); } }";
+    let options =
+        Options { line_width: line_width(40), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      void f() {
+        run(
+          openLinesForTheRegionCustomers ->
+            ab.supplyAsyncForTheOrdersOf(
+                () -> {
+                  return compute();
+                },
+                executor
+              )
+              .thenApply(value -> value + 1)
+              .join()
+        );
+        run(
+          lines -> ab
+            .supplyAsyncForTheOrdersOf(
+              () -> {
+                return compute();
+              },
+              executor
+            )
+            .thenApply(value -> value + 1)
+            .join()
+        );
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
     let source = "class C { Object f() { \
                   totals = orders.map(ab -> ab.lines().filter(line -> line.isOpen()).count()); \
@@ -2614,14 +2651,18 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
                   totals = orders.map(ab -> ab // lines\n.lines().filter(line -> line.isOpen()).count()); \
                   switch (kind) { case OPEN -> ab.lines().filter(line -> line.isOpen()).forEach(line -> line.ship()); default -> {} } \
                   totals = ab.lines().filter(line -> line.isOpen()).filter(line -> line.isShipped()).count(); \
-                  return ab.lines().filter(line -> line.isOpen()).filter(line -> line.isShipped()).count(); } }";
+                  return ab.lines().filter(line -> line.isOpen()).filter(line -> line.isShipped()).count(); \
+                  totals = orders.map(openLinesOfTheOrdersShippedToTheCustomerInTheRegion -> ab.lines().filter(line -> line.isOpen()).count()); \
+                  totals = orders.map(ab -> ab.lines().filter(line -> line.isOpen()).count() + orderCountForTheRegion); \
+                  openLineTotalsForTheRegionTheCustomerAndTheShippings = ab.lines().filter(line -> line.isOpen()).count(); } }";
     let options =
         Options { line_width: line_width(60), indent_width: indent_width(2), ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
       Object f() {
         totals = orders.map(
-          ab -> ab.lines()
+          ab -> ab
+            .lines()
             .filter(line -> line.isOpen())
             .count()
         );
@@ -2675,7 +2716,8 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
             .count()
         );
         switch (kind) {
-          case OPEN -> ab.lines()
+          case OPEN -> ab
+            .lines()
             .filter(line -> line.isOpen())
             .forEach(line -> line.ship());
           default -> {}
@@ -2690,6 +2732,22 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
           .filter(line -> line.isOpen())
           .filter(line -> line.isShipped())
           .count();
+        totals = orders.map(
+          openLinesOfTheOrdersShippedToTheCustomerInTheRegion ->
+            ab.lines()
+              .filter(line -> line.isOpen())
+              .count()
+        );
+        totals = orders.map(
+          ab -> ab
+            .lines()
+            .filter(line -> line.isOpen())
+            .count() + orderCountForTheRegion
+        );
+        openLineTotalsForTheRegionTheCustomerAndTheShippings =
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .count();
       }
     }
     ");
@@ -2703,7 +2761,8 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
     class C {
         void f() {
             totals = orders.map(
-                abcd -> abcd.lines()
+                abcd -> abcd
+                    .lines()
                     .filter(line -> line.isOpen())
                     .count()
             );

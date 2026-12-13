@@ -81,7 +81,9 @@ pub fn is_call(node: &AstNodes<'_, '_>) -> bool {
 
 /// Whether the expression at `span` starts its line wherever it breaks: as a
 /// statement, a lambda's or switch rule's body, an argument, an array
-/// initializer's element, or the first operand of one.
+/// initializer's element, or the first operand of one. A body that takes
+/// the layouts after its `->` starts its line only where they break before
+/// it, which they tell the method chain that starts it.
 pub fn starts_line(parent: &AstNodes<'_, '_>, span: Span) -> bool {
     match parent {
         AstNodes::BinaryExpression(binary) if binary.lhs.span() == span => {

@@ -19,6 +19,7 @@ use crate::print::lambda_expression::{
 use crate::print::text_block::is_array_like_text_block;
 use crate::source_text::line_breaks;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
+use crate::utils::member_chain::write_moved_in_brackets;
 use crate::utils::small_expression::is_small_expression;
 
 /// An entry of an argument list: an expression in a call, or an element
@@ -181,20 +182,7 @@ fn format_all_args_broken_out<'p, 'a, T: Argument<'a>>(
             .should_expand(expand)]
         );
     });
-    write_broken_out(node.parent().span(), &arguments, f);
-}
-
-/// Writes `arguments` of the call at `span`, broken onto lines of their own,
-/// moved in where they end a broken method chain's head.
-fn write_broken_out<'a>(
-    span: Span,
-    arguments: &impl Format<'a, JavaFormatContext<'a>>,
-    f: &mut JavaFormatter<'_, 'a>,
-) {
-    match f.context().moved_in_brackets(span) {
-        Some(dart) => wrapped_indent(dart, arguments).fmt(f),
-        None => arguments.fmt(f),
-    }
+    write_moved_in_brackets(node.parent().span(), &arguments, f);
 }
 
 /// An argument list's last entry, whose span is `last`. The list has no node
@@ -245,7 +233,7 @@ fn format_all_elements_broken_out<'p, 'a, T>(
             );
         }
     });
-    write_broken_out(node.parent().span(), &arguments, f);
+    write_moved_in_brackets(node.parent().span(), &arguments, f);
 }
 
 pub fn arguments_grouped_layout<'a>(

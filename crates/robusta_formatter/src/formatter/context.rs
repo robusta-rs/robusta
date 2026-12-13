@@ -10,6 +10,7 @@ use crate::Options;
 use crate::formatter::Comments;
 use crate::formatter::javadoc::JavadocDeclarations;
 use crate::utils::assignment_like::AssignmentLikeLayout;
+use crate::utils::member_chain::MovedInBrackets;
 
 pub struct JavaFormatContext<'a> {
     /// The file being formatted, as mechanical offset-keyed access. It sits
@@ -31,11 +32,8 @@ pub struct JavaFormatContext<'a> {
     /// The clause's type argument lists wrap differently once it breaks, and
     /// they sit behind generated node passes that take no arguments.
     record_components_group: Option<GroupId>,
-    /// The call whose arguments, or the array initializer, that end a broken
-    /// method chain's head where they break onto lines of their own, with
-    /// whether the chain takes a header condition's double indent. Broken
-    /// that way, they move in to line up with the chain's lines after them.
-    pub(crate) moved_in_brackets: Option<(Span, bool)>,
+    /// The brackets that end a broken method chain's head while it formats.
+    pub(crate) moved_in_brackets: Option<MovedInBrackets>,
     /// End of the body followed by `else` or a `do`'s `while`.
     pub(crate) continuation_body_end: Option<u32>,
     /// End of the unbraced body being formatted.
@@ -121,11 +119,10 @@ impl<'a> JavaFormatContext<'a> {
         self.record_components_group = group;
     }
 
-    /// Whether the arguments of the call at `span`, or the array initializer
-    /// there, move in where they break, and if so whether by a header
-    /// condition's double indent.
-    pub(crate) fn moved_in_brackets(&self, span: Span) -> Option<bool> {
-        self.moved_in_brackets.filter(|(brackets, _)| *brackets == span).map(|(_, dart)| dart)
+    /// How the arguments of the call at `span`, or the array initializer
+    /// there, move in where they break.
+    pub(crate) fn moved_in_brackets(&self, span: Span) -> Option<MovedInBrackets> {
+        self.moved_in_brackets.filter(|brackets| brackets.span == span)
     }
 }
 

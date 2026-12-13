@@ -380,15 +380,11 @@ impl<'a> Visit<'a> for ClosedSelectors<'_> {
 
 /// Call `each` with every expression in `kind` that starts its line wherever
 /// it breaks, as the chain printer reads its parent: a statement's
-/// expression, a lambda's or switch rule's body, an argument, or an array
-/// initializer's element.
+/// expression, an argument, or an array initializer's element. The body
+/// after a `->` can start on the arrow's line, as the code after `=` can.
 fn for_each_line_start<'a>(kind: AstKind<'a>, each: impl FnMut(&'a Expression<'a>)) {
     let expressions: &'a [Expression<'a>] = match kind {
         AstKind::ExpressionStatement(statement) => std::slice::from_ref(&statement.expression),
-        AstKind::LambdaExpression(lambda) => {
-            lambda.body.as_expression().map_or(&[], std::slice::from_ref)
-        }
-        AstKind::SwitchRule(rule) => rule.body.as_expression().map_or(&[], std::slice::from_ref),
         AstKind::MethodCall(call) => &call.args,
         AstKind::ClassInstanceCreation(creation) => &creation.args,
         AstKind::QualifiedClassInstanceCreation(creation) => &creation.args,
@@ -611,7 +607,7 @@ mod tests {
             ("this.a /* c */ .b.c(d)", vec![true, true, true]),
             ("f(a.b(), c.d())", vec![false, false]),
             ("f(a.b().c().d())", vec![false, true, true]),
-            ("f(x -> a.b().c().d())", vec![false, true, true]),
+            ("f(x -> a.b().c().d())", vec![true, true, true]),
             ("f(a.b().c().d() + e)", vec![false, true, true]),
             ("f(e + a.b().c().d())", vec![true, true, true]),
             ("new C(a.b()).c()", vec![false, false]),
