@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.function.Function;
 
 /**
  * The fixed Robusta commands every build-tool adapter exposes.
@@ -147,6 +148,43 @@ public enum RobustaFixedCommand {
     public boolean readsSources() {
         String verb = arguments.get(0);
         return verb.equals("check") || verb.equals("format") || verb.equals("lint");
+    }
+
+    /**
+     * Requires the arguments appended to a verification command to leave it verifying, since its
+     * fix command is the one that writes.
+     *
+     * @param extraArguments parsed arguments appended to this command's own
+     * @param name how the surrounding build tool names a command, used only in the failure message
+     * @throws RobustaPluginException when the check, format, or lint command gets {@code --fix}
+     */
+    public void requireVerifying(
+        List<String> extraArguments,
+        Function<RobustaFixedCommand, String> name
+    ) throws RobustaPluginException {
+        RobustaFixedCommand fix = fixCommand();
+        if (fix != null && CommandLineArguments.hasOption(extraArguments, "--fix")) {
+            throw new RobustaPluginException(
+                "--fix cannot be used with "
+                    + name.apply(this)
+                    + ". Run "
+                    + name.apply(fix)
+                    + " to write fixes."
+            );
+        }
+    }
+
+    private RobustaFixedCommand fixCommand() {
+        switch (this) {
+            case CHECK:
+                return CHECK_FIX;
+            case FORMAT:
+                return FORMAT_FIX;
+            case LINT:
+                return LINT_FIX;
+            default:
+                return null;
+        }
     }
 
     /**
