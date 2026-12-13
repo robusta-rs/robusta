@@ -13,11 +13,12 @@ tasks/coverage/misc/pass/
 tasks/coverage/misc/fail/
 ```
 
-Put valid syntax that must parse successfully in `pass/`, and invalid syntax or diagnostic regressions in `fail/`. Each `pass/` fixture also runs through the formatter checks.
+Put valid syntax that must parse successfully in `pass/`, and invalid syntax or diagnostic regressions in `fail/`.
 
-Choose a short descriptive name for the syntax or diagnostic category:
+If the regression fixes a Robusta GitHub issue, name the fixture after the issue. Otherwise, choose a short descriptive name for the syntax or diagnostic category:
 
 ```text
+tasks/coverage/misc/pass/robusta-12345.java
 tasks/coverage/misc/pass/var-as-identifier.java
 tasks/coverage/misc/fail/method-without-body.java
 ```
@@ -37,6 +38,6 @@ cargo coverage parser
 
 ## When to use crate tests
 
-Use Rust tests in `crates/robusta_parser` only for parser API behavior, AST shape, recovery, or focused implementation details that cannot be represented as a source fixture.
+Use Rust tests in `crates/robusta_parser` only for parser API behavior or focused implementation details that cannot be represented as a source fixture, such as node IDs or the tree kept after recovery.
 
 Do not add ordinary syntax or diagnostic regressions there when a `tasks/coverage/misc` fixture can cover the behavior.
