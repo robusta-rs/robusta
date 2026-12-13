@@ -8,6 +8,7 @@ use crate::formatter::prelude::*;
 use crate::formatter::separated::{format_empty_brackets, format_opening_bracket};
 use crate::print::FormatWrite;
 use crate::print::array_element_list::{ArrayElementList, can_concisely_print_array_list};
+use crate::utils::member_chain::write_moved_in_brackets;
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayInitializer<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
@@ -56,11 +57,6 @@ where
             .fmt(f);
             "}".fmt(f);
         });
-        // Where it ends a broken method chain's head, it moves in with its
-        // lines to line up with the chain's lines after it.
-        match f.context().moved_in_brackets(span) {
-            Some(dart) => wrapped_indent(dart, &initializer).fmt(f),
-            None => initializer.fmt(f),
-        }
+        write_moved_in_brackets(span, &initializer, f);
     }
 }

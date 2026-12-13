@@ -4,7 +4,7 @@ use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::format_hoisted_leading_comments;
 use crate::utils::assignment_like::AssignmentLikeLayout;
-use crate::utils::member_chain::closes_on_own_line;
+use crate::utils::member_chain::{closes_on_own_line, starting_chain};
 use crate::utils::{is_call, is_header_condition};
 use robusta_allocator::Allocator;
 use robusta_ast::{BinaryExpression, Comment, Expression, InstanceofExpression};
@@ -215,6 +215,11 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
         } else {
             OperatorLine::Break
         };
+        // The chain that starts the operands starts its line where they do.
+        if let (Some(id), Some(chain)) = (self.indent.operator_line(), starting_chain(&left)) {
+            let layout = AssignmentLikeLayout::FirstThatFits(id);
+            f.context_mut().set_assignment_layout(chain.span, layout);
+        }
         write!(f, [group(&left).with_group_id(left_id).first_operand()]);
         let right_sides = format_once(|f| self.format_right_sides(line, f));
         match self.indent {

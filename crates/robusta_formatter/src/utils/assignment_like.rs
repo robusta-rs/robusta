@@ -13,7 +13,7 @@ use crate::print::array_dimension::{
 use crate::print::lambda_expression::body_takes_layouts;
 use crate::print::text_block::breaks_before_text_block;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::member_chain::MemberChain;
+use crate::utils::member_chain::{MemberChain, starting_chain};
 use crate::utils::statement_body::format_on_wrapped_line;
 use robusta_ast::{
     AssignmentExpression, AssignmentTarget, Comment, ElementValuePair, Expression,
@@ -343,10 +343,10 @@ pub fn layouts_line_break<'a>(
     })
 }
 
-/// Hands `layout` to the binary expression that `code` is, or that is the
-/// test of the conditional `code` is. It needs the layout inside its `write`,
-/// which is reached through the generated `fmt`, so the span-keyed context
-/// slot hands it across that frame.
+/// Hands `layout` to the binary expression or method chain that `code` is,
+/// or that is the test of the conditional `code` is. It needs the layout
+/// inside its `write`, which is reached through the generated `fmt`, so the
+/// span-keyed context slot hands it across that frame.
 pub fn set_operands_layout(
     code: &Expression<'_>,
     layout: AssignmentLikeLayout,
@@ -356,9 +356,14 @@ pub fn set_operands_layout(
         Expression::Conditional(conditional) => &conditional.condition,
         code => code,
     };
-    if matches!(operands, Expression::Binary(_) | Expression::Instanceof(_)) {
-        f.context_mut().set_assignment_layout(operands.span(), layout);
-    }
+    let span = match operands {
+        Expression::Binary(_) | Expression::Instanceof(_) => operands.span(),
+        operands => match starting_chain(operands) {
+            Some(chain) => chain.span,
+            None => return,
+        },
+    };
+    f.context_mut().set_assignment_layout(span, layout);
 }
 
 /// Checks if the function is entitled to be printed with layout [AssignmentLikeLayout::BreakAfterOperator]
