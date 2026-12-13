@@ -99,10 +99,13 @@ class RobustaMavenPluginFunctionalTest {
                 Files.copy(file, copy);
             }
         }
+        // Under the id `central`, the repository replaces Maven Central, which may serve the jar.
         Path project = createProject(
             temporaryDirectory,
             "missing",
-            minimalPom("missing").replace(pluginRepositoryUrl(), repository.toUri().toString())
+            minimalPom("missing")
+                .replace("<id>robusta-functional-test</id>", "<id>central</id>")
+                .replace(pluginRepositoryUrl(), repository.toUri().toString())
         );
 
         Result result = runWithoutBinary(
