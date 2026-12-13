@@ -286,16 +286,10 @@ class MultiModuleFunctionalTest {
     @Test
     void aLifecycleBindingInOnlyOneModuleIsNotCoveredByAnUnboundAncestor() throws Exception {
         Path root = reactor();
-        Path leaf = root.resolve("app/inner");
-        String binding = """
-                <build><plugins><plugin><groupId>rs.robusta</groupId><artifactId>robusta-maven-plugin</artifactId>
-                <version>%s</version><executions><execution><phase>validate</phase><goals><goal>format</goal></goals>
-                </execution></executions></plugin></plugins></build></project>
-                """
-            .formatted(pluginVersion());
-        Files.writeString(
-            leaf.resolve("pom.xml"),
-            Files.readString(leaf.resolve("pom.xml")).replace("</project>", binding)
+        declarePlugin(
+            root.resolve("app/inner"),
+            "<executions><execution><phase>validate</phase><goals><goal>format</goal></goals>"
+                + "</execution></executions>"
         );
         Path record = temporaryDirectory.resolve("calls.txt");
         writeBehavior(temporaryDirectory, record, 0);
@@ -314,16 +308,10 @@ class MultiModuleFunctionalTest {
     @Test
     void coveredModuleWithItsOwnPluginRealmStillSkips() throws Exception {
         Path root = reactor();
-        Path app = root.resolve("app/pom.xml");
-        String plugin = """
-                <build><plugins><plugin><groupId>rs.robusta</groupId><artifactId>robusta-maven-plugin</artifactId>
-                <version>%s</version>%s</plugin></plugins></build></project>
-                """
-            .formatted(
-                pluginVersion(),
-                separateRealmDependencies(temporaryDirectory.resolve("local-repo"))
-            );
-        Files.writeString(app, Files.readString(app).replace("</project>", plugin));
+        declarePlugin(
+            root.resolve("app"),
+            separateRealmDependencies(temporaryDirectory.resolve("local-repo"))
+        );
         Path wrapper = wrapper();
         Path record = temporaryDirectory.resolve("calls.txt");
         writeBehavior(temporaryDirectory, record, 0);
@@ -332,6 +320,76 @@ class MultiModuleFunctionalTest {
             run(root, wrapper, goalCoordinate(goal));
             assertEquals(List.of(root.toRealPath().toString()), workingDirectories(record), goal);
         }
+    }
+
+    @Test
+    void aModuleTheEnclosingArgumentsMayExcludeRunsItsGoalEvenWhenScheduledFirst()
+            throws Exception {
+        Path root = reactor();
+        // The root depends on the app, so Maven builds the app first.
+        Path pom = root.resolve("pom.xml");
+        Files.writeString(
+            pom,
+            Files.readString(pom).replace(
+                "</project>",
+                """
+                    <dependencies><dependency><groupId>rs.robusta.functionaltest</groupId>
+                    <artifactId>app</artifactId><version>1.0.0</version><type>pom</type>
+                    </dependency></dependencies></project>
+                    """
+            )
+        );
+        Path wrapper = wrapper();
+        Path record = temporaryDirectory.resolve("calls.txt");
+        writeBehavior(temporaryDirectory, record, 0);
+        run(root, wrapper, goalCoordinate("format"));
+        assertEquals(
+            List.of(new Invocation(root.toRealPath(), List.of("format"))),
+            readInvocations(record)
+        );
+
+        declarePlugin(root, "<configuration><args>--ignore-pattern=app/</args></configuration>");
+        Files.delete(record);
+        run(root, wrapper, goalCoordinate("format"));
+        Path app = Path.of(".").resolve("app");
+        Path sibling = Path.of(".").resolve("sibling");
+        assertEquals(
+            List.of(
+                new Invocation(root.toRealPath(), List.of("format", app.toString())),
+                new Invocation(root.toRealPath(), List.of("format", sibling.toString())),
+                new Invocation(root.toRealPath(), List.of("format", ".", "--ignore-pattern=app/"))
+            ),
+            readInvocations(record)
+        );
+    }
+
+    @Test
+    void modulesInheritingTheEnclosingArgumentsSkipUnlessTheirValuesDiffer() throws Exception {
+        Path root = reactor();
+        inherit(root.resolve("app"), "../pom.xml", "--threads 2");
+        inherit(root.resolve("app/inner"), "../../pom.xml", null);
+        inherit(root.resolve("sibling"), "../pom.xml", null);
+        Path pom = root.resolve("pom.xml");
+        Files.writeString(
+            pom,
+            Files.readString(pom).replace("<properties>", "<properties><extra>--threads 1</extra>")
+        );
+        declarePlugin(root, "<configuration><args>${extra}</args></configuration>");
+        Path wrapper = wrapper();
+        Path record = temporaryDirectory.resolve("calls.txt");
+        writeBehavior(temporaryDirectory, record, 0);
+        run(root, wrapper, goalCoordinate("format"));
+        Path app = Path.of(".").resolve("app");
+        assertEquals(
+            List.of(
+                new Invocation(root.toRealPath(), List.of("format", ".", "--threads", "1")),
+                new Invocation(
+                    root.toRealPath(),
+                    List.of("format", app.toString(), "--threads", "2")
+                )
+            ),
+            readInvocations(record)
+        );
     }
 
     @Test
@@ -485,6 +543,18 @@ class MultiModuleFunctionalTest {
         assertEquals(dirty, Files.readString(sibling));
     }
 
+    @Test
+    void realNativeRunFormatsAModuleTheEnclosingModuleIgnores() throws Exception {
+        Path root = reactor();
+        declarePlugin(root, "<configuration><args>--ignore-pattern=app/</args></configuration>");
+        writeJavaSource(root, "Root.java", "class Root{}\n");
+        writeJavaSource(root, "app/App.java", "class App{}\n");
+        writeJavaSource(root, "sibling/Sibling.java", "class Sibling {}\n");
+        runReal(root, wrapper(), goalCoordinate("format-fix"));
+        assertEquals("class Root {}\n", Files.readString(root.resolve("Root.java")));
+        assertEquals("class App {}\n", Files.readString(root.resolve("app/App.java")));
+    }
+
     private Path reactor() throws Exception {
         Path root = project(temporaryDirectory.resolve("root"));
         project(root.resolve("app/inner"));
@@ -516,6 +586,31 @@ class MultiModuleFunctionalTest {
                 .replace("</project>", entries + "</project>");
         }
         Files.writeString(directory.resolve("pom.xml"), text);
+    }
+
+    private void declarePlugin(Path directory, String declaration) throws Exception {
+        String plugin = """
+                <build><plugins><plugin><groupId>rs.robusta</groupId><artifactId>robusta-maven-plugin</artifactId>
+                <version>%s</version>%s</plugin></plugins></build></project>
+                """
+            .formatted(pluginVersion(), declaration);
+        Path pom = directory.resolve("pom.xml");
+        Files.writeString(pom, Files.readString(pom).replace("</project>", plugin));
+    }
+
+    private void inherit(Path directory, String rootPom, String extra) throws Exception {
+        String parent =
+            "<parent><groupId>rs.robusta.functionaltest</groupId>"
+            + "<artifactId>root</artifactId><version>1.0.0</version>"
+            + "<relativePath>"
+            + rootPom
+            + "</relativePath></parent>";
+        Path pom = directory.resolve("pom.xml");
+        String text = Files.readString(pom).replace("</modelVersion>", "</modelVersion>" + parent);
+        if (extra != null) {
+            text = text.replace("<properties>", "<properties><extra>" + extra + "</extra>");
+        }
+        Files.writeString(pom, text);
     }
 
     private Path wrapper() throws Exception {
