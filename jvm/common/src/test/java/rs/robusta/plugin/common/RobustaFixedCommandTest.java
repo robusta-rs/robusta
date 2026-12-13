@@ -2,6 +2,7 @@ package rs.robusta.plugin.common;
 
 import java.util.EnumSet;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
@@ -66,6 +67,34 @@ class RobustaFixedCommandTest {
         );
         for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
             assertEquals(!sourceless.contains(command), command.readsSources(), command.name());
+        }
+    }
+
+    @Test
+    void onlyTheVerificationCommandsRejectTheFixOption() throws Exception {
+        Set<RobustaFixedCommand> verifying = EnumSet.of(
+            RobustaFixedCommand.CHECK,
+            RobustaFixedCommand.FORMAT,
+            RobustaFixedCommand.LINT
+        );
+        List<String> fix = List.of("--unsafe-fixes", "--fix");
+        for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
+            command.requireVerifying(List.of("--", "--fix"), RobustaFixedCommand::mavenGoalName);
+            if (verifying.contains(command)) {
+                RobustaPluginException failure = assertThrows(RobustaPluginException.class, () ->
+                    command.requireVerifying(fix, RobustaFixedCommand::mavenGoalName)
+                );
+                assertEquals(
+                    "--fix cannot be used with "
+                        + command.mavenGoalName()
+                        + ". Run "
+                        + command.mavenGoalName()
+                        + "-fix to write fixes.",
+                    failure.getMessage()
+                );
+            } else {
+                command.requireVerifying(fix, RobustaFixedCommand::mavenGoalName);
+            }
         }
     }
 

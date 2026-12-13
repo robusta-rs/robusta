@@ -99,6 +99,25 @@ public final class CommandLineArguments {
         return paths;
     }
 
+    /**
+     * Returns whether the native CLI reads an option among the arguments.
+     *
+     * @param arguments parsed arguments
+     * @param option the option's exact spelling
+     * @return whether it appears before {@code --}
+     */
+    static boolean hasOption(List<String> arguments, String option) {
+        for (String argument : arguments) {
+            if (argument.equals("--")) {
+                return false;
+            }
+            if (argument.equals(option)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // The native CLI reads `-` alone as a value or a path.
     private static boolean isOption(String argument) {
         return argument.length() > 1 && argument.startsWith("-");

@@ -67,19 +67,23 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
         boolean source = command.readsSources();
         boolean commandLine = mojoExecution.getSource() == MojoExecution.Source.CLI;
         if (!RobustaReactor.get(session).skips(project, commandLine, source)) {
-            run(command.arguments(), source);
+            run(command, source);
         }
     }
 
-    private void run(List<String> arguments, boolean source)
+    private void run(RobustaFixedCommand command, boolean source)
             throws MojoExecutionException, MojoFailureException {
         List<String> extraArguments;
         try {
             extraArguments = CommandLineArguments.parse(args == null ? "" : args, "robusta.args");
+            command.requireVerifying(
+                extraArguments,
+                goal -> pluginDescriptor.getGoalPrefix() + ":" + goal.mavenGoalName()
+            );
         } catch (RobustaPluginException failure) {
             throw new MojoExecutionException(failure.getMessage(), failure);
         }
-        List<String> scopedArguments = new ArrayList<>(arguments);
+        List<String> scopedArguments = new ArrayList<>(command.arguments());
         File workingDirectory = project.getBasedir();
         if (source) {
             workingDirectory = RobustaReactor.get(session).root();

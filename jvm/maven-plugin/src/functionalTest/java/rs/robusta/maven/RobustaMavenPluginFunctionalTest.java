@@ -10,6 +10,8 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import rs.robusta.plugin.common.FakeRobusta;
 import rs.robusta.plugin.common.FakeRobusta.Invocation;
 import rs.robusta.plugin.common.RobustaFixedCommand;
@@ -314,6 +316,60 @@ class RobustaMavenPluginFunctionalTest {
             );
             assertFalse(Files.exists(record), goal + " launched the executable");
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"check", "format", "lint"})
+    void verificationGoalsRejectTheFixOption(String goal) throws Exception {
+        Path project = createProject(temporaryDirectory, goal, minimalPom(goal));
+        Files.writeString(
+            project.resolve("robusta.yaml"),
+            "lint:\n  rules:\n    uppercase-long-suffix: deny\n",
+            StandardCharsets.UTF_8
+        );
+        // A directory the operand after `--` names, where the option would write.
+        writeJavaSource(project, "--fix/Example.java", "class Example{long value=1l;}\n");
+        Path source = project.resolve("--fix/Example.java");
+        String original = Files.readString(source, StandardCharsets.UTF_8);
+        Path localRepository = temporaryDirectory.resolve("local-repo");
+        String message =
+            "--fix cannot be used with robusta:" + goal + ". Run robusta:" + goal + "-fix";
+
+        Result operand = runMaven(
+            project,
+            localRepository,
+            "-Drobusta.args=-- --fix",
+            goalCoordinate(goal)
+        );
+        assertEquals(1, operand.exitCode(), operand.output());
+        assertTrue(operand.output().contains("Robusta reported problems"), operand.output());
+        assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
+
+        Result property = runMaven(
+            project,
+            localRepository,
+            "-Drobusta.args=--fix",
+            goalCoordinate(goal)
+        );
+        assertEquals(1, property.exitCode(), property.output());
+        assertTrue(property.output().contains(message), property.output());
+        assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
+
+        String plugin = """
+                <build><plugins><plugin>
+                  <groupId>rs.robusta</groupId><artifactId>robusta-maven-plugin</artifactId>
+                  <configuration><args>--fix</args></configuration>
+                </plugin></plugins></build>
+                """;
+        Files.writeString(
+            project.resolve("pom.xml"),
+            minimalPom(goal).replace("</project>", plugin + "</project>"),
+            StandardCharsets.UTF_8
+        );
+        Result configuration = runMaven(project, localRepository, goalCoordinate(goal));
+        assertEquals(1, configuration.exitCode(), configuration.output());
+        assertTrue(configuration.output().contains(message), configuration.output());
+        assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
     }
 
     @Test
