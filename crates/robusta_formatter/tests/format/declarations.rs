@@ -1129,7 +1129,7 @@ fn generic_method_continuations_keep_opening_line_comments_separate() {
         () {}
 
         <T extends Comparable<T>, R> // header
-        Item thisIsAVeryLongMethodName( // already separate
+        Items thisIsAVeryLongMethodName( // already separate
         ) {}
     }";
     for width in [28, 29, 30, 31] {
@@ -1140,7 +1140,7 @@ fn generic_method_continuations_keep_opening_line_comments_separate() {
             assert!(output.contains("reset( // inside\n"), "{output}");
             if width < 30 {
                 assert!(
-                    output.contains("> Item // header\n      thisIsAVeryLongMethodName("),
+                    output.contains("> Items // header\n      thisIsAVeryLongMethodName("),
                     "{output}"
                 );
             }

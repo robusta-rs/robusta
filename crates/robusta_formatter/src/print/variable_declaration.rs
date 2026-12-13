@@ -7,8 +7,8 @@ use crate::print::annotations::{
 };
 use crate::print::array_dimension::type_wraps_line;
 use crate::print::semicolon::FormatContentWithSemicolon;
-use crate::print::{FormatWrite, NameBreak, keyword_type_keeps_name};
-use crate::utils::assignment_like::{AssignmentLike, stays_after_operator};
+use crate::print::{FormatWrite, NameBreak, format_type_before_name, short_type_keeps_name};
+use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::format_on_wrapped_line;
 use robusta_allocator::Vec;
@@ -61,7 +61,10 @@ fn format_type_and_declarators<'a>(
     let type_end = ty.span().end;
     let content_end = declarators.last().map_or(type_end, |last| last.span.end);
     let content = format_with(|f| {
-        let ty = format_with(|f| format_content_without_comments_after(ty, type_end, f));
+        let ty = format_with(|f| {
+            let ty = format_with(|f| format_content_without_comments_after(ty, type_end, f));
+            format_type_before_name(&ty, name_break(declarators, f), f);
+        });
         let declarators = format_with(|f| format_on_wrapped_line(wrapped, declarators, f));
         write!(f, [group(&format_args!(ty, declarators))]);
     });
@@ -100,9 +103,8 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, VariableD
         };
 
         let name_start = first_declarator.span.start;
-        let type_keeps_name = type_keeps_name(self, f);
+        let name_break = name_break(self, f);
         if length == 1 {
-            let name_break = if type_keeps_name { NameBreak::Never } else { NameBreak::IfNotFits };
             super::format_name_after_type(name_start, &first_declarator, name_break, f);
             return;
         }
@@ -114,7 +116,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, VariableD
                 write!(f, [",", format_separator, declarator]);
             }
         });
-        if type_keeps_name {
+        if matches!(name_break, NameBreak::Never) {
             write!(f, [space(), indent(&all)]);
         } else {
             super::format_separated_name(name_start, false, &all, f);
@@ -122,14 +124,13 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, VariableD
     }
 }
 
-/// Whether the type of a field or a local variable [keeps the
-/// name](keyword_type_keeps_name) of its first declarator where it starts its
-/// line. A number or `boolean` value stays on that line too, which then holds
-/// more than the name.
-fn type_keeps_name(
+/// Where the name of the first declarator moves below the type of a field or
+/// a local variable: never after a type that [keeps the
+/// name](short_type_keeps_name) where it starts its line.
+fn name_break(
     declarators: &AstNode<'_, '_, Vec<'_, VariableDeclarator<'_>>>,
     f: &JavaFormatter<'_, '_>,
-) -> bool {
+) -> NameBreak {
     let (ty, starts_line) = match declarators.parent() {
         AstNodes::FieldDeclaration(field) => {
             (Some(&field.ty), type_starts_line(f, &field.modifiers, false))
@@ -148,15 +149,13 @@ fn type_keeps_name(
             };
             (local.ty.as_type(), starts_line)
         }
-        _ => return false,
+        _ => return NameBreak::IfNotFits,
     };
-    let Some(first) = declarators.first() else {
-        return false;
-    };
-    let value = first.init.as_ref().and_then(|init| init.as_expression());
-    starts_line
-        && !stays_after_operator(value)
-        && ty.is_some_and(|ty| keyword_type_keeps_name(ty, first.span.start, false, f))
+    let keeps = starts_line
+        && ty
+            .zip(declarators.first())
+            .is_some_and(|(ty, first)| short_type_keeps_name(ty, first.span.start, false, f));
+    if keeps { NameBreak::Never } else { NameBreak::IfNotFits }
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, VariableDeclarator<'a>> {

@@ -2485,12 +2485,10 @@ fn a_short_type_keeps_the_method_name_after_it() {
 }
 
 #[test]
-fn a_keyword_type_no_wider_than_the_name_indent_keeps_the_name() {
-    // `T` holds an identifier, so its name moves where the joined line does
-    // not fit, and stays where it does. `double` is wider than the moved
-    // name's indent, and the comment and modifiers leave more than the type
-    // on its line. A number `default` stays on the name's line, so that line
-    // holds more than the name.
+fn a_short_type_no_wider_than_the_name_indent_keeps_the_name() {
+    // `int` and `T` are no wider than the moved name's indent. `double` is
+    // wider, and the comment and modifiers leave more than the type on its
+    // line.
     let source = "class A { int shouldRejectAnOrderWithoutTheLines() {} \
                   T shouldRejectAnOrderWithoutTheLines() {} \
                   T rejectsAnOrder(Order order, Region region) {} \
@@ -2505,8 +2503,7 @@ fn a_keyword_type_no_wider_than_the_name_indent_keeps_the_name() {
     class A {
       int shouldRejectAnOrderWithoutTheLines() {}
 
-      T
-          shouldRejectAnOrderWithoutTheLines() {}
+      T shouldRejectAnOrderWithoutTheLines() {}
 
       T rejectsAnOrder(
         Order order,
@@ -2534,8 +2531,8 @@ fn a_keyword_type_no_wider_than_the_name_indent_keeps_the_name() {
 }
 
 #[test]
-fn a_keyword_type_keeps_a_variable_name_no_wider_than_one_indent() {
-    // With a 4-column indent, `int` and `long` are no wider than a moved
+fn a_short_type_keeps_a_variable_name_no_wider_than_one_indent() {
+    // With a 4-column indent, `int`, `long` and `T` are no wider than a moved
     // variable's indent, also where the parentheses of a `for` or a record
     // pattern break before it.
     let source = "class A { int exceptionallyLongOrdinaryFieldNameX; \
@@ -2564,15 +2561,13 @@ fn a_keyword_type_keeps_a_variable_name_no_wider_than_one_indent() {
             exceptionallyLongOrdinaryFieldNameX;
         final int
             exceptionallyLongOrdinaryFieldNameX;
-        int
-            exceptionallyLongOrdinaryFieldNameX =
-                1;
+        int exceptionallyLongOrdinaryFieldNameX =
+            1;
         int exceptionallyLongOrdinaryFieldNameX =
             compute();
         int exceptionallyLongOrdinaryFieldNameX,
             secondFieldName;
-        T
-            exceptionallyLongOrdinaryFieldNameXY;
+        T exceptionallyLongOrdinaryFieldNameXY;
 
         record R(
             int exceptionallyLongOrdinaryComponentX,
@@ -2596,6 +2591,99 @@ fn a_keyword_type_keeps_a_variable_name_no_wider_than_one_indent() {
                         int exceptionallyLongOrdinaryComponentN
                     )) {}
         }
+    }
+    ");
+}
+
+#[test]
+fn a_short_reference_type_keeps_the_name_after_it() {
+    // A field's name is indented two columns past its type, and a method's
+    // four. `public` and a comment inside the type leave more than the type
+    // on its line.
+    let source = "class Holder<T> { T exceptionallyLongFieldName; \
+                  public T exceptionallyLongFieldName; \
+                  Map exceptionallyLongFieldName; \
+                  T exceptionallyLongMethodName() {} \
+                  Map exceptionallyLongMethodNam() {} \
+                  T[] exceptionallyLongMethodNam() {} \
+                  a.B exceptionallyLongMethodNam() {} \
+                  F<T> exceptionallyLongMethodNa() {} \
+                  F<?> exceptionallyLongMethodNa() {} \
+                  F</* c */ T> exceptionallyLongMethodN() {} \
+                  F<A> [] exceptionallyLongMethod() {} \
+                  Items exceptionallyLongMethodN() {} \
+                  <U> F<U> exceptionallyLongMethod() {} \
+                  @interface E { a.B exceptionallyLongElementN(); } \
+                  record R(F<T> exceptionallyLongComponent) {} \
+                  void m(T exceptionallyLongParameterName) { \
+                  a.B exceptionallyLongLocalNam; } }";
+    let options =
+        Options { line_width: line_width(28), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class Holder<T> {
+      T exceptionallyLongFieldName;
+      public T
+        exceptionallyLongFieldName;
+      Map
+        exceptionallyLongFieldName;
+
+      T exceptionallyLongMethodName() {}
+
+      Map exceptionallyLongMethodNam() {}
+
+      T[] exceptionallyLongMethodNam() {}
+
+      a.B exceptionallyLongMethodNam() {}
+
+      F<T> exceptionallyLongMethodNa() {}
+
+      F<?> exceptionallyLongMethodNa() {}
+
+      F</* c */ T>
+          exceptionallyLongMethodN() {}
+
+      F<A>[]
+          exceptionallyLongMethod() {}
+
+      Items
+          exceptionallyLongMethodN() {}
+
+      <U>
+          F<U> exceptionallyLongMethod() {}
+
+      @interface E {
+        a.B exceptionallyLongElementN();
+      }
+
+      record R(
+        F<T>
+          exceptionallyLongComponent
+      ) {}
+
+      void m(
+        T exceptionallyLongParameterName
+      ) {
+        a.B
+          exceptionallyLongLocalNam;
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+
+    // A method's name is indented 16 columns past its type here.
+    let source = "class A { F<? super T> exceptionallyLongName() {} \
+                  F<? extends T> exceptionallyLongName() {} \
+                  Map<? super K, V> exceptionallyLongName() {} }";
+    let options =
+        Options { line_width: line_width(30), indent_width: indent_width(8), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+            F<? super T> exceptionallyLongName() {}
+
+            F<? extends T> exceptionallyLongName() {}
+
+            Map<? super K, V>
+                            exceptionallyLongName() {}
     }
     ");
 }
