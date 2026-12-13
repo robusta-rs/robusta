@@ -979,7 +979,7 @@ checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
 name = "robusta_allocator"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "allocator-api2",
  "hashbrown",
@@ -992,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_ast"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bitflags",
  "oxc_index",
@@ -1004,7 +1004,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_ast_macros"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "phf",
  "proc-macro2",
@@ -1014,7 +1014,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_ast_tools"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "convert_case",
  "cow-utils",
@@ -1031,7 +1031,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_ast_visit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "robusta_allocator",
  "robusta_ast",
@@ -1041,7 +1041,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_benchmark"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "criterion2",
  "robusta_allocator",
@@ -1056,7 +1056,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bpaf",
  "cow-utils",
@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_config"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fast-glob",
  "ignore",
@@ -1102,7 +1102,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_conformance"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cow-utils",
  "pico-args",
@@ -1119,7 +1119,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_coverage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pico-args",
  "rayon",
@@ -1134,11 +1134,11 @@ dependencies = [
 
 [[package]]
 name = "robusta_data_structures"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "robusta_diagnostics"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytecount",
  "insta",
@@ -1154,7 +1154,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_formatter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cow-utils",
  "fast-glob",
@@ -1178,7 +1178,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_formatter_core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cow-utils",
  "memchr",
@@ -1191,11 +1191,11 @@ dependencies = [
 
 [[package]]
 name = "robusta_formatter_tests"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "robusta_javadoc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cow-utils",
  "markdown",
@@ -1207,7 +1207,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_jvm_codegen"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bpaf",
  "cow-utils",
@@ -1218,7 +1218,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_lexer"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "memchr",
  "robusta_ast",
@@ -1230,7 +1230,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_linter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bitflags",
  "cow-utils",
@@ -1256,7 +1256,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_macros"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "convert_case",
  "quote",
@@ -1265,7 +1265,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_parser"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "pico-args",
  "robusta_allocator",
@@ -1280,11 +1280,11 @@ dependencies = [
 
 [[package]]
 name = "robusta_plugin_fake"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "robusta_semantic"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "oxc_index",
  "robusta_allocator",
@@ -1301,7 +1301,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_span"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "robusta_allocator",
  "robusta_ast_macros",
@@ -1309,7 +1309,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_str"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "robusta_allocator",
  "robusta_data_structures",
@@ -1317,7 +1317,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_syntax"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "oxc_index",
  "robusta_allocator",
@@ -1328,11 +1328,11 @@ dependencies = [
 
 [[package]]
 name = "robusta_tasks_common"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "robusta_track_memory_allocations"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "humansize",
  "mimalloc-safe",
@@ -1666,7 +1666,7 @@ dependencies = [
 
 [[package]]
 name = "website_common"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "cow-utils",
  "handlebars",
@@ -1679,7 +1679,7 @@ dependencies = [
 
 [[package]]
 name = "website_formatter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bpaf",
  "insta",
@@ -1690,7 +1690,7 @@ dependencies = [
 
 [[package]]
 name = "website_linter"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bpaf",
  "cow-utils",
