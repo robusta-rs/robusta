@@ -3,20 +3,25 @@ package rs.robusta.maven;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.BiPredicate;
 
 import org.apache.maven.execution.MavenSession;
+import org.apache.maven.model.Plugin;
+import org.apache.maven.model.PluginExecution;
+import org.apache.maven.plugin.MojoExecution;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.project.MavenProject;
+import org.codehaus.plexus.util.xml.Xpp3Dom;
 import rs.robusta.plugin.common.SourceDirectories;
 
 /** Root discovery and goal skipping for one Maven reactor. */
 final class RobustaReactor {
     private final File root;
-    private final List<File> sourceDirectories;
+    private final Map<MavenProject, File> directories = new LinkedHashMap<>();
     private final List<File> configDirectories;
 
     private RobustaReactor(MavenSession session) throws MojoExecutionException {
@@ -32,24 +37,22 @@ final class RobustaReactor {
         List<File> selected = new ArrayList<>();
         for (MavenProject project : session.getProjects()) {
             File candidate = directory(project.getBasedir());
+            directories.put(project, candidate);
             if (!selected.contains(candidate)) {
                 selected.add(candidate);
             }
         }
-        sourceDirectories = outermost(selected, SourceDirectories::covers);
-        // An enclosing module's run serves the modules inside it: its configuration file applies
-        // there too, and it reports the same CLI version.
-        configDirectories = outermost(selected, (outer, inner) ->
-            inner.toPath().startsWith(outer.toPath())
-        );
+        configDirectories = outermost(selected);
     }
 
-    private static List<File> outermost(List<File> selected, BiPredicate<File, File> covers) {
+    // An enclosing module's run serves the modules inside it: its configuration file applies there
+    // too, and it reports the same CLI version.
+    private static List<File> outermost(List<File> selected) {
         List<File> outermost = new ArrayList<>();
         for (File candidate : selected) {
             boolean covered = false;
             for (File outer : selected) {
-                if (!outer.equals(candidate) && covers.test(outer, candidate)) {
+                if (!outer.equals(candidate) && candidate.toPath().startsWith(outer.toPath())) {
                     covered = true;
                     break;
                 }
@@ -86,10 +89,48 @@ final class RobustaReactor {
         return root;
     }
 
-    boolean skips(MavenProject project, boolean commandLine, boolean source)
+    boolean skips(MavenProject project, MojoExecution execution, boolean source)
             throws MojoExecutionException {
-        List<File> outermost = source ? sourceDirectories : configDirectories;
-        return commandLine && !outermost.contains(directory(project.getBasedir()));
+        if (execution.getSource() != MojoExecution.Source.CLI) {
+            return false;
+        }
+        File directory = directory(project.getBasedir());
+        if (!source) {
+            return !configDirectories.contains(directory);
+        }
+        List<String> arguments = configuredArguments(project, execution);
+        for (Map.Entry<MavenProject, File> outer : directories.entrySet()) {
+            if (!outer.getValue().equals(directory)
+                    && SourceDirectories.covers(outer.getValue(), directory)
+                    && configuredArguments(outer.getKey(), execution).equals(arguments)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Source goals all run from the root, so modules that configure the same arguments run the
+    // same command.
+    private static List<String> configuredArguments(MavenProject project, MojoExecution execution) {
+        String key = execution.getPlugin().getKey();
+        Plugin plugin = project.getPlugin(key);
+        if (plugin == null && project.getPluginManagement() != null) {
+            plugin = project.getPluginManagement().getPluginsAsMap().get(key);
+        }
+        Xpp3Dom args = null;
+        if (plugin != null) {
+            PluginExecution pluginExecution = plugin
+                .getExecutionsAsMap()
+                .get(execution.getExecutionId());
+            Xpp3Dom configuration = (Xpp3Dom) (pluginExecution != null
+                ? pluginExecution.getConfiguration()
+                : plugin.getConfiguration());
+            args = configuration == null ? null : configuration.getChild("args");
+        }
+        return Arrays.asList(
+            args == null ? null : args.getValue(),
+            project.getProperties().getProperty("robusta.args")
+        );
     }
 
     static File directory(File file) throws MojoExecutionException {

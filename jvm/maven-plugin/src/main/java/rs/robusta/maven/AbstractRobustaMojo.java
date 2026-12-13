@@ -65,8 +65,7 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
     protected final void run(RobustaFixedCommand command)
             throws MojoExecutionException, MojoFailureException {
         boolean source = command.readsSources();
-        boolean commandLine = mojoExecution.getSource() == MojoExecution.Source.CLI;
-        if (!RobustaReactor.get(session).skips(project, commandLine, source)) {
+        if (!RobustaReactor.get(session).skips(project, mojoExecution, source)) {
             run(command, source);
         }
     }
