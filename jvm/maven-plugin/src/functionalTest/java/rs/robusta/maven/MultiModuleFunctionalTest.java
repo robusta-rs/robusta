@@ -544,6 +544,66 @@ class MultiModuleFunctionalTest {
     }
 
     @Test
+    void realNativeRunFormatsStandardInputUnderAVirtualPathInsideTheModule() throws Exception {
+        Path root = reactor();
+        Path wrapper = wrapper();
+        String goal = goalCoordinate("format-fix");
+        Map<String, List<String>> selections = Map.of(
+            "Example.java",
+            List.of("-q", "-N", "-Drobusta.args=--stdin-filepath Example.java", goal),
+            "app/Example.java",
+            List.of("-q", "-pl", "app", "-Drobusta.args=--stdin-filepath=app/Example.java", goal)
+        );
+        for (Map.Entry<String, List<String>> selection : selections.entrySet()) {
+            Result result = pipe(root, wrapper, selection.getValue().toArray(String[]::new));
+            assertEquals(0, result.exitCode(), result.output() + result.errors());
+            assertEquals("class Example {}\n", result.output());
+            assertFalse(Files.exists(root.resolve(selection.getKey())));
+        }
+    }
+
+    @Test
+    void realNativeRunRejectsStandardInputOutsideTheModuleOrBesideFileSelection() throws Exception {
+        Path root = reactor();
+        Path wrapper = wrapper();
+        Result outside = pipe(
+            root,
+            wrapper,
+            "-pl",
+            "app",
+            "-Drobusta.args=--stdin-filepath sibling/Example.java",
+            goalCoordinate("format-fix")
+        );
+        assertEquals(1, outside.exitCode(), outside.output());
+        String appScope =
+            "robusta.args can only select paths inside " + root.resolve("app").toRealPath();
+        assertTrue(
+            outside.output().contains(appScope + ", not sibling/Example.java."),
+            outside.output()
+        );
+        Map<String, String> conflicts = Map.of(
+            "format-fix",
+            "--stdin-filepath Example.java Other.java",
+            "format-diff",
+            "--stdin-filepath Example.java"
+        );
+        for (Map.Entry<String, String> conflict : conflicts.entrySet()) {
+            Result rejected = pipe(
+                root,
+                wrapper,
+                "-N",
+                "-Drobusta.args=" + conflict.getValue(),
+                goalCoordinate(conflict.getKey())
+            );
+            assertEquals(1, rejected.exitCode(), rejected.output());
+            assertTrue(
+                rejected.errors().contains("`--stdin-filepath` cannot be combined with"),
+                rejected.errors()
+            );
+        }
+    }
+
+    @Test
     void realNativeRunFormatsAModuleTheEnclosingModuleIgnores() throws Exception {
         Path root = reactor();
         declarePlugin(root, "<configuration><args>--ignore-pattern=app/</args></configuration>");
@@ -626,6 +686,16 @@ class MultiModuleFunctionalTest {
         );
         assertEquals(0, result.exitCode(), result.output());
         return result;
+    }
+
+    private Result pipe(Path project, Path wrapper, String... arguments) throws Exception {
+        return pipeMaven(
+            project,
+            temporaryDirectory.resolve("local-repo"),
+            wrapper,
+            "class Example{}\n",
+            arguments
+        );
     }
 
     private Result runReal(Path project, Path wrapper, String... arguments) throws Exception {
