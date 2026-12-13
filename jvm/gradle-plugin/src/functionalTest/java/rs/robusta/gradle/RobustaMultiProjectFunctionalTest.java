@@ -1,16 +1,21 @@
 package rs.robusta.gradle;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 
 import org.gradle.testkit.runner.BuildResult;
+import org.gradle.testkit.runner.GradleRunner;
 import org.gradle.testkit.runner.TaskOutcome;
+import org.gradle.testkit.runner.internal.DefaultGradleRunner;
 import org.junit.jupiter.api.Test;
 import rs.robusta.plugin.common.FakeRobusta;
 import rs.robusta.plugin.common.FakeRobusta.Invocation;
@@ -462,6 +467,63 @@ class RobustaMultiProjectFunctionalTest {
     }
 
     @Test
+    void realEngineFormatsStandardInputUnderAVirtualPathInsideTheProject() throws Exception {
+        Path project = project("standard-input", "");
+        // Logged lines would end in the platform's line separator instead.
+        Files.writeString(project.resolve("robusta.yaml"), "format:\n  line-ending: crlf\n");
+        Map<String, List<String>> selections = Map.of(
+            "Example.java",
+            List.of(
+                "robustaFormatFix",
+                "--args=--stdin-filepath Example.java",
+                CONFIGURATION_CACHE
+            ),
+            "app/Example.java",
+            List.of(":app:robustaFormatFix", "--args=--stdin-filepath=app/Example.java")
+        );
+        for (Map.Entry<String, List<String>> selection : selections.entrySet()) {
+            Piped result = pipe(project, true, selection.getValue().toArray(String[]::new));
+            assertEquals("class Example {}\r\n", result.output(), result.errors());
+            assertFalse(Files.exists(project.resolve(selection.getKey())));
+        }
+    }
+
+    @Test
+    void realEngineRejectsStandardInputOutsideTheProjectOrBesideFileSelection() throws Exception {
+        Path project = project("standard-input-rejected", "");
+        Piped outside = pipe(
+            project,
+            false,
+            ":app:robustaFormatFix",
+            "--args=--stdin-filepath lib/Example.java"
+        );
+        String appScope =
+            ":app:robustaFormatFix can only select paths inside " + real(project.resolve("app"));
+        assertTrue(
+            outside.errors().contains(appScope + ", not lib/Example.java."),
+            outside.errors()
+        );
+        Map<String, String> conflicts = Map.of(
+            ":robustaFormatFix",
+            "--stdin-filepath Example.java Other.java",
+            ":robustaFormatDiff",
+            "--stdin-filepath Example.java"
+        );
+        for (Map.Entry<String, String> conflict : conflicts.entrySet()) {
+            Piped rejected = pipe(
+                project,
+                false,
+                conflict.getKey(),
+                "--args=" + conflict.getValue()
+            );
+            assertTrue(
+                rejected.errors().contains("`--stdin-filepath` cannot be combined with"),
+                rejected.errors()
+            );
+        }
+    }
+
+    @Test
     void realEngineProcessesExplicitProjectInsideAPrunedDirectory() throws Exception {
         Path project = project(
             "pruned",
@@ -606,6 +668,29 @@ class RobustaMultiProjectFunctionalTest {
         Files.writeString(project.resolve("build.gradle.kts"), "");
         return project;
     }
+
+    /** Runs the real engine quietly with one Java document on standard input. */
+    private static Piped pipe(Path project, boolean succeeds, String... arguments) {
+        List<String> quiet = new ArrayList<>(List.of("-q"));
+        quiet.addAll(List.of(arguments));
+        StringWriter output = new StringWriter();
+        StringWriter errors = new StringWriter();
+        GradleRunner runner = realRunner(project, quiet.toArray(String[]::new))
+            .forwardStdOutput(output)
+            .forwardStdError(errors);
+        // GradleRunner's interface has no standard input; its implementation forwards one.
+        ((DefaultGradleRunner) runner).withStandardInput(
+            new ByteArrayInputStream("class Example{}\n".getBytes(StandardCharsets.UTF_8))
+        );
+        if (succeeds) {
+            runner.build();
+        } else {
+            runner.buildAndFail();
+        }
+        return new Piped(output.toString(), errors.toString());
+    }
+
+    private record Piped(String output, String errors) {}
 
     /** Gradle may run independent tasks in either order, so compare their runs sorted by arguments. */
     private static List<Invocation> invocationsByArguments(Path record) throws IOException {

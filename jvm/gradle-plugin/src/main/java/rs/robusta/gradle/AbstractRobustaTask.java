@@ -1,6 +1,8 @@
 package rs.robusta.gradle;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.util.Collections;
 import java.util.List;
 
@@ -123,7 +125,9 @@ public abstract class AbstractRobustaTask extends DefaultTask {
         } catch (RobustaPluginException failure) {
             throw new GradleException(failure.getMessage(), failure);
         }
+        boolean readsStandardInput = CommandLineArguments.stdinFilepath(arguments) != null;
         Logger logger = getLogger();
+        ByteArrayOutputStream document = new ByteArrayOutputStream();
         // Gradle logs captured standard output at QUIET and standard error at ERROR.
         try (
             Utf8LineOutputStream output = new Utf8LineOutputStream(line ->
@@ -138,9 +142,19 @@ public abstract class AbstractRobustaTask extends DefaultTask {
                 spec.args(arguments);
                 spec.setWorkingDir(getWorkingDirectory().get().getAsFile());
                 spec.setIgnoreExitValue(true);
-                spec.setStandardOutput(output);
+                if (readsStandardInput) {
+                    spec.setStandardInput(System.in);
+                    spec.setStandardOutput(document);
+                } else {
+                    spec.setStandardOutput(output);
+                }
                 spec.setErrorOutput(error);
             });
+            if (readsStandardInput) {
+                // Logged lines lose a document's own line endings, so print it as it came.
+                System.out.print(new String(document.toByteArray(), StandardCharsets.UTF_8));
+                System.out.flush();
+            }
             return result.getExitValue();
         }
     }
