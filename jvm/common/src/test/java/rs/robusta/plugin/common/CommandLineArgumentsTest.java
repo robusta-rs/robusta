@@ -6,6 +6,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CommandLineArgumentsTest {
@@ -80,6 +81,29 @@ class CommandLineArgumentsTest {
                 List.of("--reporter", "--deny-warnings", "--", "--threads", "lib")
             )
         );
+    }
+
+    @Test
+    void stdinFilepathReadsEitherOptionForm() {
+        assertEquals(
+            "app/Example.java",
+            CommandLineArguments.stdinFilepath(
+                List.of("--reporter", "json", "--stdin-filepath", "app/Example.java")
+            )
+        );
+        assertEquals(
+            "Example.java",
+            CommandLineArguments.stdinFilepath(List.of("--stdin-filepath=Example.java"))
+        );
+    }
+
+    @Test
+    void stdinFilepathIgnoresSelectedFiles() {
+        assertNull(CommandLineArguments.stdinFilepath(List.of("--threads", "1", "app")));
+        assertNull(
+            CommandLineArguments.stdinFilepath(List.of("--", "--stdin-filepath", "Example.java"))
+        );
+        assertNull(CommandLineArguments.stdinFilepath(List.of("--stdin-filepath", "--fix")));
     }
 
     private static List<String> parse(String commandLine) throws RobustaPluginException {

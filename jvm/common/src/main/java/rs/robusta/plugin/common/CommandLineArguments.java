@@ -6,6 +6,8 @@ import java.util.List;
 
 /** Shell-style tokenizer for a user-supplied extra-argument string, and its source paths. */
 public final class CommandLineArguments {
+    private static final String STDIN_FILEPATH = "--stdin-filepath";
+
     private CommandLineArguments() {}
 
     /**
@@ -97,6 +99,31 @@ public final class CommandLineArguments {
             }
         }
         return paths;
+    }
+
+    /**
+     * Returns the virtual path under which the native CLI reads one document from standard input.
+     *
+     * @param arguments parsed arguments
+     * @return the {@code --stdin-filepath} value before {@code --}, in either its separate or
+     *     {@code =} form, or null when the arguments select files
+     */
+    public static String stdinFilepath(List<String> arguments) {
+        for (int index = 0; index < arguments.size(); index++) {
+            String argument = arguments.get(index);
+            if (argument.equals("--")) {
+                return null;
+            }
+            if (argument.startsWith(STDIN_FILEPATH + "=")) {
+                return argument.substring(STDIN_FILEPATH.length() + 1);
+            }
+            if (argument.equals(STDIN_FILEPATH)
+                    && index + 1 < arguments.size()
+                    && !isOption(arguments.get(index + 1))) {
+                return arguments.get(index + 1);
+            }
+        }
+        return null;
     }
 
     /**

@@ -3,6 +3,7 @@ package rs.robusta.plugin.common;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
+import java.util.ArrayList;
 import java.util.List;
 
 /** Physical source containment under the native directory traversal policy. */
@@ -36,14 +37,15 @@ public final class SourceDirectories {
     }
 
     /**
-     * Requires each source path among the arguments to name a file inside a directory.
+     * Requires each source path among the arguments, and the virtual path of a standard-input
+     * document, to name a file inside a directory.
      *
      * @param directory canonical directory
      * @param workingDirectory directory the native CLI resolves the paths from
      * @param arguments parsed arguments
      * @param label how the surrounding build tool names what selects the paths, used only in
      *     the failure message (the task's path for Gradle, {@code robusta.args} for Maven)
-     * @throws RobustaPluginException naming the first source path outside the directory
+     * @throws RobustaPluginException naming the first path outside the directory
      */
     public static void requireInside(
         File directory,
@@ -51,7 +53,12 @@ public final class SourceDirectories {
         List<String> arguments,
         String label
     ) throws RobustaPluginException {
-        for (String path : CommandLineArguments.paths(arguments)) {
+        List<String> paths = new ArrayList<>(CommandLineArguments.paths(arguments));
+        String stdinFilepath = CommandLineArguments.stdinFilepath(arguments);
+        if (stdinFilepath != null) {
+            paths.add(stdinFilepath);
+        }
+        for (String path : paths) {
             if (!contains(directory, workingDirectory, path)) {
                 throw new RobustaPluginException(
                     label + " can only select paths inside " + directory + ", not " + path + "."

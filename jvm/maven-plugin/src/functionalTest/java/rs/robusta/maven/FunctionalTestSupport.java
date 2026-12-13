@@ -2,6 +2,7 @@ package rs.robusta.maven;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -130,7 +131,8 @@ final class FunctionalTestSupport {
         Files.writeString(file, content, StandardCharsets.UTF_8);
     }
 
-    record Result(int exitCode, String output) {}
+    /** A finished run; {@code output} also holds standard error unless {@code errors} does. */
+    record Result(int exitCode, String output, String errors) {}
 
     static String goalCoordinate(String goal) {
         return "rs.robusta:robusta-maven-plugin:" + pluginVersion() + ":" + goal;
@@ -151,11 +153,30 @@ final class FunctionalTestSupport {
         Path wrapperProject,
         String... arguments
     ) throws IOException, InterruptedException {
+        assumeRealBinary();
+        return run(project, localRepository, wrapperProject, null, arguments);
+    }
+
+    /**
+     * Runs the project's Maven Wrapper like {@link #runMaven(Path, Path, Path, String...)}, with
+     * {@code input} as standard input and standard error kept apart from the output.
+     */
+    static Result pipeMaven(
+        Path project,
+        Path localRepository,
+        Path wrapperProject,
+        String input,
+        String... arguments
+    ) throws IOException, InterruptedException {
+        assumeRealBinary();
+        return run(project, localRepository, wrapperProject, input, arguments);
+    }
+
+    private static void assumeRealBinary() {
         Assumptions.assumeTrue(
             Boolean.getBoolean(REAL_BUNDLED_PROPERTY),
             "Pass -Drobusta.real.bundled=true with a published binary to run acceptance checks"
         );
-        return run(project, localRepository, wrapperProject, arguments);
     }
 
     /**
@@ -174,13 +195,13 @@ final class FunctionalTestSupport {
         String... arguments
     ) throws IOException, InterruptedException {
         installFakeBinary(localRepository);
-        return run(project, localRepository, wrapperProject, arguments);
+        return run(project, localRepository, wrapperProject, null, arguments);
     }
 
     /** Runs the project's Maven Wrapper with no binary installed in {@code localRepository}. */
     static Result runWithoutBinary(Path project, Path localRepository, String... arguments)
             throws IOException, InterruptedException {
-        return run(project, localRepository, project, arguments);
+        return run(project, localRepository, project, null, arguments);
     }
 
     // Maven resolves a local artifact with no recorded origin as installed, ahead of the published jar.
@@ -298,6 +319,7 @@ final class FunctionalTestSupport {
         Path project,
         Path localRepository,
         Path wrapperProject,
+        String input,
         String... arguments
     ) throws IOException, InterruptedException {
         List<String> command = new ArrayList<>();
@@ -316,12 +338,30 @@ final class FunctionalTestSupport {
         }
         ProcessBuilder builder = new ProcessBuilder(command)
             .directory(project.toRealPath().toFile())
-            .redirectErrorStream(true);
+            .redirectErrorStream(input == null);
         builder.environment().put("MAVEN_BASEDIR", wrapperProject.toAbsolutePath().toString());
-        Process process = builder.start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        int exitCode = process.waitFor();
-        return new Result(exitCode, output);
+        Path errors = input == null ? null : Files.createTempFile("maven", ".err");
+        try {
+            if (errors != null) {
+                builder.redirectError(errors.toFile());
+            }
+            Process process = builder.start();
+            try (OutputStream stdin = process.getOutputStream()) {
+                if (input != null) {
+                    stdin.write(input.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            String output = new String(
+                process.getInputStream().readAllBytes(),
+                StandardCharsets.UTF_8
+            );
+            int exitCode = process.waitFor();
+            return new Result(exitCode, output, errors == null ? "" : Files.readString(errors));
+        } finally {
+            if (errors != null) {
+                Files.delete(errors);
+            }
+        }
     }
 
     /**
