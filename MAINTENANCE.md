@@ -11,13 +11,13 @@ In no specific order:
 
 ### Release Robusta
 
-- Set `[workspace.package] version` in `Cargo.toml` to the version `git cliff --bumped-version` prints, without its `v`, and tag the release commit `v<version>`
-  - The CLI, the Gradle plugin, and the Maven coordinates all read that version
-  - `git cliff --unreleased --tag v<version>` prints the release notes, grouped by `cliff.toml`
-- Run [Release CLI](https://github.com/robusta-rs/robusta/actions/workflows/release_cli.yml)
-  - Also runs automatically on a `v*.*.*` tag push, without publishing the plugins
+- Run `cargo release-oxc update --changelog --release robusta` with [cargo-release-oxc](https://github.com/oxc-project/cargo-release-oxc), then `cargo check` to update `Cargo.lock`, and open a pull request with `target/ROBUSTA_CHANGELOG` as its description
+  - Bumps the version in the files `oxc_release.toml` lists and writes their `CHANGELOG.md`, grouped by `cliff.toml`
+  - The CLI, the Gradle plugin, and the Maven coordinates all read the version in `apps/robusta/Cargo.toml`
+- Merge the pull request, which runs [Release CLI](https://github.com/robusta-rs/robusta/actions/workflows/release_cli.yml)
+  - Runs when a push to `main` changes the version, and by hand without publishing the plugins
   - Builds and tests the five native executables, their install scripts, the Homebrew formula, the winget manifest, the five jars that publish them, and the two plugin jars
-  - On the tag push, creates the `v<version>` GitHub release with the notes `cliff.toml` groups, the native executables, their checksums, the `install.sh` and `install.ps1` scripts, and the license
+  - On the push, tags the merge commit `robusta_v<version>` and creates its GitHub release with the notes `cliff.toml` groups, the native executables, their checksums, the `install.sh` and `install.ps1` scripts, and the license
   - Then pushes the formula, filled in with the release's checksums, to [robusta-rs/homebrew-java](https://github.com/robusta-rs/homebrew-java)
   - And submits the winget manifest, filled in the same way, to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) with `wingetcreate`
 
@@ -37,7 +37,7 @@ In no specific order:
 
 ## Publish Artifacts
 
-- Run [Release CLI](https://github.com/robusta-rs/robusta/actions/workflows/release_cli.yml) from the `v<version>` tag with `publish_maven_central`, then with `publish_gradle_plugin_portal`
+- Run [Release CLI](https://github.com/robusta-rs/robusta/actions/workflows/release_cli.yml) from the `robusta_v<version>` tag with `publish_maven_central`, then with `publish_gradle_plugin_portal`
   - Nothing is uploaded unless both plugins were assembled and tested
   - The binary jars and both plugins upload as one Central deployment, whose final Publish action in the Central Portal is manual and cannot be undone
   - The Gradle plugin fetches its binary jars from Maven Central, so run the Gradle Plugin Portal upload only once that deployment is published

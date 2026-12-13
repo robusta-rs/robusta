@@ -26,27 +26,27 @@ tasks.withType<RobustaFixedCommandTask>().configureEach {
 
 val repositoryRoot: File = rootDir.resolve("..").canonicalFile
 
-// The workspace Cargo manifest is the single version source for every published
+// The CLI's Cargo manifest is the single version source for every published
 // JVM artifact, so the plugins can never drift from the CLI they deliver.
-fun workspaceVersion(manifest: File): String {
-    var inWorkspacePackage = false
+fun packageVersion(manifest: File): String {
+    var inPackage = false
     var version: String? = null
     manifest.forEachLine { line ->
         val value = line.substringBefore('#').trim()
         if (value.startsWith('[')) {
-            inWorkspacePackage = value == "[workspace.package]"
-        } else if (inWorkspacePackage) {
+            inPackage = value == "[package]"
+        } else if (inPackage) {
             Regex("""version\s*=\s*"([^"]+)"""").matchEntire(value)?.let {
                 version = it.groupValues[1]
             }
         }
     }
-    return requireNotNull(version) { "Missing [workspace.package] version in $manifest" }
+    return requireNotNull(version) { "Missing [package] version in $manifest" }
 }
 
-val robustaVersion = workspaceVersion(repositoryRoot.resolve("Cargo.toml"))
+val robustaVersion = packageVersion(repositoryRoot.resolve("apps/robusta/Cargo.toml"))
 
-// Between releases the workspace version is the last published one, so every
+// Between releases the CLI's version is the last published one, so every
 // build is a snapshot of the next minor release unless the release passes
 // `-Prelease=true`. A local plugin build then never claims a published version,
 // nor shares the published plugin's binary cache.
