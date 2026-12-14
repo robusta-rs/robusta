@@ -79,7 +79,9 @@ impl RepositoryRules {
         } else {
             directory.parent().and_then(|parent| self.directory(parent))
         };
-        let gitignore = load(directory, &directory.join(".gitignore"));
+        // Git does not read a `.gitignore` that is a symbolic link.
+        let path = directory.join(".gitignore");
+        let gitignore = if path.is_symlink() { None } else { load(directory, &path) };
         let exclude = if has_git {
             git_common_dir(&git).and_then(|common| load(directory, &common.join("info/exclude")))
         } else {
@@ -158,6 +160,20 @@ mod tests {
 
         assert!(rules.is_ignored(&root.join("outer"), false));
         assert!(!rules.is_ignored(&root.join("repository/outer"), false));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlinked_gitignore_is_not_read() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let root = temp.path();
+        std::fs::create_dir_all(root.join(".git")).expect("create repository marker");
+        write(&root.join("rules"), "Hidden.java\n");
+        std::os::unix::fs::symlink("rules", root.join(".gitignore")).expect("create symlink");
+
+        let rules = RepositoryRules::default();
+
+        assert!(!rules.is_ignored(&root.join("Hidden.java"), false));
     }
 
     #[test]
