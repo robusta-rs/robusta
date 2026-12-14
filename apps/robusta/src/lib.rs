@@ -25,7 +25,7 @@ pub use output_formatter::get_all_rules_json;
 /// the flags, which is what keeps generated files and `--help` one contract.
 pub mod cli {
     pub use crate::command::{
-        Command, check_command, config_command, format_command, init_command, lint_command, robusta,
+        Command, check_command, command, format_command, lint_command, robusta,
     };
 }
 

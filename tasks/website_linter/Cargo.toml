@@ -4,7 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Generates the robusta.yaml JSON Schema and the website's linter command, configuration, and rule references."
+description = "Generates the robusta.yaml JSON Schema and the website's command, configuration, and rule references."
 
 [lints]
 workspace = true
@@ -28,3 +28,6 @@ website_common = { workspace = true }
 insta = { workspace = true }
 robusta_formatter = { workspace = true }
 serde_json = { workspace = true }
+
+[package.metadata.cargo-shear]
+ignored = ["bpaf"]
