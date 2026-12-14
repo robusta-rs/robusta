@@ -935,7 +935,7 @@ fn unused_suppressions_are_removed_as_safe_fixes() {
     }
 
     let diff = robusta_with_path(&["lint", "--report-unused-suppressions", "--diff"], &temp.file);
-    assert_eq!(diff.status.code(), Some(1), "{}", stderr(&diff));
+    assert_eq!(diff.status.code(), Some(0), "{}", stderr(&diff));
     assert_eq!(candidate_from_diff(&stdout(&diff)), pruned);
     let list = robusta_with_path(
         &["lint", "--report-unused-suppressions", "--list-different"],
@@ -1112,13 +1112,13 @@ fn lint_preview_and_write_use_the_same_safe_fix_candidate() {
     .expect("failed to write config");
 
     let diff = robusta_with_path(&["lint", "--diff"], &temp.file);
-    assert_eq!(diff.status.code(), Some(1), "{}", stderr(&diff));
+    assert_eq!(diff.status.code(), Some(0), "{}", stderr(&diff));
     assert_eq!(stderr_without_summary(&diff), "");
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
     let candidate = candidate_from_diff(&stdout(&diff));
 
     let list = robusta_with_path(&["lint", "--list-different"], &temp.file);
-    assert_eq!(list.status.code(), Some(1), "{}", stderr(&list));
+    assert_eq!(list.status.code(), Some(0), "{}", stderr(&list));
     assert_eq!(stdout(&list), format!("{}\n", presentation_path(&temp.file)));
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
 

@@ -684,6 +684,13 @@ struct ProcessedFile {
     candidate: String,
     diagnostics: Vec<LintDiagnostic>,
     diagnostic_source: DiagnosticSource,
+    /// In a preview whose fixes change the original, the original's own
+    /// diagnostics, which the run counts as it would without the preview,
+    /// while it reports those the fixes leave.
+    found: Option<Vec<LintDiagnostic>>,
+    /// Whether formatting alone would change the original, which a run that
+    /// writes nothing leaves as a formatting violation.
+    unformatted: bool,
 }
 
 impl ProcessedFile {
@@ -750,12 +757,16 @@ fn processed_outcome(
     }
     // Filter after fixing, so an allowance never blocks a fix. A file the run
     // does not lint says nothing about its allowances.
-    let baseline = run
-        .baseline
-        .filter(|_| file.linter().is_some())
-        .and_then(|baseline| baseline.apply(&file.path, &mut processed.diagnostics));
+    let baseline = run.baseline.filter(|_| file.linter().is_some()).and_then(|baseline| {
+        let record = baseline.apply(&file.path, &mut processed.diagnostics);
+        match &mut processed.found {
+            Some(found) => baseline.apply(&file.path, found),
+            None => record,
+        }
+    });
 
-    let diagnostics = output_formatter::summarize(&processed.diagnostics);
+    let diagnostics =
+        output_formatter::summarize(processed.found.as_ref().unwrap_or(&processed.diagnostics));
     if run.reporter == ReportFormat::Default
         && let Some(report) = output_formatter::file_report(
             &file.display_path,
@@ -771,7 +782,7 @@ fn processed_outcome(
 
     let formats = file.format_options().is_some();
     let report = run.reporter.buffered().and_then(|_| {
-        let formatted = formats.then_some(execution.is_write() || !changed);
+        let formatted = formats.then_some(execution.is_write() || !processed.unformatted);
         output_formatter::file_report(
             &file.display_path,
             processed.diagnostic_source(),
@@ -780,8 +791,7 @@ fn processed_outcome(
             run.filter(),
         )
     });
-    let work_remains =
-        changed && !execution.is_write() && (formats || execution.preview_output().is_some());
+    let work_remains = processed.unformatted && !execution.is_write();
     Ok(FileOutcome { report, diagnostics, work_remains, fault: None, baseline })
 }
 
@@ -797,10 +807,12 @@ fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile,
         let options = file.format_options().expect("selection drops a file no tool processes");
         let candidate = format_source(&run.allocator_pool, &original, options)?;
         return Ok(ProcessedFile {
+            unformatted: candidate != original,
             original,
             candidate,
             diagnostics: Vec::new(),
             diagnostic_source: DiagnosticSource::Candidate,
+            found: None,
         });
     };
     let pass = LintPass {
@@ -810,38 +822,44 @@ fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile,
         allocator_pool: &run.allocator_pool,
     };
     let options = file.format_options();
-    let fix_kind = match (fix, options) {
-        (FixExecution::Verify, Some(options)) => {
-            let analysis = analyze_source(&original, options, pass)?;
-            return Ok(ProcessedFile {
-                original,
-                candidate: analysis.formatted,
-                diagnostics: analysis.diagnostics,
-                diagnostic_source: DiagnosticSource::Original,
-            });
-        }
-        (FixExecution::Verify, None) => {
-            let diagnostics = lint_source(&original, pass)?;
-            return Ok(ProcessedFile {
-                candidate: original.clone(),
-                original,
-                diagnostics,
-                diagnostic_source: DiagnosticSource::Original,
-            });
-        }
-        (FixExecution::Preview { fix_kind, .. } | FixExecution::Write { fix_kind }, _) => fix_kind,
-    };
-    let (candidate, diagnostics) = match options {
+    // The original as the run without fixes sees it: its findings and, where
+    // the run formats, its formatted form.
+    let (found, formatted) = match options {
         Some(options) => {
-            transform_check_source(&file.display_path, &original, options, pass, fix_kind)?
+            let Analysis { formatted, diagnostics } = analyze_source(&original, options, pass)?;
+            (diagnostics, Some(formatted))
         }
-        None => transform_lint_source(&file.display_path, &original, pass, fix_kind)?,
+        None => (lint_source(&original, pass)?, None),
     };
+    let unformatted = formatted.as_ref().is_some_and(|formatted| *formatted != original);
+    let (fix_kind, preview) = match fix {
+        FixExecution::Verify => {
+            return Ok(ProcessedFile {
+                candidate: formatted.unwrap_or_else(|| original.clone()),
+                original,
+                diagnostics: found,
+                diagnostic_source: DiagnosticSource::Original,
+                found: None,
+                unformatted,
+            });
+        }
+        FixExecution::Preview { fix_kind, .. } => (fix_kind, true),
+        FixExecution::Write { fix_kind } => (fix_kind, false),
+    };
+    let fixed = transform_lint_source(&file.display_path, &original, found, pass, fix_kind)?;
+    let fixed = match (options, formatted) {
+        (Some(options), Some(formatted)) => format_fixed_source(fixed, formatted, options, pass)?,
+        _ => fixed,
+    };
+    // A preview exits as the run without it would, so it counts the original's
+    // findings while it reports those its fixes leave.
     Ok(ProcessedFile {
         original,
-        candidate,
-        diagnostics,
+        candidate: fixed.code,
+        diagnostics: fixed.diagnostics,
         diagnostic_source: DiagnosticSource::Candidate,
+        found: fixed.found.filter(|_| preview),
+        unformatted,
     })
 }
 
@@ -883,48 +901,62 @@ fn report_source_change(
 /// Passes a fix run makes at most, which stops fixes that undo each other.
 const MAX_FIX_PASSES: usize = 10;
 
-/// Lint `source` and apply its fixes, then lint and fix the result again
-/// until a pass changes nothing or [`MAX_FIX_PASSES`] passes ran, so a fix
-/// that was skipped or that another fix exposed applies in the same run.
-/// Returns the fixed source and the diagnostics that remain in it.
+/// A source after its fixes.
+struct Fixed {
+    code: String,
+    /// The diagnostics that remain in `code`.
+    diagnostics: Vec<LintDiagnostic>,
+    /// The source's own diagnostics, where `code` differs from it.
+    found: Option<Vec<LintDiagnostic>>,
+}
+
+/// Apply the fixes of `found`, the diagnostics of `source`, then lint and fix
+/// the result again until a pass changes nothing or [`MAX_FIX_PASSES`] passes
+/// ran, so a fix that was skipped or that another fix exposed applies in the
+/// same run.
 fn transform_lint_source(
     path: &Path,
     source: &str,
+    found: Vec<LintDiagnostic>,
     pass: LintPass<'_>,
     fix_kind: FixKind,
-) -> Result<(String, Vec<LintDiagnostic>), FileFailure> {
+) -> Result<Fixed, FileFailure> {
     let mut candidate = source.to_owned();
-    let mut diagnostics = lint_source(source, pass)?;
+    let mut remaining = None;
     for _ in 0..MAX_FIX_PASSES {
-        let fixed = apply_fixes(&candidate, &diagnostics, fix_kind)
+        let diagnostics = remaining.as_ref().unwrap_or(&found);
+        let fixed = apply_fixes(&candidate, diagnostics, fix_kind)
             .map_err(|error| FileFailure::tool(path, &error))?;
         if fixed.code == candidate {
             break;
         }
         let fixed = fixed.code.into_owned();
-        diagnostics = lint_source(&fixed, pass)?;
+        remaining = Some(lint_source(&fixed, pass)?);
         candidate = fixed;
     }
-    Ok((candidate, diagnostics))
+    Ok(match remaining {
+        Some(diagnostics) => Fixed { code: candidate, diagnostics, found: Some(found) },
+        None => Fixed { code: candidate, diagnostics: found, found: None },
+    })
 }
 
-fn transform_check_source(
-    path: &Path,
-    source: &str,
+/// Format a source after its lint fixes, given the source's own `formatted`
+/// form, and lint the result again where formatting changed it.
+fn format_fixed_source(
+    fixed: Fixed,
+    formatted: String,
     options: &Options,
     pass: LintPass<'_>,
-    fix_kind: FixKind,
-) -> Result<(String, Vec<LintDiagnostic>), FileFailure> {
-    if pass.is_empty() {
-        return Ok((format_source(pass.allocator_pool, source, options)?, Vec::new()));
+) -> Result<Fixed, FileFailure> {
+    let code = match fixed.found {
+        Some(_) => format_source(pass.allocator_pool, &fixed.code, options)?,
+        None => formatted,
+    };
+    if code == fixed.code {
+        return Ok(fixed);
     }
-    let (fixed, diagnostics) = transform_lint_source(path, source, pass, fix_kind)?;
-    let candidate = format_source(pass.allocator_pool, &fixed, options)?;
-    if candidate == fixed {
-        return Ok((candidate, diagnostics));
-    }
-    let remaining = lint_source(&candidate, pass)?;
-    Ok((candidate, remaining))
+    let diagnostics = if pass.is_empty() { Vec::new() } else { lint_source(&code, pass)? };
+    Ok(Fixed { code, diagnostics, found: Some(fixed.found.unwrap_or(fixed.diagnostics)) })
 }
 
 struct Analysis {

@@ -49,6 +49,37 @@ fn check_diff_prints_unified_diff_for_unformatted_file() {
     ");
 }
 
+/// A preview exits as the run without it would: a lint fix leaves the exit
+/// to the findings and the warning options, and a formatting change fails.
+#[test]
+fn previews_exit_as_the_run_without_them_would() {
+    let formatted = "class Example {\n  long value = 10l;\n}\n";
+    let unformatted = "class Example {\n  long value = 10l;  int  count;\n}\n";
+    let warn = ["-A", "all", "-W", "uppercase-long-suffix"];
+    let deny = ["-A", "all", "-D", "uppercase-long-suffix"];
+    for (source, args, code) in [
+        (formatted, [&["lint"][..], &warn].concat(), 0),
+        (formatted, [&["lint"][..], &warn, &["--deny-warnings"]].concat(), 1),
+        (formatted, [&["lint"][..], &warn, &["--max-warnings", "0"]].concat(), 1),
+        (formatted, [&["lint"][..], &warn, &["--max-warnings", "1"]].concat(), 0),
+        (formatted, [&["lint"][..], &deny].concat(), 1),
+        (formatted, [&["check"][..], &warn].concat(), 0),
+        (formatted, [&["check"][..], &deny].concat(), 1),
+        (unformatted, [&["check"][..], &warn].concat(), 1),
+    ] {
+        let temp = TempJava::new(source);
+        let run = robusta_with_path(&args, &temp.file);
+        assert_eq!(run.status.code(), Some(code), "{args:?}: {}", stderr(&run));
+        for preview in ["--diff", "--list-different"] {
+            let preview_args = [&args[..], &[preview]].concat();
+            let output = robusta_with_path(&preview_args, &temp.file);
+            assert_eq!(output.status.code(), Some(code), "{preview_args:?}: {}", stderr(&output));
+            assert!(!output.stdout.is_empty(), "{preview_args:?}");
+            assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source, "{preview_args:?}");
+        }
+    }
+}
+
 #[test]
 fn path_preview_omits_unfixable_findings_that_make_no_source_change() {
     let source = "class Example {\n    void f() {\n        int stale = 1 + 2;\n    }\n}\n";
