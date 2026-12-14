@@ -17,6 +17,7 @@ use crate::print::{
 use crate::utils::assignment_like::left_trailing_comments;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
+use crate::utils::member_chain::{write_closing_brackets_group, write_moved_in_cast_operand};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
@@ -61,17 +62,26 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
         // block comment ends that line, which would lead the operand on the next pass.
         let breaks_before_operand = breaks_before_text_block(&self.operand, f)
             && !glued.last().is_some_and(Comment::is_multiline_block);
+        // The closing brackets that end the operand start their line only
+        // where the operand breaks, not where the line breaks after the `)`.
+        let brackets = f.context_mut().take_closing_brackets_group(self.span);
+        let moved_in = f.context_mut().take_moved_in_operand(self.span);
         match layout {
             // The line breaks after the `)` only when it does not fit up to the operand's first
             // break once the breaks around the cast are taken.
             OperandLayout::Inline if !breaks_before_operand => {
-                format_wrapped_continuation(
-                    soft_line_break_or_space(),
-                    &self.operand(),
-                    true,
-                    in_header,
-                    f,
-                );
+                let operand = self.operand();
+                let operand = format_with(|f| write_closing_brackets_group(&operand, brackets, f));
+                if let Some(moved_in) = moved_in {
+                    let id = f.state().group_id("cast_operand");
+                    let line = soft_line_break_or_space();
+                    let line = wrapped_indent(in_header, &line);
+                    group(&line).with_group_id(Some(id)).measure_flat().fmt(f);
+                    write_moved_in_cast_operand(&operand, id, moved_in, f);
+                } else {
+                    let line = soft_line_break_or_space();
+                    format_wrapped_continuation(line, &operand, true, in_header, f);
+                }
             }
             OperandLayout::Inline | OperandLayout::SoftBreak => {
                 group(&soft_line_indent_or_space(&self.operand())).fmt(f);

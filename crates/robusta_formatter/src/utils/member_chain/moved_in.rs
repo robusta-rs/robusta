@@ -57,22 +57,28 @@ pub fn write_moved_in_brackets<'a>(
 pub struct MovedInOperand {
     /// The operand.
     pub span: Span,
-    /// The group that breaks after an assignment's operator or a `->`, where
-    /// the operator lines indent only while it stays flat.
+    /// The group that must stay flat for the brackets to move in: the one
+    /// that breaks after an assignment's operator or a `->`, where the
+    /// operator lines indent only while it stays flat, or the one that tells
+    /// a conditional's layouts apart.
     pub operator_line: Option<GroupId>,
 }
 
 /// Writes `formatted`, the code of `node`, with the closing brackets of the
 /// operand that `moved_in` names moved in: `node` itself, or an operand
 /// inside it, or the head of a chain of two calls, which moves in where it
-/// formats.
+/// formats. Behind a cast they move in where the cast formats its operand.
 pub fn write_moved_in_operand<'a>(
     node: &AstNode<'_, 'a, Expression<'a>>,
     formatted: &impl Format<'a, JavaFormatContext<'a>>,
-    moved_in: MovedInOperand,
+    mut moved_in: MovedInOperand,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    if node.span() == moved_in.span && closes_on_own_line(node, f) {
+    let cast = innermost_cast(node.inner()).filter(|_| node.span() == moved_in.span);
+    if let Some(cast) = cast {
+        moved_in.span = cast;
+    }
+    if cast.is_none() && node.span() == moved_in.span && closes_on_own_line(node, f) {
         write_indented(formatted, moved_in.operator_line, f);
     } else {
         let previous = f.context_mut().moved_in_operand.replace(moved_in);
@@ -99,6 +105,27 @@ pub(super) fn write_indented<'a>(
         [
             if_group_breaks(&content).with_group_id(Some(id)),
             if_group_fits_on_line(&indent(&content)).with_group_id(Some(id))
+        ]
+    );
+}
+
+/// Writes `operand`, a cast's operand after the group `line` that breaks
+/// after the cast's `)`, with its lines after the first indented. Where
+/// `line` stays flat, they move in as `moved_in` says.
+pub fn write_moved_in_cast_operand<'a>(
+    operand: &impl Format<'a, JavaFormatContext<'a>>,
+    line: GroupId,
+    moved_in: MovedInOperand,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let Some(operand) = f.intern(operand) else { return };
+    let operand = format_with(|f| f.write_element(operand.clone()));
+    let moved_in = format_with(|f| write_indented(&operand, moved_in.operator_line, f));
+    write!(
+        f,
+        [
+            if_group_breaks(&indent(&operand)).with_group_id(Some(line)),
+            if_group_fits_on_line(&moved_in).with_group_id(Some(line))
         ]
     );
 }
@@ -208,7 +235,10 @@ impl<'p, 'a> MemberChain<'p, 'a> {
 /// whenever it breaks, so the code after them can follow them: those of a
 /// call or class instance creation, with nothing before them that breaks
 /// instead, or parentheses that break inside or close a conditional, also
-/// behind a prefix operator with no comment before its operand.
+/// behind a prefix operator or a cast with no comment before its operand.
+/// A cast can break after its `)` instead, so behind one they start their
+/// line only where the group that [its operand takes](closing_brackets_owner)
+/// breaks.
 pub fn closes_on_own_line<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -231,11 +261,45 @@ pub fn closes_on_own_line<'a>(
             |body| !body.members.is_empty(),
         )
     } else if let Some(unary) = expression.as_unary() {
-        let operand = unary.operand();
-        f.comments().all_comments_in_range(unary.span.start, operand.span().start).next().is_none()
-            && closes_on_own_line(&operand, f)
+        closes_behind_prefix_operator(unary.span.start, &unary.operand(), f)
+    } else if let Some(cast) = expression.as_cast() {
+        // A comment inside the parentheses before the types stays there.
+        let types_end = cast.additional_bounds.last().map_or(cast.ty.span(), GetSpan::span).end;
+        closes_behind_prefix_operator(types_end, &cast.operand(), f)
     } else {
         expression.as_parenthesized().is_some_and(|expression| expression.closes_on_own_line(f))
+    }
+}
+
+/// Whether a prefix operator or a cast ends with `operand`'s closing
+/// brackets, with no comment from `start` to the operand.
+fn closes_behind_prefix_operator<'a>(
+    start: u32,
+    operand: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> bool {
+    f.comments().all_comments_in_range(start, operand.span().start).next().is_none()
+        && closes_on_own_line(operand, f)
+}
+
+/// The span of the code that takes the group of the closing brackets that
+/// end `expression`, as only it knows which of its breaks leave them on a
+/// line of their own: a method chain, or the innermost cast before them,
+/// which groups its operand with it.
+pub fn closing_brackets_owner(expression: &Expression<'_>) -> Option<Span> {
+    match expression {
+        Expression::MethodCall(call) => call.member().is_some().then_some(call.span),
+        _ => innermost_cast(expression),
+    }
+}
+
+/// The span of the innermost cast that `expression` is, or that a prefix
+/// operator or another cast applies to.
+pub fn innermost_cast(expression: &Expression<'_>) -> Option<Span> {
+    match expression {
+        Expression::Unary(unary) => innermost_cast(&unary.operand),
+        Expression::Cast(cast) => innermost_cast(&cast.operand).or(Some(cast.span)),
+        _ => None,
     }
 }
 

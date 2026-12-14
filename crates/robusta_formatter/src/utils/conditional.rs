@@ -1,6 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_formatter/src/utils/conditional.rs
 
-use robusta_ast::ConditionalExpression;
+use robusta_ast::{ConditionalExpression, Expression};
 use robusta_formatter_core::{FormatElements, best_fitting, write};
 use robusta_span::{GetSpan, Span};
 
@@ -14,7 +14,9 @@ use crate::print::binary_like_expression::{
 use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
-use crate::utils::member_chain::{MovedInOperand, closes_on_own_line, write_moved_in_operand};
+use crate::utils::member_chain::{
+    MovedInOperand, closes_on_own_line, innermost_cast, write_moved_in_operand,
+};
 use crate::utils::small_expression::is_small_expression;
 
 /// Prints the comments from `start`, the end of an operand, that trail it
@@ -162,7 +164,7 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
                     )
                     .fmt(f);
                 } else if self.stays_after_test(f) {
-                    write_after_test_where_it_fits(&test, &tail, f);
+                    write_after_test_where_it_fits(&self.condition(), &test, &tail, f);
                 } else if let Some(operand) =
                     first_operand_with_closing_brackets(&self.condition(), f)
                 {
@@ -198,32 +200,65 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
     }
 }
 
-/// Writes `test` and `tail`, the `? consequent : alternate` after it, by the
-/// first of these layouts that fits: all on one line; the test on one line
-/// and each operator on a line of its own; the tail on the line of the
-/// closing brackets that end the broken test; or each operator on a line of
-/// its own, with the test's closing brackets moved in to line up with them.
+/// Writes `test`, the code of `condition`, and `tail`, the
+/// `? consequent : alternate` after it, by the first of these layouts that
+/// fits: all on one line; the test on one line and each operator on a line
+/// of its own; the tail on the line of the closing brackets that end the
+/// broken test; or each operator on a line of its own, with the test's
+/// closing brackets moved in to line up with them.
+///
+/// A cast moves in only its operand, and only in the last layout, which a
+/// group that breaks in the layouts before it tells it: where the line
+/// breaks after its `)`, its operand's lines indent past it already. On one
+/// line that group stays flat, as nothing moves in there, so the conditional
+/// does not read as one that always breaks.
 fn write_after_test_where_it_fits<'a>(
+    condition: &AstNode<'_, 'a, Expression<'a>>,
     test: &impl Format<'a, JavaFormatContext<'a>>,
     tail: &impl Format<'a, JavaFormatContext<'a>>,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    let Some(test) = f.intern(test) else { return };
+    let cast = innermost_cast(condition.inner()).is_some().then(|| {
+        let id = f.state().group_id("moved_in_layout");
+        (MovedInOperand { span: condition.span(), operator_line: Some(id) }, id)
+    });
+    let test = format_with(|f| match cast {
+        Some((moved_in, _)) => write_moved_in_operand(condition, test, moved_in, f),
+        None => test.fmt(f),
+    });
+    let Some(test) = f.intern(&test) else { return };
     let Some(tail) = f.intern(tail) else { return };
     let breaks = test.will_break();
     let test = format_with(|f| f.write_element(test.clone()));
     let tail = format_with(|f| f.write_element(tail.clone()));
+    let layout = |moved_in: bool| {
+        format_with(move |f| {
+            if let Some((_, id)) = cast {
+                let empty = format_with(|_| {});
+                group(&empty).with_group_id(Some(id)).should_expand(!moved_in).fmt(f);
+            }
+        })
+    };
     let own_lines = format_with(|f| write!(f, [indent(&group(&tail).should_expand(true))]));
     let after_test = format_with(|f| {
         let test = group(&test).should_expand(true).fits_last_line(true).first_operand();
-        write!(f, [test, indent(&group(&tail))]);
+        write!(f, [layout(false), test, indent(&group(&tail))]);
     });
-    let moved_in = format_with(|f| write!(f, [indent(&group(&test).first_operand()), own_lines]));
+    let moved_in = format_with(|f| {
+        let test = group(&test).first_operand();
+        if cast.is_some() {
+            write!(f, [layout(true), test, own_lines]);
+        } else {
+            write!(f, [indent(&test), own_lines]);
+        }
+    });
     if breaks {
         write!(f, [expand_parent(), best_fitting!(after_test, moved_in)]);
     } else {
-        let one_line = format_with(|f| write!(f, [test, indent(&tail)]));
-        let test_line = format_with(|f| write!(f, [group(&test).first_operand(), own_lines]));
+        let one_line = format_with(|f| write!(f, [layout(true), test, indent(&tail)]));
+        let test_line = format_with(|f| {
+            write!(f, [layout(false), group(&test).first_operand(), own_lines]);
+        });
         write!(f, [best_fitting!(one_line, test_line, after_test, moved_in)]);
     }
 }

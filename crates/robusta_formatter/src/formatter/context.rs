@@ -37,12 +37,13 @@ pub struct JavaFormatContext<'a> {
     /// the header stays on the line of the operand's closing brackets where
     /// that group breaks.
     last_condition_operand: Option<(Span, GroupId)>,
-    /// One-shot handoff of a group id to a method chain, keyed by its span,
-    /// for the group that breaks where the chain's closing brackets start its
-    /// last line. The code after the chain follows them where it does.
+    /// One-shot handoff of a group id to a method chain or a cast, keyed by
+    /// its span, for the group that breaks where the closing brackets that
+    /// end it start its last line. The code after it follows them where it
+    /// does.
     closing_brackets_group: Option<(Span, GroupId)>,
     /// The operand whose closing brackets move in while the code around it
-    /// formats, taken by the binary expression or chain it starts.
+    /// formats, taken by the binary expression, chain, or cast it starts.
     pub(crate) moved_in_operand: Option<MovedInOperand>,
     /// The brackets that end a broken method chain's head while it formats.
     pub(crate) moved_in_brackets: Option<MovedInBrackets>,
@@ -150,17 +151,17 @@ impl<'a> JavaFormatContext<'a> {
     }
 
     /// See the [`Self::closing_brackets_group`] field. Returns the handoff
-    /// that `chain` replaces, which a nested operand restores once it formats.
+    /// that `owner` replaces, which a nested operand restores once it formats.
     pub(crate) fn replace_closing_brackets_group(
         &mut self,
-        chain: Option<(Span, GroupId)>,
+        owner: Option<(Span, GroupId)>,
     ) -> Option<(Span, GroupId)> {
-        std::mem::replace(&mut self.closing_brackets_group, chain)
+        std::mem::replace(&mut self.closing_brackets_group, owner)
     }
 
     /// See the [`Self::closing_brackets_group`] field. The group handed to
-    /// the chain at `span`, which an operator nested in the operand shares, as
-    /// the same brackets end both operands.
+    /// the chain or cast at `span`, which an operator nested in the operand
+    /// shares, as the same brackets end both operands.
     pub(crate) fn closing_brackets_group(&self, span: Span) -> Option<GroupId> {
         self.closing_brackets_group.filter(|(key, _)| *key == span).map(|(_, group)| group)
     }
