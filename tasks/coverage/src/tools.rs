@@ -3,7 +3,7 @@
 use std::{
     any::Any,
     panic::{AssertUnwindSafe, catch_unwind},
-    path::{Path, PathBuf},
+    path::Path,
     slice,
 };
 
@@ -12,10 +12,10 @@ use robusta_allocator::Allocator;
 use robusta_diagnostics::{
     Diagnostic, GraphicalReportHandler, GraphicalTheme, NamedSource, RobustaDiagnostic,
 };
-use robusta_formatter::{LineWidthReport, Options};
+use robusta_formatter::Options;
 use robusta_parser::ParseStatus;
 
-use crate::{CoverageResult, SourceFile, TestResult, display_path};
+use crate::{CoverageResult, SourceFile, TestResult, display_path, line_width::Layout};
 
 // ================================
 // Parser
@@ -54,15 +54,6 @@ pub fn run_parser_corpus(files: &[SourceFile]) -> Vec<CoverageResult> {
 // ================================
 // Formatter
 // ================================
-
-/// What formatting one file measured without judging it.
-pub struct Layout {
-    pub path: PathBuf,
-    /// Output lines wider than the configured budget, classified. Most are
-    /// lines no layout could have shortened, and the external corpora are not
-    /// committed, so the formatter's fixture suites judge this instead.
-    pub line_width: LineWidthReport,
-}
 
 fn run_formatter(path: &Path, source: &str) -> (TestResult, Option<Layout>) {
     let options = Options::default();
@@ -142,6 +133,8 @@ fn panic_message(payload: &(dyn Any + Send)) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use super::*;
 
     fn source_file(path: &str, source: &str, should_fail: bool) -> SourceFile {
