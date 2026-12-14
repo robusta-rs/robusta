@@ -108,6 +108,217 @@ fn blank_lines_between_array_elements_break_the_list() {
 }
 
 #[test]
+fn array_initializers_keep_the_rows_of_their_source() {
+    let source = "float[] shortMiddle = {
+    1, 0, 0,
+    0, 1,
+    0, 0, 1,
+};
+
+float[] identity = {
+    1, 0, 0,
+    0, 1, 0,
+    0, 0, 1,
+};
+
+int[] codes = {
+    10000, 10001, 10002, 10003, 10004, 10005, 10006, 10007,
+    10008, 10009, 10010, 10011, 10012, 10013, 10014, 10015,
+    10016, 10017,
+};
+
+void main() {}
+";
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    float[] shortMiddle = {1, 0, 0, 0, 1, 0, 0, 1};
+
+    float[] identity = {
+      1, 0, 0,
+      0, 1, 0,
+      0, 0, 1,
+    };
+
+    int[] codes = {
+      10000, 10001, 10002, 10003, 10004, 10005, 10006,
+      10007, 10008, 10009, 10010, 10011, 10012, 10013,
+      10014, 10015, 10016, 10017,
+    };
+
+    void main() {}
+    ");
+}
+
+#[test]
+fn array_initializer_rows_read_signs_as_their_operands_and_can_end_short() {
+    let source = "int[] signs = {
+    1, -2, 3,
+    -4, 5, 6,
+    7,
+};
+
+void main() {}
+";
+    assert_snapshot!(fmt(source), @"
+    int[] signs = {
+      1, -2, 3,
+      -4, 5, 6,
+      7,
+    };
+
+    void main() {}
+    ");
+}
+
+#[test]
+fn no_array_initializer_keeps_rows_at_an_indent_width_of_0() {
+    let source = "float[] identity = {
+    1, 0, 0,
+    0, 1, 0,
+    0, 0, 1,
+};
+
+void main() {}
+";
+    let options = Options { indent_width: indent_width(0), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    float[] identity = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+
+    void main() {}
+    ");
+}
+
+#[test]
+fn array_initializers_without_rows_break_as_lists() {
+    // Each list fails one step: its first element does not start a line, an
+    // element starts left of the first, its rows hold one element, its two
+    // rows differ in length, its first elements differ in kind, or no kind
+    // fills its second place in more than half of the rows.
+    let source = "class C {
+  int[] sameLine = {1, 0,
+                    0, 1};
+  int[] leftOfFirst = {
+       0, 5,
+      -1, 0,
+  };
+  Object[] single = {
+      first,
+      second,
+  };
+  int[] twoRows = {
+      1, 0, 0,
+      0, 1,
+  };
+  Object[] firstKinds = {
+      a, 1,
+      b(), 2,
+      c, 3,
+  };
+  Object[] laterKinds = {
+      a, 1,
+      b, 2,
+      c, d,
+      e, f,
+  };
+}";
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class C {
+      int[] sameLine = {1, 0, 0, 1};
+      int[] leftOfFirst = {0, 5, -1, 0};
+      Object[] single = {first, second};
+      int[] twoRows = {1, 0, 0, 0, 1};
+      Object[] firstKinds = {a, 1, b(), 2, c, 3};
+      Object[] laterKinds = {a, 1, b, 2, c, d, e, f};
+    }
+    ");
+}
+
+#[test]
+fn a_row_that_does_not_fit_fills_its_lines() {
+    let source = r#"class C {
+  String[] pairs = {
+      "COLLECTOR_OTLP_ENABLED", "true",
+
+      "SPAN_STORAGE_TYPE_FOR_THE_TRACE_COLLECTOR", "badger",
+      "LOG_LEVEL", "debug",
+  };
+  Object[][] nested = {
+      new int[] {1, 2}, new int[] {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13},
+      new int[] {1}, new int[] {2},
+  };
+}"#;
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class C {
+      String[] pairs = {
+        "COLLECTOR_OTLP_ENABLED", "true",
+
+        "SPAN_STORAGE_TYPE_FOR_THE_TRACE_COLLECTOR",
+          "badger",
+        "LOG_LEVEL", "debug",
+      };
+      Object[][] nested = {
+        new int[] {1, 2},
+          new int[] {
+            3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+          },
+        new int[] {1}, new int[] {2},
+      };
+    }
+    "#);
+}
+
+#[test]
+fn comments_in_array_initializer_rows_keep_their_places() {
+    let source = r#"@SuppressWarnings({
+    "unchecked", "rawtypes", // generic arrays
+    "serial", "deprecation",
+})
+class C {
+  static final byte[] TABLE = {
+      // header
+      0x00, 0x01, // first
+      0x02, 0x03, /* second */
+      // third
+      0x04, 0x05,
+      /* end */
+  };
+  static final String[] NAMES = {
+      "gregorian", "Gregorian",
+      "julian", "JulianCalendar",
+      /*
+      "hebrew", "HebrewCalendar",
+      */
+  };
+}"#;
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    @SuppressWarnings({
+      "unchecked", "rawtypes", // generic arrays
+      "serial", "deprecation",
+    })
+    class C {
+      static final byte[] TABLE = {
+        // header
+        0x00, 0x01, // first
+        0x02, 0x03 /* second */,
+        // third
+        0x04, 0x05,
+        /* end */
+      };
+      static final String[] NAMES = {
+        "gregorian", "Gregorian",
+        "julian", "JulianCalendar",
+        /*
+          "hebrew", "HebrewCalendar",
+          */
+      };
+    }
+    "#);
+}
+
+#[test]
 fn long_creation_argument_lists_break_one_per_line() {
     let source = "class C { void f() { cache = new ReplacementCache(firstExtremelyLongArgumentName, \
                   secondExtremelyLongArgumentName, thirdExtremelyLongArgumentName); } }";
