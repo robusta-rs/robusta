@@ -9,10 +9,11 @@ use crate::formatter::prelude::*;
 use crate::formatter::separated::{format_empty_brackets, format_opening_bracket};
 use crate::print::FormatWrite;
 use crate::print::array_element_list::{
-    ArrayElementList, ArrayLayout, RowEntry, can_concisely_print_array_list, write_filled,
-    write_rows,
+    ArrayElementList, ArrayLayout, can_concisely_print_array_list, write_filled,
 };
-use crate::utils::list_rows::{expression_kind, list_row_width};
+use crate::utils::list_rows::{
+    RowEntry, expression_kind, list_row_width, write_filled_row, write_rows,
+};
 use crate::utils::member_chain::write_moved_in_brackets;
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayInitializer<'a>> {
@@ -101,7 +102,7 @@ fn write_number_rows<'a, 'b, T: AstNodeListElement>(
 {
     // Each layout writes the same elements, so each is formatted once.
     let open = f.intern(open);
-    let entries = RowEntry::format_all(elements, width, f);
+    let entries = RowEntry::format_all(elements, width, elements.parent().span().end, f);
     // Filled, a line comment after a row breaks the list, as it does after
     // any element.
     let element = |f: &mut JavaFormatter<'_, 'a>, index: usize| {
@@ -118,7 +119,9 @@ fn write_number_rows<'a, 'b, T: AstNodeListElement>(
     });
 
     let rows = format_with(|f| {
-        let rows = format_with(|f| write_rows(f, width, &entries));
+        let rows = format_with(|f| {
+            write_rows(f, width, &entries, |f, _, row| write_filled_row(f, row, true));
+        });
         group(&format_args!(open, block_indent(&rows), "}")).fits_all_lines(true).fmt(f);
     });
     let filled = format_with(|f| {
