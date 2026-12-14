@@ -9,15 +9,16 @@ use std::{
 use robusta_ast::{
     AnnotationInterfaceDeclaration, AnnotationInterfaceElementDeclaration, ArrayAccess,
     AssignmentExpression, AssignmentTarget, AstKind, BindingIdentifier, Callee, CatchParameter,
-    ClassDeclaration, ClassType, CompactConstructorDeclaration, CompilationUnit, EnumConstant,
-    EnumDeclaration, FieldAccess, FormalParameter, IdentifierReference, ImportDeclaration,
-    ImportKind, InterfaceDeclaration, MethodDeclaration, ModifierKind, RecordComponent,
-    RecordDeclaration, SimpleClassType, Statement, Type, TypeDeclarationKind, TypeName,
-    TypeParameter, UpdateExpression, VariableDeclarator, VariableInitializer,
+    ClassDeclaration, ClassType, CompactConstructorDeclaration, CompilationUnit,
+    CompilationUnitContent, EnumConstant, EnumDeclaration, FieldAccess, FormalParameter,
+    IdentifierReference, ImportDeclaration, ImportKind, InterfaceDeclaration, MethodDeclaration,
+    ModifierKind, RecordComponent, RecordDeclaration, SimpleClassType, Statement, Type,
+    TypeDeclarationKind, TypeName, TypeParameter, UpdateExpression, VariableDeclarator,
+    VariableInitializer,
 };
 use robusta_ast_visit::Visit;
 use robusta_diagnostics::RobustaDiagnostic;
-use robusta_span::{GetSpan, Span};
+use robusta_span::{ContentEq, GetSpan, Span};
 use robusta_str::Ident;
 use robusta_syntax::operator::AssignOp;
 
@@ -231,48 +232,90 @@ impl<'a> SemanticBuilder<'a> {
         }
     }
 
-    /// A local variable or parameter may not be declared where another of its
-    /// name is in scope, except inside a class declared there (JLS 6.4), and a
-    /// pattern variable may not share its name with the earlier one
-    /// [`Self::pattern_redeclarations`] records for it. Each declaration
-    /// reports one error. This runs once pattern scopes end, which can drop a
-    /// pattern variable's last part.
+    /// A declaration may not share its name with an earlier one in scope that
+    /// [`SymbolKind::conflicts_with`] it, or a class with a class that
+    /// encloses it (JLS 6.4, 8.1), and a pattern variable may not share its
+    /// name with the earlier one [`Self::pattern_redeclarations`] records for
+    /// it. Each declaration reports one error. This runs once pattern scopes
+    /// end, which can drop a pattern variable's last part.
     fn check_redeclarations(&mut self) {
         let mut patterns = mem::take(&mut self.pattern_redeclarations).into_iter().peekable();
         for symbol_id in self.scoping.symbols.indices() {
             let symbol = &self.scoping.symbols[symbol_id];
             let pattern =
                 patterns.next_if(|&(id, _)| id == symbol_id).map(|(_, declared)| declared);
-            let declared = symbol
-                .kind
-                .is_local_or_parameter()
-                .then(|| self.declaration_in_scope(symbol))
-                .flatten()
+            let declared = self
+                .declaration_in_scope(symbol)
                 .map(|declared| self.scoping.symbols[declared].name_span)
-                .or(pattern);
+                .or(pattern)
+                .or_else(|| self.enclosing_type_name(symbol));
             if let Some(declared) = declared {
                 self.errors.push(redeclaration(symbol.name(), declared, symbol.name_span));
             }
         }
     }
 
-    /// The earlier same-name local variable or parameter in scope at `symbol`'s
-    /// declaration, looked up as far as the nearest class body.
+    /// The earlier same-name declaration in scope at `symbol`'s declaration
+    /// that conflicts with it. A member, top-level class, or import conflicts
+    /// only within its own class body or compilation unit; a local
+    /// declaration, as far as the nearest class body.
     fn declaration_in_scope(&self, symbol: &Symbol<'a>) -> Option<SymbolId> {
+        // A method, a type parameter, or an import other than a single-type
+        // import conflicts with nothing here.
+        if !symbol.kind.conflicts_with(symbol.kind) {
+            return None;
+        }
         let position = symbol.name_span.start;
+        let is_member = self.scoping.scope(symbol.scope_id).is_type;
         self.scoping
             .scope_ancestors(symbol.scope_id)
-            .take_while(|&scope_id| !self.scoping.scope(scope_id).is_type)
+            .take_while(|&scope_id| {
+                scope_id == symbol.scope_id || !is_member && !self.scoping.scope(scope_id).is_type
+            })
             .find_map(|scope_id| {
                 self.scoping
                     .symbols_for_name(scope_id, symbol.name)
                     .find(|&(id, candidate)| {
-                        candidate.kind.is_local_or_parameter()
+                        candidate.kind.conflicts_with(symbol.kind)
                             && candidate.name_span.start < position
                             && self.scoping.symbol_part_at(id, position).is_some()
+                            && !self.imports_same_type(candidate, symbol)
                     })
                     .map(|(id, _)| id)
             })
+    }
+
+    /// Whether `import` is a single-type import of the type `symbol` imports
+    /// again or declares as a top-level class of this file (JLS 7.5.1).
+    fn imports_same_type(&self, import: &Symbol<'a>, symbol: &Symbol<'a>) -> bool {
+        let AstKind::ImportDeclaration(import) = self.nodes.kind(import.declaration_node_id) else {
+            return false;
+        };
+        if let AstKind::ImportDeclaration(other) = self.nodes.kind(symbol.declaration_node_id) {
+            return import.content_eq(other);
+        }
+        let CompilationUnitContent::Ordinary(unit) = &self.nodes.compilation_unit().content else {
+            return false;
+        };
+        import
+            .name
+            .qualifier()
+            .zip(unit.package.as_ref())
+            .is_some_and(|(qualifier, package)| qualifier.content_eq(&package.name))
+    }
+
+    /// The name of a class or interface that encloses the class or interface
+    /// `symbol` and has its simple name (JLS 8.1, 9.1).
+    fn enclosing_type_name(&self, symbol: &Symbol<'a>) -> Option<Span> {
+        if symbol.kind != SymbolKind::Type {
+            return None;
+        }
+        self.nodes
+            .ancestor_kinds(symbol.declaration_node_id)
+            .filter_map(AstKind::as_type_declaration_kind)
+            .map(TypeDeclarationKind::name)
+            .find(|name| symbol.name == name.name)
+            .map(|name| name.span)
     }
 
     fn resolve_all_references(&mut self) {

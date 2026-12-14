@@ -140,14 +140,14 @@ mod tests {
     #[test]
     fn reports_one_simple_name_from_each_package_apart() {
         let report = Tester::new(&DUPLICATE_IMPORT).fixes(
-            "import b.Map;\nimport a.List;\nimport b.List;\nimport b.Map;\n\
-             import b.List;\nimport a.List;\nclass A {}\n",
-            "import b.Map;\nimport a.List;\nimport b.List;\nclass A {}\n",
+            "import static b.B.max;\nimport static a.A.min;\nimport static b.B.min;\n\
+             import static b.B.max;\nimport static b.B.min;\nimport static a.A.min;\nclass C {}\n",
+            "import static b.B.max;\nimport static a.A.min;\nimport static b.B.min;\nclass C {}\n",
         );
         insta::assert_snapshot!(report, @r#"
-        1:1: warning[duplicate-import]: `b.Map` is imported more than once ("import b.Map;")
-        2:1: warning[duplicate-import]: `a.List` is imported more than once ("import a.List;")
-        3:1: warning[duplicate-import]: `b.List` is imported more than once ("import b.List;")
+        1:1: warning[duplicate-import]: `static b.B.max` is imported more than once ("import static b.B.max;")
+        2:1: warning[duplicate-import]: `static a.A.min` is imported more than once ("import static a.A.min;")
+        3:1: warning[duplicate-import]: `static b.B.min` is imported more than once ("import static b.B.min;")
         "#);
     }
 
