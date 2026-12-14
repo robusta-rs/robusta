@@ -657,8 +657,7 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
             firstExtremelyLongOperandName > 0
               || secondExtremelyLongOperandName > 0
               || thirdOperandNameXXXX > 0
-          ) ? c
-            : d
+          ) ? c : d
         );
         j = cond
           ? someObject.firstCall(
@@ -686,14 +685,12 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
           firstExtremelyLongOperandName > 0
           && secondExtremelyLongOperandName > 0
           && thirdExtremelyLongOperandNameXX > 0
-        ) ? c
-          : d;
+        ) ? c : d;
         o = (
           isBinary
             ? argType.erasure().isEquivalentTo(parameters[i].erasure())
             : argType.isEquivalentTo(parameters[i])
-        ) ? ACCURATE_MATCH
-          : IMPOSSIBLE_MATCH;
+        ) ? ACCURATE_MATCH : IMPOSSIBLE_MATCH;
         return firstExtremelyLongOperandName
           + secondExtremelyLongOperandName
           + thirdExtremelyLongOperandNameXX
@@ -732,8 +729,7 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
                     firstExtremelyLongOperandName > 0
                         || secondExtremelyLongOperandName > 0
                         || thirdOperandNameXXXX > 0
-                ) ? c
-                    : d
+                ) ? c : d
             );
             j = cond
                 ? someObject.firstCall(
@@ -761,14 +757,12 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
                 firstExtremelyLongOperandName > 0
                 && secondExtremelyLongOperandName > 0
                 && thirdExtremelyLongOperandNameXX > 0
-            ) ? c
-                : d;
+            ) ? c : d;
             o = (
                 isBinary
                     ? argType.erasure().isEquivalentTo(parameters[i].erasure())
                     : argType.isEquivalentTo(parameters[i])
-            ) ? ACCURATE_MATCH
-                : IMPOSSIBLE_MATCH;
+            ) ? ACCURATE_MATCH : IMPOSSIBLE_MATCH;
             return firstExtremelyLongOperandName
                 + secondExtremelyLongOperandName
                 + thirdExtremelyLongOperandNameXX
@@ -2032,11 +2026,11 @@ fn binary_chains_break_at_every_operator_while_one_operator_keeps_its_sides_toge
         ) + bbbb;
         call(
           someMethodCall(
-            firstArgumentIsLong,
-            secondArgumentIsLonger,
-            thirdArgumentXxxxxxxxxxxxx,
-            fourthArgument
-          ) + bbbb
+              firstArgumentIsLong,
+              secondArgumentIsLonger,
+              thirdArgumentXxxxxxxxxxxxx,
+              fourthArgument
+            ) + bbbb
             + cccc
         );
         call(
@@ -2413,8 +2407,158 @@ fn closing_brackets_move_in_before_a_line_indented_further() {
   }
 }
 ",
+        "class A {
+  void m() {
+    return linesOf(
+        order.customer(),
+        order.region()
+      ).size()
+      > limitFor(order.region());
+  }
+}
+",
+        "class A {
+  void m() {
+    return isShippable(
+      order.customer(),
+      order.region()
+    ) ? ship(order) : hold(order);
+    return countOf(
+        order.customer(),
+        order.region()
+      ) > limit && ready
+      ? SHIP
+      : HOLD;
+  }
+}
+",
     ];
     assert_examples_print_as_shown(&examples, &options);
+}
+
+#[test]
+fn an_operator_after_closing_brackets_takes_its_own_line_before_an_operand_that_is_not_small() {
+    let source = "class A { void m() { \
+                  return ready && isShippable(order.customerOfIt(), order.regionOfIt()) && isPaid(order.customerOfIt(), order.regionOfIt()); \
+                  boolean deliverable = isEligibleForTheRegion(order.customer()) && isInStock(order.customer()); \
+                  total = countOf(order.customer(), order.region()) + priceOf(order.customer()); \
+                  return isShippable(order.customer(), order.region()) instanceof Order shipped; \
+                  return isShippable(order.customer(), order.region()) instanceof Order(var customer); \
+                  return countOf(order.customer(), order.region()) /* c */ > limitFor(order.region()); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return ready
+          && isShippable(
+            order.customerOfIt(),
+            order.regionOfIt()
+          )
+          && isPaid(
+            order.customerOfIt(),
+            order.regionOfIt()
+          );
+        boolean deliverable =
+          isEligibleForTheRegion(
+            order.customer()
+          )
+          && isInStock(order.customer());
+        total = countOf(
+            order.customer(),
+            order.region()
+          )
+          + priceOf(order.customer());
+        return isShippable(
+          order.customer(),
+          order.region()
+        ) instanceof Order shipped;
+        return isShippable(
+            order.customer(),
+            order.region()
+          )
+          instanceof Order(var customer);
+        return countOf(
+            order.customer(),
+            order.region()
+          ) /* c */
+          > limitFor(order.region());
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_conditional_takes_its_own_lines_after_closing_brackets_where_it_does_not_fit_whole() {
+    let source = "class A { void m() { \
+                  return isShippable(order.customer(), order.region()) ? ship(order, region) : hold(order.customer()); \
+                  return isShippable(order.customer(), order.region()) ? shipTheOrderNow : holdTheOrderForLater; \
+                  return isShippableToTheRegion(order) && isPaidByTheCustomer(order) ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return isShippable(
+            order.customer(),
+            order.region()
+          )
+          ? ship(order, region)
+          : hold(order.customer());
+        return isShippable(
+            order.customer(),
+            order.region()
+          )
+          ? shipTheOrderNow
+          : holdTheOrderForLater;
+        return isShippableToTheRegion(order)
+          && isPaidByTheCustomer(order)
+          ? SHIP
+          : HOLD;
+      }
+    }
+    ");
+}
+
+#[test]
+fn an_unbraced_body_follows_the_closing_brackets_of_a_binary_condition() {
+    let source = "class A { void m() { \
+                  if (ready && isShippable(order.customer(), order.region())) return ship(order); \
+                  while (ready && isShippable(order.customer(), order.region())) step(); \
+                  if (ready && isShippable(order.customer())) return ship(order); \
+                  if (run(() -> { if (ready && isShippable(order.customer(), order.region())) return; }) && isShippable(order.customer(), order.region())) return ship(order); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        if (ready
+            && isShippable(
+              order.customer(),
+              order.region()
+            )) return ship(order);
+        while (ready
+            && isShippable(
+              order.customer(),
+              order.region()
+            )) step();
+        if (ready
+            && isShippable(order.customer()))
+          return ship(order);
+        if (run(() -> {
+              if (ready
+                  && isShippable(
+                    order.customer(),
+                    order.region()
+                  )) return;
+            })
+            && isShippable(
+              order.customer(),
+              order.region()
+            )) return ship(order);
+      }
+    }
+    ");
 }
 
 #[test]
@@ -2915,8 +3059,7 @@ fn operators_join_after_closing_brackets_but_break_after_short_operands() {
     return isShippable(
       order.customer(),
       order.region()
-    ) ? ship(order)
-      : hold(order);
+    ) ? ship(order) : hold(order);
     throw new IllegalStateException(
       id
         + " is not a supported "
@@ -3227,12 +3370,13 @@ fn closing_brackets_that_start_a_line_keep_the_operator_after_them() {
         );
         record(
           computeTotalFor(
-            order.customer(),
-            order.region()
-          ) + shippingCostFor(
-            order.customer(),
-            order.region()
-          ) + tax(order)
+              order.customer(),
+              order.region()
+            )
+            + shippingCostFor(
+              order.customer(),
+              order.region()
+            ) + tax(order)
         );
         record(
           new Total(
@@ -3318,28 +3462,27 @@ fn closing_brackets_that_start_a_line_keep_the_question_mark_after_them() {
           isShippable(
             order.customer(),
             order.region()
-          ) ? ship(order)
-            : hold(order)
+          ) ? ship(order) : hold(order)
         );
         record(
           order.isShippable(
             order.customer(),
             order.region()
-          ) ? ship(order)
-            : hold(order)
+          ) ? ship(order) : hold(order)
         );
         var x = isShippable(
-          order.customer(),
-          order.region()
-        ) ? shipTheOrderTo(
             order.customer(),
             order.region()
           )
+          ? shipTheOrderTo(
+              order.customer(),
+              order.region()
+            )
           : hold(order);
         var y = isShippable(
-          order.customer(),
-          order.region()
-        ) /* ready */
+            order.customer(),
+            order.region()
+          ) /* ready */
           ? ship(order)
           : hold(order);
         var z = order
@@ -3388,13 +3531,11 @@ fn closing_brackets_behind_a_prefix_operator_keep_the_code_after_them() {
         return !isShippable(
           order.customer(),
           order.region()
-        ) ? ship(order)
-          : hold(order);
+        ) ? ship(order) : hold(order);
         return !(
           order.isPaidInFull()
           && order.isShippableTo(region)
-        ) ? ship(order)
-          : hold(order);
+        ) ? ship(order) : hold(order);
         record(
           !isShippable(
             order.customer(),
@@ -3444,9 +3585,9 @@ fn nested_operands_indent_past_their_operator() {
         );
         record(
           computeTotalFor(
-            order.customer(),
-            order.region()
-          ) + firstFactorForIt
+              order.customer(),
+              order.region()
+            ) + firstFactorForIt
               * secondFactorForIt
             + third
         );
@@ -3480,9 +3621,10 @@ fn nested_operands_indent_past_their_operator() {
         );
         record(
           isShippable(
-            order.customer(),
-            order.region()
-          ) ? flag
+              order.customer(),
+              order.region()
+            )
+            ? flag
               ? shipTheOrder(order)
               : holdIt(order)
             : hold(order)
