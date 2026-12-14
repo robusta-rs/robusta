@@ -3646,6 +3646,102 @@ fn closing_brackets_behind_a_prefix_operator_keep_the_code_after_them() {
 }
 
 #[test]
+fn closing_brackets_behind_a_cast_keep_the_code_after_them() {
+    let source = "class A { void m() { \
+                  if ((Boolean) isShippable(order.customer(), order.region())) return ship(order); \
+                  if ((ShippableOrderPolicyHolderType) call(a)) return x; \
+                  if (!(Boolean) isShippable(order.customer(), order.region())) continue; \
+                  if (ready && (Boolean) isShippable(order.customer(), order.region())) return ship(order); \
+                  if (ready && (ShippableOrderPolicyHolders) call(a)) return x; \
+                  return (Boolean) isShippable(order.customer(), order.region()) ? ship(order) : hold(order); \
+                  return (ShippableOrderPolicyHolders) call(a) ? ship(order) : hold(order); \
+                  return (Boolean) isShippable(order.customer(), order.region()) ? shipTheOrder(order) : holdTheOrder(order); \
+                  return (ShippableOrderPolicyHolders) call(a) ? shipTheOrder(order) : holdTheOrder(order); \
+                  String state = (Boolean) ok(a) ? ship(o) : hold(o); \
+                  record((Boolean) isShippable(order.customer(), order.region()) && isPaid(order) && isPacked(order)); \
+                  record(isPaid(order) && (Boolean) isShippable(order.customer(), order.region()) && isPacked(order)); \
+                  return (double) linesOf(order.customer(), order.region()) / (double) limitFor(order.region()); \
+                  return (ShippableOrderPolicyHolders) call(a) / limitFor(order.region()); \
+                  return (ShippableOrderPolicyHolders) callTheMethod(order.customer(), order.region()) / limitFor(order.region()); } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        if ((Boolean) isShippable(
+          order.customer(),
+          order.region()
+        )) return ship(order);
+        if ((ShippableOrderPolicyHolderType)
+            call(a))
+          return x;
+        if (!(Boolean) isShippable(
+          order.customer(),
+          order.region()
+        )) continue;
+        if (ready
+            && (Boolean) isShippable(
+              order.customer(),
+              order.region()
+            )) return ship(order);
+        if (ready
+            && (ShippableOrderPolicyHolders)
+              call(a))
+          return x;
+        return (Boolean) isShippable(
+          order.customer(),
+          order.region()
+        ) ? ship(order) : hold(order);
+        return (ShippableOrderPolicyHolders)
+          call(a)
+          ? ship(order)
+          : hold(order);
+        return (Boolean) isShippable(
+            order.customer(),
+            order.region()
+          )
+          ? shipTheOrder(order)
+          : holdTheOrder(order);
+        return (ShippableOrderPolicyHolders)
+          call(a)
+          ? shipTheOrder(order)
+          : holdTheOrder(order);
+        String state =
+          (Boolean) ok(a) ? ship(o) : hold(o);
+        record(
+          (Boolean) isShippable(
+            order.customer(),
+            order.region()
+          ) && isPaid(order)
+            && isPacked(order)
+        );
+        record(
+          isPaid(order)
+            && (Boolean) isShippable(
+              order.customer(),
+              order.region()
+            ) && isPacked(order)
+        );
+        return (double) linesOf(
+            order.customer(),
+            order.region()
+          )
+          / (double) limitFor(order.region());
+        return (ShippableOrderPolicyHolders)
+          call(a) / limitFor(order.region());
+        return (ShippableOrderPolicyHolders)
+          callTheMethod(
+            order.customer(),
+            order.region()
+          )
+          / limitFor(order.region());
+      }
+    }
+    ");
+}
+
+#[test]
 fn nested_operands_indent_past_their_operator() {
     let source = "class A { void m() { \
                   record(ab + firstFactorForIt * secondFactorForIt + thirdOperandXxxx); \

@@ -5,7 +5,8 @@ use crate::formatter::prelude::*;
 use crate::formatter::trivia::format_hoisted_leading_comments;
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::member_chain::{
-    MovedInOperand, can_close_on_own_line, starting_chain, write_moved_in_operand,
+    MovedInOperand, can_close_on_own_line, closing_brackets_owner, starting_chain,
+    write_moved_in_operand,
 };
 use crate::utils::small_expression::is_small_expression;
 use crate::utils::{is_call, is_header_condition};
@@ -291,10 +292,10 @@ impl<'a> Operands<'a, '_> {
         f: &JavaFormatter<'_, 'a>,
     ) -> OperatorLine {
         // An operator nested in an enclosing one's operand follows the same
-        // closing brackets, so it reads the group handed to their chain.
+        // closing brackets, so it reads the group handed to their owner.
         let brackets = |operand: &AstNode<'_, 'a, Expression<'a>>| {
-            f.context()
-                .closing_brackets_group(operand.span())
+            closing_brackets_owner(operand.inner())
+                .and_then(|owner| f.context().closing_brackets_group(owner))
                 .unwrap_or_else(|| f.state().group_id("binary_operand"))
         };
         if binary.is_right_small() {
@@ -482,31 +483,31 @@ pub fn first_operand_with_closing_brackets<'a, 'b>(
 /// Writes `operand` by `write`, which groups it with the id it is given.
 /// `brackets` names the group that breaks where closing brackets start the
 /// operand's last line: the group around `operand`, or, where those brackets
-/// end a method chain in it, the group that the chain gives it, as only the
-/// chain knows which of its breaks leave them there. Where the chain takes no
-/// handoff, a flat group takes `brackets`, and no closing brackets start the
-/// line. An operator nested in an enclosing one's operand shares its group,
-/// which the enclosing one hands to the chain.
+/// end a method chain in it or follow a cast, the group that the chain or the
+/// cast gives it, as only [their owner](closing_brackets_owner) knows which of
+/// its breaks leave them there. Where the owner takes no handoff, a flat group
+/// takes `brackets`, and no closing brackets start the line. An operator
+/// nested in an enclosing one's operand shares its group, which the enclosing
+/// one hands to the owner.
 fn write_brackets_group<'a>(
     operand: &AstNode<'_, 'a, Expression<'a>>,
     brackets: Option<GroupId>,
     write: impl FnOnce(Option<GroupId>, &mut JavaFormatter<'_, 'a>),
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    let chain = brackets.and_then(|id| {
+    let owner = brackets.and_then(|id| {
         let operand = first_operand_with_closing_brackets(operand, f)?;
-        let call = operand.as_method_call()?;
-        call.member().is_some().then(|| (operand.span(), id))
+        Some((closing_brackets_owner(operand.inner())?, id))
     });
-    let Some(chain) = chain else {
+    let Some(owner) = owner else {
         write(brackets, f);
         return;
     };
-    if f.context().closing_brackets_group(chain.0) == Some(chain.1) {
+    if f.context().closing_brackets_group(owner.0) == Some(owner.1) {
         write(None, f);
         return;
     }
-    let enclosing = f.context_mut().replace_closing_brackets_group(Some(chain));
+    let enclosing = f.context_mut().replace_closing_brackets_group(Some(owner));
     write(None, f);
     if let Some((_, id)) = f.context_mut().replace_closing_brackets_group(enclosing) {
         write!(f, [group(&format_with(|_| {})).with_group_id(Some(id))]);

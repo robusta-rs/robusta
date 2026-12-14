@@ -8,7 +8,8 @@ pub use chain_member::MemberChainSegment;
 pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{
     MovedInBrackets, MovedInOperand, can_close_on_own_line, closes_on_own_line,
-    write_moved_in_brackets, write_moved_in_operand,
+    closing_brackets_owner, innermost_cast, write_moved_in_brackets, write_moved_in_cast_operand,
+    write_moved_in_operand,
 };
 
 use crate::JavaLabels;
@@ -685,9 +686,9 @@ impl<'a> MemberChain<'_, 'a> {
 }
 
 /// Writes `content` in a group with the id `brackets`, where there is one,
-/// for the code after a chain whose closing brackets start its last line
-/// where that group breaks.
-fn write_closing_brackets_group<'a>(
+/// for the code after a chain or cast whose closing brackets start its last
+/// line where that group breaks.
+pub fn write_closing_brackets_group<'a>(
     content: &impl Format<'a, JavaFormatContext<'a>>,
     brackets: Option<GroupId>,
     f: &mut JavaFormatter<'_, 'a>,
