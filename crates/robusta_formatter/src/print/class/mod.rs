@@ -4,7 +4,7 @@ use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::formatter::separated::argument_list_end;
 use crate::print::FormatWrite;
-use crate::print::annotations::{format_modifiers_inline, format_modifiers_stacked};
+use crate::print::annotations::{format_modifiers_grouped, format_modifiers_stacked};
 use crate::print::call_like_expression::arguments::format_arguments;
 use crate::print::parameters::format_record_header;
 use crate::print::type_parameters::format_type_declaration_parameters;
@@ -80,7 +80,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumDeclaration<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumConstant<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_modifiers_inline(f, &self.modifiers());
+        format_modifiers_grouped(f, &self.modifiers());
         let name = self.name();
         if let Some(arguments) = self.args() {
             format_callee(&name, f);

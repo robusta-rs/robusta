@@ -1,7 +1,6 @@
 class Registry {
   private final Runnable task = new Runnable() {
-    @Override
-    public void run() {
+    @Override public void run() {
       step();
     }
   };
@@ -10,8 +9,7 @@ class Registry {
     Handler h = new Handler(id) {
       private int count = 0;
 
-      @Override
-      void handle() {
+      @Override void handle() {
         count++;
       }
     };

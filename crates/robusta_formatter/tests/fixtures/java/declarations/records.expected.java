@@ -4,8 +4,7 @@ public record Pair<T>(@Nonnull String left, List<T> right, String @Nullable ... 
     this.left = left;
   }
 
-  @Deprecated
-  public Pair {
+  @Deprecated public Pair {
     if (left == null) {
       throw bad();
     }

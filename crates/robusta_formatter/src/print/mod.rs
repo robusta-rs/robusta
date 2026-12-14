@@ -459,6 +459,20 @@ enum NameBreak {
     Never,
 }
 
+impl NameBreak {
+    /// [`Never`](Self::Never) after a type that `keeps` the name, otherwise
+    /// where the name does not fit, `measure_flat` or not.
+    fn new(keeps: bool, measure_flat: bool) -> Self {
+        if keeps {
+            Self::Never
+        } else if measure_flat {
+            Self::IfNotFitsFlat
+        } else {
+            Self::IfNotFits
+        }
+    }
+}
+
 /// A declared name after its type, moved to an indented line as `name_break`
 /// says. `name` is the name and the rest of its line, such as a declarator's
 /// `= value`. Comments before the name lead it.
@@ -494,16 +508,17 @@ fn format_name_after_type_with_indent<'a>(
 
 /// `ty` before a declared name that moves as `name_break` says. A type that
 /// keeps the name prints whole, as with an unlimited width, since a break
-/// inside it would leave a short line too.
+/// inside it would leave a short line too. Before a name measured flat, the
+/// type is measured flat too, so the line is measured to the name.
 fn format_type_before_name<'a>(
     ty: &impl Format<'a, JavaFormatContext<'a>>,
     name_break: NameBreak,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    if matches!(name_break, NameBreak::Never) {
-        f.remove_soft_lines(|f| ty.fmt(f));
-    } else {
-        ty.fmt(f);
+    match name_break {
+        NameBreak::Never => f.remove_soft_lines(|f| ty.fmt(f)),
+        NameBreak::IfNotFitsFlat => group(ty).measure_flat().fmt(f),
+        NameBreak::IfNotFits => ty.fmt(f),
     }
 }
 

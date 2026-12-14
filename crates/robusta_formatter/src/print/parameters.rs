@@ -4,7 +4,10 @@ use crate::formatter::prelude::*;
 use crate::formatter::separated::{
     format_delimited_frame, format_empty_brackets, format_opening_bracket,
 };
-use crate::print::annotations::{format_annotations_before_opener, format_modifiers_inline};
+use crate::print::annotations::{
+    annotations_measure_name, format_annotations_before_opener, format_modifiers_grouped,
+    type_starts_line,
+};
 use crate::print::array_dimension::format_array_type_dimensions;
 use crate::print::{
     FormatWrite, NameBreak, format_name_after_type, format_qualified_keyword,
@@ -141,18 +144,23 @@ fn format_receiver_parameter<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     receiver: &AstNode<'_, 'ast, ReceiverParameter<'ast>>,
 ) {
-    format_modifiers_inline(f, &receiver.modifiers());
-    format_content_without_comments_after(&receiver.ty(), receiver.ty.span().end, f);
+    let modifiers = receiver.modifiers();
+    format_modifiers_grouped(f, &modifiers);
+    let name_break = NameBreak::new(false, annotations_measure_name(&modifiers, false));
+    let ty = format_with(|f| {
+        format_content_without_comments_after(&receiver.ty(), receiver.ty.span().end, f);
+    });
+    format_type_before_name(&ty, name_break, f);
     if let Some(qualifier) = receiver.qualifier() {
         let qualified = format_once(|f| format_qualified_keyword(f, &qualifier, "this"));
-        format_name_after_type(qualifier.span().start, &qualified, NameBreak::IfNotFits, f);
+        format_name_after_type(qualifier.span().start, &qualified, name_break, f);
     } else {
         let this_start = f.comments().position_after_character(receiver.ty.span().end, b't') - 1;
         let this = format_once(|f| {
             format_node_leading_comments(&receiver.as_ast_nodes(), this_start, f);
             "this".fmt(f);
         });
-        format_name_after_type(this_start, &this, NameBreak::IfNotFits, f);
+        format_name_after_type(this_start, &this, name_break, f);
     }
 }
 
@@ -210,24 +218,27 @@ impl<'a> Parameter<'_, 'a> {
         }
     }
 
-    /// Where the name moves below the type: never after a type with nothing
-    /// before it that [keeps the name](short_type_keeps_name).
+    /// Where the name moves below the type: never after a type that [starts
+    /// its line](type_starts_line) and [keeps the name](short_type_keeps_name)
+    /// there, and measured
+    /// flat after [grouped annotations](annotations_measure_name).
     fn name_break(&self, f: &JavaFormatter<'_, 'a>) -> NameBreak {
         let ty = match self {
             Self::Formal(node) => node.ty.as_ref().and_then(|ty| ty.as_type()),
             Self::Record(node) => Some(&node.ty),
         };
-        let keeps = self.modifiers().is_empty()
+        let modifiers = self.modifiers();
+        let keeps = type_starts_line(&modifiers)
             && !self.varargs()
             && ty.is_some_and(|ty| short_type_keeps_name(ty, self.name().span.start, false, f));
-        if keeps { NameBreak::Never } else { NameBreak::IfNotFits }
+        NameBreak::new(keeps, annotations_measure_name(&modifiers, false))
     }
 }
 
 impl<'a> Format<'a, JavaFormatContext<'a>> for Parameter<'_, 'a> {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         let name = self.name();
-        format_modifiers_inline(f, &self.modifiers());
+        format_modifiers_grouped(f, &self.modifiers());
         let name_break = self.name_break(f);
         let type_end = self.format_type(name_break, f);
         if let Some(type_end) = type_end

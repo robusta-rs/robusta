@@ -125,9 +125,45 @@ fn leading_annotation_count(modifiers: &[Modifier<'_>]) -> usize {
     modifiers.iter().take_while(|modifier| matches!(modifier, Modifier::Annotation(_))).count()
 }
 
-/// Format the modifiers of a field or local variable. Its leading annotations
-/// form a group of their own, which puts each on its own line when one is
-/// followed by a line break in the source.
+/// Format the modifiers of a method or constructor, whose leading annotations
+/// [stack](annotations_stack) or are [grouped](format_modifiers_grouped).
+pub fn format_method_modifiers<'ast>(
+    f: &mut JavaFormatter<'_, 'ast>,
+    modifiers: &AstNode<'_, 'ast, Vec<'ast, Modifier<'ast>>>,
+) {
+    if annotations_stack(modifiers) {
+        format_modifiers_stacked(f, modifiers);
+    } else {
+        format_modifiers_grouped(f, modifiers);
+    }
+}
+
+/// Whether the leading annotations of a method or constructor each take a
+/// line of their own: there is more than one, or one with arguments.
+pub fn annotations_stack(modifiers: &[Modifier<'_>]) -> bool {
+    match &modifiers[..leading_annotation_count(modifiers)] {
+        [] => false,
+        [Modifier::Annotation(annotation)] => {
+            annotation.args.as_ref().is_some_and(|args| !args.is_empty())
+        }
+        _ => true,
+    }
+}
+
+/// Whether [grouped](format_modifiers_grouped) leading annotations come
+/// before the type of a declaration, so the type and the name after it are
+/// measured flat with them, and they break where the name would.
+pub fn annotations_measure_name(modifiers: &[Modifier<'_>], stacked: bool) -> bool {
+    !stacked && leading_annotation_count(modifiers) > 0
+}
+
+/// Format the modifiers of a declaration other than a package, module, or
+/// type declaration, or a method or constructor whose annotations
+/// [stack](annotations_stack). Its leading annotations form a group of their
+/// own, which puts each on its own line when one is followed by a line break
+/// in the source, or when their line does not fit up to the declaration's
+/// first line break, measured past its name where
+/// [`annotations_measure_name`] holds.
 pub fn format_modifiers_grouped<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     modifiers: &AstNode<'_, 'ast, Vec<'ast, Modifier<'ast>>>,
@@ -157,17 +193,12 @@ fn annotation_ends_line(f: &JavaFormatter<'_, '_>, lead: &[Modifier<'_>]) -> boo
     lead.iter().any(|annotation| source.ends_line(annotation.span().end))
 }
 
-/// Whether the type after `modifiers` starts its line: they are only
-/// annotations, which [`format_modifiers_stacked`] puts on lines of their
-/// own when `stacked` is set, and [`format_modifiers_grouped`] does where one
-/// ends its line in the source.
-pub fn type_starts_line(
-    f: &JavaFormatter<'_, '_>,
-    modifiers: &[Modifier<'_>],
-    stacked: bool,
-) -> bool {
+/// Whether the type after `modifiers` starts its line where it does not fit
+/// after them: they are only annotations, which [stack](format_modifiers_stacked)
+/// or [break](format_modifiers_grouped) before the type where the line
+/// through the name does not fit.
+pub fn type_starts_line(modifiers: &[Modifier<'_>]) -> bool {
     leading_annotation_count(modifiers) == modifiers.len()
-        && (stacked || modifiers.is_empty() || annotation_ends_line(f, modifiers))
 }
 
 /// Annotations before the rest of a declaration, each printing its own

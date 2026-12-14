@@ -2073,8 +2073,7 @@ assertAll(() -> assertEquals(1, first), () -> assertEquals(2, second));
           return order.total();
         }, executor);
         button.addActionListener(new ActionListener() {
-          @Override
-          public void actionPerformed(ActionEvent event) {
+          @Override public void actionPerformed(ActionEvent event) {
             save();
           }
         });
@@ -3355,8 +3354,8 @@ fn a_short_type_keeps_a_variable_name_no_wider_than_one_indent() {
         int exceptionallyLongOrdinaryFieldNameX;
         @Inject
         long exceptionallyLongOrdinaryFieldNameX;
-        @Inject long
-            exceptionallyLongOrdinaryFieldNameX;
+        @Inject
+        long exceptionallyLongOrdinaryFieldNameX;
         final int
             exceptionallyLongOrdinaryFieldNameX;
         int exceptionallyLongOrdinaryFieldNameX =
