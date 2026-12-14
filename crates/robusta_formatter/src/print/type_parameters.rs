@@ -6,7 +6,7 @@ use crate::formatter::separated::{
     format_delimited_frame, format_empty_brackets, format_opening_bracket,
 };
 use crate::formatter::trivia::{format_hoisted_leading_comments, format_leading_comments};
-use crate::print::annotations::format_type_annotations;
+use crate::print::annotations::{format_annotations_grouped, format_type_annotations};
 use crate::print::intersection_type::{format_additional_bound, format_type_bounds};
 use crate::print::{FormatWrite, format_wrapped_continuation};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -218,7 +218,7 @@ pub fn is_type_declaration(node: &AstNodes<'_, '_>) -> bool {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TypeParameter<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_type_annotations(f, &self.annotations());
+        format_annotations_grouped(f, &self.annotations());
         self.name().fmt(f);
         if let Some(first) = self.bounds.first() {
             let type_declaration = is_type_declaration(self.parent().parent());

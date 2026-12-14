@@ -171,24 +171,39 @@ pub fn format_modifiers_grouped<'ast>(
     let lead = leading_annotation_count(modifiers);
     if lead > 0 {
         let should_expand = annotation_ends_line(f, &modifiers[..lead]);
-        write!(
-            f,
-            [group(&format_with(|f| {
-                format_annotation_prefix(
-                    f,
-                    modifiers.iter().take(lead),
-                    Some(soft_line_break_or_space()),
-                );
-            }))
-            .should_expand(should_expand)]
-        );
+        format_annotation_group(f, modifiers.iter().take(lead), should_expand);
     }
     format_inline_modifiers(f, modifiers.iter().skip(lead));
 }
 
+/// Format the annotations a type parameter starts with, grouped as
+/// [`format_modifiers_grouped`] groups a declaration's leading annotations.
+pub fn format_annotations_grouped<'ast>(
+    f: &mut JavaFormatter<'_, 'ast>,
+    annotations: &AstNode<'_, 'ast, Vec<'ast, Annotation<'ast>>>,
+) {
+    if !annotations.is_empty() {
+        let should_expand = annotation_ends_line(f, annotations);
+        format_annotation_group(f, annotations.iter(), should_expand);
+    }
+}
+
+/// `annotations` as a group of their own, each followed by a line break where
+/// the group breaks or `should_expand` is set, and by a space otherwise.
+fn format_annotation_group<'ast>(
+    f: &mut JavaFormatter<'_, 'ast>,
+    annotations: impl IntoIterator<Item = impl Format<'ast, JavaFormatContext<'ast>> + GetSpan>,
+    should_expand: bool,
+) {
+    let annotations = format_once(|f| {
+        format_annotation_prefix(f, annotations, Some(soft_line_break_or_space()));
+    });
+    write!(f, [group(&annotations).should_expand(should_expand)]);
+}
+
 /// Whether one of the leading annotations `lead` is followed by a line break
 /// in the source.
-fn annotation_ends_line(f: &JavaFormatter<'_, '_>, lead: &[Modifier<'_>]) -> bool {
+fn annotation_ends_line(f: &JavaFormatter<'_, '_>, lead: &[impl GetSpan]) -> bool {
     let source = f.source_text();
     lead.iter().any(|annotation| source.ends_line(annotation.span().end))
 }

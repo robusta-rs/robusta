@@ -674,6 +674,48 @@ fn catch_parameter_and_record_pattern_annotations_break_as_parameter_annotations
 }
 
 #[test]
+fn type_parameter_annotations_break_as_parameter_annotations_do() {
+    let source = r#"class Box<@Nullable
+    T> {}
+class Pair<@Nullable K, @NonNull @Immutable V> {}
+class Cache<@SuppressWarnings("unchecked") @Immutable OrderKey> {}
+class Orders {
+  static <@Nullable
+      T> void first() {}
+  <@Nullable K, @NonNull V> void pair() {}
+  <@Nullable T, @SuppressWarnings("unchecked") @Immutable OrderKey> void all() {}
+}"#;
+    assert_snapshot!(fmt_with_options(source, &width_50()), @r#"
+    class Box<
+        @Nullable
+        T> {}
+
+    class Pair<@Nullable K, @NonNull @Immutable V> {}
+
+    class Cache<
+        @SuppressWarnings("unchecked")
+        @Immutable
+        OrderKey> {}
+
+    class Orders {
+      static <
+        @Nullable
+        T
+      > void first() {}
+
+      <@Nullable K, @NonNull V> void pair() {}
+
+      <
+        @Nullable T,
+        @SuppressWarnings("unchecked")
+        @Immutable
+        OrderKey
+      > void all() {}
+    }
+    "#);
+}
+
+#[test]
 fn annotated_field_spacing_keeps_comment_owners() {
     let source = r#"class C { int first; // first trailing
                       // second leading
