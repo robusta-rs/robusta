@@ -26,7 +26,7 @@ impl Translated<'_> {
     }
 
     /// Map a cooked byte offset back to an original-source byte offset.
-    pub(crate) fn map_offset(&self, cooked: u32) -> u32 {
+    pub fn map_offset(&self, cooked: u32) -> u32 {
         if self.map.is_empty() {
             return cooked;
         }

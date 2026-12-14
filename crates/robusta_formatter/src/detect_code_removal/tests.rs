@@ -60,6 +60,34 @@ fn a_closing_text_block_delimiter_may_move_after_a_backslash() {
 }
 
 #[test]
+fn a_closing_text_block_delimiter_keeps_the_spelling_of_its_unicode_escapes() {
+    let input = r#"class A { String s = """
+    a\u0020\u0022\u0022\u0022; String t = """
+    b\u005c\u005c"""; }"#;
+    let moved = r#"class A { String s =
+  """
+  a\
+  \u0022\u0022\u0022; String t =
+  """
+  b\u005c\u005c\
+  """; }"#;
+    let kept_space = r#"class A { String s =
+  """
+  a\u0020\
+  \u0022\u0022\u0022; String t = """
+    b\u005c\u005c"""; }"#;
+    let unescaped = r#"class A { String s =
+  """
+  a\
+  """; String t = """
+    b\u005c\u005c"""; }"#;
+
+    assert!(detect_code_removal(input, moved).is_ok());
+    assert!(detect_code_removal(input, kept_space).is_err());
+    assert!(detect_code_removal(input, unescaped).is_err());
+}
+
+#[test]
 fn a_dropped_token_is_caught() {
     assert_eq!(
         detect_code_removal("class A { int x; int y; }", "class A { int x; }").unwrap_err(),

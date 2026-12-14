@@ -672,7 +672,71 @@ fn text_blocks_setting_ends_text_before_a_moved_closing_delimiter_with_a_backsla
         """;
       String escaped =
         """
-      a\u0020""";
+        a\
+        """;
+    }
+    "#);
+}
+
+#[test]
+fn text_blocks_setting_places_delimiters_that_unicode_escapes_spell() {
+    let source = r#"class A {
+String letter = """
+    caf\u00e9""";
+String quotes = \u0022"\u0022
+    a
+    \u0022\u0022\u0022;
+String closing = """
+    a\u0022\u0022\u0022;
+String space = """
+\u0020   a\u0020""";
+String ineligible = """
+    a\\u00e9""";
+String odd = """
+    a\\\u00e9""";
+String backslash = """
+    a\u005c\u005c""";
+String lineBreak = """
+    a\u000a    b""";
+String openerLineBreak = """\u000a    a""";
+}"#;
+    let options = Options { text_blocks: true, ..Options::default() };
+
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      String letter =
+        """
+        caf\u00e9\
+        """;
+      String quotes =
+        \u0022"\u0022
+        a
+        \u0022\u0022\u0022;
+      String closing =
+        """
+        a\
+        \u0022\u0022\u0022;
+      String space =
+        """
+        a\
+        """;
+      String ineligible =
+        """
+        a\\u00e9\
+        """;
+      String odd =
+        """
+        a\\\u00e9\
+        """;
+      String backslash =
+        """
+        a\u005c\u005c\
+        """;
+      String lineBreak =
+        """
+        a\u000a    b""";
+      String openerLineBreak =
+        """\u000a    a""";
     }
     "#);
 }

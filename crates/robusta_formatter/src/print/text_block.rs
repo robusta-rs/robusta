@@ -1,8 +1,7 @@
-use std::borrow::Cow;
-
 use robusta_ast::{Expression, StringLiteral};
 use robusta_formatter_core::{LINE_TERMINATORS, arena_cow_str, normalize_newlines, write};
-use robusta_syntax::line_terminator::split_lines;
+use robusta_lexer::{Translated, translate};
+use robusta_syntax::line_terminator::{contains_line_terminator, split_lines};
 
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
@@ -24,6 +23,11 @@ pub fn format_text_block<'a>(
         // and the printer re-emits the configured line ending. JLS §3.10.6
         // normalizes them the same way before anything else.
         let normalized = normalize_newlines(raw, LINE_TERMINATORS);
+        // With `text_blocks`, a text block breaks the groups around it as its
+        // line breaks do, even where only a Unicode escape spells them.
+        if f.options().text_blocks {
+            expand_parent().fmt(f);
+        }
         text(arena_cow_str(&normalized, f)).fmt(f);
         return;
     };
@@ -41,13 +45,14 @@ pub fn format_text_block<'a>(
             line = next;
             blank_lines = 0;
         }
-        match text_before_closing(line).filter(|_| f.options().text_blocks) {
-            // A `\` keeps the line break out of the string (JLS §3.10.7). The
-            // compiler keeps white space before it, but drops it before `"""`.
-            Some(text_line) => {
-                write!(f, [text(text_line), token("\\"), hard_line_break(), token(DELIMITER)]);
-            }
-            None => write_line(line, blank_lines, f),
+        // A `\` keeps the line break out of the string (JLS §3.10.7). The
+        // compiler keeps white space before it, but drops it before `"""`.
+        if f.options().text_blocks
+            && let (Some(text_line), delimiter) = split_closing_line(line)
+        {
+            write!(f, [text(text_line), token("\\"), hard_line_break(), text(delimiter)]);
+        } else {
+            write_line(line, blank_lines, f);
         }
     });
     let levels =
@@ -80,7 +85,7 @@ pub fn closing_delimiter_starts_line(
 ) -> bool {
     let raw = literal.raw;
     let last = split_lines(raw).last().unwrap_or(raw);
-    text_before_closing(last).is_none()
+    split_closing_line(last).0.is_none()
         || (f.options().text_blocks && text_block_lines(raw).is_some())
 }
 
@@ -105,47 +110,67 @@ pub fn wrapped_text_block_start(
     }
 }
 
-/// The text before the closing `"""` on the last of [`text_block_lines`],
-/// without the white space after it, or `None` when the closing `"""` starts
-/// its line.
-pub fn text_before_closing(line: &str) -> Option<&str> {
-    let text = line.strip_suffix(DELIMITER)?.trim_end_matches(is_java_white_space);
-    (!text.is_empty()).then_some(text)
+/// The last of [`text_block_lines`] split into the text before its closing
+/// `"""`, without the white space after it, or `None` when the closing `"""`
+/// starts the line, and the closing `"""`, each as the source spells it.
+pub fn split_closing_line(line: &str) -> (Option<&str>, &str) {
+    let translated = translate(line);
+    let cooked = &*translated.cooked;
+    let before = cooked.strip_suffix(DELIMITER).expect("a text block ends with its delimiter");
+    let text = before.trim_end_matches(is_java_white_space).len();
+    let text = (text > 0).then(|| &line[..spelled_offset(&translated, text)]);
+    (text, &line[spelled_offset(&translated, before.len())..])
 }
 
 /// The lines of the text block `raw` without the indentation the compiler
-/// removes, or `None` when a Unicode escape could spell part of it.
+/// removes, each as the source spells it, or `None` when a Unicode escape
+/// spells a line break.
 ///
 /// The first line is the opening `"""` and any white space after it. A blank
 /// line is empty, and a closing `"""` that starts its line has no white space
 /// before it. The compiler removes the indentation every content line and the
 /// closing line share, as `String.stripIndent` does, so any indentation the
 /// same lines share in its place keeps the string's value.
+///
+/// Unicode escapes are translated before the compiler reads the lines, their
+/// white space, and the delimiters (JLS §3.3), so an escape counts as the
+/// character it spells. One that spells a line break keeps the text block as
+/// written, since the line after it starts within the same source line.
 pub fn text_block_lines(raw: &str) -> Option<impl Iterator<Item = &str>> {
-    // White space and line breaks count only after Unicode escapes are
-    // translated, so a text block that has one keeps its lines as written.
-    if matches!(robusta_lexer::translate(raw).cooked, Cow::Owned(_)) {
-        return None;
+    let mut incidental = usize::MAX;
+    for (index, line) in split_lines(raw).enumerate() {
+        let line = translate(line).cooked;
+        if contains_line_terminator(&line) {
+            return None;
+        }
+        if index > 0 && !is_blank(&line) {
+            let indentation = line.chars().take_while(|&c| is_java_white_space(c)).count();
+            incidental = incidental.min(indentation);
+        }
     }
-
-    let incidental = split_lines(raw)
-        .skip(1)
-        .filter(|line| !is_blank(line))
-        .map(|line| line.chars().take_while(|&c| is_java_white_space(c)).count())
-        .min()
-        .unwrap_or(0);
 
     Some(split_lines(raw).enumerate().map(move |(index, line)| {
         if index == 0 {
-            line
-        } else if is_blank(line) {
-            ""
-        } else if line.trim_start_matches(is_java_white_space) == DELIMITER {
-            DELIMITER
-        } else {
-            line.char_indices().nth(incidental).map_or("", |(start, _)| &line[start..])
+            return line;
         }
+        let translated = translate(line);
+        let cooked = &*translated.cooked;
+        let start = if is_blank(cooked) {
+            return "";
+        } else if cooked.trim_start_matches(is_java_white_space) == DELIMITER {
+            cooked.len() - DELIMITER.len()
+        } else {
+            cooked.char_indices().nth(incidental).map_or(cooked.len(), |(start, _)| start)
+        };
+        &line[spelled_offset(&translated, start)..]
     }))
+}
+
+/// Where the character at `offset` in the translation of a source line starts
+/// in the line as the source spells it.
+pub fn spelled_offset(translated: &Translated<'_>, offset: usize) -> usize {
+    let offset = u32::try_from(offset).expect("a source line fits a span");
+    translated.map_offset(offset) as usize
 }
 
 /// Writes `line` and the `blank_lines` after it. A line break on an empty line
