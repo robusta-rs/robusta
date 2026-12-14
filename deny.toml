@@ -74,7 +74,6 @@ ignore = false
 # is only published to private registries, and ignore is true, the crate will
 # not have its license(s) checked
 registries = [
-
   # "https://sekretz.com/registry
 ]
 
@@ -106,7 +105,6 @@ allow = [
 ]
 # List of crates to deny
 deny = [
-
   # Each entry the name of a crate and a version range. If version is
   # not specified, all versions will be matched.
   # { name = "ansi_term", version = "=0.11.0" },
@@ -141,7 +139,6 @@ deny = [
 
 # Certain crates/versions that will be skipped when doing duplicate detection.
 skip = [
-
   # { name = "ansi_term", version = "=0.11.0" },
 ]
 # Similarly to `skip` allows you to skip certain crates during duplicate
@@ -149,7 +146,6 @@ skip = [
 # dependencies starting at the specified crate, up to a certain depth, which is
 # by default infinite.
 skip-tree = [
-
   # { name = "ansi_term", version = "=0.11.0", depth = 20 },
 ]
 
@@ -190,7 +186,6 @@ allow-git = [
 # dependencies not shared by any other crates, would be ignored, as the target
 # list here is effectively saying which targets you are building for.
 targets = [
-
   # The triple can be any string, but only the target triples built in to
   # rustc (as of 1.40) can be checked against actual config expressions
   # { triple = "x86_64-unknown-linux-musl" },
