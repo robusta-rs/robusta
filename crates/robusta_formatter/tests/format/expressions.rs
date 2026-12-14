@@ -781,15 +781,13 @@ fn every_link_of_an_assignment_chain_takes_the_first_layout_that_fits() {
 }
 
 #[test]
-fn literal_values_and_short_names_never_break_after_the_operator() {
+fn literal_values_never_break_after_the_operator() {
     let source = r#"class A {
     private static final long SERIAL_VERSION_IDENTIFIER = 1234567890123L;
     private static final boolean SOME_FEATURE_IS_ENABLED_BY_DEFAULT = false;
     private static final String TEMPLATE_WITH_A_LONG_NAME = """
         text
         """;
-    @Size(max = someConfiguration.limits().maximumLength())
-    String name;
 }"#;
     let options = Options { line_width: crate::fixtures::line_width(50), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @r#"
@@ -802,12 +800,6 @@ fn literal_values_and_short_names_never_break_after_the_operator() {
         TEMPLATE_WITH_A_LONG_NAME = """
           text
           """;
-      @Size(
-        max = someConfiguration
-          .limits()
-          .maximumLength()
-      )
-      String name;
     }
     "#);
 }

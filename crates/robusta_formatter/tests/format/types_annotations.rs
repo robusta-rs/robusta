@@ -2,8 +2,12 @@
 
 use cow_utils::CowUtils;
 use insta::assert_snapshot;
+use robusta_formatter::Options;
 
-use crate::fixtures::{check_contract_at_widths_and_modes, format_source as fmt, format_stable};
+use crate::fixtures::{
+    check_contract_at_widths_and_modes, format_source as fmt,
+    format_source_with_options as fmt_with_options, format_stable,
+};
 
 fixture_tests! {
     golden_generic_and_array_types_file => "types-and-annotations/generic-and-array-types";
@@ -626,6 +630,71 @@ fn annotation_arguments_wrap_like_argument_lists() {
       void f() {}
     }
     ");
+}
+
+#[test]
+fn annotation_values_that_do_not_fit_move_to_the_next_line_unless_arrays_or_text_blocks() {
+    let source = r#"@Index(name = "by_customer", columns = {"customer", "region"})
+@Index(columns = {"customer", "shipping_region", "status"})
+@SuppressWarnings({"unchecked", "rawtypes", "deprecation"})
+@Operation(summary = "Returns the documents of the given case")
+@Query("""
+  select o from Order o
+  """)
+@Operation(id = "Returns the documents of the given case, all")
+@Mapping(type = ShippingRegionWithAVeryLongNameForTests.class)
+@Wrapper(nested = @Bar(first = "aaaaaaaaaaaa", second = "bbbbbbb"))
+@Query(sql = """
+  select o from Order o
+  """)
+class Orders {}"#;
+    let options = Options { line_width: crate::fixtures::line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    @Index(
+      name = "by_customer",
+      columns = {"customer", "region"}
+    )
+    @Index(
+      columns = {
+        "customer",
+        "shipping_region",
+        "status",
+      }
+    )
+    @SuppressWarnings({
+      "unchecked",
+      "rawtypes",
+      "deprecation",
+    })
+    @Operation(
+      summary =
+        "Returns the documents of the given case"
+    )
+    @Query("""
+      select o from Order o
+      """)
+    @Operation(
+      id =
+        "Returns the documents of the given case, all"
+    )
+    @Mapping(
+      type =
+        ShippingRegionWithAVeryLongNameForTests.class
+    )
+    @Wrapper(
+      nested =
+        @Bar(
+          first = "aaaaaaaaaaaa",
+          second = "bbbbbbb"
+        )
+    )
+    @Query(
+      sql = """
+        select o from Order o
+        """
+    )
+    class Orders {}
+    "#);
 }
 
 #[test]
