@@ -1,5 +1,6 @@
 use robusta_allocator::Allocator;
 use robusta_ast::CompilationUnit;
+use robusta_diagnostics::RobustaDiagnostic;
 use robusta_semantic::{
     Scoping, Semantic, SemanticBuilder, SemanticBuilderReturn, Symbol, SymbolId,
 };
@@ -28,6 +29,15 @@ pub fn build_with_errors<'a>(
     source: &'a str,
 ) -> SemanticBuilderReturn<'a> {
     SemanticBuilder::new().build(parse_unit(allocator, source))
+}
+
+/// Where each of `diagnostic`'s labels starts, with its message.
+pub fn label_starts(diagnostic: &RobustaDiagnostic) -> Vec<(u32, &str)> {
+    diagnostic
+        .labels
+        .iter()
+        .map(|label| (label.span().start, label.label().unwrap_or_default()))
+        .collect()
 }
 
 /// The latest same-name variable in the nearest enclosing scope that has one,

@@ -1,7 +1,9 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/3db9f297b8aeaf6e7eccff1ba82c348d4c49af7a/crates/oxc_semantic/src/builder.rs
+
 //! Semantic Builder
 
 use std::{
-    cell::{Cell, OnceCell},
+    cell::{Cell, OnceCell, RefCell},
     cmp::Reverse,
     mem,
 };
@@ -26,6 +28,7 @@ use crate::{
     AstNodes, NodeId, Reference, ReferenceKind, ScopeId, Scoping, Semantic, Symbol, SymbolId,
     SymbolKind,
     binder::{Binder, has_modifier},
+    checker,
     diagnostics::redeclaration,
     pattern_scope::{NameContext, NameValue, can_complete_normally},
 };
@@ -48,10 +51,9 @@ pub struct SemanticBuilder<'a> {
     /// Pattern variables, each with the name of an earlier one it may not
     /// share its name with.
     pub(crate) pattern_redeclarations: Vec<(SymbolId, Span)>,
-    errors: Vec<RobustaDiagnostic>,
+    errors: RefCell<Vec<RobustaDiagnostic>>,
 }
 
-// Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/crates/oxc_semantic/src/builder.rs
 /// Data returned by [`SemanticBuilder::build`].
 #[derive(Debug)]
 pub struct SemanticBuilderReturn<'a> {
@@ -78,7 +80,7 @@ impl<'a> SemanticBuilder<'a> {
             symbol_parts: Vec::new(),
             pending_patterns: Vec::new(),
             pattern_redeclarations: Vec::new(),
-            errors: Vec::new(),
+            errors: RefCell::new(Vec::new()),
         }
     }
 
@@ -98,7 +100,12 @@ impl<'a> SemanticBuilder<'a> {
             nodes: self.nodes,
             scoping: self.scoping,
         };
-        SemanticBuilderReturn { semantic, diagnostics: self.errors }
+        SemanticBuilderReturn { semantic, diagnostics: self.errors.into_inner() }
+    }
+
+    /// Push a compile-time error.
+    pub(crate) fn error(&self, error: RobustaDiagnostic) {
+        self.errors.borrow_mut().push(error);
     }
 
     pub(crate) fn parent_kind(&self) -> AstKind<'a> {
@@ -250,7 +257,7 @@ impl<'a> SemanticBuilder<'a> {
                 .or(pattern)
                 .or_else(|| self.enclosing_type_name(symbol));
             if let Some(declared) = declared {
-                self.errors.push(redeclaration(symbol.name(), declared, symbol.name_span));
+                self.error(redeclaration(symbol.name(), declared, symbol.name_span));
             }
         }
     }
@@ -433,7 +440,16 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
         kind.set_node_id(self.current_node_id);
     }
 
-    fn leave_node(&mut self, _kind: AstKind<'a>) {
+    /// Both this function and `checker::check` must be inlined. Each `visit_*` method calls
+    /// `leave_node` with a statically known `AstKind`, so inlining allows the compiler to
+    /// constant-fold `checker::check`'s match, eliminating all non-matching arms.
+    #[expect(
+        clippy::inline_always,
+        reason = "enables compile-time match elimination in checker::check"
+    )]
+    #[inline(always)]
+    fn leave_node(&mut self, kind: AstKind<'a>) {
+        checker::check(kind, self);
         self.current_node_id = self.nodes.parent_id(self.current_node_id);
     }
 
