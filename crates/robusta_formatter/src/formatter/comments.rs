@@ -48,7 +48,7 @@
 //! scans read `\u0029` as `)`.
 
 use robusta_allocator::Allocator;
-use robusta_ast::{Comment, parse_lint_disable_directive};
+use robusta_ast::{Comment, parse_lint_directive};
 use robusta_formatter_core::SourceText;
 use robusta_javadoc::{Javadoc, JavadocKind};
 use robusta_span::Span;
@@ -776,7 +776,7 @@ impl<'c> Comments<'_, 'c> {
         let joins = line.is_line()
             && (moved.comment.is_documentation()
                 || !next.is_some_and(|&next| self.is_next_markdown_line(line, next)))
-            && parse_lint_disable_directive(self.source.text_for(&body).trim_start()).is_none();
+            && parse_lint_directive(self.source.text_for(&body).trim_start()).is_none();
         usize::from(!joins)
     }
 
