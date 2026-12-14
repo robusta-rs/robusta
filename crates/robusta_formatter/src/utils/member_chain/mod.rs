@@ -158,10 +158,6 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         }
     }
 
-    pub fn head(&self) -> &Expression<'a> {
-        self.head.inner()
-    }
-
     /// The chain's last call.
     fn root(&self) -> &'p AstNode<'p, 'a, MethodCall<'a>> {
         let Some(MemberChainSegment::Method(call, _)) = self.segments.last() else {
@@ -171,7 +167,7 @@ impl<'p, 'a> MemberChain<'p, 'a> {
     }
 
     /// The calls in the chain, from the root.
-    pub fn calls(&self) -> impl Iterator<Item = &MethodCall<'a>> {
+    fn calls(&self) -> impl Iterator<Item = &MethodCall<'a>> {
         self.segments
             .iter()
             .rev()
@@ -183,10 +179,6 @@ impl<'p, 'a> MemberChain<'p, 'a> {
                 Expression::MethodCall(call) => Some(&**call),
                 _ => None,
             })
-    }
-
-    pub fn is_breakable(&self) -> bool {
-        self.layout.is_member_call_chain()
     }
 
     /// Whether the groups break onto lines of their own, as in Oxc: when more

@@ -1,7 +1,5 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/crates/oxc_formatter/src/utils/assignment_like.rs
 
-use std::iter;
-
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::{
@@ -11,15 +9,14 @@ use crate::print::array_dimension::{
     array_type_dimensions_wrap_line, format_array_type_dimensions,
 };
 use crate::print::lambda_expression::body_takes_layouts;
-use crate::print::text_block::breaks_before_text_block;
+use crate::print::text_block::{breaks_before_text_block, is_text_block};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::member_chain::{MemberChain, starting_chain};
+use crate::utils::member_chain::starting_chain;
 use crate::utils::statement_body::format_on_wrapped_line;
 use robusta_ast::{
-    AssignmentExpression, AssignmentTarget, Comment, ElementValuePair, Expression,
-    IdentifierReference, VariableDeclarator,
+    AssignmentExpression, Comment, ElementValue, ElementValuePair, Expression, VariableDeclarator,
 };
-use robusta_formatter_core::{FormatElements, GroupId, format_args, text_width, write};
+use robusta_formatter_core::{GroupId, format_args, write};
 use robusta_span::GetSpan;
 
 #[derive(Clone, Copy)]
@@ -37,16 +34,11 @@ pub enum AssignmentLikeLayout {
     /// line, or with its first operand broken too. The id is that of the group
     /// that breaks after the operator.
     FirstThatFits(GroupId),
-    /// First break the right-hand side, then after the operator.
-    Fluid,
     /// First break after the operator, then the right-hand side on its own line.
     BreakAfterOperator,
     /// Break only inside the right-hand side.
     NeverBreakAfterOperator,
 }
-
-/// The minimum number of overlapping characters between left and right hand side
-const MIN_OVERLAP_FOR_BREAK: u8 = 3;
 
 /// The comments from `start` that trail the left side, up to `operator`:
 /// those ending its line, or else those before `operator` when none starts a
@@ -67,8 +59,8 @@ pub fn left_trailing_comments<'a>(
 }
 
 impl<'a, 'b> AssignmentLike<'a, 'b> {
-    /// Writes the left side without the comments before the operator, and returns whether it is short.
-    fn write_left(&self, f: &mut JavaFormatter<'_, 'a>) -> bool {
+    /// Writes the left side without the comments before the operator.
+    fn write_left(&self, f: &mut JavaFormatter<'_, 'a>) {
         match self {
             Self::VariableDeclarator(declarator) => {
                 let name_end = declarator.name.span.end;
@@ -78,19 +70,14 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
                     declarator.name().fmt(f);
                 }
                 format_array_type_dimensions(f, name_end, &declarator.dims());
-                false
             }
             Self::AssignmentExpression(assignment) => {
                 let target_end = assignment.target.span().end;
                 format_content_without_comments_after(&assignment.target(), target_end, f);
-                false
             }
             Self::ElementValuePair(pair) => {
                 let name = pair.name();
                 format_content_without_comments_after(&name, name.span.end, f);
-                let text_width_for_break =
-                    u32::from(f.options().indent_width.value() + MIN_OVERLAP_FOR_BREAK);
-                text_width(name.name, f.options().indent_width) < text_width_for_break
             }
         }
     }
@@ -234,12 +221,11 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    /// Returns the layout variant for an assignment like depending on right expression and left part length
-    /// [Prettier applies]: <https://github.com/prettier/prettier/blob/main/src/language-js/print/assignment.js>
+    /// The layout of the right side. An annotation's value has its own: an
+    /// array or a text block starts on the operator's line, and any other
+    /// value moves to the next line where it does not fit there.
     fn layout(
         &self,
-        is_left_short: bool,
-        left_may_break: bool,
         has_line_comment_on_operator_line: bool,
         f: &JavaFormatter<'_, 'a>,
     ) -> AssignmentLikeLayout {
@@ -248,29 +234,16 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         if has_line_comment_on_operator_line || starts_next_line(leading, right.as_deref(), f) {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
-        // Only an annotation's value keeps a layout chosen by its kind.
-        if !matches!(self, Self::ElementValuePair(_)) {
+        let Self::ElementValuePair(pair) = self else {
             return AssignmentLikeLayout::FirstThatFits(f.state().group_id("assignment_like"));
-        }
-        if right.is_some_and(|right| should_break_after_operator(right, is_left_short, f)) {
-            return AssignmentLikeLayout::BreakAfterOperator;
-        }
-
-        if !left_may_break
-            && (is_left_short
-                || matches!(
-                    right.as_deref(),
-                    Some(
-                        Expression::BooleanLiteral(_)
-                            | Expression::IntLiteral(_)
-                            | Expression::FloatLiteral(_)
-                    )
-                ))
+        };
+        if matches!(pair.value, ElementValue::Array(_))
+            || right.as_deref().is_some_and(is_text_block)
         {
-            return AssignmentLikeLayout::NeverBreakAfterOperator;
+            AssignmentLikeLayout::NeverBreakAfterOperator
+        } else {
+            AssignmentLikeLayout::BreakAfterOperator
         }
-
-        AssignmentLikeLayout::Fluid
     }
 
     fn right_start(&self) -> u32 {
@@ -365,190 +338,6 @@ pub fn set_operands_layout(
     f.context_mut().set_assignment_layout(span, layout);
 }
 
-/// Checks if the function is entitled to be printed with layout [AssignmentLikeLayout::BreakAfterOperator]
-///
-/// Based on <https://github.com/prettier/prettier/blob/0273e33fc691e28e4ab3f3c8ee86918b65cf823d/src/language-js/print/assignment.js#L196-L264>
-fn should_break_after_operator<'a>(
-    right: AstNode<'_, 'a, Expression<'a>>,
-    is_left_short: bool,
-    f: &JavaFormatter<'_, 'a>,
-) -> bool {
-    match right.inner() {
-        // `&&` and `||` never inline their right side, as no Java operand is an object literal.
-        Expression::Binary(_) | Expression::Instanceof(_) => true,
-        Expression::Conditional(conditional) => {
-            matches!(conditional.condition, Expression::Binary(_) | Expression::Instanceof(_))
-        }
-        _ if is_left_short => false,
-        _ => {
-            let inner = innermost_expression(right, f);
-            matches!(inner.inner(), Expression::StringLiteral(literal) if !literal.is_text_block())
-                || is_poorly_breakable_member_or_call_chain(inner, f)
-        }
-    }
-}
-
-/// Traverses nested prefix operators, casts included, to find the innermost operand.
-///
-/// Example: `!(int) value` returns `value`. A prefix `++` or `--` changes a
-/// variable rather than an expression, so [is_poorly_breakable_member_or_call_chain]
-/// walks into it instead.
-fn innermost_expression<'b, 'a>(
-    mut expression: AstNode<'b, 'a, Expression<'a>>,
-    f: &JavaFormatter<'_, 'a>,
-) -> AstNode<'b, 'a, Expression<'a>>
-where
-    'a: 'b,
-{
-    let allocator = f.allocator();
-    loop {
-        expression = match expression.inner() {
-            Expression::Unary(_) => expression.as_unary().unwrap().in_arena(allocator).operand(),
-            Expression::Cast(_) => expression.as_cast().unwrap().in_arena(allocator).operand(),
-            _ => return expression,
-        };
-    }
-}
-
-/// A chain that has no calls at all or all of whose calls have no arguments
-/// or have only one which [is_short_argument], except for member call chains
-/// [Prettier applies]: <https://github.com/prettier/prettier/blob/a043ac0d733c4d53f980aa73807a63fc914f23bd/src/language-js/print/assignment.js#L329>
-///
-/// `expression` is the innermost expression of the right side, see [innermost_expression].
-fn is_poorly_breakable_member_or_call_chain<'a>(
-    expression: AstNode<'_, 'a, Expression<'a>>,
-    f: &JavaFormatter<'_, 'a>,
-) -> bool {
-    let allocator = f.allocator();
-    // The member accesses after the last call print around its chain.
-    let mut expression = expression;
-    let mut is_member_access = false;
-    loop {
-        expression = match expression.inner() {
-            Expression::FieldAccess(_) => {
-                expression.as_field_access().unwrap().in_arena(allocator).target()
-            }
-            Expression::ArrayAccess(_) => {
-                expression.as_array_access().unwrap().in_arena(allocator).array()
-            }
-            // `a.b::c` is a member access on `a.b`, unless its target is a type.
-            Expression::MethodReference(_) => {
-                let reference = expression.as_method_reference().unwrap().in_arena(allocator);
-                let Some(target) = reference.target().as_expression() else { break };
-                target
-            }
-            // `++a.b` is a prefix operator on the member access `a.b`.
-            Expression::Update(update) if update.prefix => {
-                let target = expression.as_update().unwrap().in_arena(allocator).target();
-                if let Some(access) = target.as_field_access() {
-                    access.in_arena(allocator).target()
-                } else if let Some(access) = target.as_array_access() {
-                    access.in_arena(allocator).array()
-                } else {
-                    break;
-                }
-            }
-            _ => break,
-        };
-        is_member_access = true;
-    }
-    let call = match expression.inner() {
-        Expression::MethodCall(call) if call.member().is_some() => {
-            expression.as_method_call().unwrap().in_arena(allocator)
-        }
-        // `f(a)` calls an identifier, so it is a chain with a simple head.
-        Expression::MethodCall(call) => {
-            return !f.comments().has_comment_in_span(call.span) && !is_breakable_call(call, f);
-        }
-        Expression::Identifier(_) | Expression::This(_) => return is_member_access,
-        // `A.class` and `A.this` read as member accesses on an identifier.
-        Expression::ClassLiteral(_) | Expression::QualifiedThis(_) => return true,
-        _ => return false,
-    };
-    let chain = MemberChain::new(f, call);
-
-    // Only chains with simple head are poorly breakable. The member accesses
-    // that join the head do not make it less simple.
-    let head = iter::successors(Some(chain.head()), |head| match head {
-        Expression::FieldAccess(access) => Some(&access.target),
-        Expression::ArrayAccess(access) => Some(&access.array),
-        _ => None,
-    })
-    .last();
-    if !matches!(
-        head,
-        Some(
-            Expression::Identifier(_)
-                | Expression::This(_)
-                | Expression::QualifiedThis(_)
-                | Expression::ClassLiteral(_)
-                | Expression::MethodCall(_)
-        )
-    ) {
-        return false;
-    }
-
-    let mut calls = chain.calls().peekable();
-    let Some(first_call) = calls.peek() else {
-        return true;
-    };
-
-    if f.comments().has_comment_in_span(first_call.span) {
-        return false;
-    }
-
-    calls.all(|call| !is_breakable_call(call, f)) && !chain.is_breakable()
-}
-
-/// A call with more than one argument or type argument, or one argument that is not short.
-fn is_breakable_call(call: &robusta_ast::MethodCall<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    let threshold = f.options().line_width.value() / 4;
-    let is_breakable_call = match call.args.len() {
-        0 => false,
-        1 => !is_short_argument(&call.args[0], threshold, f),
-        _ => true,
-    };
-    // A single Java type argument is never complex: it has no union, intersection, or object type.
-    is_breakable_call || call.type_args().len() > 1
-}
-
-/// This function checks if [`Expression`] is short
-/// We need it to decide if a call with the argument is breakable or not
-/// If the argument is short the function call isn't breakable
-/// [Prettier applies]: <https://github.com/prettier/prettier/blob/0273e33fc691e28e4ab3f3c8ee86918b65cf823d/src/language-js/utils/index.js#L433-L484>
-fn is_short_argument(argument: &Expression<'_>, threshold: u16, f: &JavaFormatter<'_, '_>) -> bool {
-    let is_short_name = |name: &IdentifierReference<'_>| {
-        text_width(name.name, f.options().indent_width) <= u32::from(threshold)
-    };
-    match argument {
-        Expression::Identifier(name) => is_short_name(name),
-        Expression::Unary(unary) => is_short_argument(&unary.operand, threshold, f),
-        // A prefix operator's operand decides, so `++i` is as short as `-i`.
-        Expression::Update(update) => {
-            update.prefix
-                && matches!(&update.target, AssignmentTarget::Identifier(name) if is_short_name(name))
-        }
-        Expression::MethodCall(call) => {
-            call.member().is_none()
-                && call.args.is_empty()
-                && text_width(call.name(), f.options().indent_width)
-                    <= u32::from(threshold.saturating_sub(2))
-        }
-        Expression::StringLiteral(literal) => {
-            let source = literal.span.source_text(f.source_text().as_str());
-            text_width(source, f.options().indent_width) <= u32::from(threshold)
-                && !source.contains('\n')
-        }
-        Expression::This(_)
-        | Expression::NullLiteral(_)
-        | Expression::IntLiteral(_)
-        | Expression::FloatLiteral(_)
-        | Expression::CharLiteral(_)
-        | Expression::BooleanLiteral(_) => true,
-        _ => false,
-    }
-}
-
 impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         if self.has_only_left_hand_side() {
@@ -562,13 +351,11 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
         let operator_end = self.operator_end(f);
         let keeps_operator_line = self.keeps_operator_line(operator_end, f);
         let view_limit = f.context_mut().comments_mut().limit_comments_up_to(operator_end);
-        let mut is_left_short = false;
         let formatted_left = f.format_to_vec(|f| {
-            is_left_short = self.write_left(f);
+            self.write_left(f);
             self.write_left_trailing_comments(f);
         });
         f.context_mut().comments_mut().restore_view_limit(view_limit);
-        let left_may_break = formatted_left.may_directly_break();
         let left_end = self.left_end();
         let riding_comment = self.riding_comment(f);
         let operator_line_run = self.operator_line_run(operator_end, f);
@@ -597,12 +384,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
             .last()
             .is_some_and(Comment::is_block)
             .then(|| f.state().group_id("operator_line_comments"));
-        let layout = match self.layout(
-            is_left_short,
-            left_may_break,
-            has_line_comment_on_operator_line,
-            f,
-        ) {
+        let layout = match self.layout(has_line_comment_on_operator_line, f) {
             // The code such comments lead starts the next line where it does not fit after them.
             AssignmentLikeLayout::FirstThatFits(_) if comment_break.is_some() => {
                 AssignmentLikeLayout::BreakAfterOperator
@@ -643,18 +425,6 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
                         f,
                         [
                             layouts_line_break(group_id, nests_layouts),
-                            line_suffix_boundary(),
-                            indent_if_group_breaks(&right, group_id)
-                        ]
-                    );
-                }
-                AssignmentLikeLayout::Fluid => {
-                    let group_id = f.state().group_id("assignment_like");
-                    write!(
-                        f,
-                        [
-                            group(&indent(&soft_line_break_or_space()))
-                                .with_group_id(Some(group_id)),
                             line_suffix_boundary(),
                             indent_if_group_breaks(&right, group_id)
                         ]
