@@ -4,10 +4,13 @@ use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::format_hoisted_leading_comments;
 use crate::utils::assignment_like::AssignmentLikeLayout;
-use crate::utils::member_chain::{closes_on_own_line, starting_chain};
+use crate::utils::member_chain::{
+    MovedInOperand, can_close_on_own_line, starting_chain, write_moved_in_operand,
+};
+use crate::utils::small_expression::is_small_expression;
 use crate::utils::{is_call, is_header_condition};
 use robusta_allocator::Allocator;
-use robusta_ast::{BinaryExpression, Comment, Expression, InstanceofExpression};
+use robusta_ast::{BinaryExpression, Comment, Expression, InstanceofExpression, InstanceofRhs};
 use robusta_formatter_core::{GroupId, write};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::BinaryOp;
@@ -25,6 +28,18 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
         match self {
             Self::Binary(binary) => binary.lhs(),
             Self::Instanceof(instanceof) => instanceof.operand(),
+        }
+    }
+
+    /// Whether the right side is a small expression, or after `instanceof`
+    /// a type or a type pattern, so its operator stays after closing
+    /// brackets.
+    fn is_right_small(self) -> bool {
+        match self {
+            Self::Binary(binary) => is_small_expression(&binary.rhs),
+            Self::Instanceof(instanceof) => {
+                !matches!(instanceof.rhs, InstanceofRhs::RecordPattern(_))
+            }
         }
     }
 
@@ -208,19 +223,36 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         let left = self.innermost.left();
         let mut left_id = None;
-        let line = if self.indent.indents() && closes_on_own_line(&left, f) {
-            let id = f.state().group_id("binary_left");
-            left_id = Some(id);
-            OperatorLine::AfterBrackets { brackets: id, operator_line: self.indent.operator_line() }
-        } else {
-            OperatorLine::Break
-        };
+        let line = self.line_after(&left, self.innermost, f);
+        if let OperatorLine::AfterBrackets { brackets, .. } | OperatorLine::OwnLine { brackets } =
+            line
+        {
+            left_id = Some(brackets);
+        }
         // The chain that starts the operands starts its line where they do.
         if let (Some(id), Some(chain)) = (self.indent.operator_line(), starting_chain(&left)) {
             let layout = AssignmentLikeLayout::FirstThatFits(id);
             f.context_mut().set_assignment_layout(chain.span, layout);
         }
-        write!(f, [group(&left).with_group_id(left_id).first_operand()]);
+        // The closing brackets that end the first operand move in with the
+        // lines inside them to line up with an operator line after them, or
+        // with the `?` after a conditional's test that this starts.
+        let moved_in = f.context_mut().take_moved_in_operand(left.span()).or_else(|| {
+            if !self.indent.indents() || !self.has_own_line_after_first_operand(line, f) {
+                return None;
+            }
+            let operand = first_operand_with_closing_brackets(&left, f)?;
+            Some(MovedInOperand {
+                span: operand.span(),
+                operator_line: self.indent.operator_line(),
+            })
+        });
+        let left_group = group(&left).with_group_id(left_id).first_operand();
+        if let Some(moved_in) = moved_in {
+            write_moved_in_operand(&left, &left_group, moved_in, f);
+        } else {
+            write!(f, [left_group]);
+        }
         let right_sides = format_once(|f| self.format_right_sides(line, f));
         match self.indent {
             OperatorIndent::None => write!(f, [right_sides]),
@@ -241,6 +273,55 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
 }
 
 impl<'a> Operands<'a, '_> {
+    /// The line before the operator of `binary`, after `operand`. After
+    /// closing brackets that start their line, the operator stays only before
+    /// a small right side, and only where the operators indent; otherwise it
+    /// takes its own line.
+    fn line_after(
+        &self,
+        operand: &AstNode<'_, 'a, Expression<'a>>,
+        binary: BinaryLikeExpression<'a, '_>,
+        f: &JavaFormatter<'_, 'a>,
+    ) -> OperatorLine {
+        let brackets = || f.state().group_id("binary_operand");
+        if binary.is_right_small() {
+            if self.indent.indents() && can_close_on_own_line(operand, f) {
+                let operator_line = self.indent.operator_line();
+                return OperatorLine::AfterBrackets { brackets: brackets(), operator_line };
+            }
+        } else if first_operand_with_closing_brackets(operand, f).is_some() {
+            return OperatorLine::OwnLine { brackets: brackets() };
+        }
+        OperatorLine::Break
+    }
+
+    /// Whether an operator takes its own line after the first operand's
+    /// closing brackets where they break, with `line` before the first
+    /// operator: that one, or a later one after operators that stay on the
+    /// line of the brackets.
+    fn has_own_line_after_first_operand(
+        &self,
+        line: OperatorLine,
+        f: &JavaFormatter<'_, 'a>,
+    ) -> bool {
+        match line {
+            OperatorLine::Break => return false,
+            OperatorLine::OwnLine { .. } => return true,
+            OperatorLine::AfterBrackets { .. } => {}
+        }
+        let mut current = self.innermost;
+        for _ in 0..self.depth {
+            let BinaryLikeExpression::Binary(binary) = current else { return false };
+            let AstNodes::BinaryExpression(parent) = binary.parent() else { return false };
+            let parent = BinaryLikeExpression::Binary(parent);
+            if !parent.is_right_small() || !can_close_on_own_line(&binary.rhs(), f) {
+                return true;
+            }
+            current = parent;
+        }
+        false
+    }
+
     /// Writes the right sides, the first one after `line`.
     fn format_right_sides(&self, mut line: OperatorLine, f: &mut JavaFormatter<'_, 'a>) {
         let mut current = self.innermost;
@@ -273,18 +354,33 @@ impl<'a> Operands<'a, '_> {
         let right_start = binary.right_span().start;
         let has_comment =
             f.comments().all_comments_in_range(left_end, right_start).next().is_some();
-        let line = if has_comment { OperatorLine::Break } else { line };
-        // Closing brackets that end the right side keep the next operator too.
-        let closes = match binary {
-            BinaryLikeExpression::Binary(binary) => {
-                self.indent.indents() && has_next && closes_on_own_line(&binary.rhs(), f)
-            }
-            BinaryLikeExpression::Instanceof(_) => false,
+        // A comment keeps the operator off the line of the brackets before.
+        let line = match line {
+            OperatorLine::AfterBrackets { .. } if has_comment => OperatorLine::Break,
+            line => line,
         };
-        let right_id = closes.then(|| f.state().group_id("binary_right"));
+        // The next operator follows the right side as it follows the first operand.
+        let next_line = match (binary, binary.parent()) {
+            (BinaryLikeExpression::Binary(binary), AstNodes::BinaryExpression(parent))
+                if has_next =>
+            {
+                self.line_after(&binary.rhs(), BinaryLikeExpression::Binary(parent), f)
+            }
+            _ => OperatorLine::Break,
+        };
+        let closes = matches!(next_line, OperatorLine::AfterBrackets { .. });
+        let right_id = match next_line {
+            OperatorLine::AfterBrackets { brackets, .. } | OperatorLine::OwnLine { brackets } => {
+                Some(brackets)
+            }
+            OperatorLine::Break => None,
+        };
         // A joined right side's lines indent from the joined line only where
         // no later operator line would then share their indent.
         let dedents = if has_next { closes } else { !self.is_followed };
+        // The last operand of a header's condition takes the header's group.
+        let right_id =
+            right_id.or_else(|| f.context_mut().take_last_condition_operand(binary.right_span()));
         let operator_and_right = format_once(|f| match binary {
             BinaryLikeExpression::Binary(binary) => {
                 let right = binary.rhs();
@@ -314,6 +410,7 @@ impl<'a> Operands<'a, '_> {
             || is_right_same_kind
             || (self.inside_condition && binary.is_logical()));
 
+        line.write_own_line(f);
         if should_group {
             // A line comment printed between the sides breaks the line before the operator,
             // as does one moved behind a postfix operator ending the left side.
@@ -330,11 +427,40 @@ impl<'a> Operands<'a, '_> {
         } else {
             write!(f, [operator_and_right]);
         }
-        right_id.map_or(OperatorLine::Break, |brackets| OperatorLine::AfterBrackets {
-            brackets,
-            operator_line: self.indent.operator_line(),
-        })
+        next_line
     }
+}
+
+/// The operand whose closing brackets start the line that `expression` can
+/// end on, where that operand breaks inside them: `expression` itself where
+/// it [`can_close_on_own_line`], or the first operand of a binary or
+/// `instanceof` expression of one operator whose small right side stays on
+/// that line.
+pub fn first_operand_with_closing_brackets<'a, 'b>(
+    expression: &AstNode<'b, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> Option<AstNode<'b, 'a, Expression<'a>>> {
+    if can_close_on_own_line(expression, f) {
+        return Some(*expression);
+    }
+    let allocator = f.allocator();
+    let (binary, left) = if let Some(binary) = expression.as_binary() {
+        let binary = binary.in_arena(allocator);
+        if binary.lhs().as_binary().is_some_and(|left| should_flatten(binary.op, left.op)) {
+            return None;
+        }
+        (BinaryLikeExpression::Binary(binary), binary.lhs())
+    } else {
+        let instanceof = expression.as_instanceof()?.in_arena(allocator);
+        (BinaryLikeExpression::Instanceof(instanceof), instanceof.operand())
+    };
+    let left_end = left.span().end;
+    if !binary.is_right_small()
+        || f.comments().all_comments_in_range(left_end, binary.right_span().start).next().is_some()
+    {
+        return None;
+    }
+    first_operand_with_closing_brackets(&left, f)
 }
 
 /// Whether an operator of an enclosing binary, `instanceof`, or conditional
@@ -418,9 +544,24 @@ pub enum OperatorLine {
     /// `operator_line`, only while that group, which breaks after an
     /// assignment's operator or a `->`, stays flat.
     AfterBrackets { brackets: GroupId, operator_line: Option<GroupId> },
+    /// A line break where the group of the operand before breaks, whose
+    /// closing brackets then start their line, and otherwise [`Self::Break`].
+    OwnLine { brackets: GroupId },
 }
 
 impl OperatorLine {
+    /// Writes the line break of [`Self::OwnLine`] where its brackets break,
+    /// outside the group of the operator and its operand, which is then
+    /// measured from the start of its own line. The break does not break the
+    /// groups around it, which can stay flat after an operand that breaks.
+    fn write_own_line(self, f: &mut JavaFormatter<'_, '_>) {
+        if let Self::OwnLine { brackets } = self {
+            let line = soft_line_break_or_space();
+            let line = group(&line).expand_alone();
+            write!(f, [if_group_breaks(&line).with_group_id(Some(brackets))]);
+        }
+    }
+
     /// Writes the line, `operator`, and `operand`. Where the operator joins
     /// the line before and `dedents`, the operand's own wrapped lines indent
     /// from that line, so a `dedent` takes back the indent that the operator
@@ -437,6 +578,20 @@ impl OperatorLine {
             Self::Break => {
                 format_operator_and_break(operator, operand_span, f);
                 operand.fmt(f);
+            }
+            // The line break where the brackets break is written before.
+            Self::OwnLine { brackets } => {
+                write!(
+                    f,
+                    [
+                        if_group_fits_on_line(&soft_line_break_or_space())
+                            .with_group_id(Some(brackets)),
+                        format_hoisted_leading_comments(operand_span),
+                        operator,
+                        space(),
+                        operand
+                    ]
+                );
             }
             Self::AfterBrackets { brackets, operator_line } if !dedents => {
                 let joined = space();

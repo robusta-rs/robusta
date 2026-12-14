@@ -6,7 +6,10 @@ mod moved_in;
 
 pub use chain_member::MemberChainSegment;
 pub use groups::{MemberGroups, MemberKind};
-pub use moved_in::{MovedInBrackets, closes_on_own_line, write_moved_in_brackets};
+pub use moved_in::{
+    MovedInBrackets, MovedInOperand, can_close_on_own_line, closes_on_own_line,
+    write_moved_in_brackets, write_moved_in_operand,
+};
 
 use crate::JavaLabels;
 use crate::ast_nodes::AstNode;
@@ -19,7 +22,7 @@ use crate::utils::small_expression::is_small_expression;
 use crate::utils::{is_header_condition, starts_line};
 use fast_glob::glob_match;
 use groups::{Group, TailLines, will_break, write_group};
-use moved_in::MovedIn;
+use moved_in::{MovedIn, write_indented};
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{GroupId, IndentWidth, LabelId, best_fitting, text_width, write};
 use robusta_span::GetSpan;
@@ -541,15 +544,25 @@ impl<'a> MemberChain<'_, 'a> {
     /// [breaks between them](MemberChainLayout::breaks_between_two_calls), as
     /// a longer chain does, where each call then fits on one line.
     fn write_two_calls(&self, head: &Group<'a>, call: &Group<'a>, f: &mut JavaFormatter<'_, 'a>) {
+        // The closing brackets that end the head move in where an operator
+        // after the chain takes its own line.
+        let root = self.segments.last().expect("a chain ends with its root call").span();
+        let moved_in = f.context_mut().take_moved_in_operand(root);
+        let format_head = format_with(|f| {
+            if let Some(moved_in) = moved_in {
+                write_indented(&format_with(|f| write_group(f, head)), moved_in.operator_line, f);
+            } else {
+                write_group(f, head);
+            }
+        });
         if will_break(head) || will_break(call) {
             // A call that breaks does not fit on one line.
-            write_group(f, head);
+            write!(f, [format_head]);
             write_group(f, call);
             return;
         }
 
         let id = f.state().group_id("member_chain_calls");
-        let format_head = format_with(|f| write_group(f, head));
         let format_call = format_with(|f| write_group(f, call));
         // The call on its own line is a group, as the head is, so the chain
         // breaks between its calls only where the call fits there flat, a

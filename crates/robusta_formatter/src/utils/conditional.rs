@@ -1,18 +1,21 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_formatter/src/utils/conditional.rs
 
 use robusta_ast::ConditionalExpression;
-use robusta_formatter_core::write;
+use robusta_formatter_core::{FormatElements, best_fitting, write};
 use robusta_span::{GetSpan, Span};
 
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
-use crate::print::binary_like_expression::{OperatorLine, format_operator_and_break};
+use crate::print::binary_like_expression::{
+    first_operand_with_closing_brackets, format_operator_and_break,
+};
 use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
-use crate::utils::member_chain::closes_on_own_line;
+use crate::utils::member_chain::{MovedInOperand, closes_on_own_line, write_moved_in_operand};
+use crate::utils::small_expression::is_small_expression;
 
 /// Prints the comments from `start`, the end of an operand, that trail it
 /// before the next operand at `end`: those up to the first that ends its line,
@@ -112,26 +115,20 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
         format_trailing_comments(condition_end, self.when_true.span().start, b'?', f);
     }
 
-    /// Writes `? consequent : alternate`, with `line` before the `?`, each
-    /// branch aligned past its operator.
-    fn format_consequent_and_alternate(&self, line: OperatorLine, f: &mut JavaFormatter<'_, 'a>) {
+    /// Writes `? consequent : alternate`, with a line before each operator,
+    /// each branch aligned past its operator.
+    fn format_consequent_and_alternate(&self, f: &mut JavaFormatter<'_, 'a>) {
         let when_true = self.when_true();
         let when_false = self.when_false();
         let when_true_end = when_true.span().end;
-        let consequent = format_with(|f| {
-            format_branch(
-                &format_once(|f| {
-                    format_content_without_comments_after(&when_true, when_true_end, f);
-                    format_trailing_comments(when_true_end, when_false.span().start, b':', f);
-                }),
-                f,
-            );
-        });
-        // A consequent's closing brackets that start their line come back to
-        // the `:`, while its other lines stay past it.
-        let dedents =
-            matches!(line, OperatorLine::AfterBrackets { .. }) && closes_on_own_line(&when_true, f);
-        line.write_operator_and_operand("?", &consequent, when_true.span(), dedents, f);
+        format_operator_and_break("?", when_true.span(), f);
+        format_branch(
+            &format_once(|f| {
+                format_content_without_comments_after(&when_true, when_true_end, f);
+                format_trailing_comments(when_true_end, when_false.span().start, b':', f);
+            }),
+            f,
+        );
         format_operator_and_break(":", when_false.span(), f);
         format_branch(&when_false, f);
     }
@@ -154,11 +151,9 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
             f,
             [group(&format_once(|f| {
                 // A header condition indents its test with its branches.
+                let test = format_once(|f| self.format_test(f));
+                let tail = format_once(|f| self.format_consequent_and_alternate(f));
                 if is_header_condition {
-                    let tail = format_once(|f| {
-                        self.format_consequent_and_alternate(OperatorLine::Break, f);
-                    });
-                    let test = format_once(|f| self.format_test(f));
                     wrapped_indent(
                         true,
                         &format_once(|f| {
@@ -166,18 +161,19 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
                         }),
                     )
                     .fmt(f);
+                } else if self.stays_after_test(f) {
+                    write_after_test_where_it_fits(&test, &tail, f);
+                } else if let Some(operand) =
+                    first_operand_with_closing_brackets(&self.condition(), f)
+                {
+                    // The `?` takes its own line, so the closing brackets
+                    // that end the test move in to line up with it.
+                    let moved_in = MovedInOperand { span: operand.span(), operator_line: None };
+                    let test = group(&test).first_operand();
+                    write_moved_in_operand(&self.condition(), &test, moved_in, f);
+                    write!(f, [indent(&tail)]);
                 } else {
-                    // The `?` follows the closing brackets that end the test
-                    // on a line of their own.
-                    let id = self
-                        .test_closes_on_own_line(f)
-                        .then(|| f.state().group_id("conditional_test"));
-                    let test = format_once(|f| self.format_test(f));
-                    write!(f, [group(&test).with_group_id(id).first_operand()]);
-                    let line = id.map_or(OperatorLine::Break, |brackets| {
-                        OperatorLine::AfterBrackets { brackets, operator_line: None }
-                    });
-                    indent(&format_once(|f| self.format_consequent_and_alternate(line, f))).fmt(f);
+                    write!(f, [group(&test).first_operand(), indent(&tail)]);
                 }
                 if closes_member_object {
                     self.format_trailing_comments(f);
@@ -187,12 +183,48 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
         );
     }
 
-    /// Whether the test ends with closing brackets that start their line when
-    /// it breaks, with no comment before the consequent.
-    fn test_closes_on_own_line(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+    /// Whether the conditional can stay whole on the line of closing brackets
+    /// that end its test whenever it breaks: an `&&` in place of the `?`
+    /// would stay there, and both branches are small expressions.
+    fn stays_after_test(&self, f: &JavaFormatter<'_, 'a>) -> bool {
         let test_end = self.condition.span().end;
-        f.comments().all_comments_in_range(test_end, self.when_true.span().start).next().is_none()
+        is_small_expression(&self.when_true)
+            && is_small_expression(&self.when_false)
+            && f.comments()
+                .all_comments_in_range(test_end, self.when_true.span().start)
+                .next()
+                .is_none()
             && closes_on_own_line(&self.condition(), f)
+    }
+}
+
+/// Writes `test` and `tail`, the `? consequent : alternate` after it, by the
+/// first of these layouts that fits: all on one line; the test on one line
+/// and each operator on a line of its own; the tail on the line of the
+/// closing brackets that end the broken test; or each operator on a line of
+/// its own, with the test's closing brackets moved in to line up with them.
+fn write_after_test_where_it_fits<'a>(
+    test: &impl Format<'a, JavaFormatContext<'a>>,
+    tail: &impl Format<'a, JavaFormatContext<'a>>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let Some(test) = f.intern(test) else { return };
+    let Some(tail) = f.intern(tail) else { return };
+    let breaks = test.will_break();
+    let test = format_with(|f| f.write_element(test.clone()));
+    let tail = format_with(|f| f.write_element(tail.clone()));
+    let own_lines = format_with(|f| write!(f, [indent(&group(&tail).should_expand(true))]));
+    let after_test = format_with(|f| {
+        let test = group(&test).should_expand(true).fits_last_line(true).first_operand();
+        write!(f, [test, indent(&group(&tail))]);
+    });
+    let moved_in = format_with(|f| write!(f, [indent(&group(&test).first_operand()), own_lines]));
+    if breaks {
+        write!(f, [expand_parent(), best_fitting!(after_test, moved_in)]);
+    } else {
+        let one_line = format_with(|f| write!(f, [test, indent(&tail)]));
+        let test_line = format_with(|f| write!(f, [group(&test).first_operand(), own_lines]));
+        write!(f, [best_fitting!(one_line, test_line, after_test, moved_in)]);
     }
 }
 
@@ -210,7 +242,7 @@ fn format_branch<'a>(
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ConditionalExpression<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        let tail = format_once(|f| self.format_consequent_and_alternate(OperatorLine::Break, f));
+        let tail = format_once(|f| self.format_consequent_and_alternate(f));
         match self.layout() {
             ConditionalLayout::Root => self.write_root(f),
             // The `dedent` removes the parent's alignment of this consequent, so

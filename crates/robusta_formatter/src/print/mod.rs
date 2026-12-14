@@ -753,8 +753,9 @@ impl AstNode<'_, '_, ParenthesizedExpression<'_>> {
 /// line comment on the `(`'s line. With `text_blocks`, a text block right
 /// after the opening parenthesis starts a wrapped line.
 ///
-/// Returns the id of the group around the condition when the `)` starts its
-/// line after nothing but closing brackets wherever that group breaks.
+/// Returns the id of the group around the condition, or around the last
+/// operand of a binary condition, when the `)` starts its line after nothing
+/// but closing brackets wherever that group breaks.
 pub fn format_header_condition<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     header_start: u32,
@@ -775,6 +776,11 @@ pub fn format_header_condition<'ast>(
     }
     let has_trailing_comment =
         f.comments().all_comments_in_range(condition_span.end, close_end).next().is_some();
+    let last_operand = (!has_trailing_comment)
+        .then(|| last_operand_that_closes_on_own_line(condition, f))
+        .flatten()
+        .map(|span| (span, f.state().group_id("header_condition_operand")));
+    let enclosing = f.context_mut().replace_last_condition_operand(last_operand);
     // The leading comments are formatted apart, so their breaks do not count
     // as the condition's.
     let leading = f.format_to_vec(|f| {
@@ -785,6 +791,9 @@ pub fn format_header_condition<'ast>(
     let can_break = may_break(&formatted);
     let breaks_before =
         wrapped_text_block_start(condition.inner(), f) == Some(condition_span.start);
+    // An operand that did not take the group leaves no brackets to follow.
+    let untaken = f.context_mut().replace_last_condition_operand(enclosing);
+    let last_operand = last_operand.filter(|_| untaken.is_none()).map(|(_, id)| id);
     let closes = !has_trailing_comment && (!can_break || closes_on_own_line(condition, f));
     let id = closes.then(|| f.state().group_id("header_condition"));
     let leading = format_once(move |f| {
@@ -812,7 +821,20 @@ pub fn format_header_condition<'ast>(
         let content = format_once(|f| write!(f, [leading, formatted, trailing]));
         write!(f, [group(&soft_block_indent(&content)).with_group_id(id), ")"]);
     }
-    id
+    id.or(last_operand)
+}
+
+/// The span of the last operand of a binary `condition` when it ends with
+/// closing brackets that start their line whenever it breaks.
+fn last_operand_that_closes_on_own_line<'a>(
+    condition: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> Option<Span> {
+    let mut operand = condition.as_binary()?.in_arena(f.allocator()).rhs();
+    while let Some(binary) = operand.as_binary() {
+        operand = binary.in_arena(f.allocator()).rhs();
+    }
+    closes_on_own_line(&operand, f).then(|| operand.span())
 }
 
 /// Whether `elements` hold a line break or a choice of layouts, such as

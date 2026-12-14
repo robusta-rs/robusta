@@ -50,6 +50,59 @@ pub fn write_moved_in_brackets<'a>(
     );
 }
 
+/// An operand whose closing brackets start its last line, where it breaks
+/// inside them, before an operator or a `?` on a line of its own. The
+/// brackets move in with the lines inside them to line up with that line.
+#[derive(Clone, Copy)]
+pub struct MovedInOperand {
+    /// The operand.
+    pub span: Span,
+    /// The group that breaks after an assignment's operator or a `->`, where
+    /// the operator lines indent only while it stays flat.
+    pub operator_line: Option<GroupId>,
+}
+
+/// Writes `formatted`, the code of `node`, with the closing brackets of the
+/// operand that `moved_in` names moved in: `node` itself, or an operand
+/// inside it, or the head of a chain of two calls, which moves in where it
+/// formats.
+pub fn write_moved_in_operand<'a>(
+    node: &AstNode<'_, 'a, Expression<'a>>,
+    formatted: &impl Format<'a, JavaFormatContext<'a>>,
+    moved_in: MovedInOperand,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    if node.span() == moved_in.span && closes_on_own_line(node, f) {
+        write_indented(formatted, moved_in.operator_line, f);
+    } else {
+        let previous = f.context_mut().moved_in_operand.replace(moved_in);
+        formatted.fmt(f);
+        f.context_mut().moved_in_operand = previous;
+    }
+}
+
+/// Writes `content` with its lines after the first indented, with an
+/// `operator_line` only while that group stays flat.
+pub(super) fn write_indented<'a>(
+    content: &impl Format<'a, JavaFormatContext<'a>>,
+    operator_line: Option<GroupId>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let Some(id) = operator_line else {
+        indent(content).fmt(f);
+        return;
+    };
+    let Some(content) = f.intern(content) else { return };
+    let content = format_with(|f| f.write_element(content.clone()));
+    write!(
+        f,
+        [
+            if_group_breaks(&content).with_group_id(Some(id)),
+            if_group_fits_on_line(&indent(&content)).with_group_id(Some(id))
+        ]
+    );
+}
+
 /// What moves in to line up with a broken chain's lines after its head.
 #[derive(Clone, Copy)]
 pub(super) enum MovedIn {
@@ -137,6 +190,26 @@ pub fn closes_on_own_line<'a>(
     } else {
         expression.as_parenthesized().is_some_and(|expression| expression.breaks_inside(f))
     }
+}
+
+/// Whether `expression` ends with closing brackets that start their line
+/// where it breaks inside them: as [`closes_on_own_line`] tells, or as the
+/// head of a chain of two calls, where the second call stays after them.
+pub fn can_close_on_own_line<'a>(
+    expression: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> bool {
+    if closes_on_own_line(expression, f) {
+        return true;
+    }
+    let Some(call) = expression.as_method_call() else { return false };
+    if !matches!(call.target(), Some(Expression::MethodCall(head)) if head.member().is_none()) {
+        return false;
+    }
+    let chain = MemberChain::new(f, call.in_arena(f.allocator()));
+    chain.layout.breaks_between_two_calls()
+        && !chain.has_comment
+        && closes_on_own_line(&chain.head, f)
 }
 
 /// Whether the `)` after `args` starts its line when they break: not after a

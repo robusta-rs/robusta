@@ -10,7 +10,7 @@ use crate::Options;
 use crate::formatter::Comments;
 use crate::formatter::javadoc::JavadocDeclarations;
 use crate::utils::assignment_like::AssignmentLikeLayout;
-use crate::utils::member_chain::MovedInBrackets;
+use crate::utils::member_chain::{MovedInBrackets, MovedInOperand};
 
 pub struct JavaFormatContext<'a> {
     /// The file being formatted, as mechanical offset-keyed access. It sits
@@ -32,6 +32,14 @@ pub struct JavaFormatContext<'a> {
     /// The clause's type argument lists wrap differently once it breaks, and
     /// they sit behind generated node passes that take no arguments.
     record_components_group: Option<GroupId>,
+    /// One-shot handoff of a group id to the last operand of a header's
+    /// binary condition, keyed by its span. The body without braces after
+    /// the header stays on the line of the operand's closing brackets where
+    /// that group breaks.
+    last_condition_operand: Option<(Span, GroupId)>,
+    /// The operand whose closing brackets move in while the code around it
+    /// formats, taken by the binary expression or chain it starts.
+    pub(crate) moved_in_operand: Option<MovedInOperand>,
     /// The brackets that end a broken method chain's head while it formats.
     pub(crate) moved_in_brackets: Option<MovedInBrackets>,
     /// End of the body followed by `else` or a `do`'s `while`.
@@ -61,6 +69,8 @@ impl<'a> JavaFormatContext<'a> {
             cached_elements: FxHashMap::default(),
             assignment_layout: None,
             record_components_group: None,
+            last_condition_operand: None,
+            moved_in_operand: None,
             moved_in_brackets: None,
             continuation_body_end: None,
             unbraced_body_end: None,
@@ -117,6 +127,26 @@ impl<'a> JavaFormatContext<'a> {
     /// See the [`Self::record_components_group`] field.
     pub(crate) fn set_record_components_group(&mut self, group: Option<GroupId>) {
         self.record_components_group = group;
+    }
+
+    /// See the [`Self::last_condition_operand`] field. Returns the handoff
+    /// that `operand` replaces, which a nested header restores once its
+    /// condition formats.
+    pub(crate) fn replace_last_condition_operand(
+        &mut self,
+        operand: Option<(Span, GroupId)>,
+    ) -> Option<(Span, GroupId)> {
+        std::mem::replace(&mut self.last_condition_operand, operand)
+    }
+
+    /// See the [`Self::last_condition_operand`] field.
+    pub(crate) fn take_last_condition_operand(&mut self, span: Span) -> Option<GroupId> {
+        self.last_condition_operand.take_if(|(key, _)| *key == span).map(|(_, group)| group)
+    }
+
+    /// See the [`Self::moved_in_operand`] field.
+    pub(crate) fn take_moved_in_operand(&mut self, span: Span) -> Option<MovedInOperand> {
+        self.moved_in_operand.take_if(|moved_in| moved_in.span == span)
     }
 
     /// How the arguments of the call at `span`, or the array initializer
