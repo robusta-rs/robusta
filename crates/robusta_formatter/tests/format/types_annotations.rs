@@ -6,7 +6,7 @@ use robusta_formatter::Options;
 
 use crate::fixtures::{
     check_contract_at_widths_and_modes, format_source as fmt,
-    format_source_with_options as fmt_with_options, format_stable,
+    format_source_with_options as fmt_with_options, format_stable, line_width,
 };
 
 fixture_tests! {
@@ -318,6 +318,251 @@ fn parameterless_field_annotations_stay_inline_and_compact() {
     ");
 }
 
+fn width_50() -> Options {
+    Options { line_width: line_width(50), ..Options::default() }
+}
+
+#[test]
+fn annotation_lines_print_as_the_design_example_shows() {
+    let source = r#"@Deprecated @SuppressWarnings("unchecked") class Orders {
+  @Inject @Named("orders") OrderRepository orders;
+  @Inject Map<Customer, List<Invoice>> invoicesByCustomer;
+  @Nullable @Size(max = 80)
+  String note;
+
+  @Override public String toString() {
+    return note;
+  }
+
+  @Override @SuppressWarnings("unchecked") public int hashCode() {
+    return 0;
+  }
+}
+"#;
+    let expected = r#"@Deprecated
+@SuppressWarnings("unchecked")
+class Orders {
+  @Inject @Named("orders") OrderRepository orders;
+  @Inject
+  Map<Customer, List<Invoice>> invoicesByCustomer;
+  @Nullable
+  @Size(max = 80)
+  String note;
+
+  @Override public String toString() {
+    return note;
+  }
+
+  @Override
+  @SuppressWarnings("unchecked")
+  public int hashCode() {
+    return 0;
+  }
+}
+"#;
+    assert_eq!(fmt_with_options(source, &width_50()), expected);
+}
+
+#[test]
+fn package_module_and_type_annotations_each_take_a_line() {
+    let package = r#"@Deprecated @Generated("tool") package com.example.orders;"#;
+    assert_snapshot!(fmt(package), @r#"
+    @Deprecated
+    @Generated("tool")
+    package com.example.orders;
+    "#);
+    let module = "@Deprecated module com.example.orders {}";
+    assert_snapshot!(fmt(module), @"
+    @Deprecated
+    module com.example.orders {}
+    ");
+    let ty = "@Immutable interface Order {}";
+    assert_snapshot!(fmt(ty), @"
+    @Immutable
+    interface Order {}
+    ");
+}
+
+#[test]
+fn a_method_keeps_one_annotation_without_arguments_where_its_line_fits() {
+    let source = "class Orders {
+  @Override public String toString() { return note; }
+  @Override
+  public int hashCode() { return 0; }
+  @Inject Orders(OrderRepository orders) {}
+  @Override public String describeOrdersWithNotes() { return note; }
+  @Override public boolean matches(Order order, Customer customer) { return true; }
+}";
+    assert_snapshot!(fmt_with_options(source, &width_50()), @"
+    class Orders {
+      @Override public String toString() {
+        return note;
+      }
+
+      @Override
+      public int hashCode() {
+        return 0;
+      }
+
+      @Inject Orders(OrderRepository orders) {}
+
+      @Override
+      public String describeOrdersWithNotes() {
+        return note;
+      }
+
+      @Override public boolean matches(
+        Order order,
+        Customer customer
+      ) {
+        return true;
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_method_annotation_takes_its_line_where_its_type_parameters_break() {
+    let source = "class Orders {
+  @Override public <K extends Comparable<K>, V extends Number> void sort() {}
+  @Inject <T extends Comparable<T>, U extends Number> Orders(T t) {}
+  @Override public <T> void ship(int from, int to, int count) {}
+}";
+    assert_snapshot!(fmt_with_options(source, &width_50()), @"
+    class Orders {
+      @Override
+      public <
+        K extends Comparable<K>,
+        V extends Number
+      > void sort() {}
+
+      @Inject
+      <
+        T extends Comparable<T>,
+        U extends Number
+      > Orders(T t) {}
+
+      @Override public <T> void ship(
+        int from,
+        int to,
+        int count
+      ) {}
+    }
+    ");
+}
+
+#[test]
+fn a_method_stacks_several_annotations_or_one_with_arguments() {
+    let source = r#"class Orders {
+  @Override @Deprecated public boolean isEmpty() { return true; }
+  @SuppressWarnings("unchecked") List<Order> all() { return orders; }
+  @Deprecated(since = "2") Orders() {}
+}"#;
+    assert_snapshot!(fmt(source), @r#"
+    class Orders {
+      @Override
+      @Deprecated
+      public boolean isEmpty() {
+        return true;
+      }
+
+      @SuppressWarnings("unchecked")
+      List<Order> all() {
+        return orders;
+      }
+
+      @Deprecated(since = "2")
+      Orders() {}
+    }
+    "#);
+}
+
+#[test]
+fn field_annotations_take_lines_of_their_own_under_each_condition() {
+    let source = r#"class Orders {
+  @Inject OrderRepository orders;
+  @Inject
+  OrderRepository repository;
+  @Named("orders") @Inject @Singleton OrderRepository archive;
+  @Inject Map<Customer, List<Invoice>> invoicesByCustomer;
+  @Nullable String description = describeTheOrder(order);
+}"#;
+    assert_snapshot!(fmt_with_options(source, &width_50()), @r#"
+    class Orders {
+      @Inject OrderRepository orders;
+      @Inject
+      OrderRepository repository;
+      @Named("orders")
+      @Inject
+      @Singleton
+      OrderRepository archive;
+      @Inject
+      Map<Customer, List<Invoice>> invoicesByCustomer;
+      @Nullable String description =
+        describeTheOrder(order);
+    }
+    "#);
+}
+
+#[test]
+fn parameter_and_record_component_annotations_break_as_field_annotations_do() {
+    let source = r#"class Orders {
+  void ship(@Valid Order order, @Named("express") @Valid ShippingMethod method, @Nullable
+      String note) {}
+  record Line(@Positive int quantity, @NotNull @Size(max = 80) String description) {}
+}"#;
+    assert_snapshot!(fmt_with_options(source, &width_50()), @r#"
+    class Orders {
+      void ship(
+        @Valid Order order,
+        @Named("express")
+        @Valid
+        ShippingMethod method,
+        @Nullable
+        String note
+      ) {}
+
+      record Line(
+        @Positive int quantity,
+        @NotNull @Size(max = 80) String description
+      ) {}
+    }
+    "#);
+}
+
+#[test]
+fn enum_constant_and_local_variable_annotations_break_as_field_annotations_do() {
+    let source = r#"class Orders {
+  enum Status { @Deprecated OPEN, @Label("closed") @Visible CLOSED, @Deprecated
+    ARCHIVED }
+  void load() {
+    @Nullable String carrier = null;
+    @Inject
+    Carrier fallback;
+    @SuppressWarnings("unchecked") Map<Customer, List<Invoice>> invoices = load();
+  }
+}"#;
+    assert_snapshot!(fmt_with_options(source, &width_50()), @r#"
+    class Orders {
+      enum Status {
+        @Deprecated OPEN,
+        @Label("closed") @Visible CLOSED,
+        @Deprecated
+        ARCHIVED,
+      }
+
+      void load() {
+        @Nullable String carrier = null;
+        @Inject
+        Carrier fallback;
+        @SuppressWarnings("unchecked")
+        Map<Customer, List<Invoice>> invoices =
+          load();
+      }
+    }
+    "#);
+}
+
 #[test]
 fn annotated_field_spacing_keeps_comment_owners() {
     let source = r#"class C { int first; // first trailing
@@ -362,8 +607,7 @@ fn comments_between_annotations_lead_or_trail_them() {
       /* c */ @B
       void c() {}
 
-      @A
-      /* d */ public void d() {}
+      @A /* d */ public void d() {}
 
       @A
       // e
@@ -814,8 +1058,9 @@ fn shared_type_annotation_and_list_boundaries_keep_comments_local() {
     }";
     assert_snapshot!(fmt(source), @"
     class A<T /* type parameter */> {
-      @Deprecated /* declaration annotation */
-      void first(@Marker /* parameter annotation */ String... /* varargs */ values) {}
+      @Deprecated /* declaration annotation */ void first(
+        @Marker /* parameter annotation */ String... /* varargs */ values
+      ) {}
 
       Map<String /* type argument */, Integer> entries;
       @Empty(/* empty arguments */) int marker;

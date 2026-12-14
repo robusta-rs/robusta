@@ -5,8 +5,7 @@ enum Op {
     }
   },
   TIMES {
-    @Override
-    int apply(int a, int b) {
+    @Override int apply(int a, int b) {
       return a * b;
     }
   },

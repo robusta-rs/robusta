@@ -7,8 +7,7 @@ public class Config {
   @Named(value = "x", scopes = {@Scope(SINGLETON), @Scope(REQUEST)})
   private String b;
 
-  @Override
-  public String toString() {
+  @Override public String toString() {
     return "x";
   }
 

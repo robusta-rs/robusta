@@ -2067,7 +2067,8 @@ fn inline_annotations_with_comments_keep_the_surrounding_layout() {
     enum Direction {
       @Label( // shown in the legend
         "N"
-      ) NORTH(
+      )
+      NORTH(
         firstCompassPointName,
         secondCompassPointName,
         thirdCompassPointName,

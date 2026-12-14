@@ -2,7 +2,9 @@ use crate::ast_nodes::AstNode;
 use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::comments_before_break;
-use crate::print::annotations::{format_modifiers_stacked, type_starts_line};
+use crate::print::annotations::{
+    annotations_measure_name, annotations_stack, format_method_modifiers, type_starts_line,
+};
 use crate::print::array_dimension::{format_array_type_dimensions_with_indent, type_wraps_line};
 use crate::print::class::{FormatDeclarationClause, format_declaration_header};
 use crate::print::parameters::{format_empty_parameters, format_parameter_list};
@@ -85,7 +87,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ConstructorDeclaration<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CompactConstructorDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
-        format_modifiers_stacked(f, &self.modifiers());
+        format_method_modifiers(f, &self.modifiers());
         format_content_without_comments_after(&self.name(), node.name.span.end, f);
         format_head_body(&self.body(), f);
     }
@@ -202,7 +204,7 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
     /// whose line breaks before it where the name does not fit there too.
     fn result_keeps_name(&self, result: &MethodResult<'_>, f: &JavaFormatter<'_, '_>) -> bool {
         let name_start = self.name.span().start;
-        (self.type_params.is_some() || type_starts_line(f, &self.modifiers, true))
+        (self.type_params.is_some() || type_starts_line(&self.modifiers))
             && match result {
                 MethodResult::Void(void) => {
                     short_width_keeps_name("void".len(), void.span.start, name_start, true, f)
@@ -222,7 +224,7 @@ fn format_signature<'parent, 'a, Name: GetSpan>(
 where
     AstNode<'parent, 'a, Name>: Format<'a, JavaFormatContext<'a>>,
 {
-    format_modifiers_stacked(f, &signature.modifiers);
+    format_method_modifiers(f, &signature.modifiers);
     format_signature_after_modifiers(f, signature)
 }
 
@@ -234,12 +236,20 @@ fn format_signature_after_modifiers<'parent, 'a, Name: GetSpan>(
 where
     AstNode<'parent, 'a, Name>: Format<'a, JavaFormatContext<'a>>,
 {
+    // Grouped annotations measure the type parameters flat, so they take a
+    // line of their own where the type parameters break.
+    let stacked = annotations_stack(&signature.modifiers);
+    let annotations_grouped = annotations_measure_name(&signature.modifiers, stacked);
     let Some(return_type) = signature.return_type else {
         let Some(type_params) = &signature.type_params else {
             return format_name_through_throws(f, signature, None);
         };
         if !signature.name_moves(f) {
-            type_params.fmt(f);
+            if annotations_grouped {
+                group(type_params).measure_flat().fmt(f);
+            } else {
+                type_params.fmt(f);
+            }
             space().fmt(f);
             return format_name_through_throws(f, signature, None);
         }
@@ -256,7 +266,12 @@ where
         let content = format_once(|f| {
             format_content_without_comments_after(type_params, type_params.span.end, f);
         });
-        write!(f, [group(&content).with_group_id(Some(id))]);
+        let type_params = group(&content).with_group_id(Some(id));
+        if annotations_grouped {
+            write!(f, [group(&type_params).measure_flat()]);
+        } else {
+            write!(f, [type_params]);
+        }
         id
     });
     let comments = f.comments();
@@ -286,14 +301,17 @@ where
     let keeps_documentation = line_comment.is_some_and(Comment::is_documentation);
     let mut header_end = 0;
     // Measured flat, the return type and name reach the `(`, so a break after
-    // the type parameters comes before one inside the return type.
-    let measure_flat = signature.type_params.is_some();
-    let name_break = if signature.result_keeps_name(&return_type, f) {
-        NameBreak::Never
-    } else if measure_flat && !line_comment_conflicts {
-        NameBreak::IfNotFitsFlat
-    } else {
-        NameBreak::IfNotFits
+    // the type parameters or grouped annotations comes before one inside the
+    // return type.
+    let measure_flat = signature.type_params.is_some() || annotations_grouped;
+    let name_break = NameBreak::new(
+        signature.result_keeps_name(&return_type, f),
+        measure_flat && !line_comment_conflicts,
+    );
+    // The return type is measured flat even where the name is not.
+    let type_break = match name_break {
+        NameBreak::IfNotFits if measure_flat => NameBreak::IfNotFitsFlat,
+        name_break => name_break,
     };
     let return_type_breaks = Cell::new(false);
     let has_opening_comment = Cell::new(false);
@@ -302,12 +320,12 @@ where
             let ty = format_with(|f| {
                 format_content_without_comments_after(&return_type, return_type.span().end, f);
             });
-            format_type_before_name(&ty, name_break, f);
+            format_type_before_name(&ty, type_break, f);
         });
         if measure_flat {
             // Outside the group, a comment that starts a line does not break the type.
             format_node_leading_comments(return_type.parent(), return_type.span().start, f);
-            let ty = group(&ty).measure_flat().memoized();
+            let ty = ty.memoized();
             return_type_breaks.set(ty.inspect(f).will_break());
             ty.fmt(f);
         } else {
@@ -508,15 +526,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceElementDeclarati
         // The name continues the line of the type's moved type arguments or
         // dimensions. Both are indented twice, as a method's are.
         let content = format_once(|f| {
-            format_modifiers_stacked(f, &self.modifiers());
+            format_method_modifiers(f, &self.modifiers());
             let name_start = self.name.span.start;
-            let name_break = if type_starts_line(f, &self.modifiers, true)
-                && short_type_keeps_name(&self.ty, name_start, true, f)
-            {
-                NameBreak::Never
-            } else {
-                NameBreak::IfNotFits
-            };
+            let stacked = annotations_stack(&self.modifiers);
+            let keeps = type_starts_line(&self.modifiers)
+                && short_type_keeps_name(&self.ty, name_start, true, f);
+            let name_break =
+                NameBreak::new(keeps, annotations_measure_name(&self.modifiers, stacked));
             let ty = format_with(|f| {
                 let ty = format_with(|f| {
                     format_content_without_comments_after(&self.ty(), self.ty.span().end, f);

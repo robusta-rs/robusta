@@ -3,7 +3,7 @@
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::print::annotations::{
-    format_modifiers_grouped, format_modifiers_inline, type_starts_line,
+    annotations_measure_name, format_modifiers_grouped, format_modifiers_inline, type_starts_line,
 };
 use crate::print::array_dimension::type_wraps_line;
 use crate::print::semicolon::FormatContentWithSemicolon;
@@ -126,28 +126,37 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, VariableD
 
 /// Where the name of the first declarator moves below the type of a field or
 /// a local variable: never after a type that [keeps the
-/// name](short_type_keeps_name) where it starts its line.
+/// name](short_type_keeps_name) where it starts its line, and measured flat
+/// after [grouped annotations](annotations_measure_name).
 fn name_break(
     declarators: &AstNode<'_, '_, Vec<'_, VariableDeclarator<'_>>>,
     f: &JavaFormatter<'_, '_>,
 ) -> NameBreak {
-    let (ty, starts_line) = match declarators.parent() {
-        AstNodes::FieldDeclaration(field) => {
-            (Some(&field.ty), type_starts_line(f, &field.modifiers, false))
-        }
+    let (ty, starts_line, grouped) = match declarators.parent() {
+        AstNodes::FieldDeclaration(field) => (
+            Some(&field.ty),
+            type_starts_line(&field.modifiers),
+            annotations_measure_name(&field.modifiers, false),
+        ),
         AstNodes::LocalVariableDeclaration(local) => {
             // A `for` initializer, a resource, and a record pattern's component
             // start the line their parentheses break before, with no modifier
             // ahead. Another type pattern follows `instanceof` or `case`.
-            let starts_line = match local.parent() {
-                AstNodes::ForStatement(_) | AstNodes::TryStatement(_) => local.modifiers.is_empty(),
-                AstNodes::TypePattern(pattern) => {
-                    local.modifiers.is_empty()
-                        && matches!(pattern.parent(), AstNodes::RecordPattern(_))
+            let (starts_line, grouped) = match local.parent() {
+                AstNodes::ForStatement(_) | AstNodes::TryStatement(_) => {
+                    (local.modifiers.is_empty(), false)
                 }
-                _ => type_starts_line(f, &local.modifiers, false),
+                AstNodes::TypePattern(pattern) => (
+                    local.modifiers.is_empty()
+                        && matches!(pattern.parent(), AstNodes::RecordPattern(_)),
+                    false,
+                ),
+                _ => (
+                    type_starts_line(&local.modifiers),
+                    annotations_measure_name(&local.modifiers, false),
+                ),
             };
-            (local.ty.as_type(), starts_line)
+            (local.ty.as_type(), starts_line, grouped)
         }
         _ => return NameBreak::IfNotFits,
     };
@@ -155,7 +164,7 @@ fn name_break(
         && ty
             .zip(declarators.first())
             .is_some_and(|(ty, first)| short_type_keeps_name(ty, first.span.start, false, f));
-    if keeps { NameBreak::Never } else { NameBreak::IfNotFits }
+    NameBreak::new(keeps, grouped)
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, VariableDeclarator<'a>> {
