@@ -226,6 +226,7 @@ fn the_code_after_return_throw_and_yield_takes_the_layouts_that_start_on_the_key
     return openOrders.stream().map(Order::name).toList();
     throw new IllegalStateException("No shipping method for " + region);
     return isEligible(order.customerWithAddress(), order.shippingRegion()) && isShippable(order);
+    return (count == expected || count == -1 || varargs) && matchesName(selector, pattern.selector);
     return switch (order.status()) {
       default -> {
         yield isEligible(order.customerWithAddress(), order.shippingRegion()) && isShippable(order);
@@ -250,6 +251,10 @@ fn the_code_after_return_throw_and_yield_takes_the_layouts_that_start_on_the_key
           order.customerWithAddress(),
           order.shippingRegion()
         ) && isShippable(order);
+        return (count == expected
+            || count == -1
+            || varargs)
+          && matchesName(selector, pattern.selector);
         return switch (order.status()) {
           default -> {
             yield isEligible(
@@ -261,6 +266,221 @@ fn the_code_after_return_throw_and_yield_takes_the_layouts_that_start_on_the_key
       }
     }
     "#);
+}
+
+#[test]
+fn an_operands_own_operators_indent_one_past_the_operators_around_it() {
+    let source = "class A { void m() {
+    check((count == expectedCount || count == -1 || varargs) && matches(selector, pattern));
+    total(order.basePriceForTheRegion(region) * order.quantityOfTheItems() + shippingCostFor(order.region()));
+    check(order.basePrice() * order.quantity() / shippingCostFor(order.region()));
+    String label = isPaidInFull(order) || isApprovedByTheManager(order) ? largeOrderLabel(order) : smallOrderLabel(order);
+    return ready ? count == expectedCount || count == -1 || varargsAllowed : fallbackForTheCount();
+} }";
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        check(
+          (count == expectedCount
+              || count == -1
+              || varargs)
+            && matches(selector, pattern)
+        );
+        total(
+          order.basePriceForTheRegion(region)
+              * order.quantityOfTheItems()
+            + shippingCostFor(order.region())
+        );
+        check(
+          order.basePrice() * order.quantity()
+            / shippingCostFor(order.region())
+        );
+        String label = isPaidInFull(order)
+            || isApprovedByTheManager(order)
+          ? largeOrderLabel(order)
+          : smallOrderLabel(order);
+        return ready
+          ? count == expectedCount
+            || count == -1
+            || varargsAllowed
+          : fallbackForTheCount();
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_first_operands_own_operators_indent_one_past_the_operators_around_it_wherever_it_sits() {
+    let source = "class A { Object m() {
+    Object[] checks = {(count == expectedCount || count == -1 || varargs) && matches(selector, pattern)};
+    throw (count == expectedCount || count == -1 || varargs) && matches(selector, pattern);
+    boolean matched = (countOfLines == expectedCount || countOfLines == -1) && matches(selector, pattern);
+    boolean matchedTheSelectorAndThePattern = (count == expectedCount || count == -1 || varargs) && matches(selector, pattern);
+    Predicate<Order> matching = order -> (countOfTheLines == expectedCount || countOfTheLines == -1) && matches(selector, pattern);
+    check(matches(selector, pattern) && (count == expectedCount || count == -1 || varargs));
+    check(((count == expectedCount || count == -1) && matches(selector, pattern)) == expectedMatch);
+    check(order.basePriceForTheRegion(region) * order.quantityOfTheItems() / shippingCostFor(order.region()));
+    if ((count == expectedCount || count == -1 || varargs) && matches(selector, pattern)) {}
+} }";
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      Object m() {
+        Object[] checks = {
+          (count == expectedCount
+              || count == -1
+              || varargs)
+            && matches(selector, pattern),
+        };
+        throw (count == expectedCount
+            || count == -1
+            || varargs)
+          && matches(selector, pattern);
+        boolean matched = (countOfLines == expectedCount
+            || countOfLines == -1)
+          && matches(selector, pattern);
+        boolean matchedTheSelectorAndThePattern = (count
+              == expectedCount
+            || count == -1
+            || varargs)
+          && matches(selector, pattern);
+        Predicate<Order> matching =
+          order -> (countOfTheLines == expectedCount
+              || countOfTheLines == -1)
+            && matches(selector, pattern);
+        check(
+          matches(selector, pattern)
+            && (count == expectedCount
+              || count == -1
+              || varargs)
+        );
+        check(
+          ((count == expectedCount || count == -1)
+              && matches(selector, pattern))
+            == expectedMatch
+        );
+        check(
+          order.basePriceForTheRegion(region)
+              * order.quantityOfTheItems()
+            / shippingCostFor(order.region())
+        );
+        if ((count == expectedCount
+              || count == -1
+              || varargs)
+            && matches(selector, pattern)) {}
+      }
+    }
+    ");
+}
+
+#[test]
+fn closing_brackets_line_up_with_a_first_operands_own_operator_after_them() {
+    let source = "class A { Object m() {
+    return isEligible(order.customerWithAddress(), order.shippingRegion()) && ready || fallback(order);
+    check(isEligible(order.customerWithAddress(), order.shippingRegion()) && ready || fallback(order));
+    return isEligible(order.customerWithAddress(), order.shippingRegion()) && ready || x ? shipTheOrder : holdIt;
+    return isEligible(order.customerWithAddress(), order.shippingRegion()) && ready ? shipTheOrder : holdIt;
+} }";
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      Object m() {
+        return isEligible(
+              order.customerWithAddress(),
+              order.shippingRegion()
+            )
+            && ready
+          || fallback(order);
+        check(
+          isEligible(
+                order.customerWithAddress(),
+                order.shippingRegion()
+              )
+              && ready
+            || fallback(order)
+        );
+        return isEligible(
+                order.customerWithAddress(),
+                order.shippingRegion()
+              )
+              && ready
+            || x
+          ? shipTheOrder
+          : holdIt;
+        return isEligible(
+            order.customerWithAddress(),
+            order.shippingRegion()
+          ) && ready
+          ? shipTheOrder
+          : holdIt;
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_conditionals_test_indents_one_past_its_operators_and_a_branch_level_with_them() {
+    let source = "class A { Object m() {
+    check(isPaidInFull(order) || isApprovedByTheManager(order) ? largeOrderLabel(order) : smallOrderLabel(order));
+    return isPaidInFull(order) || isApprovedByTheManager(order) ? largeOrderLabel(order) : smallOrderLabel(order);
+    String labelForTheOrderAndItsCustomer = isPaidInFull(order) || isApprovedByTheManager(order) ? largeOrderLabel(order) : smallOrderLabel(order);
+    String label = ready ? count == expectedCount || count == -1 || varargsAllowed : fallbackForTheCount();
+    check(ready ? count == expectedCount || count == -1 || varargsAllowed : fallbackForTheCount());
+    String label = ready ? countOfTheLines == expectedCount || count == -1 ? firstLabel(order) : secondLabel(order) : fallback();
+    String label = ready ? fallback() : countOfTheLines == expectedCount || count == -1 ? firstLabel(order) : secondLabel(order);
+    if (isPaidInFull(order) || isApprovedByTheManager(order) ? largeOrderLabel(order) : smallOrderLabel(order)) {}
+} }";
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      Object m() {
+        check(
+          isPaidInFull(order)
+              || isApprovedByTheManager(order)
+            ? largeOrderLabel(order)
+            : smallOrderLabel(order)
+        );
+        return isPaidInFull(order)
+            || isApprovedByTheManager(order)
+          ? largeOrderLabel(order)
+          : smallOrderLabel(order);
+        String labelForTheOrderAndItsCustomer =
+          isPaidInFull(order)
+              || isApprovedByTheManager(order)
+            ? largeOrderLabel(order)
+            : smallOrderLabel(order);
+        String label = ready
+          ? count == expectedCount
+            || count == -1
+            || varargsAllowed
+          : fallbackForTheCount();
+        check(
+          ready
+            ? count == expectedCount
+              || count == -1
+              || varargsAllowed
+            : fallbackForTheCount()
+        );
+        String label = ready
+          ? countOfTheLines == expectedCount
+              || count == -1
+            ? firstLabel(order)
+            : secondLabel(order)
+          : fallback();
+        String label = ready
+          ? fallback()
+          : countOfTheLines == expectedCount
+              || count == -1
+            ? firstLabel(order)
+            : secondLabel(order);
+        if (isPaidInFull(order)
+              || isApprovedByTheManager(order)
+            ? largeOrderLabel(order)
+            : smallOrderLabel(order)) {}
+      }
+    }
+    ");
 }
 
 #[test]
@@ -3362,8 +3582,8 @@ fn binary_source_gap_comments_survive_flattened_and_nested_chains() {
     class A {
       boolean f() {
         return firstExtremelyLongOperandName /* L1 */
-          + /* R1 */ secondExtremelyLongOperandName
-          + /* L2 */ /* R2 */ thirdExtremelyLongOperandName * /* nested */ fourthOperand
+            + /* R1 */ secondExtremelyLongOperandName
+            + /* L2 */ /* R2 */ thirdExtremelyLongOperandName * /* nested */ fourthOperand
           > 0;
       }
     }

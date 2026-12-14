@@ -9,6 +9,7 @@ use rustc_hash::FxHashMap;
 use crate::Options;
 use crate::formatter::Comments;
 use crate::formatter::javadoc::JavadocDeclarations;
+use crate::print::binary_like_expression::OperatorIndent;
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::member_chain::{MovedInBrackets, MovedInOperand};
 
@@ -42,6 +43,10 @@ pub struct JavaFormatContext<'a> {
     /// end it start its last line. The code after it follows them where it
     /// does.
     closing_brackets_group: Option<(Span, GroupId)>,
+    /// One-shot handoff to the binary expression that is the first operand of
+    /// another or a conditional's test, keyed by its span: how far the
+    /// operators around it indent past its first line.
+    operators_around: Option<(Span, OperatorIndent)>,
     /// The operand whose closing brackets move in while the code around it
     /// formats, taken by the binary expression, chain, or cast it starts.
     pub(crate) moved_in_operand: Option<MovedInOperand>,
@@ -76,6 +81,7 @@ impl<'a> JavaFormatContext<'a> {
             record_components_group: None,
             last_condition_operand: None,
             closing_brackets_group: None,
+            operators_around: None,
             moved_in_operand: None,
             moved_in_brackets: None,
             continuation_body_end: None,
@@ -169,6 +175,16 @@ impl<'a> JavaFormatContext<'a> {
     /// See the [`Self::closing_brackets_group`] field.
     pub(crate) fn take_closing_brackets_group(&mut self, span: Span) -> Option<GroupId> {
         self.closing_brackets_group.take_if(|(key, _)| *key == span).map(|(_, group)| group)
+    }
+
+    /// See the [`Self::operators_around`] field.
+    pub(crate) fn set_operators_around(&mut self, span: Span, operators: OperatorIndent) {
+        self.operators_around = Some((span, operators));
+    }
+
+    /// See the [`Self::operators_around`] field.
+    pub(crate) fn take_operators_around(&mut self, span: Span) -> Option<OperatorIndent> {
+        self.operators_around.take_if(|(key, _)| *key == span).map(|(_, operators)| operators)
     }
 
     /// See the [`Self::moved_in_operand`] field.

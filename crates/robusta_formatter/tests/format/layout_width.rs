@@ -1192,9 +1192,9 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
     class C {
       int f() {
         int h = firstExtremelyLongOperandName
-          + secondExtremelyLongOperandName
-          + thirdExtremelyLongOperandNameXX
-          > 0
+              + secondExtremelyLongOperandName
+              + thirdExtremelyLongOperandNameXX
+            > 0
           ? c
           : d;
         int i = c
@@ -1205,9 +1205,9 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
             > 0;
         call(
           firstExtremelyLongOperandName
-            + secondExtremelyLongOperandName
-            + thirdExtremelyLongOperandNameXX
-            > 0
+                + secondExtremelyLongOperandName
+                + thirdExtremelyLongOperandNameXX
+              > 0
             ? c
             : d
         );
@@ -1242,8 +1242,8 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
           : secondAlternateName;
         n = (
           firstExtremelyLongOperandName > 0
-          && secondExtremelyLongOperandName > 0
-          && thirdExtremelyLongOperandNameXX > 0
+            && secondExtremelyLongOperandName > 0
+            && thirdExtremelyLongOperandNameXX > 0
         ) ? c : d;
         o = (
           isBinary
@@ -1251,9 +1251,9 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
             : argType.isEquivalentTo(parameters[i])
         ) ? ACCURATE_MATCH : IMPOSSIBLE_MATCH;
         return firstExtremelyLongOperandName
-          + secondExtremelyLongOperandName
-          + thirdExtremelyLongOperandNameXX
-          > 0
+              + secondExtremelyLongOperandName
+              + thirdExtremelyLongOperandNameXX
+            > 0
           ? c
           : d;
       }
@@ -1264,9 +1264,9 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
     class C {
         int f() {
             int h = firstExtremelyLongOperandName
-                + secondExtremelyLongOperandName
-                + thirdExtremelyLongOperandNameXX
-                > 0
+                        + secondExtremelyLongOperandName
+                        + thirdExtremelyLongOperandNameXX
+                    > 0
                 ? c
                 : d;
             int i = c
@@ -1277,9 +1277,9 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
                   > 0;
             call(
                 firstExtremelyLongOperandName
-                    + secondExtremelyLongOperandName
-                    + thirdExtremelyLongOperandNameXX
-                    > 0
+                            + secondExtremelyLongOperandName
+                            + thirdExtremelyLongOperandNameXX
+                        > 0
                     ? c
                     : d
             );
@@ -1314,8 +1314,8 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
                 : secondAlternateName;
             n = (
                 firstExtremelyLongOperandName > 0
-                && secondExtremelyLongOperandName > 0
-                && thirdExtremelyLongOperandNameXX > 0
+                    && secondExtremelyLongOperandName > 0
+                    && thirdExtremelyLongOperandNameXX > 0
             ) ? c : d;
             o = (
                 isBinary
@@ -1323,9 +1323,9 @@ fn conditional_branches_align_past_their_operators_after_an_unindented_test() {
                     : argType.isEquivalentTo(parameters[i])
             ) ? ACCURATE_MATCH : IMPOSSIBLE_MATCH;
             return firstExtremelyLongOperandName
-                + secondExtremelyLongOperandName
-                + thirdExtremelyLongOperandNameXX
-                > 0
+                        + secondExtremelyLongOperandName
+                        + thirdExtremelyLongOperandNameXX
+                    > 0
                 ? c
                 : d;
         }
@@ -2617,8 +2617,8 @@ fn binary_chains_break_at_every_operator_while_one_operator_keeps_its_sides_toge
             > 0
           : d;
         Supplier<Boolean> f = () -> firstExtremelyLongOperandName
-          + secondExtremelyLongOperandName
-          + thirdExtremelyLongOperandNameXX
+            + secondExtremelyLongOperandName
+            + thirdExtremelyLongOperandNameXX
           > 0;
         for (
           ;
@@ -3165,7 +3165,7 @@ fn a_conditional_takes_its_own_lines_after_closing_brackets_where_it_does_not_fi
             """
           : name;
         return isShippableToTheRegion(order)
-          && isPaidByTheCustomer(order)
+            && isPaidByTheCustomer(order)
           ? SHIP
           : HOLD;
       }
@@ -4043,7 +4043,7 @@ fn closing_brackets_that_start_a_line_keep_the_operator_after_them() {
         );
         record(
           (isShippableNow(order)
-            || isShippableLater(order))
+              || isShippableLater(order))
             && isPaid(order)
             && isPacked(order)
         );
@@ -4374,10 +4374,10 @@ fn nested_operands_indent_past_their_operator() {
         );
         record(
           ab
-            + computeTotalFor(
-              order.customer(),
-              order.region()
-            )
+              + computeTotalFor(
+                order.customer(),
+                order.region()
+              )
             > limitForIt
         );
         record(
