@@ -247,12 +247,19 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
                 operator_line: self.indent.operator_line(),
             })
         });
-        let left_group = group(&left).with_group_id(left_id).first_operand();
-        if let Some(moved_in) = moved_in {
-            write_moved_in_operand(&left, &left_group, moved_in, f);
-        } else {
-            write!(f, [left_group]);
-        }
+        write_brackets_group(
+            &left,
+            left_id,
+            |id, f| {
+                let left_group = group(&left).with_group_id(id).first_operand();
+                if let Some(moved_in) = moved_in {
+                    write_moved_in_operand(&left, &left_group, moved_in, f);
+                } else {
+                    write!(f, [left_group]);
+                }
+            },
+            f,
+        );
         let right_sides = format_once(|f| self.format_right_sides(line, f));
         match self.indent {
             OperatorIndent::None => write!(f, [right_sides]),
@@ -283,14 +290,20 @@ impl<'a> Operands<'a, '_> {
         binary: BinaryLikeExpression<'a, '_>,
         f: &JavaFormatter<'_, 'a>,
     ) -> OperatorLine {
-        let brackets = || f.state().group_id("binary_operand");
+        // An operator nested in an enclosing one's operand follows the same
+        // closing brackets, so it reads the group handed to their chain.
+        let brackets = |operand: &AstNode<'_, 'a, Expression<'a>>| {
+            f.context()
+                .closing_brackets_group(operand.span())
+                .unwrap_or_else(|| f.state().group_id("binary_operand"))
+        };
         if binary.is_right_small() {
             if self.indent.indents() && can_close_on_own_line(operand, f) {
                 let operator_line = self.indent.operator_line();
-                return OperatorLine::AfterBrackets { brackets: brackets(), operator_line };
+                return OperatorLine::AfterBrackets { brackets: brackets(operand), operator_line };
             }
-        } else if first_operand_with_closing_brackets(operand, f).is_some() {
-            return OperatorLine::OwnLine { brackets: brackets() };
+        } else if let Some(operand) = first_operand_with_closing_brackets(operand, f) {
+            return OperatorLine::OwnLine { brackets: brackets(&operand) };
         }
         OperatorLine::Break
     }
@@ -386,7 +399,10 @@ impl<'a> Operands<'a, '_> {
                 let right = binary.rhs();
                 let right = format_with(|f| {
                     if right_id.is_some() {
-                        write!(f, [group(&right).with_group_id(right_id)]);
+                        let write = |id, f: &mut JavaFormatter<'_, 'a>| {
+                            write!(f, [group(&right).with_group_id(id)]);
+                        };
+                        write_brackets_group(&right, right_id, write, f);
                     } else {
                         right.fmt(f);
                     }
@@ -461,6 +477,40 @@ pub fn first_operand_with_closing_brackets<'a, 'b>(
         return None;
     }
     first_operand_with_closing_brackets(&left, f)
+}
+
+/// Writes `operand` by `write`, which groups it with the id it is given.
+/// `brackets` names the group that breaks where closing brackets start the
+/// operand's last line: the group around `operand`, or, where those brackets
+/// end a method chain in it, the group that the chain gives it, as only the
+/// chain knows which of its breaks leave them there. Where the chain takes no
+/// handoff, a flat group takes `brackets`, and no closing brackets start the
+/// line. An operator nested in an enclosing one's operand shares its group,
+/// which the enclosing one hands to the chain.
+fn write_brackets_group<'a>(
+    operand: &AstNode<'_, 'a, Expression<'a>>,
+    brackets: Option<GroupId>,
+    write: impl FnOnce(Option<GroupId>, &mut JavaFormatter<'_, 'a>),
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let chain = brackets.and_then(|id| {
+        let operand = first_operand_with_closing_brackets(operand, f)?;
+        let call = operand.as_method_call()?;
+        call.member().is_some().then(|| (operand.span(), id))
+    });
+    let Some(chain) = chain else {
+        write(brackets, f);
+        return;
+    };
+    if f.context().closing_brackets_group(chain.0) == Some(chain.1) {
+        write(None, f);
+        return;
+    }
+    let enclosing = f.context_mut().replace_closing_brackets_group(Some(chain));
+    write(None, f);
+    if let Some((_, id)) = f.context_mut().replace_closing_brackets_group(enclosing) {
+        write!(f, [group(&format_with(|_| {})).with_group_id(Some(id))]);
+    }
 }
 
 /// Whether an operator of an enclosing binary, `instanceof`, or conditional

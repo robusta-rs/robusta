@@ -2489,6 +2489,90 @@ fn an_operator_after_closing_brackets_takes_its_own_line_before_an_operand_that_
 }
 
 #[test]
+fn closing_brackets_that_end_a_chain_keep_the_code_after_them() {
+    // Only closing brackets that start the last line keep the operator after
+    // them; after a chain's last call that stays on one line, or a chain of
+    // two calls broken between them, the operator joins where it fits.
+    let source = "class A { void m() { \
+                  boolean over = new Total(order.customer(), order.region()).value() > limitFor(order.region()); \
+                  return this.linesOf(order.customer(), order.region()).size() > limitFor(order.region()); \
+                  return (ready ? SHIP : HOLD).matches(order.customer(), order.region()) ? order : null; \
+                  return (ready ? SHIPPING : HOLDING).matches(order.customer(), order.region()) ? order : null; \
+                  return order.lines().stream().anyMatch(line -> line.isPaidBy(order.customer())) || isOverdue(order.customer()); \
+                  return order.lines().stream().anyMatch(line -> line.isPaidBy(order.customer())) || ready; \
+                  return order.isPaidBy(order.customer(), order.region()) == false || isOverdue(it.x()); \
+                  return order.lines().stream().anyMatch(line -> line.isPaidBy(order.customer())) == false || isOverdue(it.x()); \
+                  return order.lines().stream().filter(Line::isPaid).anyMatch(due) || isOverdue(it.x()); \
+                  return Lines.of(order.customer()).equals(totalsOf(order.region())) && count == 1 && isPaid(order.customer()); \
+                  boolean same = this.linesOf(order.customer(), order.region()).equals(totalsOf(order.customer(), order.region())) || isEmpty(order.lines()); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        boolean over = new Total(
+            order.customer(),
+            order.region()
+          ).value()
+          > limitFor(order.region());
+        return this.linesOf(
+            order.customer(),
+            order.region()
+          ).size()
+          > limitFor(order.region());
+        return (ready ? SHIP : HOLD).matches(
+          order.customer(),
+          order.region()
+        ) ? order : null;
+        return (ready
+          ? SHIPPING
+          : HOLDING
+        ).matches(
+          order.customer(),
+          order.region()
+        ) ? order : null;
+        return order.lines().stream()
+          .anyMatch(line ->
+            line.isPaidBy(order.customer())
+          )
+          || isOverdue(order.customer());
+        return order.lines().stream()
+          .anyMatch(line ->
+            line.isPaidBy(order.customer())
+          ) || ready;
+        return order.isPaidBy(
+            order.customer(),
+            order.region()
+          ) == false
+          || isOverdue(it.x());
+        return order.lines().stream()
+          .anyMatch(line ->
+            line.isPaidBy(order.customer())
+          ) == false
+          || isOverdue(it.x());
+        return order.lines().stream()
+          .filter(Line::isPaid)
+          .anyMatch(due) || isOverdue(it.x());
+        return Lines.of(order.customer())
+          .equals(totalsOf(order.region()))
+          && count == 1
+          && isPaid(order.customer());
+        boolean same = this.linesOf(
+            order.customer(),
+            order.region()
+          ).equals(
+            totalsOf(
+              order.customer(),
+              order.region()
+            )
+          )
+          || isEmpty(order.lines());
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_conditional_takes_its_own_lines_after_closing_brackets_where_it_does_not_fit_whole() {
     let source = "class A { void m() { \
                   return isShippable(order.customer(), order.region()) ? ship(order, region) : hold(order.customer()); \

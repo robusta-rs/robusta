@@ -6,7 +6,7 @@ use crate::print::call_like_expression::arguments::{
 };
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
 use robusta_allocator::Vec;
-use robusta_ast::Expression;
+use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{GroupId, write};
 use robusta_span::{GetSpan, Span};
 
@@ -158,21 +158,68 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         let creation = self.head.as_qualified_class_instance_creation()?.in_arena(allocator);
         creation.body.is_none().then(|| creation.args())
     }
+
+    /// Whether a chain of one call ends with closing brackets that start
+    /// their line whenever it breaks: it cannot break before the call, and
+    /// its head and the call's arguments break, if at all, only inside
+    /// closing brackets that then start their line.
+    fn closes_on_own_line(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        if self.calls().nth(1).is_some() || self.layout.can_break(self.separates_members(f)) {
+            return false;
+        }
+        let mut head = self.head;
+        while let Some(access) = head.as_field_access() {
+            head = access.in_arena(f.allocator()).target();
+        }
+        let head_breaks = !is_name(head.inner());
+        if head_breaks && !closes_on_own_line(&head, f) {
+            return false;
+        }
+        let args = self.root().args();
+        if args.is_empty() { head_breaks } else { arguments_close_on_own_line(&args, f) }
+    }
+
+    /// Whether the chain ends with closing brackets that start their line
+    /// where it breaks inside them: as [`Self::closes_on_own_line`] tells, or
+    /// those that end the head of a chain of two calls, where the second call
+    /// stays after them, or [those of its last call](Self::closes_in_its_last_call).
+    fn can_close_on_own_line(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        if self.closes_on_own_line(f) {
+            true
+        } else if !self.separates_members(f) && self.layout.breaks_between_two_calls() {
+            matches!(self.moved_in(f), Some(MovedIn::Head))
+        } else {
+            self.closes_in_its_last_call(f)
+        }
+    }
+
+    /// Whether the chain breaks before its calls, not only between two of
+    /// them, and its last call's arguments close on their own line where
+    /// they break.
+    fn closes_in_its_last_call(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        let separated = self.separates_members(f);
+        self.layout.can_break(separated)
+            && (separated || !self.layout.breaks_between_two_calls())
+            && arguments_close_on_own_line(&self.root().args(), f)
+    }
 }
 
 /// Whether `expression` ends with closing brackets that start their line
 /// whenever it breaks, so the code after them can follow them: those of a
 /// call or class instance creation, with nothing before them that breaks
-/// instead, or parentheses that break inside, also behind a prefix operator
-/// with no comment before its operand.
+/// instead, or parentheses that break inside or close a conditional, also
+/// behind a prefix operator with no comment before its operand.
 pub fn closes_on_own_line<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
     if let Some(call) = expression.as_method_call() {
-        arguments_close_on_own_line(&call.args(), f)
-            && (call.member().is_none()
-                || MemberChain::new(f, call.in_arena(f.allocator())).breaks_only_in_its_call(f))
+        if call.member().is_none() {
+            arguments_close_on_own_line(&call.args(), f)
+        } else {
+            has_brackets(call.inner())
+                && MemberChain::new(f, call.in_arena(f.allocator())).closes_on_own_line(f)
+        }
     } else if let Some(creation) = expression.as_class_instance_creation() {
         creation.body.as_ref().map_or_else(
             || arguments_close_on_own_line(&creation.args(), f),
@@ -188,28 +235,53 @@ pub fn closes_on_own_line<'a>(
         f.comments().all_comments_in_range(unary.span.start, operand.span().start).next().is_none()
             && closes_on_own_line(&operand, f)
     } else {
-        expression.as_parenthesized().is_some_and(|expression| expression.breaks_inside(f))
+        expression.as_parenthesized().is_some_and(|expression| expression.closes_on_own_line(f))
     }
 }
 
 /// Whether `expression` ends with closing brackets that start their line
-/// where it breaks inside them: as [`closes_on_own_line`] tells, or as the
-/// head of a chain of two calls, where the second call stays after them.
+/// where it breaks inside them: as [`closes_on_own_line`] tells, or as a
+/// chain of two calls whose head ends with them, where the second call stays
+/// after them, or as a chain that breaks before its calls too, where its last
+/// call's arguments break.
 pub fn can_close_on_own_line<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
-    if closes_on_own_line(expression, f) {
+    match expression.as_method_call() {
+        Some(call) if call.member().is_some() => {
+            has_brackets(call.inner())
+                && MemberChain::new(f, call.in_arena(f.allocator())).can_close_on_own_line(f)
+        }
+        _ => closes_on_own_line(expression, f),
+    }
+}
+
+/// Whether the chain that `call` ends holds brackets that can start its last
+/// line: the call's arguments, or a call, class instance creation, or
+/// parentheses before it. Names before an empty argument list hold none, which
+/// tells so without building the chain.
+fn has_brackets(call: &MethodCall<'_>) -> bool {
+    if !call.args.is_empty() {
         return true;
     }
-    let Some(call) = expression.as_method_call() else { return false };
-    if !matches!(call.target(), Some(Expression::MethodCall(head)) if head.member().is_none()) {
-        return false;
+    let mut target = call.target();
+    while let Some(Expression::FieldAccess(access)) = target {
+        target = Some(&access.target);
     }
-    let chain = MemberChain::new(f, call.in_arena(f.allocator()));
-    chain.layout.breaks_between_two_calls()
-        && !chain.has_comment
-        && closes_on_own_line(&chain.head, f)
+    target.is_some_and(|head| !is_name(head))
+}
+
+/// Whether `expression` is a name, which holds no brackets: an identifier,
+/// `this`, a qualified `this`, or a class literal.
+fn is_name(expression: &Expression<'_>) -> bool {
+    matches!(
+        expression,
+        Expression::Identifier(_)
+            | Expression::This(_)
+            | Expression::QualifiedThis(_)
+            | Expression::ClassLiteral(_)
+    )
 }
 
 /// Whether the `)` after `args` starts its line when they break: not after a
