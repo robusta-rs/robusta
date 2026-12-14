@@ -419,9 +419,9 @@ impl<'ast, C> Format<'ast, C> for Indent<'_, 'ast, C> {
 
         Arguments::from(&self.content).fmt(f);
 
-        debug_assert_ne!(
-            elements_length,
-            f.elements().len(),
+        // Content of only soft line breaks produces nothing once they are removed.
+        debug_assert!(
+            f.soft_lines.is_some() || elements_length != f.elements().len(),
             "Indent's content must produce at least one element"
         );
 

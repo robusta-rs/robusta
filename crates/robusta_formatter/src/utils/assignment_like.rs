@@ -256,7 +256,17 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
 
-        if !left_may_break && (is_left_short || stays_after_operator(right.as_deref())) {
+        if !left_may_break
+            && (is_left_short
+                || matches!(
+                    right.as_deref(),
+                    Some(
+                        Expression::BooleanLiteral(_)
+                            | Expression::IntLiteral(_)
+                            | Expression::FloatLiteral(_)
+                    )
+                ))
+        {
             return AssignmentLikeLayout::NeverBreakAfterOperator;
         }
 
@@ -283,17 +293,6 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
             Self::ElementValuePair(pair) => pair.value().as_expression(),
         }
     }
-}
-
-/// Whether `right` stays on the operator's line after a left side that
-/// cannot break, as a number or `boolean` literal does.
-pub fn stays_after_operator(right: Option<&Expression<'_>>) -> bool {
-    matches!(
-        right,
-        Some(
-            Expression::BooleanLiteral(_) | Expression::IntLiteral(_) | Expression::FloatLiteral(_)
-        )
-    )
 }
 
 /// Whether the code after an operator starts the next line whatever its

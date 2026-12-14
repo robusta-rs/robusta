@@ -67,7 +67,9 @@ use crate::utils::statement_body::{
 };
 use crate::utils::{is_header_condition, keyword_end};
 use robusta_ast::*;
-use robusta_formatter_core::{FormatElement, FormatElements, GroupId, format_args, write};
+use robusta_formatter_core::{
+    FormatElement, FormatElements, GroupId, format_args, text_width, write,
+};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::UnaryOp;
 use robusta_syntax::unicode_escape::SourceBytes;
@@ -453,7 +455,7 @@ enum NameBreak {
     /// Where the name does not fit after the type, with the rest of the line
     /// measured flat, as [`format_wrapped_continuation`] measures it.
     IfNotFitsFlat,
-    /// Nowhere, after a type that [keeps the name](keyword_width_keeps_name).
+    /// Nowhere, after a type that [keeps the name](short_width_keeps_name).
     Never,
 }
 
@@ -490,44 +492,117 @@ fn format_name_after_type_with_indent<'a>(
     format_wrapped_continuation(soft_line_break_or_space(), name, measure_flat, double, f);
 }
 
-/// Whether `ty`, starting its line, [keeps the name](keyword_width_keeps_name)
-/// after it there: a primitive type, with any `[]` after it, and no
-/// annotation.
-fn keyword_type_keeps_name(
+/// `ty` before a declared name that moves as `name_break` says. A type that
+/// keeps the name prints whole, as with an unlimited width, since a break
+/// inside it would leave a short line too.
+fn format_type_before_name<'a>(
+    ty: &impl Format<'a, JavaFormatContext<'a>>,
+    name_break: NameBreak,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    if matches!(name_break, NameBreak::Never) {
+        f.remove_soft_lines(|f| ty.fmt(f));
+    } else {
+        ty.fmt(f);
+    }
+}
+
+/// Whether `ty`, starting its line, [keeps the name](short_width_keeps_name)
+/// after it there. An annotated type is not a short name.
+fn short_type_keeps_name(
     ty: &Type<'_>,
     name_start: u32,
     double: bool,
     f: &JavaFormatter<'_, '_>,
 ) -> bool {
-    keyword_type_width(ty).is_some_and(|width| {
-        keyword_width_keeps_name(width, ty.span().start, name_start, double, f)
+    type_width(ty, name_indent(double, f), f)
+        .is_some_and(|width| short_width_keeps_name(width, ty.span().start, name_start, double, f))
+}
+
+/// The width of `ty` printed on one line, or none where that is more than
+/// `limit` or the type holds an annotation. A nested type is measured against
+/// what is left of `limit`, so the depth measured stays within it too.
+fn type_width(ty: &Type<'_>, limit: usize, f: &JavaFormatter<'_, '_>) -> Option<usize> {
+    let width = match ty {
+        Type::Primitive(ty) => ty.annotations.is_empty().then(|| ty.kind.as_str().len()),
+        Type::Array(array) => {
+            if array.dims.iter().any(|dim| !dim.annotations.is_empty()) {
+                return None;
+            }
+            let dims = "[]".len() * array.dims.len();
+            Some(type_width(&array.element, limit.checked_sub(dims)?, f)? + dims)
+        }
+        it @ match_class_type!(Type) => class_type_width(it.to_class_type(), limit, f),
+    };
+    width.filter(|&width| width <= limit)
+}
+
+fn class_type_width(ty: &ClassType<'_>, limit: usize, f: &JavaFormatter<'_, '_>) -> Option<usize> {
+    ty.self_and_qualifiers().try_fold(0, |width, ty| {
+        let (annotations, name, args) = match ty {
+            ClassType::Simple(ty) => (&ty.annotations, ty.name.span, &ty.args),
+            ClassType::Qualified(ty) => (&ty.annotations, ty.name.span, &ty.args),
+        };
+        if !annotations.is_empty() {
+            return None;
+        }
+        // A name prints its source spelling.
+        let name = f.source_text().slice_range(name.start, name.end);
+        let name = usize::try_from(text_width(name, f.options().indent_width)).ok()?;
+        let dot = if width == 0 { 0 } else { ".".len() };
+        let width = width + dot + name;
+        let rest = limit.checked_sub(width)?;
+        match args {
+            Some(args) => Some(width + type_arguments_width(args, rest, f)?),
+            None => Some(width),
+        }
     })
 }
 
-fn keyword_type_width(ty: &Type<'_>) -> Option<usize> {
-    match ty {
-        Type::Primitive(ty) if ty.annotations.is_empty() => Some(ty.kind.as_str().len()),
-        Type::Array(array) if array.dims.iter().all(|dim| dim.annotations.is_empty()) => {
-            keyword_type_width(&array.element).map(|width| width + "[]".len() * array.dims.len())
-        }
-        _ => None,
-    }
+fn type_arguments_width(
+    args: &TypeArguments<'_>,
+    limit: usize,
+    f: &JavaFormatter<'_, '_>,
+) -> Option<usize> {
+    let separators = ", ".len() * args.args.len().saturating_sub(1);
+    args.args.iter().try_fold("<>".len() + separators, |width, arg| {
+        let rest = limit.checked_sub(width)?;
+        let arg = match arg {
+            TypeArgument::Wildcard(wildcard) if wildcard.annotations.is_empty() => {
+                match &wildcard.bound {
+                    Some(bound) => {
+                        let keyword = "? ".len() + bound.kind.as_str().len() + " ".len();
+                        keyword + type_width(&bound.ty, rest.checked_sub(keyword)?, f)?
+                    }
+                    None => "?".len(),
+                }
+            }
+            TypeArgument::Wildcard(_) => return None,
+            it => type_width(it.as_type()?, rest, f)?,
+        };
+        Some(width + arg).filter(|&width| width <= limit)
+    })
 }
 
-/// Whether a type `width` wide that holds no identifier, such as `void`,
-/// keeps the name after it on its line. No wider than the name's indent past
-/// it, the type alone would be a short line, and joined with the name the
-/// line holds no other identifier or literal, so it stays even where it does
-/// not fit. A comment between them moves the name as after any type.
-fn keyword_width_keeps_name(
+/// How far a name moved below its type is indented past it: twice the
+/// indent when `double` is set.
+fn name_indent(double: bool, f: &JavaFormatter<'_, '_>) -> usize {
+    usize::from(f.options().indent_width.value()) << usize::from(double)
+}
+
+/// Whether a type `width` wide, such as `void`, keeps the name after it on its
+/// line. No wider than the name's indent past it, the type alone would be a
+/// short line, so it stays even where the joined line does not fit. A comment
+/// between them moves the name as after any type.
+fn short_width_keeps_name(
     width: usize,
     type_start: u32,
     name_start: u32,
     double: bool,
     f: &JavaFormatter<'_, '_>,
 ) -> bool {
-    let indent = usize::from(f.options().indent_width.value()) << usize::from(double);
-    width <= indent && f.comments().all_comments_in_range(type_start, name_start).next().is_none()
+    width <= name_indent(double, f)
+        && f.comments().all_comments_in_range(type_start, name_start).next().is_none()
 }
 
 /// Whether one of the comments before a name starts or ends a line, which

@@ -8,7 +8,7 @@ use crate::print::annotations::{format_annotations_before_opener, format_modifie
 use crate::print::array_dimension::format_array_type_dimensions;
 use crate::print::{
     FormatWrite, NameBreak, format_name_after_type, format_qualified_keyword,
-    keyword_type_keeps_name,
+    format_type_before_name, short_type_keeps_name,
 };
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
@@ -171,17 +171,19 @@ impl<'a> Parameter<'_, 'a> {
 
     /// Formats the type and returns where it ends, or `None` for an untyped
     /// lambda parameter.
-    fn format_type(&self, f: &mut JavaFormatter<'_, 'a>) -> Option<u32> {
+    fn format_type(&self, name_break: NameBreak, f: &mut JavaFormatter<'_, 'a>) -> Option<u32> {
         match self {
             Self::Formal(node) => node.ty().map(|ty| {
                 let end = ty.span().end;
-                format_content_without_comments_after(&ty, end, f);
+                let ty = format_with(|f| format_content_without_comments_after(&ty, end, f));
+                format_type_before_name(&ty, name_break, f);
                 end
             }),
             Self::Record(node) => {
                 let ty = node.ty();
                 let end = ty.span().end;
-                format_content_without_comments_after(&ty, end, f);
+                let ty = format_with(|f| format_content_without_comments_after(&ty, end, f));
+                format_type_before_name(&ty, name_break, f);
                 Some(end)
             }
         }
@@ -209,7 +211,7 @@ impl<'a> Parameter<'_, 'a> {
     }
 
     /// Where the name moves below the type: never after a type with nothing
-    /// before it that [keeps the name](keyword_type_keeps_name).
+    /// before it that [keeps the name](short_type_keeps_name).
     fn name_break(&self, f: &JavaFormatter<'_, 'a>) -> NameBreak {
         let ty = match self {
             Self::Formal(node) => node.ty.as_ref().and_then(|ty| ty.as_type()),
@@ -217,7 +219,7 @@ impl<'a> Parameter<'_, 'a> {
         };
         let keeps = self.modifiers().is_empty()
             && !self.varargs()
-            && ty.is_some_and(|ty| keyword_type_keeps_name(ty, self.name().span.start, false, f));
+            && ty.is_some_and(|ty| short_type_keeps_name(ty, self.name().span.start, false, f));
         if keeps { NameBreak::Never } else { NameBreak::IfNotFits }
     }
 }
@@ -226,7 +228,8 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Parameter<'_, 'a> {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         let name = self.name();
         format_modifiers_inline(f, &self.modifiers());
-        let type_end = self.format_type(f);
+        let name_break = self.name_break(f);
+        let type_end = self.format_type(name_break, f);
         if let Some(type_end) = type_end
             && self.varargs()
         {
@@ -243,7 +246,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Parameter<'_, 'a> {
             }
         });
         if type_end.is_some() {
-            format_name_after_type(name.span.start, &name_and_dims, self.name_break(f), f);
+            format_name_after_type(name.span.start, &name_and_dims, name_break, f);
         } else {
             name_and_dims.fmt(f);
         }
