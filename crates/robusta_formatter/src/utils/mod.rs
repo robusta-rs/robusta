@@ -3,6 +3,7 @@ pub mod braced_body;
 pub mod conditional;
 pub mod expression;
 pub mod format_node_without_trailing_comments;
+pub mod list_rows;
 pub mod member_chain;
 pub mod small_expression;
 pub mod statement_body;

@@ -1,3 +1,5 @@
+use std::mem::discriminant;
+
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::format_leading_comments;
@@ -11,6 +13,7 @@ use crate::print::call_like_expression::arguments::{
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
 use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
+use crate::utils::list_rows::{expression_kind, list_row_width};
 use crate::utils::statement_body::{
     comment_ends_line_before_opener, format_after_comments_before_opener_with_indent, format_callee,
 };
@@ -273,11 +276,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ElementValuePair<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ElementValueArrayInitializer<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let values = self.values();
-        let fill = can_concisely_print_array_list(
+        let numbers = can_concisely_print_array_list(
             self.span,
             values.iter().map(|value| value.as_expression()),
             f,
         );
-        FormatArrayInitializer::new(&values, fill).fmt(f);
+        let rows = list_row_width(
+            &self.values,
+            |value| value.as_expression().map(expression_kind).ok_or(discriminant(value)),
+            f,
+        );
+        FormatArrayInitializer::new(&values, numbers, rows).fmt(f);
     }
 }
