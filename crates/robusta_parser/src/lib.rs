@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/crates/oxc_parser/src/lib.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/3db9f297b8aeaf6e7eccff1ba82c348d4c49af7a/crates/oxc_parser/src/lib.rs
 
 //! Recursive-descent parser for Java 25 syntax.
 //!
@@ -87,6 +87,23 @@ pub enum ParseStatus {
 /// Sources exceeding [`robusta_lexer::MAX_LEN`] return a fatal result with
 /// an empty unit and lexer diagnostic. Reject results with errors
 /// before formatting or linting. A fatal unit has span `0..0`.
+///
+/// # Example
+///
+/// ```
+/// use robusta_allocator::Allocator;
+/// use robusta_ast::CompilationUnitContent;
+/// use robusta_parser::{ParseStatus, parse};
+///
+/// let allocator = Allocator::default();
+/// let ret = parse(&allocator, "class Example {}");
+/// assert_eq!(ret.status, ParseStatus::Clean);
+/// assert!(ret.errors.is_empty());
+/// let CompilationUnitContent::Ordinary(unit) = &ret.unit.content else {
+///     panic!("expected an ordinary compilation unit");
+/// };
+/// assert_eq!(unit.types.len(), 1);
+/// ```
 pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> ParseResult<'a> {
     let lexed = robusta_lexer::tokenize(source);
     if source.len() > robusta_lexer::MAX_LEN {
