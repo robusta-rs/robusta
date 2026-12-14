@@ -261,6 +261,16 @@ jobs:
               echo "::error title=Installer printed guidance for a directory already on PATH::$TARGET"
               exit 1
             fi
+          else
+            for destination in "$RUNNER_TEMP/install bin" "$RUNNER_TEMP/cash\$HOME's \`bin\`"; do
+              output=$(run_installer "$destination")
+              guidance=$(printf '%s\n' "$output" | grep -F '  [Environment]::SetEnvironmentVariable(')
+              # [Tuple]::Create takes the same arguments without writing the user PATH.
+              call=${guidance/'[Environment]::SetEnvironmentVariable('/'[Tuple]::Create('}
+              actual_path=$(CALL="$call" powershell -NoProfile -Command "(Invoke-Expression \$env:CALL).Item2" | tr -d '\r')
+              user_path=$(powershell -NoProfile -Command "[Environment]::GetEnvironmentVariable('Path', 'User')" | tr -d '\r')
+              test "$actual_path" = "$destination;$user_path"
+            done
           fi
 
           # The installer refuses a directory, or a link to one, at the

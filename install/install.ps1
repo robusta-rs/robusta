@@ -57,10 +57,12 @@ function Install-Robusta {
 
   $onPath = $env:Path -split ';' | Where-Object { $_.TrimEnd('\') -eq $installDir.TrimEnd('\') }
   if (-not $onPath) {
+    # A single-quoted string keeps `$` and backticks in the directory literal.
+    $pathPrefix = [Management.Automation.Language.CodeGeneration]::EscapeSingleQuotedStringContent("$installDir;")
     Write-Host ""
     Write-Host "$installDir is not on your PATH. To add it, run:"
     Write-Host ""
-    Write-Host "  [Environment]::SetEnvironmentVariable('Path', `"$installDir;`" + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
+    Write-Host "  [Environment]::SetEnvironmentVariable('Path', '$pathPrefix' + [Environment]::GetEnvironmentVariable('Path', 'User'), 'User')"
   }
 }
 
