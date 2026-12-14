@@ -8,7 +8,10 @@ use robusta_syntax::line_terminator::{is_line_terminator, split_lines_with_endin
 use rustc_hash::FxHashSet;
 use similar::{ChangeTag, TextDiff};
 
-use crate::parallel::Sink;
+use crate::{
+    output_formatter::{ReportStyle, StreamStyle},
+    parallel::Sink,
+};
 
 const ANSI_RED: &str = "\x1b[31m";
 const ANSI_GREEN: &str = "\x1b[32m";
@@ -42,9 +45,13 @@ impl DefaultReporter {
         output
     }
 
-    pub fn new(color: bool) -> Self {
-        let theme = if color { GraphicalTheme::unicode() } else { GraphicalTheme::none() };
-        Self { handler: GraphicalReportHandler::new_themed(theme) }
+    pub fn new(style: StreamStyle) -> Self {
+        let theme = match style.report {
+            ReportStyle::Plain => GraphicalTheme::none(),
+            ReportStyle::Graphical => GraphicalTheme::unicode_nocolor(),
+            ReportStyle::GraphicalColor => GraphicalTheme::unicode(),
+        };
+        Self { handler: GraphicalReportHandler::new_themed(theme).with_links(style.links) }
     }
 
     /// Render the concise default verification message for one formatting
@@ -184,8 +191,11 @@ mod diagnostic_tests {
     use robusta_span::Span;
 
     use super::DefaultReporter;
+    use crate::output_formatter::{ReportStyle, StreamStyle};
 
     const RULE: RuleInfo = RuleInfo { id: "demo", summary: None };
+    const PLAIN: StreamStyle =
+        StreamStyle { color: false, report: ReportStyle::Plain, links: false };
 
     fn offset(source: &str, needle: &str) -> u32 {
         u32::try_from(source.find(needle).expect("test source should contain the span"))
@@ -201,12 +211,12 @@ mod diagnostic_tests {
             SourceLocator::new(source).range(span),
         );
         let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
-        DefaultReporter::new(false).report(report).expect("report should render")
+        DefaultReporter::new(PLAIN).report(report).expect("report should render")
     }
 
     #[test]
     fn totals_pluralize_each_count_and_lead_with_a_blank_line_only_after_findings() {
-        let mut reporter = DefaultReporter::new(false);
+        let mut reporter = DefaultReporter::new(PLAIN);
         assert_eq!(
             reporter.finish(DiagnosticSummary::default()).as_deref(),
             Some("Found 0 warnings and 0 errors.\n")
@@ -292,7 +302,7 @@ mod diagnostic_tests {
             SourceLocator::new(source).range(static_span),
         );
         let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
-        let rendered = DefaultReporter::new(false).report(report).expect("report should render");
+        let rendered = DefaultReporter::new(PLAIN).report(report).expect("report should render");
 
         insta::assert_snapshot!(rendered, @r###"
 
@@ -306,5 +316,29 @@ mod diagnostic_tests {
          help: Reorder the modifiers.
          note: Java uses a customary modifier order.
         "###);
+    }
+
+    #[test]
+    fn links_the_rule_code_on_a_terminal() {
+        let source = "class Example { long value = 10l; }\n";
+        let span = Span::new(offset(source, "10l"), offset(source, "10l") + 3);
+        let title = |links| {
+            let diagnostic = RobustaDiagnostic::warning("demonstration finding", span)
+                .with_url("https://robusta.rs/docs/guide/usage/linter/rules/demo");
+            let range = SourceLocator::new(source).range(span);
+            let finding = Finding::from_diagnostic(RULE, diagnostic, range);
+            let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
+            let style = StreamStyle { color: false, report: ReportStyle::Graphical, links };
+            let rendered =
+                DefaultReporter::new(style).report(report).expect("report should render");
+            rendered.lines().nth(1).expect("report should have a title").to_owned()
+        };
+
+        assert_eq!(
+            title(true),
+            "  ⚠ \x1b]8;;https://robusta.rs/docs/guide/usage/linter/rules/demo\x1b\\demo\x1b]8;;\x1b\\: \
+             demonstration finding"
+        );
+        assert_eq!(title(false), "  ⚠ demo: demonstration finding");
     }
 }

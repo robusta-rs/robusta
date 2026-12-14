@@ -2,10 +2,10 @@
 
 //! Diagnostics, source positions, and report output.
 //!
-//! [`RobustaDiagnostic`] supplies severity, messages, source labels, help, and
-//! notes to the graphical renderer. [`Reporter`] supports streaming and buffered
-//! reports. [`Output`] writes stdout and stderr. Concrete report formats live
-//! in the CLI.
+//! [`RobustaDiagnostic`] supplies severity, messages, source labels, help,
+//! notes, and a page link to the graphical renderer. [`Reporter`] supports
+//! streaming and buffered reports. [`Output`] writes stdout and stderr.
+//! Concrete report formats live in the CLI.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -53,6 +53,7 @@ pub struct RobustaDiagnostic {
     pub labels: Labels,
     pub help: Option<String>,
     pub note: Option<String>,
+    pub url: Option<String>,
 }
 
 impl RobustaDiagnostic {
@@ -71,6 +72,7 @@ impl RobustaDiagnostic {
             labels: std::iter::once(unlabeled_span(span)).collect(),
             help: None,
             note: None,
+            url: None,
         }
     }
 
@@ -89,6 +91,13 @@ impl RobustaDiagnostic {
     #[must_use]
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into());
+        self
+    }
+
+    /// Add a URL that provides more information about this diagnostic.
+    #[must_use]
+    pub fn with_url(mut self, url: impl Into<String>) -> Self {
+        self.url = Some(url.into());
         self
     }
 
@@ -172,6 +181,10 @@ impl Diagnostic for RobustaDiagnostic {
         self.note.as_deref().map(Cow::Borrowed)
     }
 
+    fn url(&self) -> Option<Cow<'_, str>> {
+        self.url.as_deref().map(Cow::Borrowed)
+    }
+
     fn severity(&self) -> Option<Severity> {
         Some(self.severity)
     }
@@ -216,6 +229,10 @@ impl<D: Diagnostic, S: SourceCode> Diagnostic for DiagnosticWithSource<D, S> {
 
     fn note(&self) -> Option<Cow<'_, str>> {
         self.diagnostic.note()
+    }
+
+    fn url(&self) -> Option<Cow<'_, str>> {
+        self.diagnostic.url()
     }
 
     fn labels(&self) -> &[LabeledSpan] {

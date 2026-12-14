@@ -33,6 +33,10 @@ pub use rule::{
 };
 pub use timing::{RuleTimingRecord, RuleTimingStore};
 
+// Adapted from https://github.com/oxc-project/oxc/blob/3db9f297b8aeaf6e7eccff1ba82c348d4c49af7a/crates/oxc_linter/src/lib.rs
+/// Base URL for the documentation, used to generate rule documentation URLs when a diagnostic is reported.
+const WEBSITE_BASE_RULES_URL: &str = "https://robusta.rs/docs/guide/usage/linter/rules";
+
 /// The rule dispatcher for one parsed source file.
 #[derive(Debug)]
 pub struct Linter {

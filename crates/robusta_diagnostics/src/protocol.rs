@@ -33,6 +33,12 @@ pub trait Diagnostic: Error {
         None
     }
 
+    /// Page that explains this diagnostic. The graphical renderer links the
+    /// [`code`](Diagnostic::code) to it.
+    fn url(&self) -> Option<Cow<'_, str>> {
+        None
+    }
+
     /// Source code this diagnostic's [`labels`](Diagnostic::labels) point into.
     fn source_code(&self) -> Option<&dyn SourceCode> {
         None

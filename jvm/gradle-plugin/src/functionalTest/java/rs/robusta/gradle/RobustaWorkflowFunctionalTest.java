@@ -6,6 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -349,11 +350,13 @@ class RobustaWorkflowFunctionalTest {
         Path sourcePath = project.resolve("Example.java");
         Files.writeString(sourcePath, source, StandardCharsets.UTF_8);
 
-        BuildResult result = realRunner(
-            project,
-            "robustaLint",
-            "--args=--reporter default"
-        ).buildAndFail();
+        // `CI` and `FORCE_COLOR` would draw the report with box-drawing lines.
+        Map<String, String> environment = new HashMap<>(System.getenv());
+        environment.remove("CI");
+        environment.remove("FORCE_COLOR");
+        BuildResult result = realRunner(project, "robustaLint", "--args=--reporter default")
+            .withEnvironment(environment)
+            .buildAndFail();
         String output = result.getOutput();
         assertEquals(TaskOutcome.FAILED, result.task(":robustaLint").getOutcome());
         assertTrue(output.contains("␛[2J␛]0;title␇␈␀␡<U+0085>"), output);

@@ -4,6 +4,7 @@ use std::ops::Deref;
 use robusta_diagnostics::{RobustaDiagnostic, Severity};
 use robusta_semantic::Semantic;
 
+use crate::WEBSITE_BASE_RULES_URL;
 use crate::fixer::{Fix, FixKind, RuleFix, RuleFixer};
 use crate::rule::{LintDiagnostic, RuleFixMeta, RuleId};
 use crate::utils::deletes_comment;
@@ -100,11 +101,13 @@ impl<'ast> LintContext<'ast, '_, '_> {
     }
 
     fn push(&mut self, diagnostic: RobustaDiagnostic, fix: Option<Fix>) {
-        let diagnostic = diagnostic.with_severity(self.severity);
         let span = diagnostic.primary_span();
         if self.host.suppressions.contains(self.rule_id, span.start) {
             return;
         }
+        let diagnostic = diagnostic
+            .with_severity(self.severity)
+            .with_url(format!("{WEBSITE_BASE_RULES_URL}/{}", self.rule_id));
         self.host.diagnostics.push(LintDiagnostic { rule_id: self.rule_id, diagnostic, span, fix });
     }
 }
@@ -162,5 +165,14 @@ mod tests {
         let diagnostics = emit(RuleFixMeta::Conditional(FixKind::ALL), FixKind::UNSAFE_FIX);
         assert_eq!(diagnostics.len(), 1);
         assert_eq!(diagnostics[0].fix().map(|fix| fix.kind), Some(FixKind::UNSAFE_FIX));
+    }
+
+    #[test]
+    fn a_diagnostic_links_to_its_rule_page() {
+        let diagnostics = emit(RuleFixMeta::Fixable(FixKind::SAFE_FIX), FixKind::SAFE_FIX);
+        assert_eq!(
+            diagnostics[0].diagnostic().url.as_deref(),
+            Some("https://robusta.rs/docs/guide/usage/linter/rules/test-rule")
+        );
     }
 }

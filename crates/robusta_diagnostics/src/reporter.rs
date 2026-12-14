@@ -89,6 +89,7 @@ impl Finding {
                 labels: Labels::new(),
                 help: None,
                 note: None,
+                url: None,
             },
             range: SourceRange::point(SourcePosition { line: 0, column: 0 }),
         }
@@ -142,6 +143,10 @@ impl Diagnostic for Finding {
 
     fn note(&self) -> Option<Cow<'_, str>> {
         self.diagnostic.note.as_deref().map(Cow::Borrowed)
+    }
+
+    fn url(&self) -> Option<Cow<'_, str>> {
+        self.diagnostic.url.as_deref().map(Cow::Borrowed)
     }
 
     fn severity(&self) -> Option<Severity> {

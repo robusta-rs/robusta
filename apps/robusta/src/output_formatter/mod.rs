@@ -1,4 +1,3 @@
-use std::io::{self, IsTerminal};
 use std::path::Path;
 use std::str::FromStr;
 use std::time::Duration;
@@ -16,6 +15,7 @@ use crate::parallel::Sink;
 mod agent;
 mod azure_devops;
 mod checkstyle;
+mod color;
 mod default;
 mod github;
 mod gitlab;
@@ -26,6 +26,7 @@ mod stylish;
 mod unix;
 mod xml_utils;
 
+pub use self::color::{ColorChoice, ColorPolicy, ReportStyle, StreamStyle};
 pub use self::default::DefaultReporter;
 pub use self::json::get_all_rules_json;
 
@@ -215,69 +216,6 @@ fn severity_label(severity: Severity) -> &'static str {
     }
 }
 
-/// When human-readable output should contain ANSI color escapes.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub enum ColorChoice {
-    /// Colorize each output stream only when it is a terminal and `NO_COLOR`
-    /// is not set to a non-empty value.
-    #[default]
-    Auto,
-    /// Always colorize human-readable output.
-    Always,
-    /// Never colorize output.
-    Never,
-}
-
-impl ColorChoice {
-    fn enabled(self, is_terminal: bool, no_color: bool) -> bool {
-        match self {
-            Self::Auto => is_terminal && !no_color,
-            Self::Always => true,
-            Self::Never => false,
-        }
-    }
-}
-
-impl FromStr for ColorChoice {
-    type Err = String;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "auto" => Ok(Self::Auto),
-            "always" => Ok(Self::Always),
-            "never" => Ok(Self::Never),
-            other => {
-                Err(format!("unknown color choice `{other}` (expected auto, always, or never)"))
-            }
-        }
-    }
-}
-
-/// Resolved color decisions for the two human-readable output streams.
-#[derive(Debug, Clone, Copy)]
-pub struct ColorPolicy {
-    stdout: bool,
-    stderr: bool,
-}
-
-impl ColorPolicy {
-    pub fn resolve(choice: ColorChoice) -> Self {
-        let no_color = std::env::var_os("NO_COLOR").is_some_and(|value| !value.is_empty());
-        Self {
-            stdout: choice.enabled(io::stdout().is_terminal(), no_color),
-            stderr: choice.enabled(io::stderr().is_terminal(), no_color),
-        }
-    }
-
-    pub const fn stdout(self) -> bool {
-        self.stdout
-    }
-
-    pub const fn stderr(self) -> bool {
-        self.stderr
-    }
-}
-
 /// The stream a run's report goes to. Stdout carries the product of a run: the
 /// report, or the document a preview or a stdin fix produces, in which case the
 /// report goes to stderr.
@@ -295,11 +233,15 @@ impl ReportStream {
         }
     }
 
-    pub const fn color(self, policy: ColorPolicy) -> bool {
+    pub const fn style(self, policy: ColorPolicy) -> StreamStyle {
         match self {
             Self::Stdout => policy.stdout(),
             Self::Stderr => policy.stderr(),
         }
+    }
+
+    pub const fn color(self, policy: ColorPolicy) -> bool {
+        self.style(policy).color
     }
 }
 
@@ -930,20 +872,6 @@ mod tests {
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         Linter::new([RuleConfiguration::new(&rules::UPPERCASE_LONG_SUFFIX, Severity::Warning)])
             .lint(&semantic)
-    }
-
-    #[test]
-    fn color_choice_parses_known_values_and_resolves_precedence() {
-        assert_eq!("auto".parse(), Ok(ColorChoice::Auto));
-        assert_eq!("always".parse(), Ok(ColorChoice::Always));
-        assert_eq!("never".parse(), Ok(ColorChoice::Never));
-        assert!("sometimes".parse::<ColorChoice>().is_err());
-
-        assert!(ColorChoice::Auto.enabled(true, false));
-        assert!(!ColorChoice::Auto.enabled(false, false));
-        assert!(!ColorChoice::Auto.enabled(true, true));
-        assert!(ColorChoice::Always.enabled(false, true));
-        assert!(!ColorChoice::Never.enabled(true, false));
     }
 }
 
