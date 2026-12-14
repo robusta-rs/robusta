@@ -261,22 +261,30 @@ jobs:
               echo "::error title=Installer printed guidance for a directory already on PATH::$TARGET"
               exit 1
             fi
-
-            mkdir -p "$RUNNER_TEMP/directory/robusta" "$RUNNER_TEMP/symlink"
-            ln -s "$RUNNER_TEMP/directory/robusta" "$RUNNER_TEMP/symlink/robusta"
-            for collision in directory symlink; do
-              destination="$RUNNER_TEMP/$collision"
-              if run_installer "$destination" > "$RUNNER_TEMP/collision.log" 2>&1; then
-                echo "::error title=Installer accepted a $collision at the executable path::$TARGET"
-                exit 1
-              fi
-              grep -F "$destination/robusta is a directory" "$RUNNER_TEMP/collision.log"
-              test -z "$(find "$destination" -name '.robusta*' -print)"
-            done
-            test -d "$RUNNER_TEMP/directory/robusta"
-            test -L "$RUNNER_TEMP/symlink/robusta"
-            test -z "$(ls -A "$RUNNER_TEMP/directory/robusta")"
           fi
+
+          # The installer refuses a directory, or a link to one, at the
+          # executable path and leaves it as it was.
+          executable="robusta$BINARY_SUFFIX"
+          mkdir -p "$RUNNER_TEMP/directory/$executable" "$RUNNER_TEMP/symlink"
+          touch "$RUNNER_TEMP/directory/$executable/marker"
+          if [[ -n "$BINARY_SUFFIX" ]]; then
+            powershell -c "New-Item -ItemType Junction -Path '$RUNNER_TEMP/symlink/$executable' -Value '$RUNNER_TEMP/directory/$executable'" > /dev/null
+          else
+            ln -s "$RUNNER_TEMP/directory/$executable" "$RUNNER_TEMP/symlink/$executable"
+          fi
+          for collision in directory symlink; do
+            destination="$RUNNER_TEMP/$collision"
+            if run_installer "$destination" > "$RUNNER_TEMP/collision.log" 2>&1; then
+              echo "::error title=Installer accepted a $collision at the executable path::$TARGET"
+              exit 1
+            fi
+            grep -F "$executable is a directory" "$RUNNER_TEMP/collision.log"
+            test -z "$(find "$destination" -name '.robusta*' -print)"
+          done
+          test -d "$RUNNER_TEMP/directory/$executable"
+          test -L "$RUNNER_TEMP/symlink/$executable"
+          test "$(ls -A "$RUNNER_TEMP/directory/$executable")" = marker
 
           # A download that does not match its checksum leaves the executable intact.
           echo "0000000000000000000000000000000000000000000000000000000000000000  robusta-$TARGET$BINARY_SUFFIX" \

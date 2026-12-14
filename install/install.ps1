@@ -45,6 +45,10 @@ function Install-Robusta {
 
     New-Item -ItemType Directory -Path $installDir -Force | Out-Null
     $executable = Join-Path $installDir 'robusta.exe'
+    # Moving onto a directory would put the executable inside it.
+    if (Test-Path -LiteralPath $executable -PathType Container) {
+      throw "$executable is a directory"
+    }
     Move-Item -Path $download -Destination $executable -Force
     Write-Host "Installed robusta to $executable"
   } finally {
