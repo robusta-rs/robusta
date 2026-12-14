@@ -1,6 +1,7 @@
 use super::{MemberChain, MemberChainSegment};
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
+use crate::print::binary_like_expression::OperatorIndent;
 use crate::print::call_like_expression::arguments::{
     arguments_grouped_layout, can_group_array_argument,
 };
@@ -58,11 +59,10 @@ pub fn write_moved_in_brackets<'a>(
 pub struct MovedInOperand {
     /// The operand.
     pub span: Span,
-    /// The group that must stay flat for the brackets to move in: the one
-    /// that breaks after an assignment's operator or a `->`, where the
-    /// operator lines indent only while it stays flat, or the one that tells
-    /// a conditional's layouts apart.
-    pub operator_line: Option<GroupId>,
+    /// How far the brackets move in: as far as the operator lines indent, or
+    /// one indent only while the group that tells a conditional's layouts
+    /// apart stays flat.
+    pub indent: OperatorIndent,
 }
 
 /// Writes `formatted`, the code of `node`, with the closing brackets of the
@@ -80,34 +80,12 @@ pub fn write_moved_in_operand<'a>(
         moved_in.span = cast;
     }
     if cast.is_none() && node.span() == moved_in.span && closes_on_own_line(node, f) {
-        write_indented(formatted, moved_in.operator_line, f);
+        moved_in.indent.write(formatted, f);
     } else {
         let previous = f.context_mut().moved_in_operand.replace(moved_in);
         formatted.fmt(f);
         f.context_mut().moved_in_operand = previous;
     }
-}
-
-/// Writes `content` with its lines after the first indented, with an
-/// `operator_line` only while that group stays flat.
-pub(super) fn write_indented<'a>(
-    content: &impl Format<'a, JavaFormatContext<'a>>,
-    operator_line: Option<GroupId>,
-    f: &mut JavaFormatter<'_, 'a>,
-) {
-    let Some(id) = operator_line else {
-        indent(content).fmt(f);
-        return;
-    };
-    let Some(content) = f.intern(content) else { return };
-    let content = format_with(|f| f.write_element(content.clone()));
-    write!(
-        f,
-        [
-            if_group_breaks(&content).with_group_id(Some(id)),
-            if_group_fits_on_line(&indent(&content)).with_group_id(Some(id))
-        ]
-    );
 }
 
 /// Writes `operand`, a cast's operand after the group `line` that breaks
@@ -121,7 +99,7 @@ pub fn write_moved_in_cast_operand<'a>(
 ) {
     let Some(operand) = f.intern(operand) else { return };
     let operand = format_with(|f| f.write_element(operand.clone()));
-    let moved_in = format_with(|f| write_indented(&operand, moved_in.operator_line, f));
+    let moved_in = format_with(|f| moved_in.indent.write(&operand, f));
     write!(
         f,
         [

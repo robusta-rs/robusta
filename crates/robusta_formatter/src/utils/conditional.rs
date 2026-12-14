@@ -9,7 +9,7 @@ use crate::formatter::prelude::*;
 use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
 use crate::print::binary_like_expression::{
-    first_operand_with_closing_brackets, format_operator_and_break,
+    OperatorIndent, first_operand_with_closing_brackets, format_operator_and_break,
 };
 use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -110,7 +110,15 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
         }
     }
 
-    fn format_test(&self, f: &mut JavaFormatter<'_, 'a>) {
+    /// Writes the test, whose own operators start their lines one indent
+    /// past `around`, the indent of the `?` and `:` past its first line. A
+    /// test that is the alternate of another conditional aligns instead.
+    fn format_test(&self, around: Option<OperatorIndent>, f: &mut JavaFormatter<'_, 'a>) {
+        if let (Some(around), Expression::Binary(_) | Expression::Instanceof(_)) =
+            (around, &self.condition)
+        {
+            f.context_mut().set_operators_around(self.condition.span(), around);
+        }
         let condition = self.condition();
         let condition_end = condition.span().end;
         format_content_without_comments_after(&condition, condition_end, f);
@@ -153,7 +161,9 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
             f,
             [group(&format_once(|f| {
                 // A header condition indents its test with its branches.
-                let test = format_once(|f| self.format_test(f));
+                let around =
+                    if is_header_condition { OperatorIndent::NONE } else { OperatorIndent::INDENT };
+                let test = format_once(|f| self.format_test(Some(around), f));
                 let tail = format_once(|f| self.format_consequent_and_alternate(f));
                 if is_header_condition {
                     wrapped_indent(
@@ -170,7 +180,8 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
                 {
                     // The `?` takes its own line, so the closing brackets
                     // that end the test move in to line up with it.
-                    let moved_in = MovedInOperand { span: operand.span(), operator_line: None };
+                    let moved_in =
+                        MovedInOperand { span: operand.span(), indent: OperatorIndent::INDENT };
                     let test = group(&test).first_operand();
                     write_moved_in_operand(&self.condition(), &test, moved_in, f);
                     write!(f, [indent(&tail)]);
@@ -220,7 +231,8 @@ fn write_after_test_where_it_fits<'a>(
 ) {
     let cast = innermost_cast(condition.inner()).is_some().then(|| {
         let id = f.state().group_id("moved_in_layout");
-        (MovedInOperand { span: condition.span(), operator_line: Some(id) }, id)
+        let indent = OperatorIndent::on_operator_line(id);
+        (MovedInOperand { span: condition.span(), indent }, id)
     });
     let test = format_with(|f| match cast {
         Some((moved_in, _)) => write_moved_in_operand(condition, test, moved_in, f),
@@ -283,11 +295,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ConditionalExpression<'a>> {
             // The `dedent` removes the parent's alignment of this consequent, so
             // the `indent` indents it one level past the parent's `?`.
             ConditionalLayout::NestedConsequent => {
-                self.format_test(f);
+                self.format_test(Some(OperatorIndent::NONE), f);
                 dedent(&indent(&tail)).fmt(f);
             }
             ConditionalLayout::NestedAlternate => {
-                align(2, &format_once(|f| self.format_test(f))).fmt(f);
+                align(2, &format_once(|f| self.format_test(None, f))).fmt(f);
                 tail.fmt(f);
             }
         }

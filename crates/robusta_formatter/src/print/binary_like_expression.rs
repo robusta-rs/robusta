@@ -4,12 +4,12 @@ use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::format_hoisted_leading_comments;
 use crate::utils::assignment_like::AssignmentLikeLayout;
+use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
     MovedInOperand, can_close_on_own_line, closing_brackets_owner, starting_chain,
     write_moved_in_operand,
 };
 use crate::utils::small_expression::is_small_one_line_expression;
-use crate::utils::{is_call, is_header_condition};
 use robusta_allocator::Allocator;
 use robusta_ast::{BinaryExpression, Comment, Expression, InstanceofExpression, InstanceofRhs};
 use robusta_formatter_core::{GroupId, write};
@@ -160,32 +160,40 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
             innermost,
             depth,
             inside_condition: is_header_condition,
-            indent: OperatorIndent::None,
+            indent: OperatorIndent::NONE,
             is_followed: false,
         };
 
-        // The parentheses of a member's object or a prefix operator's operand
-        // group and indent it: `(a + b).c`, `!(a || b)`.
-        if (parent.is_parenthesized_member_object() || parent.is_parenthesized_unary_operand())
+        if let Some(around) = f.context_mut().take_operators_around(self.span()) {
+            // A first operand's own operators, or a conditional's test's,
+            // start their lines one indent past the operators around it.
+            let indent = around.nested();
+            write!(f, [group(&Operands { indent, is_followed: true, ..operands })]);
+        } else if (parent.is_parenthesized_member_object()
+            || parent.is_parenthesized_unary_operand())
             && !is_header_condition
         {
+            // The parentheses of a member's object or a prefix operator's operand
+            // group and indent it: `(a + b).c`, `!(a || b)`.
             write!(f, [operands]);
         } else if should_not_indent_if_parent_indents(parent)
             || should_indent_if_parent_inlines(parent)
         {
-            // The code after an assignment's operator or a `->`, or its conditional's test,
-            // starts on the operator's line while the group that breaks after the operator
+            // The code after an assignment's operator or a `->` starts on the
+            // operator's line while the group that breaks after the operator
             // stays flat.
             let indent = match f.context_mut().take_assignment_layout(self.span()) {
-                Some(AssignmentLikeLayout::FirstThatFits(id)) => OperatorIndent::OnOperatorLine(id),
-                _ => OperatorIndent::None,
+                Some(AssignmentLikeLayout::FirstThatFits(id)) => {
+                    OperatorIndent::on_operator_line(id)
+                }
+                _ => OperatorIndent::NONE,
             };
             write!(f, [group(&Operands { indent, ..operands })]);
-        } else if is_header_condition || takes_whole_indent(parent) {
-            write!(f, [group(&wrapped_indent(is_header_condition, &operands))]);
+        } else if is_header_condition {
+            write!(f, [group(&wrapped_indent(true, &operands))]);
         } else {
             let is_followed = is_followed_by_operator(parent, self.span());
-            let indent = OperatorIndent::Indent;
+            let indent = OperatorIndent::INDENT;
             write!(f, [group(&Operands { indent, is_followed, ..operands })]);
         }
     }
@@ -204,30 +212,67 @@ struct Operands<'a, 'b> {
     is_followed: bool,
 }
 
-/// Whether the operators of a chain indent past its first operand.
+/// How far the operators of a chain indent past its first operand's line,
+/// and the closing brackets that end that operand with them.
 #[derive(Clone, Copy)]
-enum OperatorIndent {
-    /// They do not, as the parent indents the chain.
-    None,
-    /// They do, so closing brackets that start a line keep the operator after them.
-    Indent,
-    /// As [`Self::Indent`] while the group that breaks after an assignment's
-    /// operator or a `->` stays flat, and the chain starts on the operator's
-    /// line, and as [`Self::None`] once it breaks.
-    OnOperatorLine(GroupId),
+pub struct OperatorIndent {
+    /// Indents that always apply.
+    levels: u8,
+    /// The group that breaks after an assignment's operator or a `->`. While
+    /// it stays flat, the chain starts on the operator's line and its
+    /// operators indent once more.
+    operator_line: Option<GroupId>,
 }
 
 impl OperatorIndent {
+    /// No indent, as the parent indents the chain.
+    pub const NONE: Self = Self { levels: 0, operator_line: None };
+    /// One indent, so closing brackets that start a line keep the operator after them.
+    pub const INDENT: Self = Self { levels: 1, operator_line: None };
+
+    /// One indent while the group `id` stays flat, and none once it breaks.
+    pub const fn on_operator_line(id: GroupId) -> Self {
+        Self { levels: 0, operator_line: Some(id) }
+    }
+
+    /// The indent of the operators of an operand of these operators, one past them.
+    const fn nested(self) -> Self {
+        Self { levels: self.levels + 1, ..self }
+    }
+
     fn indents(self) -> bool {
-        !matches!(self, Self::None)
+        self.levels > 0 || self.operator_line.is_some()
     }
 
     /// The group that must stay flat for the operators to indent.
     fn operator_line(self) -> Option<GroupId> {
-        match self {
-            Self::OnOperatorLine(id) => Some(id),
-            Self::None | Self::Indent => None,
+        if self.levels == 0 { self.operator_line } else { None }
+    }
+
+    /// Writes `content` with its lines after the first indented this far.
+    pub fn write<'a>(
+        self,
+        content: &impl Format<'a, JavaFormatContext<'a>>,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        if self.levels > 0 {
+            let outer = Self { levels: self.levels - 1, ..self };
+            indent(&format_with(|f| outer.write(content, f))).fmt(f);
+            return;
         }
+        let Some(id) = self.operator_line else {
+            content.fmt(f);
+            return;
+        };
+        let Some(content) = f.intern(content) else { return };
+        let content = format_with(|f| f.write_element(content.clone()));
+        write!(
+            f,
+            [
+                if_group_breaks(&content).with_group_id(Some(id)),
+                if_group_fits_on_line(&indent(&content)).with_group_id(Some(id))
+            ]
+        );
     }
 }
 
@@ -246,19 +291,22 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
             let layout = AssignmentLikeLayout::FirstThatFits(id);
             f.context_mut().set_assignment_layout(chain.span, layout);
         }
+        // A first operand's own operators indent past these.
+        let operand = left.without_parentheses();
+        if matches!(operand, Expression::Binary(_) | Expression::Instanceof(_)) {
+            f.context_mut().set_operators_around(operand.span(), self.indent);
+        }
         // The closing brackets that end the first operand move in with the
         // lines inside them to line up with an operator line after them, or
-        // with the `?` after a conditional's test that this starts.
-        let moved_in = f.context_mut().take_moved_in_operand(left.span()).or_else(|| {
-            if !self.indent.indents() || !matches!(line, OperatorLine::OwnLine { .. }) {
-                return None;
-            }
-            let operand = first_operand_with_closing_brackets(&left, f)?;
-            Some(MovedInOperand {
-                span: operand.span(),
-                operator_line: self.indent.operator_line(),
-            })
-        });
+        // with the `?` after a conditional's test that this starts. Where this
+        // operator takes the line after them, they line up with it rather
+        // than with the operators around these, which indent less.
+        let handed = f.context_mut().take_moved_in_operand(left.span());
+        let own = (self.indent.indents() && matches!(line, OperatorLine::OwnLine { .. }))
+            .then(|| first_operand_with_closing_brackets(&left, f))
+            .flatten()
+            .map(|operand| MovedInOperand { span: operand.span(), indent: self.indent });
+        let moved_in = own.or(handed);
         write_brackets_group(
             &left,
             left_id,
@@ -273,21 +321,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
             f,
         );
         let right_sides = format_once(|f| self.format_right_sides(line, f));
-        match self.indent {
-            OperatorIndent::None => write!(f, [right_sides]),
-            OperatorIndent::Indent => write!(f, [indent(&right_sides)]),
-            OperatorIndent::OnOperatorLine(id) => {
-                let Some(right_sides) = f.intern(&right_sides) else { return };
-                let right_sides = format_with(|f| f.write_element(right_sides.clone()));
-                write!(
-                    f,
-                    [
-                        if_group_breaks(&right_sides).with_group_id(Some(id)),
-                        if_group_fits_on_line(&indent(&right_sides)).with_group_id(Some(id))
-                    ]
-                );
-            }
-        }
+        self.indent.write(&right_sides, f);
     }
 }
 
@@ -516,37 +550,16 @@ fn is_followed_by_operator(parent: &AstNodes<'_, '_>, span: Span) -> bool {
 /// `return`, `throw`, and `yield` do not: their value starts on the keyword's line, without
 /// parentheses around it.
 fn should_not_indent_if_parent_indents(parent: &AstNodes<'_, '_>) -> bool {
-    match parent {
-        AstNodes::ForStatement(_) | AstNodes::LambdaExpression(_) | AstNodes::SwitchRule(_) => true,
-        // The parentheses of a conditional's test break inside, and the
-        // conditional decides as if they were absent: `(a || b) ? c : d`.
-        AstNodes::ParenthesizedExpression(parenthesized) => {
-            parent.is_parenthesized_conditional_test()
-                && should_not_indent_if_parent_indents(parenthesized.parent())
-        }
-        AstNodes::ConditionalExpression(conditional) => {
-            let parent = conditional.parent();
-            !matches!(
-                parent,
-                AstNodes::ReturnStatement(_)
-                    | AstNodes::ThrowStatement(_)
-                    | AstNodes::YieldStatement(_)
-            ) && !is_call(parent)
-                && !is_header_condition(parent, conditional.span)
-        }
-        _ => false,
-    }
-}
-
-/// Whether the expression indents as a whole, as the test of a header
-/// condition's conditional does with its branches.
-fn takes_whole_indent(parent: &AstNodes<'_, '_>) -> bool {
-    match parent {
-        AstNodes::ConditionalExpression(conditional) => {
-            is_header_condition(conditional.parent(), conditional.span)
-        }
-        _ => false,
-    }
+    // A conditional's branches align past its `?` and `:`, and so does the
+    // test of a conditional that is the alternate of another. The test of any
+    // other conditional takes the operators around it.
+    matches!(
+        parent,
+        AstNodes::ForStatement(_)
+            | AstNodes::LambdaExpression(_)
+            | AstNodes::SwitchRule(_)
+            | AstNodes::ConditionalExpression(_)
+    )
 }
 
 /// There are cases where the parent decides to inline the element; in

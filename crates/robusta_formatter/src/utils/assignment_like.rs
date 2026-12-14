@@ -316,26 +316,26 @@ pub fn layouts_line_break<'a>(
 }
 
 /// Hands `layout` to the binary expression or method chain that `code` is,
-/// or that is the test of the conditional `code` is. It needs the layout
-/// inside its `write`, which is reached through the generated `fmt`, so the
-/// span-keyed context slot hands it across that frame.
+/// or to the method chain that starts the test of the conditional `code` is.
+/// It needs the layout inside its `write`, which is reached through the
+/// generated `fmt`, so the span-keyed context slot hands it across that frame.
 pub fn set_operands_layout(
     code: &Expression<'_>,
     layout: AssignmentLikeLayout,
     f: &mut JavaFormatter<'_, '_>,
 ) {
-    let operands = match code {
-        Expression::Conditional(conditional) => &conditional.condition,
-        code => code,
+    let chain = match code {
+        Expression::Binary(_) | Expression::Instanceof(_) => {
+            f.context_mut().set_assignment_layout(code.span(), layout);
+            return;
+        }
+        // The test's operators indent past the `?` and `:` in every layout.
+        Expression::Conditional(conditional) => starting_chain(&conditional.condition),
+        code => starting_chain(code),
     };
-    let span = match operands {
-        Expression::Binary(_) | Expression::Instanceof(_) => operands.span(),
-        operands => match starting_chain(operands) {
-            Some(chain) => chain.span,
-            None => return,
-        },
-    };
-    f.context_mut().set_assignment_layout(span, layout);
+    if let Some(chain) = chain {
+        f.context_mut().set_assignment_layout(chain.span, layout);
+    }
 }
 
 impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {

@@ -24,7 +24,7 @@ use crate::utils::small_expression::is_small_expression;
 use crate::utils::{is_header_condition, starts_line};
 use fast_glob::glob_match;
 use groups::{Group, TailLines, will_break, write_group};
-use moved_in::{MovedIn, write_indented};
+use moved_in::MovedIn;
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{GroupId, IndentWidth, LabelId, best_fitting, text_width, write};
 use robusta_span::GetSpan;
@@ -589,7 +589,7 @@ impl<'a> MemberChain<'_, 'a> {
                             f: &mut JavaFormatter<'_, 'a>| {
             let calls = format_with(|f| write!(f, [head, format_call]));
             match moved_in {
-                Some(moved_in) => write_indented(&calls, moved_in.operator_line, f),
+                Some(moved_in) => moved_in.indent.write(&calls, f),
                 None => calls.fmt(f),
             }
         };
