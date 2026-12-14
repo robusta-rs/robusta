@@ -20,6 +20,13 @@ impl GraphicalTheme {
         Self { characters: ThemeCharacters::unicode(), styles: ThemeStyles::rgb() }
     }
 
+    /// Graphical theme that draws in monochrome, while still using unicode
+    /// characters.
+    #[must_use]
+    pub fn unicode_nocolor() -> Self {
+        Self { characters: ThemeCharacters::unicode(), styles: ThemeStyles::none() }
+    }
+
     /// A "basic" graphical theme that skips colors and unicode characters and
     /// just does monochrome ASCII art.
     #[must_use]

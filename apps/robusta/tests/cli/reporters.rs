@@ -375,6 +375,87 @@ fn default_reporter_color_control_preserves_plain_output() {
 }
 
 #[test]
+fn default_reporter_draws_each_diagnostic_off_a_terminal() {
+    let temp = TempProject::new();
+    temp.write("robusta.yaml", "lint:\n  rules:\n    unused-import: warn\n");
+    temp.write(
+        "Dup.java",
+        "class Dup {\n\n    int value() {\n        int x = 1;\n        int x = 2;\n        return x;\n    }\n}\n",
+    );
+    temp.write("Ok.java", "import java.util.List;\nclass Ok {}\n");
+
+    let output =
+        robusta_in_dir(&["lint", "--reporter", "default", "Dup.java", "Ok.java"], &temp.dir);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    insta::assert_snapshot!(stdout_without_summary(&output), @"
+
+     x Identifier `x` has already been declared
+      ,-[Dup.java:4:13]
+    3 |     int value() {
+    4 |         int x = 1;
+      :             |
+      :             `-- `x` has already been declared here
+    5 |         int x = 2;
+      :             |
+      :             `-- It can not be redeclared here
+    6 |         return x;
+      `----
+
+     ! unused-import: imported name `List` is never used
+      ,-[Ok.java:1:18]
+    1 | import java.util.List;
+      :                  ^^^^
+    2 | class Ok {}
+      `----
+     help: Remove the unused import.
+    ");
+}
+
+#[test]
+fn ci_and_force_color_draw_the_default_report_in_color() {
+    let temp = TempProject::new();
+    temp.write("robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
+    temp.write("Example.java", "class Example { long value = 10l; }\n");
+    let lint = |color: &str, env: &[(&str, &str)]| {
+        let args = ["lint", "--color", color, "--reporter", "default", "Example.java"];
+        let output = robusta_in_dir_with_env(&args, &temp.dir, env);
+        assert_eq!(output.status.code(), Some(1), "{}", stdout(&output));
+        assert!(output.stderr.is_empty(), "{}", stderr(&output));
+        stdout_without_summary(&output)
+    };
+
+    for env in [("CI", "true"), ("FORCE_COLOR", "1")] {
+        let colored = lint("auto", &[env]);
+        assert!(colored.contains("\x1b[") && colored.contains('×'), "{env:?}: {colored:?}");
+        assert!(!colored.contains("\x1b]"), "{env:?}: {colored:?}");
+
+        // Only the `default` report colors for them off a terminal.
+        let stylish = robusta_in_dir_with_env(
+            &["lint", "--reporter", "stylish", "Example.java"],
+            &temp.dir,
+            &[env],
+        );
+        assert!(!stdout(&stylish).contains("\x1b["), "{env:?}: {}", stdout(&stylish));
+        let diff =
+            robusta_in_dir_with_env(&["format", "--diff", "Example.java"], &temp.dir, &[env]);
+        assert!(stdout(&diff).starts_with("--- Example.java\n"), "{env:?}: {}", stdout(&diff));
+    }
+
+    let never = lint("never", &[("CI", "true")]);
+    assert_eq!(lint("never", &[("FORCE_COLOR", "1")]), never);
+    insta::assert_snapshot!(never, @"
+
+     × uppercase-long-suffix: use uppercase `L` for the long literal suffix
+      ╭─[Example.java:1:32]
+    1 │ class Example { long value = 10l; }
+      ·                                ─
+      ╰────
+     help: Replace the lowercase suffix with `L`.
+    ");
+    assert_eq!(lint("auto", &[("FORCE_COLOR", "0")]), lint("auto", &[]));
+}
+
+#[test]
 fn machine_reporters_are_never_colored_and_the_human_document_obeys_the_policy() {
     let temp = TempProject::new();
     temp.write("robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
@@ -402,7 +483,7 @@ fn machine_reporters_are_never_colored_and_the_human_document_obeys_the_policy()
     }
 
     // `stylish` is written for a person, so it colors on request and stays
-    // plain otherwise, exactly like the streaming default reporter.
+    // plain otherwise.
     let colored = robusta_in_dir(
         &["lint", "--color", "always", "--reporter", "stylish", "Example.java"],
         &temp.dir,

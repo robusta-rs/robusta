@@ -12,7 +12,10 @@ use std::fmt::{self, Write as _};
 
 use smallvec::SmallVec;
 
-use super::{handler::GraphicalReportHandler, text::escape_controls};
+use super::{
+    handler::{GraphicalReportHandler, LinkStyle},
+    text::escape_controls,
+};
 use crate::{
     Diagnostic, Severity, SourceCode, handlers::theme::DiagnosticColorize,
     source_impls::SpanScanner,
@@ -97,19 +100,32 @@ impl GraphicalReportHandler {
 
         let width = self.termwidth.saturating_sub(2);
 
+        let mut message = TitleBuffer::new();
+        write!(message, "{diagnostic}")?;
+        let message = escape_controls(message.as_str());
+        let code = diagnostic.code();
+        let code = code.as_deref().map(escape_controls);
         let mut title = TitleBuffer::new();
-        match diagnostic.code() {
-            Some(code) => write!(title, "{code}: {diagnostic}")?,
-            None => write!(title, "{diagnostic}")?,
+        match (self.links, diagnostic.url(), code) {
+            (LinkStyle::Link, Some(url), Some(code)) => {
+                // magic unicode escape sequences to make the terminal print a hyperlink
+                const CTL: &str = "\u{1b}]8;;";
+                const END: &str = "\u{1b}]8;;\u{1b}\\";
+                let url = escape_controls(&url);
+                let code = code.style(severity_style);
+                let message = message.style(severity_style);
+                write!(title, "{CTL}{url}\u{1b}\\{code}{END}: {message}")?;
+            }
+            (_, _, Some(code)) if severity_style.is_plain() => {
+                write!(title, "{code}: {message}")?;
+            }
+            (_, _, Some(code)) => {
+                write!(title, "{}", format_args!("{code}: {message}").style(severity_style))?;
+            }
+            _ if severity_style.is_plain() => title.write_str(&message)?,
+            _ => write!(title, "{}", message.style(severity_style))?,
         }
-        let escaped = escape_controls(title.as_str());
-        let mut styled = TitleBuffer::new();
-        let title = if severity_style.is_plain() {
-            escaped.as_ref()
-        } else {
-            write!(styled, "{}", escaped.style(severity_style))?;
-            styled.as_str()
-        };
+        let title = title.as_str();
         if !title.contains('\n')
             && severity_icon.len().saturating_add(title.len()).saturating_add(3) <= width
         {
