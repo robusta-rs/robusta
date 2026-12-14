@@ -208,6 +208,14 @@ fn text_blocks_setting_places_the_delimiters_on_lines_of_their_own() {
 Thanks""";
   String padded = """
       Regards\s """;
+  String receipt = header(order) + """
+      Paid
+      """;
+  String note = render(order, o -> {
+    return o.total();
+  }) + """
+      Paid
+      """;
 
   void send(Order order) {
     log(order, """
@@ -217,7 +225,7 @@ Thanks""";
 }"#;
     let options = Options { text_blocks: true, ..Options::default() };
 
-    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
     class Shop {
       String footer =
         """
@@ -227,6 +235,16 @@ Thanks""";
         """
         Regards\s\
         """;
+      String receipt = header(order)
+        + """
+          Paid
+          """;
+      String note = render(order, o -> {
+          return o.total();
+        })
+        + """
+          Paid
+          """;
 
       void send(Order order) {
         log(
@@ -362,8 +380,7 @@ fn text_blocks_setting_breaks_the_groups_around_a_text_block() {
         String formatted =
           """
           %s
-          """
-            .formatted(name);
+          """.formatted(name);
         String prefixed = prefix
           + """
             a
@@ -379,8 +396,7 @@ fn text_blocks_setting_breaks_the_groups_around_a_text_block() {
         names.forEach(name ->
           """
           %s
-          """
-            .formatted(name)
+          """.formatted(name)
         );
         String chosen = ready
           ? """
@@ -431,11 +447,9 @@ fn text_blocks_take_the_statement_headers_continuation_indent() {
         if ("""
             first
               second
-            """
-            .isEmpty()) {}
+            """.isEmpty()) {}
         while ("""
-            ready"""
-            .isEmpty()) {}
+            ready""".isEmpty()) {}
         switch ("""
             flavor
             """) {

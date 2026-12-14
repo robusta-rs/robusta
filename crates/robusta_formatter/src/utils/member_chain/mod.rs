@@ -16,6 +16,7 @@ use crate::JavaLabels;
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::print::call_like_expression::arguments::is_function_like;
+use crate::print::text_block::is_text_block;
 use crate::source_text::{character_end, line_breaks};
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -723,7 +724,8 @@ pub fn head_takes_member_accesses(head: &Expression<'_>) -> bool {
 ///
 /// Only such a head makes the dot after it the line's one break position, which
 /// is what earns a chain of one group the right to break at all. The exception
-/// is deliberate: `"long text".formatted(x)` may wrap before `.formatted`.
+/// is deliberate: `"long text".formatted(x)` may wrap before `.formatted`. A
+/// text block is placed as an array literal, whose one call stays on its end.
 fn head_is_indivisible(head: &Expression<'_>) -> bool {
-    head.is_literal()
+    head.is_literal() && !is_text_block(head)
 }

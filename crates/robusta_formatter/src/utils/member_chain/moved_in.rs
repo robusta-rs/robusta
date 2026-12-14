@@ -5,6 +5,7 @@ use crate::print::call_like_expression::arguments::{
     arguments_grouped_layout, can_group_array_argument,
 };
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
+use crate::print::text_block::closing_delimiter_starts_line;
 use robusta_allocator::Vec;
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{GroupId, write};
@@ -234,8 +235,9 @@ impl<'p, 'a> MemberChain<'p, 'a> {
 /// Whether `expression` ends with closing brackets that start their line
 /// whenever it breaks, so the code after them can follow them: those of a
 /// call or class instance creation, with nothing before them that breaks
-/// instead, or parentheses that break inside or close a conditional, also
-/// behind a prefix operator or a cast with no comment before its operand.
+/// instead, parentheses that break inside or close a conditional, or a text
+/// block's closing `"""` that starts its line, also behind a prefix operator
+/// or a cast with no comment before its operand.
 /// A cast can break after its `)` instead, so behind one they start their
 /// line only where the group that [its operand takes](closing_brackets_owner)
 /// breaks.
@@ -266,6 +268,8 @@ pub fn closes_on_own_line<'a>(
         // A comment inside the parentheses before the types stays there.
         let types_end = cast.additional_bounds.last().map_or(cast.ty.span(), GetSpan::span).end;
         closes_behind_prefix_operator(types_end, &cast.operand(), f)
+    } else if let Expression::StringLiteral(literal) = expression.inner() {
+        literal.is_text_block() && closing_delimiter_starts_line(literal, f)
     } else {
         expression.as_parenthesized().is_some_and(|expression| expression.closes_on_own_line(f))
     }

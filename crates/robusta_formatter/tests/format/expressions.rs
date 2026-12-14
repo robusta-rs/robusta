@@ -1146,8 +1146,9 @@ fn comments_ending_their_line_before_a_lambda_block_follow_its_brace() {
 }
 
 #[test]
-fn text_blocks_are_placed_as_array_literals_and_their_lines_move_with_them() {
+fn text_blocks_are_placed_as_array_literals_and_what_follows_them_as_after_closing_brackets() {
     let source = r#"class Shop {
+    // Text is indented as an array's contents are.
     String footer = """
         Thanks""";
     String menu = """
@@ -1155,24 +1156,73 @@ fn text_blocks_are_placed_as_array_literals_and_their_lines_move_with_them() {
         Green
 Coffee
 """;
+
+    // name is a small expression, so the + stays.
     String greeting = """
   Hello
   """ + name;
+
+    // A run of + breaks, small or not.
+    String salutation = """
+        Hello
+        """ + name + suffix;
+
+    // The call is not small, so the + breaks.
+    String welcome = """
+        Hello
+        """ + greetingFor(order.customer());
+
+    // As before an array literal, the + breaks.
+    String receipt = header(order) + """
+        Paid
+        """;
+
+    // As in receipt, and the }) moves in.
+    String note = render(order, o -> {
+        return o.total();
+    }) + """
+        Paid
+        """;
+
+    // Two calls each take a line, level with """.
+    String banner = """
+        Hello
+        """.formatted(name).strip();
+
+    // Its line does not fit, so it breaks after =.
     String footerWithStoreAddressAndOpeningHours = """
         Main Street 1""";
 
     void send(Order order) {
+        // As the last argument, it stays on the line.
         log("""
             Paid
             """);
         log(order, """
             Paid
             """);
+
+        // One call stays on the closing """.
+        labels.add(order, """
+            Paid
+            """
+            .formatted(order.customerName()));
+
+        // As an argument, the calls go deeper.
+        labels.add("""
+            Paid
+            """.concat(order.customerName()).concat(order.region()).strip());
+
+        // As in welcome, deeper as an argument.
+        labels.add("""
+            Paid
+            """ + greetingFor(order.customer()));
     }
 }"#;
     let options = Options { line_width: crate::fixtures::line_width(50), ..Options::default() };
-    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
     class Shop {
+      // Text is indented as an array's contents are.
       String footer = """
         Thanks""";
       String menu = """
@@ -1180,20 +1230,85 @@ Coffee
                 Green
         Coffee
         """;
+
+      // name is a small expression, so the + stays.
       String greeting = """
         Hello
         """ + name;
+
+      // A run of + breaks, small or not.
+      String salutation = """
+        Hello
+        """
+        + name
+        + suffix;
+
+      // The call is not small, so the + breaks.
+      String welcome = """
+        Hello
+        """
+        + greetingFor(order.customer());
+
+      // As before an array literal, the + breaks.
+      String receipt = header(order)
+        + """
+          Paid
+          """;
+
+      // As in receipt, and the }) moves in.
+      String note = render(order, o -> {
+          return o.total();
+        })
+        + """
+          Paid
+          """;
+
+      // Two calls each take a line, level with """.
+      String banner = """
+        Hello
+        """
+        .formatted(name)
+        .strip();
+
+      // Its line does not fit, so it breaks after =.
       String footerWithStoreAddressAndOpeningHours =
         """
         Main Street 1""";
 
       void send(Order order) {
+        // As the last argument, it stays on the line.
         log("""
           Paid
           """);
         log(order, """
           Paid
           """);
+
+        // One call stays on the closing """.
+        labels.add(
+          order,
+          """
+          Paid
+          """.formatted(order.customerName())
+        );
+
+        // As an argument, the calls go deeper.
+        labels.add(
+          """
+          Paid
+          """
+            .concat(order.customerName())
+            .concat(order.region())
+            .strip()
+        );
+
+        // As in welcome, deeper as an argument.
+        labels.add(
+          """
+          Paid
+          """
+            + greetingFor(order.customer())
+        );
       }
     }
     "#);

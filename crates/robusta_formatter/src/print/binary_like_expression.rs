@@ -8,7 +8,7 @@ use crate::utils::member_chain::{
     MovedInOperand, can_close_on_own_line, closing_brackets_owner, starting_chain,
     write_moved_in_operand,
 };
-use crate::utils::small_expression::is_small_expression;
+use crate::utils::small_expression::is_small_one_line_expression;
 use crate::utils::{is_call, is_header_condition};
 use robusta_allocator::Allocator;
 use robusta_ast::{BinaryExpression, Comment, Expression, InstanceofExpression, InstanceofRhs};
@@ -32,12 +32,13 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
         }
     }
 
-    /// Whether the right side is a small expression, or after `instanceof`
-    /// a type or a type pattern, so its operator stays after closing
-    /// brackets.
+    /// Whether the right side is a small expression on one line, or after
+    /// `instanceof` a type or a type pattern, so its operator stays after
+    /// closing brackets. A text block in it breaks the line before the
+    /// operator, as an array literal that breaks does in Oxc.
     fn is_right_small(self) -> bool {
         match self {
-            Self::Binary(binary) => is_small_expression(&binary.rhs),
+            Self::Binary(binary) => is_small_one_line_expression(&binary.rhs),
             Self::Instanceof(instanceof) => {
                 !matches!(instanceof.rhs, InstanceofRhs::RecordPattern(_))
             }
@@ -84,6 +85,16 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
             AstNodes::InstanceofExpression(_) => !self.is_logical(),
             _ => false,
         }
+    }
+
+    /// Whether the parent or a side is a binary expression of this kind, so
+    /// the operators break together rather than each in a group of its own.
+    fn has_same_kind_neighbor(self) -> bool {
+        let is_right_same_kind = match self {
+            Self::Binary(binary) => self.is_same_kind(&binary.rhs),
+            Self::Instanceof(_) => false,
+        };
+        self.has_same_kind_parent() || self.is_same_kind(&self.left()) || is_right_same_kind
     }
 
     /// The left side when the chain continues through it, a binary expression
@@ -239,7 +250,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
         // lines inside them to line up with an operator line after them, or
         // with the `?` after a conditional's test that this starts.
         let moved_in = f.context_mut().take_moved_in_operand(left.span()).or_else(|| {
-            if !self.indent.indents() || !self.has_own_line_after_first_operand(line, f) {
+            if !self.indent.indents() || !matches!(line, OperatorLine::OwnLine { .. }) {
                 return None;
             }
             let operand = first_operand_with_closing_brackets(&left, f)?;
@@ -283,8 +294,9 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
 impl<'a> Operands<'a, '_> {
     /// The line before the operator of `binary`, after `operand`. After
     /// closing brackets that start their line, the operator stays only before
-    /// a small right side, and only where the operators indent; otherwise it
-    /// takes its own line.
+    /// a small right side, only where the operators indent, and only where it
+    /// has a group of its own, as operators of one kind break together;
+    /// otherwise it takes its own line.
     fn line_after(
         &self,
         operand: &AstNode<'_, 'a, Expression<'a>>,
@@ -298,7 +310,7 @@ impl<'a> Operands<'a, '_> {
                 .and_then(|owner| f.context().closing_brackets_group(owner))
                 .unwrap_or_else(|| f.state().group_id("binary_operand"))
         };
-        if binary.is_right_small() {
+        if binary.is_right_small() && !binary.has_same_kind_neighbor() {
             if self.indent.indents() && can_close_on_own_line(operand, f) {
                 let operator_line = self.indent.operator_line();
                 return OperatorLine::AfterBrackets { brackets: brackets(operand), operator_line };
@@ -307,33 +319,6 @@ impl<'a> Operands<'a, '_> {
             return OperatorLine::OwnLine { brackets: brackets(&operand) };
         }
         OperatorLine::Break
-    }
-
-    /// Whether an operator takes its own line after the first operand's
-    /// closing brackets where they break, with `line` before the first
-    /// operator: that one, or a later one after operators that stay on the
-    /// line of the brackets.
-    fn has_own_line_after_first_operand(
-        &self,
-        line: OperatorLine,
-        f: &JavaFormatter<'_, 'a>,
-    ) -> bool {
-        match line {
-            OperatorLine::Break => return false,
-            OperatorLine::OwnLine { .. } => return true,
-            OperatorLine::AfterBrackets { .. } => {}
-        }
-        let mut current = self.innermost;
-        for _ in 0..self.depth {
-            let BinaryLikeExpression::Binary(binary) = current else { return false };
-            let AstNodes::BinaryExpression(parent) = binary.parent() else { return false };
-            let parent = BinaryLikeExpression::Binary(parent);
-            if !parent.is_right_small() || !can_close_on_own_line(&binary.rhs(), f) {
-                return true;
-            }
-            current = parent;
-        }
-        false
     }
 
     /// Writes the right sides, the first one after `line`.
@@ -382,7 +367,6 @@ impl<'a> Operands<'a, '_> {
             }
             _ => OperatorLine::Break,
         };
-        let closes = matches!(next_line, OperatorLine::AfterBrackets { .. });
         let right_id = match next_line {
             OperatorLine::AfterBrackets { brackets, .. } | OperatorLine::OwnLine { brackets } => {
                 Some(brackets)
@@ -391,7 +375,7 @@ impl<'a> Operands<'a, '_> {
         };
         // A joined right side's lines indent from the joined line only where
         // no later operator line would then share their indent.
-        let dedents = if has_next { closes } else { !self.is_followed };
+        let dedents = !has_next && !self.is_followed;
         // The last operand of a header's condition takes the header's group.
         let right_id =
             right_id.or_else(|| f.context_mut().take_last_condition_operand(binary.right_span()));
@@ -418,14 +402,8 @@ impl<'a> Operands<'a, '_> {
             }
         });
 
-        let is_right_same_kind = match binary {
-            BinaryLikeExpression::Binary(node) => binary.is_same_kind(&node.rhs),
-            BinaryLikeExpression::Instanceof(_) => false,
-        };
-        let should_group = !(binary.has_same_kind_parent()
-            || binary.is_same_kind(&binary.left())
-            || is_right_same_kind
-            || (self.inside_condition && binary.is_logical()));
+        let should_group =
+            !(binary.has_same_kind_neighbor() || (self.inside_condition && binary.is_logical()));
 
         line.write_own_line(f);
         if should_group {
