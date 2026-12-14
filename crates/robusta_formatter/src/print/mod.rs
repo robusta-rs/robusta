@@ -744,6 +744,16 @@ impl AstNode<'_, '_, ParenthesizedExpression<'_>> {
             _ => false,
         }
     }
+
+    /// Whether the `)` starts its line whenever the expression breaks: it
+    /// breaks inside the parentheses, or ends a conditional that is a
+    /// member's object, which breaks before the `)` as well.
+    pub fn closes_on_own_line(&self, f: &JavaFormatter<'_, '_>) -> bool {
+        self.breaks_inside(f)
+            || (matches!(self.expression, Expression::Conditional(_))
+                && self.as_ast_nodes().is_parenthesized_member_object()
+                && !is_header_condition(self.parent(), self.span))
+    }
 }
 
 /// A header's `(condition)` from `header_start`.

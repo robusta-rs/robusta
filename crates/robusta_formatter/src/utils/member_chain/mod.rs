@@ -40,7 +40,8 @@ pub fn format_member_chain<'a>(
         Some(AssignmentLikeLayout::FirstThatFits(id)) => Some(id),
         _ => None,
     };
-    MemberChain::after_operator(f, root, operator_line).fmt(f);
+    let brackets = f.context_mut().take_closing_brackets_group(root.span());
+    MemberChain { brackets, ..MemberChain::after_operator(f, root, operator_line) }.fmt(f);
 }
 
 /// A chain of calls, rooted at its last call: the member accesses after that
@@ -59,6 +60,9 @@ pub struct MemberChain<'p, 'a> {
     /// the head's line only once that group breaks and the chain starts the
     /// next line, as after a short name.
     merges_where_broken: Option<GroupId>,
+    /// The group to write that breaks where the chain's closing brackets
+    /// start its last line, which the code after the chain follows.
+    brackets: Option<GroupId>,
 }
 
 impl<'p, 'a> MemberChain<'p, 'a> {
@@ -139,7 +143,7 @@ impl<'p, 'a> MemberChain<'p, 'a> {
             }
         }
         let layout = MemberChainLayout::new(head.inner(), &groups, merges);
-        Self { head, segments, tail, layout, has_comment, merges_where_broken }
+        Self { head, segments, tail, layout, has_comment, merges_where_broken, brackets: None }
     }
 
     /// The chain with its first group on its head's line.
@@ -154,6 +158,14 @@ impl<'p, 'a> MemberChain<'p, 'a> {
 
     pub fn head(&self) -> &Expression<'a> {
         self.head.inner()
+    }
+
+    /// The chain's last call.
+    fn root(&self) -> &'p AstNode<'p, 'a, MethodCall<'a>> {
+        let Some(MemberChainSegment::Method(call, _)) = self.segments.last() else {
+            unreachable!("a chain ends with its root call")
+        };
+        call
     }
 
     /// The calls in the chain, from the root.
@@ -344,8 +356,10 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             self.tail.iter().map(|&start| self.needs_empty_line(start, f)).collect();
         if !self.layout.can_break(self.is_separated(&empty_lines)) {
             // One line is the only layout. Nothing in it breaks outside its
-            // own groups, so it needs neither interning nor a group.
-            self.format_head(f, self.segments.len());
+            // own groups, so it needs neither interning nor a group, but for
+            // the code after it.
+            let chain = format_with(|f| self.format_head(f, self.segments.len()));
+            write_closing_brackets_group(&chain, self.brackets, f);
             return;
         }
         let Some(operator_line) = self.merges_where_broken else {
@@ -367,7 +381,8 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             write_group(f, &tail[0]);
         }));
         let merged_lines = format_with(|f| {
-            merged.write_groups(&merged_head, &tail[1..], moved_in, &empty_lines[1..], f);
+            let empty_lines = &empty_lines[1..];
+            merged.write_groups(&merged_head, &tail[1..], moved_in, empty_lines, f);
         });
         let own_lines = format_with(|f| self.write_groups(&head, &tail, None, &empty_lines, f));
         write!(
@@ -387,9 +402,15 @@ impl<'a> MemberChain<'_, 'a> {
         self.has_comment || empty_lines.contains(&true)
     }
 
+    /// Whether a comment or a blank line separates the members, as
+    /// [`Self::is_separated`] tells from the blank lines it is given.
+    fn separates_members(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        self.has_comment || self.tail.iter().any(|&start| self.needs_empty_line(start, f))
+    }
+
     /// Whether the chain takes a header condition's double indent.
     fn dart(&self) -> bool {
-        let root = *self.segments.last().expect("a chain ends with its root call");
+        let root = self.root();
         is_header_condition(root.parent(), root.span())
     }
 
@@ -448,7 +469,10 @@ impl<'a> MemberChain<'_, 'a> {
     }
 
     /// Write the chain from its formatted `head` and `tail` groups, which
-    /// `empty_lines` tells a blank line before.
+    /// `empty_lines` tells a blank line before. The [brackets](Self::brackets)
+    /// group, if any, is that of the whole chain where only its calls'
+    /// brackets break, that of the last group where the chain breaks before
+    /// it, or the one [`Self::write_two_calls`] writes.
     fn write_groups(
         &self,
         head: &Group<'a>,
@@ -457,18 +481,32 @@ impl<'a> MemberChain<'_, 'a> {
         empty_lines: &[bool],
         f: &mut JavaFormatter<'_, 'a>,
     ) {
+        let brackets = self.brackets;
         let separated = self.is_separated(empty_lines);
         if !self.layout.can_break(separated) {
-            write_group(f, head);
-            for group in tail {
-                write_group(f, group);
-            }
+            let chain = format_with(|f| {
+                write_group(f, head);
+                for group in tail {
+                    write_group(f, group);
+                }
+            });
+            write_closing_brackets_group(&chain, brackets, f);
             return;
         }
         if !separated && self.layout.breaks_between_two_calls() {
             self.write_two_calls(head, &tail[0], f);
             return;
         }
+        let with_brackets: SmallVec<[Group<'a>; 4]>;
+        let tail = match (brackets, tail.split_last()) {
+            (Some(id), Some((last, rest))) => {
+                let last = format_with(|f| write_group(f, last));
+                let last = f.intern(&group(&last).with_group_id(Some(id)));
+                with_brackets = rest.iter().cloned().chain([last]).collect();
+                &with_brackets[..]
+            }
+            _ => tail,
+        };
 
         let format_one_line = format_with(|f| {
             write_group(f, head);
@@ -542,43 +580,71 @@ impl<'a> MemberChain<'_, 'a> {
 
     /// Write a chain of only two calls that
     /// [breaks between them](MemberChainLayout::breaks_between_two_calls), as
-    /// a longer chain does, where each call then fits on one line.
+    /// a longer chain does, where each call then fits on one line. The
+    /// [brackets](Self::brackets) group, if any, breaks where the chain
+    /// breaks inside the brackets of its calls instead.
     fn write_two_calls(&self, head: &Group<'a>, call: &Group<'a>, f: &mut JavaFormatter<'_, 'a>) {
-        // The closing brackets that end the head move in where an operator
-        // after the chain takes its own line.
-        let root = self.segments.last().expect("a chain ends with its root call").span();
-        let moved_in = f.context_mut().take_moved_in_operand(root);
-        let format_head = format_with(|f| {
-            if let Some(moved_in) = moved_in {
-                write_indented(&format_with(|f| write_group(f, head)), moved_in.operator_line, f);
-            } else {
-                write_group(f, head);
+        let brackets = self.brackets;
+        // Where an operator after the chain takes its own line, the closing
+        // brackets that end the chain broken inside its calls move in with the
+        // lines inside them.
+        let moved_in = f.context_mut().take_moved_in_operand(self.root().span());
+        let format_head = format_with(|f| write_group(f, head));
+        let format_call = format_with(|f| write_group(f, call));
+        let write_inside = |head: &dyn Format<'a, JavaFormatContext<'a>>,
+                            f: &mut JavaFormatter<'_, 'a>| {
+            let calls = format_with(|f| write!(f, [head, format_call]));
+            match moved_in {
+                Some(moved_in) => write_indented(&calls, moved_in.operator_line, f),
+                None => calls.fmt(f),
             }
-        });
+        };
         if will_break(head) || will_break(call) {
             // A call that breaks does not fit on one line.
-            write!(f, [format_head]);
-            write_group(f, call);
+            let calls = format_with(|f| write_inside(&format_head, f));
+            write_closing_brackets_group(&calls, brackets, f);
             return;
         }
 
         let id = f.state().group_id("member_chain_calls");
-        let format_call = format_with(|f| write_group(f, call));
         // The call on its own line is a group, as the head is, so the chain
         // breaks between its calls only where the call fits there flat, a
         // grouped argument included.
         let call_line = format_with(|f| write!(f, [soft_line_break(), group(&format_call)]));
+        let call_line = wrapped_indent(self.dart(), &call_line);
         // The first line of the chain broken between its calls is its first
         // operand, which stays on one line after an assignment operator while
         // it can.
+        let head = group(&format_head).first_operand();
         let lines = format_with(|f| {
+            if moved_in.is_none() && brackets.is_none() {
+                write!(
+                    f,
+                    [
+                        head,
+                        if_group_breaks(&call_line).with_group_id(Some(id)),
+                        if_group_fits_on_line(&format_call).with_group_id(Some(id)),
+                    ]
+                );
+                return;
+            }
+            // No closing brackets start the last line where the chain breaks
+            // between its calls. The flat group comes before the call, which
+            // is measured with the code after it.
+            let between = format_with(|f| {
+                write!(f, [head]);
+                if brackets.is_some() {
+                    write!(f, [group(&format_with(|_| {})).with_group_id(brackets)]);
+                }
+                write!(f, [call_line]);
+            });
+            let inside = format_with(|f| write_inside(&head, f));
+            let inside = format_with(|f| write_closing_brackets_group(&inside, brackets, f));
             write!(
                 f,
                 [
-                    group(&format_head).first_operand(),
-                    if_group_breaks(&wrapped_indent(self.dart(), &call_line))
-                        .with_group_id(Some(id)),
-                    if_group_fits_on_line(&format_call).with_group_id(Some(id)),
+                    if_group_breaks(&between).with_group_id(Some(id)),
+                    if_group_fits_on_line(&inside).with_group_id(Some(id)),
                 ]
             );
         });
@@ -606,25 +672,6 @@ impl<'a> MemberChain<'_, 'a> {
         (!separated).then_some(end)
     }
 
-    /// Whether the chain cannot break before its only call: the head is a
-    /// name, and no comment or blank line separates the members.
-    fn breaks_only_in_its_call(&self, f: &JavaFormatter<'_, 'a>) -> bool {
-        let mut head = self.head.inner();
-        while let Expression::FieldAccess(access) = head {
-            head = &access.target;
-        }
-        let separated =
-            self.has_comment || self.tail.iter().any(|&start| self.needs_empty_line(start, f));
-        matches!(
-            head,
-            Expression::Identifier(_)
-                | Expression::This(_)
-                | Expression::QualifiedThis(_)
-                | Expression::ClassLiteral(_)
-        ) && self.calls().nth(1).is_none()
-            && !self.layout.can_break(separated)
-    }
-
     /// Format `segments[start..end]`, each followed by the comments before the
     /// next member that stay on its side.
     fn format_group(&self, f: &mut JavaFormatter<'_, 'a>, start: usize, end: usize) {
@@ -634,6 +681,21 @@ impl<'a> MemberChain<'_, 'a> {
                 next.format_target_comments(f);
             }
         }
+    }
+}
+
+/// Writes `content` in a group with the id `brackets`, where there is one,
+/// for the code after a chain whose closing brackets start its last line
+/// where that group breaks.
+fn write_closing_brackets_group<'a>(
+    content: &impl Format<'a, JavaFormatContext<'a>>,
+    brackets: Option<GroupId>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    if brackets.is_some() {
+        group(content).with_group_id(brackets).fmt(f);
+    } else {
+        content.fmt(f);
     }
 }
 
