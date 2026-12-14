@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/crates/oxc_parser/src/ast_builder.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/3db9f297b8aeaf6e7eccff1ba82c348d4c49af7a/crates/oxc_parser/src/ast_builder.rs
 
 use std::cell::Cell;
 
@@ -12,7 +12,7 @@ use robusta_syntax::node::NodeId;
 /// from discarded nodes, such as those of an ordinary parse that a compact one replaces.
 pub struct ParserAstBuilder<'a> {
     allocator: &'a Allocator,
-    next_node_id: Cell<usize>,
+    next_node_id: Cell<u32>,
 }
 
 impl<'a> ParserAstBuilder<'a> {
@@ -24,10 +24,19 @@ impl<'a> ParserAstBuilder<'a> {
 impl<'a> AstBuild<'a> for ParserAstBuilder<'a> {
     #[inline]
     fn node_id(&self) -> NodeId {
-        let index = self.next_node_id.get();
-        assert!(index <= NodeId::MAX_INDEX, "Too many AST nodes");
-        self.next_node_id.set(index + 1);
-        NodeId::new(index)
+        #[cold]
+        #[inline(never)]
+        fn too_many_ast_nodes() -> ! {
+            panic!("Too many AST nodes");
+        }
+
+        let id = self.next_node_id.get();
+        if id == u32::MAX {
+            too_many_ast_nodes();
+        }
+        self.next_node_id.set(id + 1);
+        // SAFETY: `id != u32::MAX` was checked above.
+        unsafe { NodeId::from_raw_unchecked(id) }
     }
 }
 
