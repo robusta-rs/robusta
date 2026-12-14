@@ -51,7 +51,9 @@ impl DefaultReporter {
             ReportStyle::Graphical => GraphicalTheme::unicode_nocolor(),
             ReportStyle::GraphicalColor => GraphicalTheme::unicode(),
         };
-        Self { handler: GraphicalReportHandler::new_themed(theme).with_links(style.links) }
+        let handler =
+            GraphicalReportHandler::new_themed(theme).with_links(style.links).with_width(400);
+        Self { handler }
     }
 
     /// Render the concise default verification message for one formatting
