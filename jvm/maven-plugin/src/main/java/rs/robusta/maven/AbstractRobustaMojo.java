@@ -97,9 +97,9 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
             } catch (RobustaPluginException failure) {
                 throw new MojoExecutionException(failure.getMessage(), failure);
             }
-            // A standard-input run selects no files, so its virtual path alone keeps it in scope.
-            boolean selectsFiles = CommandLineArguments.stdinFilepath(extraArguments) == null;
-            if (selectsFiles && !directory.equals(workingDirectory)) {
+            // Paths named in the arguments take the place of the module's directory.
+            if (CommandLineArguments.selectedPaths(extraArguments).isEmpty()
+                    && !directory.equals(workingDirectory)) {
                 Path path = directory.toPath();
                 Path root = workingDirectory.toPath();
                 // Relative scopes share the native cwd's spelling, including Windows short names.
@@ -108,8 +108,6 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
                         ? "." + File.separator + root.relativize(path)
                         : path.toString()
                 );
-            } else if (selectsFiles && !extraArguments.isEmpty()) {
-                scopedArguments.add(".");
             }
         }
         scopedArguments.addAll(extraArguments);

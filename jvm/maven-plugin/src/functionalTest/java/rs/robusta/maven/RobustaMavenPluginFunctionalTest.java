@@ -276,9 +276,6 @@ class RobustaMavenPluginFunctionalTest {
 
             assertEquals(0, result.exitCode(), result.output());
             List<String> expected = new ArrayList<>(command.arguments());
-            if (command.readsSources()) {
-                expected.add(".");
-            }
             expected.addAll(extras);
             assertEquals(
                 List.of(new Invocation(project.toRealPath(), expected)),

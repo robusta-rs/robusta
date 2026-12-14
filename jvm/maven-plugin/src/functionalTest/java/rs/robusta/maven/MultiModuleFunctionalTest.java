@@ -357,7 +357,7 @@ class MultiModuleFunctionalTest {
             List.of(
                 new Invocation(root.toRealPath(), List.of("format", app.toString())),
                 new Invocation(root.toRealPath(), List.of("format", sibling.toString())),
-                new Invocation(root.toRealPath(), List.of("format", ".", "--ignore-pattern=app/"))
+                new Invocation(root.toRealPath(), List.of("format", "--ignore-pattern=app/"))
             ),
             readInvocations(record)
         );
@@ -382,7 +382,7 @@ class MultiModuleFunctionalTest {
         Path app = Path.of(".").resolve("app");
         assertEquals(
             List.of(
-                new Invocation(root.toRealPath(), List.of("format", ".", "--threads", "1")),
+                new Invocation(root.toRealPath(), List.of("format", "--threads", "1")),
                 new Invocation(
                     root.toRealPath(),
                     List.of("format", app.toString(), "--threads", "2")
@@ -479,7 +479,7 @@ class MultiModuleFunctionalTest {
     }
 
     @Test
-    void realNativeRunKeepsExtraPathsInsideTheModule() throws Exception {
+    void realNativeRunFormatsOnlyTheNamedPathsInsideTheModule() throws Exception {
         Path root = reactor();
         Path wrapper = wrapper();
         Files.createDirectories(root.resolve("shared config"));
@@ -487,10 +487,12 @@ class MultiModuleFunctionalTest {
         String dirty = "class Dirty{}\n";
         String formatted = "class Dirty {}\n";
         Path app = root.resolve("app/Dirty.java");
+        Path other = root.resolve("app/Other.java");
+        Path nested = root.resolve("app/Nested Dir/Dirty.java");
         Path sibling = root.resolve("sibling/Dirty.java");
         Path outside = temporaryDirectory.resolve("outside/Dirty.java");
-        for (Path file : List.of(app, sibling, outside)) {
-            writeJavaSource(file.getParent(), "Dirty.java", dirty);
+        for (Path file : List.of(app, other, nested, sibling, outside)) {
+            writeJavaSource(file.getParent(), file.getFileName().toString(), dirty);
         }
 
         String appScope =
@@ -526,7 +528,7 @@ class MultiModuleFunctionalTest {
         );
         assertEquals(1, rootRejected.exitCode(), rootRejected.output());
         assertTrue(rootRejected.output().contains(", not " + outside + "."), rootRejected.output());
-        for (Path file : List.of(app, sibling, outside)) {
+        for (Path file : List.of(app, other, nested, sibling, outside)) {
             assertEquals(dirty, Files.readString(file));
         }
 
@@ -540,7 +542,20 @@ class MultiModuleFunctionalTest {
             goalCoordinate("format-fix")
         );
         assertEquals(formatted, Files.readString(app));
-        assertEquals(dirty, Files.readString(sibling));
+        for (Path file : List.of(other, nested, sibling)) {
+            assertEquals(dirty, Files.readString(file));
+        }
+
+        runReal(
+            root,
+            wrapper,
+            "-pl",
+            "app",
+            "-Drobusta.args='app/Nested Dir'",
+            goalCoordinate("format-fix")
+        );
+        assertEquals(formatted, Files.readString(nested));
+        assertEquals(dirty, Files.readString(other));
     }
 
     @Test

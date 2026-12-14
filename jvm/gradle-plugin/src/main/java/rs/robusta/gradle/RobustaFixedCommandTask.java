@@ -65,13 +65,10 @@ public abstract class RobustaFixedCommandTask extends AbstractRobustaTask {
             } catch (RobustaPluginException failure) {
                 throw new InvalidUserDataException(failure.getMessage(), failure);
             }
-            // A standard-input run selects no files, so its virtual path alone keeps it in scope.
-            boolean selectsFiles = CommandLineArguments.stdinFilepath(extraArguments) == null;
-            if (selectsFiles && !sourceRun.directory.equals(sourceRun.workingDirectory)) {
+            // Paths named in the arguments take the place of the project's directory.
+            if (CommandLineArguments.selectedPaths(extraArguments).isEmpty()
+                    && !sourceRun.directory.equals(sourceRun.workingDirectory)) {
                 arguments.add(sourceRun.directory.getPath());
-            } else if (selectsFiles && !sourceRun.arguments.isEmpty()) {
-                // Keep extra paths from replacing the project's scope.
-                arguments.add(".");
             }
         }
         arguments.addAll(extraArguments);

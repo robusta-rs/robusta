@@ -127,6 +127,21 @@ public final class CommandLineArguments {
     }
 
     /**
+     * Returns the paths the arguments name for the native CLI to read.
+     *
+     * @param arguments parsed arguments
+     * @return the source paths, followed by the virtual path of a standard-input document
+     */
+    public static List<String> selectedPaths(List<String> arguments) {
+        List<String> paths = paths(arguments);
+        String stdinFilepath = stdinFilepath(arguments);
+        if (stdinFilepath != null) {
+            paths.add(stdinFilepath);
+        }
+        return paths;
+    }
+
+    /**
      * Returns whether the native CLI reads an option among the arguments.
      *
      * @param arguments parsed arguments
