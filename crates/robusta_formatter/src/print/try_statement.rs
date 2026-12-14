@@ -1,12 +1,10 @@
 use crate::ast_nodes::AstNode;
-use crate::formatter::builders::wrapped_indent;
 use crate::formatter::prelude::*;
 use crate::formatter::separated::{
     format_after_opening_paren_comment, format_delimited_frame, format_opening_bracket,
 };
 use crate::formatter::trivia::{FormatTrailingComments, format_leading_comments};
-use crate::print::annotations::format_modifiers_inline;
-use crate::print::{FormatWrite, format_separated_name};
+use crate::print::{FormatWrite, format_header_variable_type, format_separated_name};
 use crate::utils::braced_body::format_head_body;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
@@ -138,17 +136,12 @@ fn format_catch_parameter<'ast>(
     param: &AstNode<'_, 'ast, CatchParameter<'ast>>,
 ) {
     let content = format_once(|f| {
-        let ty = format_once(|f| {
-            format_modifiers_inline(f, &param.modifiers());
-            // The comments before the name lead the name.
-            let ty = param.ty();
-            format_content_without_comments_after(&ty, ty.span().end, f);
-        });
-        wrapped_indent(true, &ty).fmt(f);
+        // The comments before the name lead the name.
+        let measure_flat = format_header_variable_type(&param.modifiers(), &param.ty(), f);
         let name = format_once(|f| {
             format_content_without_comments_after(&param.name(), param.name.span.end, f);
         });
-        format_separated_name(param.name.span.start, true, &name, f);
+        format_separated_name(param.name.span.start, true, &name, measure_flat, f);
     });
     group(&content).fmt(f);
 }

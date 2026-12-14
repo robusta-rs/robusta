@@ -36,7 +36,9 @@ use crate::formatter::trivia::{
     FormatLeadingComments, FormatTrailingComments, comments_before_break,
     format_opening_bracket_comment, format_trailing_comments,
 };
-use crate::print::annotations::{format_modifiers_inline, format_type_annotations};
+use crate::print::annotations::{
+    annotations_measure_name, format_modifiers_grouped, format_type_annotations,
+};
 use crate::print::array_dimension::{
     format_array_type_dimensions, format_array_type_dimensions_with_indent, type_wraps_line,
 };
@@ -66,6 +68,7 @@ use crate::utils::statement_body::{
     write_node_with_terminator, write_trailing_comments, write_trailing_comments_before,
 };
 use crate::utils::{is_header_condition, keyword_end};
+use robusta_allocator::Vec;
 use robusta_ast::*;
 use robusta_formatter_core::{
     FormatElement, FormatElements, GroupId, format_args, text_width, write,
@@ -495,7 +498,7 @@ fn format_name_after_type_with_indent<'a>(
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     if comments_move_name(f.comments().comments_before(name_start)) {
-        format_separated_name(name_start, double, name, f);
+        format_separated_name(name_start, double, name, false, f);
         return;
     }
     let measure_flat = match name_break {
@@ -633,12 +636,15 @@ fn comments_move_name<'c>(comments: impl IntoIterator<Item = &'c Comment>) -> bo
 /// [`wrapped_indent`] indents them. Comments that end the type's line keep
 /// their place, with the line break after them, while that line fits. When it
 /// does not, those with a block comment among them move past the break, before
-/// the name, as after an assignment's operator. Returns the group whose break
-/// moves the name, or none where a comment before the name moves it.
+/// the name, as after an assignment's operator. The break is measured flat
+/// where `measure_flat` is set, as [`format_wrapped_continuation`] measures
+/// it. Returns the group whose break moves the name, or none where a comment
+/// before the name moves it.
 fn format_separated_name<'a>(
     name_start: u32,
     double: bool,
     name: &impl Format<'a, JavaFormatContext<'a>>,
+    measure_flat: bool,
     f: &mut JavaFormatter<'_, 'a>,
 ) -> Option<GroupId> {
     let comments = f.comments();
@@ -683,12 +689,44 @@ fn format_separated_name<'a>(
         _ if f.comments().has_leading_own_line_comment(name_start) => space().fmt(f),
         _ => {
             let id = f.state().group_id("separated_name");
-            group(&soft_line_break_or_space()).with_group_id(Some(id)).fmt(f);
+            let line = soft_line_break_or_space();
+            let separator = group(&line).with_group_id(Some(id));
+            if measure_flat { separator.measure_flat() } else { separator }.fmt(f);
             name_group = Some(id);
         }
     });
     wrapped_indent(double, &format_args!(separator, name)).fmt(f);
     name_group
+}
+
+/// The modifiers and type of a declaration whose type never [keeps the
+/// name](short_width_keeps_name). Returns where the name after them moves,
+/// measured flat after [grouped annotations](annotations_measure_name).
+fn format_modifiers_and_type<'a>(
+    modifiers: &AstNode<'_, 'a, Vec<'a, Modifier<'a>>>,
+    ty: &(impl Format<'a, JavaFormatContext<'a>> + GetSpan),
+    f: &mut JavaFormatter<'_, 'a>,
+) -> NameBreak {
+    format_modifiers_grouped(f, modifiers);
+    let name_break = NameBreak::new(false, annotations_measure_name(modifiers, false));
+    let ty = format_with(|f| format_content_without_comments_after(ty, ty.span().end, f));
+    format_type_before_name(&ty, name_break, f);
+    name_break
+}
+
+/// [`format_modifiers_and_type`] for a catch parameter or an enhanced `for`
+/// variable, on wrapped lines of the header's parentheses. Returns whether the
+/// name after them is measured flat.
+fn format_header_variable_type<'a>(
+    modifiers: &AstNode<'_, 'a, Vec<'a, Modifier<'a>>>,
+    ty: &(impl Format<'a, JavaFormatContext<'a>> + GetSpan),
+    f: &mut JavaFormatter<'_, 'a>,
+) -> bool {
+    let content = format_once(|f| {
+        format_modifiers_and_type(modifiers, ty, f);
+    });
+    wrapped_indent(true, &content).fmt(f);
+    annotations_measure_name(modifiers, false)
 }
 
 // Adapted from https://github.com/oxc-project/oxc/blob/676b7e19e5216d51efe4b12a1bacf7a9aaf2164d/crates/oxc_formatter/src/print/mod.rs
@@ -1025,9 +1063,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
         FormatLeadingComments::Comments(statement_comments).fmt(f);
         let head = format_once(|f| {
             let iterable_span = node.iterable.span();
-            format_modifiers_inline(f, &declaration.modifiers());
-            let ty = declaration.ty();
-            format_content_without_comments_after(&ty, ty.span().end, f);
+            let measure_flat =
+                format_header_variable_type(&declaration.modifiers(), &declaration.ty(), f);
             let name = format_once(|f| {
                 let name = declarator.name();
                 format_content_without_comments_after(&name, name.span.end, f);
@@ -1035,7 +1072,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                     declaration.format_trailing_comments(f);
                 }
             });
-            let name_group = format_separated_name(declarator.name.span.start, true, &name, f);
+            let name_start = declarator.name.span.start;
+            let name_group = format_separated_name(name_start, true, &name, measure_flat, f);
             group(&format_once(|f| {
                 if !dimensions.is_empty() {
                     format_array_type_dimensions(f, declarator.name.span.end, &dimensions);

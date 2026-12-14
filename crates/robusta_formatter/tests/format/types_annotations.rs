@@ -564,6 +564,116 @@ fn enum_constant_and_local_variable_annotations_break_as_field_annotations_do() 
 }
 
 #[test]
+fn resource_and_loop_variable_annotations_break_as_local_variable_annotations_do() {
+    let source = r"class Orders {
+  void ship() {
+    try (@Cleanup Channel channel = open(); @Cleanup
+        Channel backup = open(); @Cleanup ArchiveOutputChannel archive = open()) {}
+    try (@Cleanup ShippingCarrierRegistryChannel registry = open()) {}
+    for (@Nullable int index = 0; index < size; index++) {}
+    for (@Nullable
+        int index = 0; ; ) {}
+    for (@Nullable ShippingCarrierRegistry registries = all(); ; ) {}
+    for (@Nullable String carrier : carriers) {}
+    for (@Nullable
+        String carrier : carriers) {}
+    for (@Nullable ShippingCarrierRegistry registry : all) {}
+  }
+}";
+    assert_snapshot!(fmt_with_options(source, &width_50()), @r"
+    class Orders {
+      void ship() {
+        try (
+          @Cleanup Channel channel = open();
+          @Cleanup
+          Channel backup = open();
+          @Cleanup ArchiveOutputChannel archive =
+            open()
+        ) {}
+        try (
+          @Cleanup
+          ShippingCarrierRegistryChannel registry =
+            open()
+        ) {}
+        for (
+          @Nullable int index = 0;
+          index < size;
+          index++
+        ) {}
+        for (
+          @Nullable
+          int index = 0;
+          ;
+        ) {}
+        for (
+          @Nullable
+          ShippingCarrierRegistry registries = all();
+          ;
+        ) {}
+        for (@Nullable String carrier : carriers) {}
+        for (@Nullable
+            String carrier : carriers) {}
+        for (@Nullable
+            ShippingCarrierRegistry registry : all) {}
+      }
+    }
+    ");
+}
+
+#[test]
+fn catch_parameter_and_record_pattern_annotations_break_as_parameter_annotations_do() {
+    let source = r"class Orders {
+  void ship(Object shipment) {
+    try {
+      send();
+    } catch (@Logged IOException e) {
+      retry();
+    } catch (@Logged
+        RuntimeException e) {
+      retry();
+    } catch (@Logged ShipmentRejectedException rejected) {
+      retry();
+    }
+    switch (shipment) {
+      case Parcel(@Nullable Carrier carrier, @Nullable
+          Region region, @Nullable ShippingCarrierRegistry registry) -> {}
+      case @Nullable
+          Letter letter -> {}
+      default -> {}
+    }
+  }
+}";
+    assert_snapshot!(fmt_with_options(source, &width_50()), @r"
+    class Orders {
+      void ship(Object shipment) {
+        try {
+          send();
+        } catch (@Logged IOException e) {
+          retry();
+        } catch (@Logged
+            RuntimeException e) {
+          retry();
+        } catch (@Logged
+            ShipmentRejectedException rejected) {
+          retry();
+        }
+        switch (shipment) {
+          case Parcel(
+              @Nullable Carrier carrier,
+              @Nullable
+              Region region,
+              @Nullable
+              ShippingCarrierRegistry registry
+            ) -> {}
+          case @Nullable Letter letter -> {}
+          default -> {}
+        }
+      }
+    }
+    ");
+}
+
+#[test]
 fn annotated_field_spacing_keeps_comment_owners() {
     let source = r#"class C { int first; // first trailing
                       // second leading
@@ -718,7 +828,7 @@ fn comments_after_inline_annotations_and_keyword_modifiers_keep_their_lines() {
           i++
         ) {}
         for (@A
-        /* d */ String s : values) {}
+            /* d */ String s : values) {}
         try (
           @A
           /* e */ Resource r = open()
