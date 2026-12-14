@@ -151,8 +151,10 @@ fn fixes_apply_to_baselined_findings_and_prune_the_baseline() {
     temp.write(BASELINE, TWO_ALLOWED);
     let fixed = "class A {\n  public static long a = 1L;\n  long b = 2L;\n}\n";
 
+    // The preview counts the errors it fixes, which the baseline still hides.
     let diff = robusta_in_dir(&["lint", "--diff"], &temp.dir);
-    assert_eq!(diff.status.code(), Some(1), "{}", stderr(&diff));
+    assert_eq!(diff.status.code(), Some(0), "{}", stderr(&diff));
+    assert!(!stderr(&diff).contains("allows 2 errors"), "{}", stderr(&diff));
     assert_eq!(candidate_from_diff(&stdout(&diff)), fixed);
     assert_eq!(read(&temp.dir.join("A.java")), TWO_ERRORS);
     assert_eq!(read(&baseline_path(&temp)), TWO_ALLOWED);
@@ -435,9 +437,9 @@ fn stdin_fixes_and_previews_leave_the_baseline_alone() {
     temp.write(BASELINE, TWO_ALLOWED);
     for command in ["lint", "check"] {
         for (flags, expected) in [
-            (&["--diff"][..], 1),
-            (&["--list-different"][..], 1),
-            (&["--unsafe-fixes", "--diff"][..], 1),
+            (&["--diff"][..], 0),
+            (&["--list-different"][..], 0),
+            (&["--unsafe-fixes", "--diff"][..], 0),
         ] {
             let mut args = vec![command];
             args.extend(flags);
