@@ -880,22 +880,32 @@ fn report_source_change(
     }
 }
 
+/// Passes a fix run makes at most, which stops fixes that undo each other.
+const MAX_FIX_PASSES: usize = 10;
+
+/// Lint `source` and apply its fixes, then lint and fix the result again
+/// until a pass changes nothing or [`MAX_FIX_PASSES`] passes ran, so a fix
+/// that was skipped or that another fix exposed applies in the same run.
+/// Returns the fixed source and the diagnostics that remain in it.
 fn transform_lint_source(
     path: &Path,
     source: &str,
     pass: LintPass<'_>,
     fix_kind: FixKind,
 ) -> Result<(String, Vec<LintDiagnostic>), FileFailure> {
-    let diagnostics = lint_source(source, pass)?;
-    let fixed = apply_fixes(source, &diagnostics, fix_kind)
-        .map_err(|error| FileFailure::tool(path, &error))?;
-    let candidate = fixed.code.into_owned();
-    if candidate == source {
-        Ok((candidate, diagnostics))
-    } else {
-        let remaining = lint_source(&candidate, pass)?;
-        Ok((candidate, remaining))
+    let mut candidate = source.to_owned();
+    let mut diagnostics = lint_source(source, pass)?;
+    for _ in 0..MAX_FIX_PASSES {
+        let fixed = apply_fixes(&candidate, &diagnostics, fix_kind)
+            .map_err(|error| FileFailure::tool(path, &error))?;
+        if fixed.code == candidate {
+            break;
+        }
+        let fixed = fixed.code.into_owned();
+        diagnostics = lint_source(&fixed, pass)?;
+        candidate = fixed;
     }
+    Ok((candidate, diagnostics))
 }
 
 fn transform_check_source(
@@ -908,11 +918,11 @@ fn transform_check_source(
     if pass.is_empty() {
         return Ok((format_source(pass.allocator_pool, source, options)?, Vec::new()));
     }
-    let diagnostics = lint_source(source, pass)?;
-    let fixed = apply_fixes(source, &diagnostics, fix_kind)
-        .map_err(|error| FileFailure::tool(path, &error))?;
-    // Formatting reparses, so it validates the fixed code before any write.
-    let candidate = format_source(pass.allocator_pool, fixed.code.as_ref(), options)?;
+    let (fixed, diagnostics) = transform_lint_source(path, source, pass, fix_kind)?;
+    let candidate = format_source(pass.allocator_pool, &fixed, options)?;
+    if candidate == fixed {
+        return Ok((candidate, diagnostics));
+    }
     let remaining = lint_source(&candidate, pass)?;
     Ok((candidate, remaining))
 }
