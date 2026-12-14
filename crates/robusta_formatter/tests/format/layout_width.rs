@@ -2589,7 +2589,8 @@ fn binary_chains_break_at_every_operator_while_one_operator_keeps_its_sides_toge
               secondArgumentIsLonger,
               thirdArgumentXxxxxxxxxxxxx,
               fourthArgument
-            ) + bbbb
+            )
+            + bbbb
             + cccc
         );
         call(
@@ -2603,11 +2604,12 @@ fn binary_chains_break_at_every_operator_while_one_operator_keeps_its_sides_toge
         );
         call(
           computeTheFirstValue(
-            firstArgumentForIt,
-            secondArgumentForIt,
-            thirdArgumentForItXxxxxxxx,
-            fourthArgumentX
-          ) * (bbbb + cccc)
+              firstArgumentForIt,
+              secondArgumentForIt,
+              thirdArgumentForItXxxxxxxx,
+              fourthArgumentX
+            )
+            * (bbbb + cccc)
         );
         boolean h = c
           ? firstExtremelyLongOperandName
@@ -3136,10 +3138,11 @@ fn a_conditional_takes_its_own_lines_after_closing_brackets_where_it_does_not_fi
     let source = "class A { void m() { \
                   return isShippable(order.customer(), order.region()) ? ship(order, region) : hold(order.customer()); \
                   return isShippable(order.customer(), order.region()) ? shipTheOrderNow : holdTheOrderForLater; \
+                  return isShippable(order.customer(), order.region()) ? \"\"\"\n    Paid\n    \"\"\" : name; \
                   return isShippableToTheRegion(order) && isPaidByTheCustomer(order) ? SHIP : HOLD; } }";
     let options =
         Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
-    assert_snapshot!(format_stable_with_options(source, &options), @"
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
     class A {
       void m() {
         return isShippable(
@@ -3154,13 +3157,21 @@ fn a_conditional_takes_its_own_lines_after_closing_brackets_where_it_does_not_fi
           )
           ? shipTheOrderNow
           : holdTheOrderForLater;
+        return isShippable(
+            order.customer(),
+            order.region()
+          )
+          ? """
+            Paid
+            """
+          : name;
         return isShippableToTheRegion(order)
           && isPaidByTheCustomer(order)
           ? SHIP
           : HOLD;
       }
     }
-    ");
+    "#);
 }
 
 #[test]
@@ -3930,7 +3941,8 @@ fn short_binary_operands_break_like_longer_operands() {
             + computeTotalFor(
               order.customer(),
               order.region()
-            ) + tax(order)
+            )
+            + tax(order)
         );
         record(
           ab /* id */
@@ -3999,16 +4011,18 @@ fn closing_brackets_that_start_a_line_keep_the_operator_after_them() {
       void m() {
         record(
           computeTotalFor(
-            order.customer(),
-            order.region()
-          ) + shippingCostFor(order)
+              order.customer(),
+              order.region()
+            )
+            + shippingCostFor(order)
             + tax(order)
         );
         record(
           order.computeTotalFor(
-            order.customer(),
-            order.region()
-          ) + shippingCostFor(order)
+              order.customer(),
+              order.region()
+            )
+            + shippingCostFor(order)
             + tax(order)
         );
         record(
@@ -4019,7 +4033,8 @@ fn closing_brackets_that_start_a_line_keep_the_operator_after_them() {
             + shippingCostFor(
               order.customer(),
               order.region()
-            ) + tax(order)
+            )
+            + tax(order)
         );
         record(
           new Total(
@@ -4052,34 +4067,37 @@ fn closing_brackets_that_start_a_line_keep_the_operator_after_them() {
         );
         record(
           computeTotalFor(
-            order.customer(),
-            order.region()
-          ) /* total */
+              order.customer(),
+              order.region()
+            ) /* total */
             + shippingCostFor(order)
             + tax(order)
         );
         record(
           computeTotalFor(
-            order.customer(),
-            order.region()
-          ) // total
+              order.customer(),
+              order.region()
+            ) // total
             + shippingCostFor(order)
             + tax(order)
         );
         total = computeTotalFor(
-          order.customer(),
-          order.region()
-        ) + shippingCostFor(order)
+            order.customer(),
+            order.region()
+          )
+          + shippingCostFor(order)
           + tax(order);
         return computeTotalFor(
-          order.customer(),
-          order.region()
-        ) + shippingCostFor(order)
+            order.customer(),
+            order.region()
+          )
+          + shippingCostFor(order)
           + tax(order);
         if (computeTotalFor(
-              order.customer(),
-              order.region()
-            ) + shippingCostFor(order)
+                order.customer(),
+                order.region()
+              )
+              + shippingCostFor(order)
             > limit) {}
       }
     }
@@ -4181,9 +4199,10 @@ fn closing_brackets_behind_a_prefix_operator_keep_the_code_after_them() {
         ) ? ship(order) : hold(order);
         record(
           !isShippable(
-            order.customer(),
-            order.region()
-          ) && isPaid(order)
+              order.customer(),
+              order.region()
+            )
+            && isPaid(order)
             && isPacked(order)
         );
         record(
@@ -4191,7 +4210,8 @@ fn closing_brackets_behind_a_prefix_operator_keep_the_code_after_them() {
             && !isShippable(
               order.customer(),
               order.region()
-            ) && isPacked(order)
+            )
+            && isPacked(order)
         );
         if (! // never
             isShippable(
@@ -4270,9 +4290,10 @@ fn closing_brackets_behind_a_cast_keep_the_code_after_them() {
           (Boolean) ok(a) ? ship(o) : hold(o);
         record(
           (Boolean) isShippable(
-            order.customer(),
-            order.region()
-          ) && isPaid(order)
+              order.customer(),
+              order.region()
+            )
+            && isPaid(order)
             && isPacked(order)
         );
         record(
@@ -4280,7 +4301,8 @@ fn closing_brackets_behind_a_cast_keep_the_code_after_them() {
             && (Boolean) isShippable(
               order.customer(),
               order.region()
-            ) && isPacked(order)
+            )
+            && isPacked(order)
         );
         return (double) linesOf(
             order.customer(),
@@ -4326,7 +4348,8 @@ fn nested_operands_indent_past_their_operator() {
           computeTotalFor(
               order.customer(),
               order.region()
-            ) + firstFactorForIt
+            )
+            + firstFactorForIt
               * secondFactorForIt
             + third
         );

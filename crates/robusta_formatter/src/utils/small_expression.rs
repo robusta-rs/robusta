@@ -3,6 +3,8 @@ use robusta_ast::{
     TypeName, match_class_type,
 };
 
+use crate::print::text_block::is_text_block;
+
 /// Whether `expression` is small: simple names, keywords, and literals with at
 /// most two `.` or `::`, one binary operator, and one method call, class
 /// instance creation, or array access, whose arguments, two at most, or index
@@ -14,12 +16,20 @@ pub fn is_small_expression(expression: &Expression<'_>) -> bool {
     Parts::default().add(expression)
 }
 
+/// Whether `expression` is small and holds no text block, whose lines keep
+/// it off one line.
+pub fn is_small_one_line_expression(expression: &Expression<'_>) -> bool {
+    let mut parts = Parts::default();
+    parts.add(expression) && !parts.has_text_block
+}
+
 /// The parts of an expression counted so far.
 #[derive(Default)]
 struct Parts {
     separators: u8,
     operators: u8,
     calls: u8,
+    has_text_block: bool,
 }
 
 impl Parts {
@@ -98,7 +108,7 @@ impl Parts {
             | Expression::Conditional(_)
             | Expression::Switch(_)
             | Expression::Lambda(_) => false,
-            literal => literal.is_literal(),
+            literal => self.add_literal(literal),
         }
     }
 
@@ -135,7 +145,24 @@ impl Parts {
         self.calls += 1;
         self.calls == 1
             && arguments.len() <= 2
-            && arguments.iter().all(is_simple_name_keyword_or_literal)
+            && arguments.iter().all(|argument| self.add_simple(argument))
+    }
+
+    /// Counts `expression`, an argument or index, which must be a simple
+    /// name, keyword, or literal.
+    fn add_simple(&mut self, expression: &Expression<'_>) -> bool {
+        match expression.without_parentheses() {
+            Expression::Unary(unary) => self.add_simple(&unary.operand),
+            Expression::Cast(cast) => self.add_simple(&cast.operand),
+            Expression::Update(update) => update.target.get_identifier_reference().is_some(),
+            Expression::This(_) | Expression::Super(_) | Expression::Identifier(_) => true,
+            literal => self.add_literal(literal),
+        }
+    }
+
+    fn add_literal(&mut self, literal: &Expression<'_>) -> bool {
+        self.has_text_block |= is_text_block(literal);
+        literal.is_literal()
     }
 
     fn separator(&mut self) -> bool {
@@ -146,15 +173,5 @@ impl Parts {
     fn operator(&mut self) -> bool {
         self.operators += 1;
         self.operators == 1
-    }
-}
-
-fn is_simple_name_keyword_or_literal(expression: &Expression<'_>) -> bool {
-    match expression.without_parentheses() {
-        Expression::Unary(unary) => is_simple_name_keyword_or_literal(&unary.operand),
-        Expression::Cast(cast) => is_simple_name_keyword_or_literal(&cast.operand),
-        Expression::Update(update) => update.target.get_identifier_reference().is_some(),
-        Expression::This(_) | Expression::Super(_) | Expression::Identifier(_) => true,
-        literal => literal.is_literal(),
     }
 }

@@ -59,12 +59,29 @@ pub fn format_text_block<'a>(
     indent_from_line(&content).with_levels(levels).fmt(f);
 }
 
+/// Whether `expression` is a text block.
+pub fn is_text_block(expression: &Expression<'_>) -> bool {
+    matches!(expression, Expression::StringLiteral(literal) if literal.is_text_block())
+}
+
 /// Whether `expression` is a text block placed as an array literal, as one is
 /// by default. With `text_blocks`, its lines break every group around it
 /// instead, so its opening `"""` starts a wrapped line.
 pub fn is_array_like_text_block(expression: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    matches!(expression, Expression::StringLiteral(literal) if literal.is_text_block())
-        && !f.options().text_blocks
+    is_text_block(expression) && !f.options().text_blocks
+}
+
+/// Whether the closing `"""` of the text block `literal` starts its line, so
+/// the code after it is placed as after a line of closing brackets. With
+/// `text_blocks`, one after text moves to a line of its own.
+pub fn closing_delimiter_starts_line(
+    literal: &StringLiteral<'_>,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    let raw = literal.raw;
+    let last = split_lines(raw).last().unwrap_or(raw);
+    text_before_closing(last).is_none()
+        || (f.options().text_blocks && text_block_lines(raw).is_some())
 }
 
 /// Whether the line breaks before `expression` because, with `text_blocks`, it

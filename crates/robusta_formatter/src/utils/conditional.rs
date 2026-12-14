@@ -17,7 +17,7 @@ use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
     MovedInOperand, closes_on_own_line, innermost_cast, write_moved_in_operand,
 };
-use crate::utils::small_expression::is_small_expression;
+use crate::utils::small_expression::is_small_one_line_expression;
 
 /// Prints the comments from `start`, the end of an operand, that trail it
 /// before the next operand at `end`: those up to the first that ends its line,
@@ -187,11 +187,11 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
 
     /// Whether the conditional can stay whole on the line of closing brackets
     /// that end its test whenever it breaks: an `&&` in place of the `?`
-    /// would stay there, and both branches are small expressions.
+    /// would stay there, and both branches are small expressions on one line.
     fn stays_after_test(&self, f: &JavaFormatter<'_, 'a>) -> bool {
         let test_end = self.condition.span().end;
-        is_small_expression(&self.when_true)
-            && is_small_expression(&self.when_false)
+        is_small_one_line_expression(&self.when_true)
+            && is_small_one_line_expression(&self.when_false)
             && f.comments()
                 .all_comments_in_range(test_end, self.when_true.span().start)
                 .next()
