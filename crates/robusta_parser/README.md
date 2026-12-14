@@ -1,26 +1,26 @@
 # Robusta Parser
 
-High-performance Java parser with error recovery.
+Java parser for finalized syntax through Java 25, producing a typed AST with source spans.
 
 ## Overview
 
-This crate provides a hand-written parser for Java that produces a complete Abstract Syntax Tree (AST). It supports finalized Java syntax through Java 25.
+This crate provides a parser for Java that produces a complete Abstract Syntax Tree (AST). It supports finalized Java syntax through Java 25.
 
 ## Key Features
 
-- **Complete language support**: Ordinary, compact, and modular compilation units
-- **Latest Java**: Finalized Java syntax through Java 25
+- **Complete language support**: Finalized Java syntax through Java 25
+- **Compilation units**: Ordinary, compact, and modular forms
 - **Error recovery**: Recovers from some syntax errors; fatal errors return an empty compilation unit
-- **Comprehensive AST**: Typed nodes with accurate source positions
+- **Comprehensive AST**: Typed nodes with byte-accurate source positions
 
 ## Architecture
 
 ### Parser Design
 
-- **Recursive descent**: Hand-written recursive descent over a pre-tokenized stream
+- **Recursive descent**: Hand-written recursive descent parser architecture
 - **Error recovery**: Recovers at declaration, member, statement, and selected-list boundaries, and reports a `Clean`, `Recovered`, or `Fatal` outcome
-- **Memory efficient**: Uses arena allocation for optimal performance
-- **Source input**: Tokenizes a complete UTF-8 source string before parsing
+- **Memory efficient**: Allocates the AST in an arena
+- **Source input**: Tokenizes a complete UTF-8 source string, then parses with token lookahead where needed
 
 ### Language Support
 
@@ -33,9 +33,9 @@ This crate provides a hand-written parser for Java that produces a complete Abst
 
 The parser produces an AST that closely follows the Java Language Specification:
 
-- **Accurate positions**: Every node has precise source location information
-- **Comments and source text**: Records comments in source order on the compilation unit; whitespace is available through the original source text
+- **Accurate positions**: Every node has a span, a half-open byte range into the source text
+- **Comments and source text**: The compilation unit keeps the original source text and its comments in source order, so spans recover any node's text and the comments and whitespace in and around it
 - **Type-safe**: Leverages Rust's type system for correctness
-- **Visitor-friendly**: Traversed with the visitor in `robusta_ast_visit`
+- **Visitor-friendly**: Designed for read-only traversal and analysis
 
 The parser is the foundation for Robusta's formatter and linter, providing the AST they format and analyze.
