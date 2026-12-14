@@ -11,15 +11,16 @@ pub fn print_schema_markdown() {
     println!("{}", generate_schema_markdown());
 }
 
-/// Render the `robusta.yaml` options the linter reads as website-ready markdown.
+/// Render the `robusta.yaml` options as website-ready markdown.
 fn generate_schema_markdown() -> String {
-    let mut root_schema = root_schema::<ConfigFile>();
-    if let Some(object) = root_schema.schema.object.as_mut() {
-        object.properties.remove("format");
-    }
-    let mut renderer = Renderer::new(root_schema);
-    // Rule maps would list every rule.
-    renderer.with_property_filters(vec!["lint.rules", "lint.overrides[n].rules"]);
+    let mut renderer = Renderer::new(root_schema::<ConfigFile>());
+    // Rule maps would list every rule, and `format.overrides[n].options` takes
+    // the `format` settings, so expanding it would repeat every one of them.
+    renderer.with_property_filters(vec![
+        "format.overrides[n].options",
+        "lint.rules",
+        "lint.overrides[n].rules",
+    ]);
     renderer.render()
 }
 

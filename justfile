@@ -147,10 +147,8 @@ watch-robusta *args='':
 # in the website directory.
 website path:
   cargo run -p website_linter rules --rules-json {{path}}/.vitepress/data/rules.json --rule-docs {{path}}/src/docs/guide/usage/linter/rules --git-ref $(git rev-parse HEAD) --rule-count {{path}}/src/docs/guide/usage
-  cargo run -p website_linter cli > {{path}}/src/docs/guide/usage/linter/generated-cli.md
-  cargo run -p website_linter schema-markdown > {{path}}/src/docs/guide/usage/linter/generated-config.md
-  cargo run -p website_formatter cli > {{path}}/src/docs/guide/usage/formatter/generated-cli.md
-  cargo run -p website_formatter schema-markdown > {{path}}/src/docs/guide/usage/formatter/generated-config.md
+  cargo run -p website_linter cli > {{path}}/src/docs/guide/usage/generated-cli.md
+  cargo run -p website_linter schema-markdown > {{path}}/src/docs/guide/usage/generated-config.md
 
 # Generate configuration schema json for `robusta.schema.json`
 config-schema:

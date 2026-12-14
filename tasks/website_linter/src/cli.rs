@@ -1,7 +1,4 @@
-use bpaf::Parser;
-use robusta_cli::cli::{
-    Command, check_command, config_command, init_command, lint_command, robusta,
-};
+use robusta_cli::cli::command;
 use website_common::generate_cli_docs;
 
 #[expect(clippy::print_stdout)]
@@ -9,15 +6,9 @@ pub fn print_cli() {
     println!("{}", generate_cli());
 }
 
-/// Render the commands that lint, and the shared configuration commands, as
-/// website-ready markdown.
+/// Render every `robusta` command as website-ready markdown.
 fn generate_cli() -> String {
-    let check = check_command().map(Command::Check);
-    let lint = lint_command().map(Command::Lint);
-    let init = init_command().map(Command::Init);
-    let config = config_command().map(Command::Config);
-    let commands = robusta(bpaf::construct!([check, lint, init, config]));
-    generate_cli_docs(&commands.render_markdown("robusta"))
+    generate_cli_docs(&command().render_markdown("robusta"))
 }
 
 #[cfg(test)]

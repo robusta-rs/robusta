@@ -123,8 +123,8 @@ pub enum Command {
     Config(ConfigCommand),
 }
 
-/// The `robusta` parser over `commands`. The CLI takes every command; a
-/// generated reference takes the ones it documents.
+/// The `robusta` parser over `commands`. The CLI takes every command; the
+/// JVM policy generator takes the source commands.
 pub fn robusta(commands: impl Parser<Command> + 'static) -> OptionParser<Command> {
     bpaf::cargo_helper("robusta", commands)
         .to_options()

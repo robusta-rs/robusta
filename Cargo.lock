@@ -1678,17 +1678,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "website_formatter"
-version = "0.0.0"
-dependencies = [
- "bpaf",
- "insta",
- "pico-args",
- "robusta_cli",
- "website_common",
-]
-
-[[package]]
 name = "website_linter"
 version = "0.0.0"
 dependencies = [
