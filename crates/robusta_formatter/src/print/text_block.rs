@@ -40,8 +40,13 @@ pub fn format_text_block<'a>(
                 blank_lines += 1;
                 continue;
             }
-            write_line(line, blank_lines, f);
-            hard_line_break().fmt(f);
+            // A text block's blank lines are part of its value, so all of them print.
+            let line_breaks = if blank_lines == 0 {
+                hard_line_break()
+            } else {
+                exact_line_breaks(blank_lines + 1)
+            };
+            write!(f, [text(line), line_breaks]);
             line = next;
             blank_lines = 0;
         }
@@ -52,7 +57,7 @@ pub fn format_text_block<'a>(
         {
             write!(f, [text(text_line), token("\\"), hard_line_break(), text(delimiter)]);
         } else {
-            write_line(line, blank_lines, f);
+            text(line).fmt(f);
         }
     });
     let levels =
@@ -171,18 +176,6 @@ pub fn text_block_lines(raw: &str) -> Option<impl Iterator<Item = &str>> {
 pub fn spelled_offset(translated: &Translated<'_>, offset: usize) -> usize {
     let offset = u32::try_from(offset).expect("a source line fits a span");
     translated.map_offset(offset) as usize
-}
-
-/// Writes `line` and the `blank_lines` after it. A line break on an empty line
-/// prints nothing, so the breaks of the blank lines end the text before them,
-/// and the break after them only starts the next line at its indentation.
-fn write_line<'a>(line: &'a str, blank_lines: usize, f: &mut JavaFormatter<'_, 'a>) {
-    if blank_lines == 0 {
-        text(line).fmt(f);
-    } else {
-        let line = format!("{line}{}", "\n".repeat(blank_lines + 1));
-        text(f.allocator().alloc_str(&line)).fmt(f);
-    }
 }
 
 fn is_blank(line: &str) -> bool {

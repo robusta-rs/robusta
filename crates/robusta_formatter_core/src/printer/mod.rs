@@ -157,6 +157,23 @@ impl<'a> Printer<'a> {
                     return Ok(());
                 }
 
+                if let LineMode::ExactLineBreaks(count) = line_mode {
+                    // Exactly `count` breaks, exempt from the collapsing and capping below (see `exact_line_breaks`).
+                    // From mid-line the first break ends the current line;
+                    // the rest (all of them from the start of a line) are blank lines, which carry no indention of their own.
+                    let count = count.get();
+                    // A blank line is left behind from the start of a line always,
+                    // mid-line only when a break remains after the line-ending one.
+                    let leaves_blank = count > 1 || self.state.line_width == 0;
+                    for _ in 0..count {
+                        self.print_char('\n');
+                    }
+                    self.state.has_empty_line = leaves_blank;
+                    self.state.pending_space = false;
+                    self.state.line_indent = LineIndention::new(indent_stack.indention());
+                    return Ok(());
+                }
+
                 if line_mode == &LineMode::Literal {
                     // Prettier's literal line (`doc.literal` in `printDocToString`):
                     // pending indention/space materialize as-is, the newline always prints
@@ -1476,7 +1493,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                         return Ok(Fits::No);
                     }
                     match line_mode {
-                        LineMode::Hard | LineMode::Empty if args.fits_all_lines() => {
+                        LineMode::Hard | LineMode::Empty | LineMode::ExactLineBreaks(_)
+                            if args.fits_all_lines() =>
+                        {
                             // The measurement goes on past the line it ends, so check that line here
                             if self.overflows() {
                                 return Ok(Fits::No);
@@ -2067,9 +2086,10 @@ mod tests {
         best_fitting,
         builders::{
             align, align_to_column, best_fitting_variant, block_indent, dedent_to_root, empty_line,
-            expand_parent, group, hard_line_break, if_group_breaks, if_group_fits_on_line, indent,
-            indent_from_line, line_suffix, literal_line_break, mark_as_root, soft_block_indent,
-            soft_line_break, soft_line_break_or_space, space, text, token,
+            exact_line_breaks, expand_parent, group, hard_line_break, if_group_breaks,
+            if_group_fits_on_line, indent, indent_from_line, line_suffix, literal_line_break,
+            mark_as_root, soft_block_indent, soft_line_break, soft_line_break_or_space, space,
+            text, token,
         },
         format_args,
         printer::PrintWidth,
@@ -2745,6 +2765,135 @@ two lines`,
         );
 
         assert_eq!("a\nb", result.as_code());
+    }
+
+    #[test]
+    fn exact_line_breaks_are_never_collapsed() {
+        let allocator = Allocator::default();
+        // Mid-line: the first break ends the line, the rest are blank lines
+        let formatted =
+            format_simple(&allocator, &format_args!(token("a"), exact_line_breaks(3), token("b")));
+        assert_eq!("a\n\n\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn exact_line_breaks_print_from_the_start_of_a_line() {
+        let allocator = Allocator::default();
+        // From the start of a line every break becomes a blank line
+        // (a hard_line_break would print nothing in this state).
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(token("a"), hard_line_break(), exact_line_breaks(1), token("b")),
+        );
+        assert_eq!("a\n\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn exact_line_breaks_print_after_an_empty_line() {
+        let allocator = Allocator::default();
+        // A preceding blank line does not reduce the count.
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(token("a"), empty_line(), exact_line_breaks(2), token("b")),
+        );
+        assert_eq!("a\n\n\n\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn consecutive_exact_line_breaks_accumulate() {
+        let allocator = Allocator::default();
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(token("a"), exact_line_breaks(2), exact_line_breaks(2), token("b")),
+        );
+        // 2 breaks (line ending + 1 blank), then 2 more blanks.
+        assert_eq!("a\n\n\n\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn exact_line_breaks_clear_the_pending_space() {
+        let allocator = Allocator::default();
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(token("a"), space(), exact_line_breaks(1), token("b")),
+        );
+        assert_eq!("a\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn empty_line_after_mid_line_single_exact_break_adds_a_blank() {
+        let allocator = Allocator::default();
+        // Mid-line count=1 leaves no blank behind: the empty_line may still add one.
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(token("a"), exact_line_breaks(1), empty_line(), token("b")),
+        );
+        assert_eq!("a\n\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn empty_line_after_blank_leaving_exact_breaks_is_capped() {
+        let allocator = Allocator::default();
+        // Mid-line count=2 leaves a blank: the empty_line is capped.
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(token("a"), exact_line_breaks(2), empty_line(), token("b")),
+        );
+        assert_eq!("a\n\nb", formatted.as_code());
+
+        // From the start of a line even count=1 leaves a blank
+        // (no break is consumed as a line ending), so the empty_line is capped too.
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(
+                token("a"),
+                hard_line_break(),
+                exact_line_breaks(1),
+                empty_line(),
+                token("b")
+            ),
+        );
+        assert_eq!("a\n\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn exact_line_breaks_flush_pending_line_suffixes() {
+        let allocator = Allocator::default();
+        // A pending line suffix flushes onto the current line, not past the breaks.
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(
+                token("a"),
+                line_suffix(&format_args!(space(), token("// c"))),
+                exact_line_breaks(2),
+                token("b")
+            ),
+        );
+        assert_eq!("a // c\n\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn hard_line_break_after_exact_line_breaks_is_absorbed() {
+        let allocator = Allocator::default();
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(token("a"), exact_line_breaks(2), hard_line_break(), token("b")),
+        );
+        assert_eq!("a\n\nb", formatted.as_code());
+    }
+
+    #[test]
+    fn exact_line_breaks_blank_lines_carry_no_indention() {
+        let allocator = Allocator::default();
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(
+                token("a"),
+                block_indent(&format_args!(token("b"), exact_line_breaks(2), token("c"))),
+                token("d")
+            ),
+        );
+        assert_eq!("a\n  b\n\n  c\nd", formatted.as_code());
     }
 
     #[test]
