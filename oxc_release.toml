@@ -1,0 +1,14 @@
+# Configuration file for [cargo release oxc](https://github.com/oxc-project/cargo-release-oxc)
+
+[[releases]]
+name = "robusta"
+versioned_files = [
+  "apps/robusta/Cargo.toml",
+  "crates/robusta_formatter_core/Cargo.toml",
+  "crates/robusta_formatter/Cargo.toml",
+  "crates/robusta_linter/Cargo.toml",
+]
+
+# The CLI is a thin layer over the crates, and the plugins and installers deliver it.
+[releases.changelog_includes]
+"apps/robusta" = ["crates", "install", "jvm"]
