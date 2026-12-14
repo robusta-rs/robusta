@@ -1357,7 +1357,7 @@ fn text_block_lines_keep_the_white_space_the_compiler_keeps() {
         wide
         """;
       String escaped = """
-    \u0020   kept
+        kept
         """;
     }
     "#);

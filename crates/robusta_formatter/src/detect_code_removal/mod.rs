@@ -1,14 +1,15 @@
 mod documentation;
 mod normalize;
 
-use robusta_lexer::{TokenKind, tokenize};
+use robusta_ast::StringLiteral;
+use robusta_lexer::{TokenKind, tokenize, translate};
 
 use documentation::{
     Documented, declaration_starts, documented_declarations, is_before_declaration,
 };
 use normalize::normalize_tokens;
 
-use crate::print::text_block::{text_before_closing, text_block_lines};
+use crate::print::text_block::{spelled_offset, split_closing_line, text_block_lines};
 
 /// One lexed revision, with imports sorted and trailing commas dropped.
 #[derive(Debug)]
@@ -157,13 +158,15 @@ fn preserves_source_spelling(kind: TokenKind) -> bool {
 /// `"""` after text on that text's line, from which it may move to the next
 /// line after a `\`.
 fn spelling(kind: TokenKind, source: &str) -> String {
-    let is_text_block = kind == TokenKind::StringLiteral && source.starts_with(r#"""""#);
+    let is_text_block =
+        kind == TokenKind::StringLiteral && StringLiteral::spells_text_block(source);
     let Some(lines) = text_block_lines(source).filter(|_| is_text_block) else {
         return source.to_string();
     };
     let mut lines = lines.collect::<Vec<_>>();
     let closing = lines.pop().expect("a text block has a closing line");
-    if let Some(text) = text_before_closing(closing) {
+    let (text, delimiter) = split_closing_line(closing);
+    if let Some(text) = text {
         lines.push(text);
     } else {
         let last = lines.pop().expect("a text block has an opening line");
@@ -172,15 +175,17 @@ fn spelling(kind: TokenKind, source: &str) -> String {
             None => lines.extend([last, ""]),
         }
     }
-    lines.join("\n") + r#"""""#
+    lines.join("\n") + delimiter
 }
 
 /// `line` without the `\` that ends it and the line break after it (JLS
-/// §3.10.7), or `None` when it does not end with one.
+/// §3.10.7), or `None` when it does not end with one. A Unicode escape can
+/// spell any of the backslashes before it (JLS §3.3).
 fn strip_line_continuation(line: &str) -> Option<&str> {
-    let text = line.strip_suffix('\\')?;
+    let translated = translate(line);
+    let text = translated.cooked.strip_suffix('\\')?;
     let escaped_backslashes = text.len() - text.trim_end_matches('\\').len();
-    (escaped_backslashes % 2 == 0).then_some(text)
+    (escaped_backslashes % 2 == 0).then(|| &line[..spelled_offset(&translated, text.len())])
 }
 
 #[cfg(test)]
