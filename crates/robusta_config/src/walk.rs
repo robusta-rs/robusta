@@ -304,8 +304,24 @@ fn is_pruned_path(path: &Path) -> bool {
         .is_some_and(|name| PRUNED_TRAVERSAL_DIRS.contains(&name))
 }
 
+/// Whether a walked entry is a `.java` regular file, or a symlink to one.
+///
+/// A symlink whose target cannot be read stays selected, so that reading it
+/// reports the error.
 fn is_java_file(entry: &DirEntry) -> bool {
-    entry.file_type().is_some_and(|file_type| !file_type.is_dir()) && is_java_path(entry.path())
+    let Some(file_type) = entry.file_type() else { return false };
+    if !is_java_path(entry.path()) {
+        return false;
+    }
+    if file_type.is_symlink() {
+        return entry.path().metadata().map_or(true, |metadata| metadata.is_file());
+    }
+    #[expect(
+        clippy::filetype_is_file,
+        reason = "opening a named pipe or another special file can block forever"
+    )]
+    let is_file = file_type.is_file();
+    is_file
 }
 
 /// Whether a file's name makes it Java source.
@@ -331,6 +347,30 @@ mod tests {
             .expect("walk should succeed");
 
         assert_eq!(files, vec![source]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn collects_only_regular_files_and_symlinks_to_them() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let source = temp.path().join("Example.java");
+        std::fs::write(&source, "class Example {}").expect("write Java source");
+        let pipe = temp.path().join("Pipe.java");
+        let status = std::process::Command::new("mkfifo").arg(&pipe).status().expect("run mkfifo");
+        assert!(status.success(), "mkfifo failed");
+        std::fs::create_dir(temp.path().join("directory")).expect("create directory");
+        for (link, target) in [
+            ("Alias.java", "Example.java"),
+            ("PipeAlias.java", "Pipe.java"),
+            ("DirectoryAlias.java", "directory"),
+        ] {
+            std::os::unix::fs::symlink(temp.path().join(target), temp.path().join(link))
+                .expect("create symlink");
+        }
+
+        let files = walk_sorted(temp.path(), &IgnoreMatcher::default());
+
+        assert_eq!(files, vec![temp.path().join("Alias.java"), source]);
     }
 
     #[test]
