@@ -412,6 +412,21 @@ fn default_reporter_draws_each_diagnostic_off_a_terminal() {
 }
 
 #[test]
+fn default_reporter_wraps_a_title_only_past_its_width() {
+    let temp = TempProject::new();
+    temp.write("robusta.yaml", "lint:\n  rules:\n    unused-import: warn\n");
+    for (repeats, one_line) in [(28, true), (56, false)] {
+        let name = "LongName".repeat(repeats);
+        temp.write("Example.java", &format!("import a.{name};\nclass Example {{}}\n"));
+
+        let output = robusta_in_dir(&["lint", "--reporter", "default", "Example.java"], &temp.dir);
+        let stdout = stdout_without_summary(&output);
+        let title = stdout.lines().find(|line| line.contains("unused-import")).unwrap();
+        assert_eq!(title.ends_with("is never used"), one_line, "{stdout}");
+    }
+}
+
+#[test]
 fn ci_and_force_color_draw_the_default_report_in_color() {
     let temp = TempProject::new();
     temp.write("robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
