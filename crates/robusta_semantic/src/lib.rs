@@ -3,6 +3,7 @@
 mod ast_types_bitset;
 mod binder;
 mod builder;
+mod checker;
 mod diagnostics;
 mod node;
 mod pattern_scope;

@@ -1,0 +1,105 @@
+use robusta_allocator::Allocator;
+
+use crate::util::{build_with_errors, label_starts};
+
+/// The messages of the errors `members` makes, in the order they are found.
+fn errors(members: &str) -> Vec<String> {
+    let allocator = Allocator::new();
+    let source = format!("class A {{ {members} }}");
+    build_with_errors(&allocator, &source)
+        .diagnostics
+        .into_iter()
+        .map(|diagnostic| diagnostic.message)
+        .collect()
+}
+
+#[test]
+fn a_label_used_again_inside_its_statement_is_an_error() {
+    let redeclared = "Label `a` has already been declared";
+    for members in [
+        "void m() { a: while (true) { a: while (true) {} } }",
+        "void m() { a: b: a: {} }",
+        "void m() { a: while (true) { Runnable r = () -> { a: for (;;) {} }; } }",
+        "int m(int x) { a: { return switch (x) { default -> { a: {} yield 1; } }; } }",
+        "void m() { a: while (true) { class L { void n() { a: {} } } } }",
+    ] {
+        assert_eq!(errors(members), [redeclared], "{members}");
+    }
+    for members in [
+        "void m() { a: {} a: {} }",
+        "void m() { a: { b: {} } b: { a: {} } }",
+        "void m() { a: {} } void n() { a: {} }",
+    ] {
+        assert_eq!(errors(members), [""; 0], "{members}");
+    }
+}
+
+#[test]
+fn a_break_or_continue_needs_a_target_in_its_body() {
+    for (members, expected) in [
+        ("void m() { break; }", "Illegal break statement"),
+        ("A() { break; }", "Illegal break statement"),
+        ("static { break; }", "Illegal break statement"),
+        ("void m() { while (true) { break b; } }", "Use of undefined label"),
+        ("void m() { while (true) { Runnable r = () -> { break; }; } }", "Illegal break statement"),
+        (
+            "void m() { a: while (true) { Runnable r = () -> { break a; }; } }",
+            "Jump target cannot cross a lambda body or switch expression",
+        ),
+        (
+            "int m(int x) { while (true) { return switch (x) { default -> { break; } }; } }",
+            "Illegal break statement",
+        ),
+        (
+            "void m() { continue; }",
+            "Illegal continue statement: no surrounding iteration statement",
+        ),
+        (
+            "void m(int x) { switch (x) { default: continue; } }",
+            "Illegal continue statement: no surrounding iteration statement",
+        ),
+        (
+            "int m(int x) { a: while (true) { return switch (x) { default -> { continue a; } }; } }",
+            "Jump target cannot cross a lambda body or switch expression",
+        ),
+        ("void m() { a: { continue a; } }", NOT_A_LOOP),
+        ("void m() { a: if (true) { continue a; } }", NOT_A_LOOP),
+        ("void m() { a: b: while (true) { continue a; } }", NOT_A_LOOP),
+    ] {
+        assert_eq!(errors(members), [expected], "{members}");
+    }
+}
+
+const NOT_A_LOOP: &str = "A `continue` statement can only jump to a label of an enclosing `for`, `while` or `do` statement";
+
+#[test]
+fn a_break_or_continue_with_a_target_is_not_an_error() {
+    for members in [
+        "void m() { a: { break a; } }",
+        "void m() { a: while (true) { continue a; } }",
+        "void m() { a: b: while (true) { continue b; } }",
+        "void m() { a: for (;;) { { continue a; } } }",
+        "void m(int[] xs) { a: for (int x : xs) { b: { break a; } } }",
+        "void m() { do { continue; } while (true); }",
+        "void m(int x) { switch (x) { default: break; } }",
+        "void m(int x) { switch (x) { default -> { break; } } }",
+        "void m(int x) { while (true) { switch (x) { default: continue; } } }",
+        "int m(int x) { return switch (x) { default -> { switch (x) { default: break; } yield 1; } }; }",
+        "void m() { while (true) { Runnable r = () -> { while (true) { break; } }; } }",
+        "void m() { a: while (true) { new Object() { void n() { b: while (true) { break b; } } }; } }",
+    ] {
+        assert_eq!(errors(members), [""; 0], "{members}");
+    }
+}
+
+#[test]
+fn a_label_error_labels_both_labels() {
+    let source = "class A { void m() { a: while (true) { a: {} } } }";
+    let allocator = Allocator::new();
+    let diagnostics = build_with_errors(&allocator, source).diagnostics;
+    let [diagnostic] = &diagnostics[..] else { panic!("{diagnostics:?}") };
+    assert_eq!(
+        label_starts(diagnostic),
+        [(21, "`a` has already been declared here"), (39, "It can not be redeclared here")]
+    );
+}

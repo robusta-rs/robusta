@@ -3,7 +3,7 @@ use robusta_ast::AstKind;
 use robusta_semantic::{Reference, ReferenceKind, Scoping, Symbol, SymbolId, SymbolKind};
 use robusta_span::Span;
 
-use crate::util::{build, build_with_errors, shadowed_variable};
+use crate::util::{build, build_with_errors, label_starts, shadowed_variable};
 
 /// The names in `example`, inside `source`, by the role they have: bindings,
 /// references, and names that are never looked up.
@@ -720,13 +720,8 @@ fn a_redeclaration_labels_both_declarations() {
     let diagnostics = build_with_errors(&allocator, source).diagnostics;
     let [diagnostic] = &diagnostics[..] else { panic!("{diagnostics:?}") };
     assert_eq!(diagnostic.message, "Identifier `x` has already been declared");
-    let labels: Vec<_> = diagnostic
-        .labels
-        .iter()
-        .map(|label| (label.span().start, label.label().unwrap_or_default()))
-        .collect();
     assert_eq!(
-        labels,
+        label_starts(diagnostic),
         [(24, "`x` has already been declared here"), (35, "It can not be redeclared here")]
     );
     assert_eq!(diagnostic.primary_span(), Span::new(24, 25));

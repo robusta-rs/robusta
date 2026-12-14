@@ -63,6 +63,13 @@ impl ConstructorInvocationKind {
     }
 }
 
+impl Statement<'_> {
+    /// Whether this is a `while`, `do`, or `for` statement (JLS §14.16).
+    pub fn is_iteration_statement(&self) -> bool {
+        matches!(self, Self::While(_) | Self::Do(_) | Self::For(_) | Self::EnhancedFor(_))
+    }
+}
+
 impl<'a> Expression<'a> {
     /// Whether this is a literal (JLS §3.10), a text block included.
     pub fn is_literal(&self) -> bool {

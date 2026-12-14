@@ -16,6 +16,18 @@ pub enum TypeDeclarationKind<'a> {
 }
 
 impl<'a> AstKind<'a> {
+    /// Whether this is a `while`, `do`, or `for` statement (JLS §14.16).
+    #[inline]
+    pub const fn is_iteration_statement(self) -> bool {
+        matches!(
+            self,
+            Self::WhileStatement(_)
+                | Self::DoStatement(_)
+                | Self::ForStatement(_)
+                | Self::EnhancedForStatement(_)
+        )
+    }
+
     /// Whether this is a named type declaration.
     #[inline]
     pub const fn is_type_declaration(self) -> bool {
