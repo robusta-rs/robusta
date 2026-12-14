@@ -463,6 +463,20 @@ pub fn body_takes_layouts(lambda: &LambdaExpression<'_>, f: &JavaFormatter<'_, '
     })
 }
 
+/// Whether a comment puts the expression body of the lambda, or of the last
+/// lambda in the chain it starts, below its `->` in every layout, or an
+/// own-line comment leads a lambda of the chain. A grouped last lambda then
+/// ends with the call's `)` on a line of its own.
+pub fn comment_puts_body_below(lambda: &LambdaExpression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
+    match &lambda.body {
+        LambdaBody::Block(_) => false,
+        LambdaBody::Lambda(next) => {
+            has_own_line_comment_before_body(lambda, f) || comment_puts_body_below(next, f)
+        }
+        _ => !body_takes_layouts(lambda, f),
+    }
+}
+
 /// Whether an own-line comment sits between the lambda's signature and its
 /// body, other than one staying before the `->`.
 fn has_own_line_comment_before_body(

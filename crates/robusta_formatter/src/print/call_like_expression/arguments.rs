@@ -1,9 +1,11 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/crates/oxc_formatter/src/print/call_like_expression/arguments.rs
 
+use std::ops::Range;
+
 use robusta_allocator::Vec;
 use robusta_ast::{ArrayCreation, Comment, Expression, LambdaExpression, MethodCall};
 use robusta_formatter_core::{
-    BestFittingElement, FormatElement, FormatElements, format_args, write,
+    BestFittingElement, FormatElement, FormatElements, GroupId, format_args, write,
 };
 use robusta_span::{GetSpan, Span};
 
@@ -14,11 +16,14 @@ use crate::formatter::trivia::format_trailing_comments;
 use crate::print::array_element_list::can_concisely_print_array_list;
 use crate::print::lambda_expression::{
     FormatLambdaExpression, FormatLambdaExpressionOptions, FunctionCacheMode,
-    GroupedCallArgumentLayout, body_takes_layouts,
+    GroupedCallArgumentLayout, body_takes_layouts, comment_puts_body_below,
 };
 use crate::print::text_block::is_array_like_text_block;
 use crate::source_text::line_breaks;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
+use crate::utils::list_rows::{
+    RowEntry, Rows, expression_kind, list_row_width, write_filled_row, write_rows,
+};
 use crate::utils::member_chain::write_moved_in_brackets;
 use crate::utils::small_expression::is_small_expression;
 
@@ -41,6 +46,21 @@ pub trait Argument<'a>: AstNodeListElement + Sized {
     /// Whether the argument, grouped last, is grouped only where it does not
     /// fit on a line of its own, and otherwise each argument takes its own line.
     fn prefers_own_line(argument: &Self) -> bool;
+
+    /// How many arguments each row holds, where the list keeps the rows the
+    /// source lays it out in.
+    fn row_width(
+        arguments: &AstNode<'_, 'a, Vec<'a, Self>>,
+        f: &JavaFormatter<'_, 'a>,
+    ) -> Option<usize>;
+
+    /// The argument of `first` and `second` that can break while the other
+    /// stays on their line, chosen as for a list of the two.
+    fn pair_grouped_layout(
+        first: &AstNode<'_, 'a, Self>,
+        second: &AstNode<'_, 'a, Self>,
+        f: &JavaFormatter<'_, 'a>,
+    ) -> Option<GroupedCallArgumentLayout>;
 }
 
 impl<'a> Argument<'a> for Expression<'a> {
@@ -70,6 +90,29 @@ impl<'a> Argument<'a> for Expression<'a> {
             _ => false,
         }
     }
+
+    /// Only rows of two, as a map's keys and values, and all of one length.
+    fn row_width(
+        arguments: &AstNode<'_, 'a, Vec<'a, Self>>,
+        f: &JavaFormatter<'_, 'a>,
+    ) -> Option<usize> {
+        list_row_width(arguments, expression_kind, f)
+            .filter(|&width| width == 2 && arguments.len().is_multiple_of(width))
+    }
+
+    fn pair_grouped_layout(
+        first: &AstNode<'_, 'a, Self>,
+        second: &AstNode<'_, 'a, Self>,
+        f: &JavaFormatter<'_, 'a>,
+    ) -> Option<GroupedCallArgumentLayout> {
+        if can_group_expression_argument(second, f) {
+            return should_group_last_argument_impl(2, Some(first), second, f)
+                .then_some(GroupedCallArgumentLayout::GroupedLastArgument);
+        }
+
+        should_group_first_argument(first, second, f)
+            .then_some(GroupedCallArgumentLayout::GroupedFirstArgument)
+    }
 }
 
 /// An argument list whose `)` ends at `close_end`. An empty list keeps a
@@ -94,7 +137,9 @@ pub fn format_arguments<'p, 'a, T: Argument<'a>>(
         let comma = f.comments().position_after_character(pair[0].span().end, b',');
         line_breaks(f.source_text().slice_range(comma, pair[1].span().start)).nth(1).is_some()
     });
-    if has_empty_line || T::is_function_composition(arguments) {
+    if let Some(width) = T::row_width(arguments, f) {
+        write_argument_rows(arguments, width, f);
+    } else if has_empty_line || T::is_function_composition(arguments) {
         format_all_args_broken_out(arguments, true, f);
     } else if !f.comments().opening_bracket_line_comment(first.span().start).is_empty() {
         format_all_args_broken_out(arguments, false, f);
@@ -193,8 +238,13 @@ fn format_last_delimited_entry<'ast>(
     entry: &impl Format<'ast, JavaFormatContext<'ast>>,
 ) {
     format_content_without_comments_after(entry, last.end, f);
-    let close = f.comments().position_after_character(last.end, b')') - 1;
+    let close = closing_parenthesis(last, f);
     format_trailing_comments(Span::new(last.start, close), last, 0).fmt(f);
+}
+
+/// The start of the `)` after the last argument, at `last`.
+fn closing_parenthesis(last: Span, f: &JavaFormatter<'_, '_>) -> u32 {
+    f.comments().position_after_character(last.end, b')') - 1
 }
 
 /// The arguments' entries, each on its own line. With `flat_lines`, the
@@ -242,16 +292,8 @@ pub fn arguments_grouped_layout<'a>(
 ) -> Option<GroupedCallArgumentLayout> {
     // For exactly 2 arguments, we need to check both grouping strategies.
     // To avoid redundant `can_group_expression_argument` calls, we handle this case specially.
-    if let [first, second] = &args[..] {
-        if can_group_expression_argument(second, f) {
-            // Check if we should group the last argument (second)
-            let second = args.get(1).expect("argument");
-            return should_group_last_argument_impl(2, Some(first), &second, f)
-                .then_some(GroupedCallArgumentLayout::GroupedLastArgument);
-        }
-
-        should_group_first_argument(first, second, f)
-            .then_some(GroupedCallArgumentLayout::GroupedFirstArgument)
+    if let (2, Some(first), Some(second)) = (args.len(), args.get(0), args.get(1)) {
+        Expression::pair_grouped_layout(&first, &second, f)
     } else {
         // For other cases (not exactly 2 arguments), only check last argument grouping
         should_group_last_argument(args, f)
@@ -368,9 +410,13 @@ pub fn has_comment_around_last_argument(
     };
 
     has_comment_before_last
-        // Check for comments after the last argument
+        // Check for comments after the last argument, before the `)` that
+        // ends the list or the `,` that ends a row of it
         || f.comments().comments_after(last_span.end).first().is_some_and(|comment| {
-            !f.source_text().bytes_contain(last_span.end, comment.span.start, b')')
+            !f.source_text()
+                .bytes_range(last_span.end, comment.span.start)
+                .iter()
+                .any(|&byte| matches!(byte, b')' | b','))
         })
 }
 
@@ -447,235 +493,412 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
 {
     let last_index = node.len() - 1;
     let last = node.last().expect("argument").span();
-    let mut non_grouped_breaks = false;
-    let mut grouped_breaks = false;
-    let mut has_cached = false;
-    // A last lambda whose body takes the layouts is placed by them, on the
-    // call's line or on a line of its own.
-    let body_group = (group_layout.is_grouped_last()
-        && node
-            .get(last_index)
-            .and_then(|argument| T::as_lambda(&argument))
-            .is_some_and(|lambda| body_takes_layouts(&lambda, f)))
-    .then(|| f.state().group_id("lambda_body"));
+    let grouped = GroupedArguments::new(node, 0..node.len(), group_layout, f);
 
     // Pre-format the arguments to determine if they can be grouped.
     let elements = node
         .iter()
         .enumerate()
         .map(|(index, argument)| {
-            let is_grouped_argument = (group_layout.is_grouped_first() && index == 0)
-                || (group_layout.is_grouped_last() && index == last_index);
-
-            let interned = f.intern(&format_once(|f| {
-                if is_grouped_argument && let Some(lambda) = T::as_lambda(&argument) {
-                    has_cached = true;
-                    FormatLambdaExpression::new_with_options(
-                        &lambda,
-                        FormatLambdaExpressionOptions {
-                            cache_mode: FunctionCacheMode::Cache,
-                            body_group,
-                            ..FormatLambdaExpressionOptions::default()
-                        },
-                    )
-                    .fmt(f);
+            f.intern(&format_once(|f| {
+                if index == grouped.grouped_index() {
+                    grouped.format_grouped(&argument, f);
                 } else if index == last_index {
                     format_last_delimited_entry(f, last, &argument);
                 } else {
                     argument.fmt(f);
                 }
-                if index != last_index {
-                    ",".fmt(f);
-                }
-            }));
-
-            let break_type =
-                if is_grouped_argument { &mut grouped_breaks } else { &mut non_grouped_breaks };
-
-            *break_type = *break_type || interned.as_ref().is_some_and(FormatElement::will_break);
-
-            interned
+                ArgumentsFrame::Parentheses.write_after(index, node.len(), f);
+            }))
         })
         .collect::<std::vec::Vec<_>>();
 
-    // If any of the not grouped elements break, then fall back to the variant where
-    // all arguments are printed in expanded mode.
-    if non_grouped_breaks {
-        return format_all_elements_broken_out(node, elements.into_iter(), false, f);
-    }
+    grouped.write(elements, ArgumentsFrame::Parentheses, f);
+}
 
-    // First write the most expanded variant because it needs `arguments`.
-    let most_expanded = best_fitting_variant(f, |f| {
-        format_all_elements_broken_out(node, elements.iter().cloned(), false, f);
-    });
-
-    // Each argument flat on its own line, where every line then fits.
-    let flat_lines = (group_layout.is_grouped_last()
-        && !grouped_breaks
-        && T::prefers_own_line(&node[last_index]))
-    .then(|| {
-        best_fitting_variant(f, |f| {
-            format_all_elements_broken_out(node, elements.iter().cloned(), true, f);
-        })
-    });
-
-    // A placed lambda keeps its first format, for a line of its own.
-    let own_line = body_group.map(|_| elements[last_index].clone());
-
-    // Now reformat the first or last argument if it happens to be a lambda.
-    // The grouped lambda removes the soft line breaks from its parameters.
-    //
-    // This caches the lambda's body when it is first formatted, so a body that
-    // contains another call with a lambda as first or last argument is not
-    // formatted again for each layout, which would be quadratic.
-    let mut grouped = elements;
-    if has_cached {
-        let (argument, grouped_element) = match group_layout {
-            GroupedCallArgumentLayout::GroupedFirstArgument => {
-                (node.get(0).unwrap(), grouped.first_mut().unwrap())
-            }
-            GroupedCallArgumentLayout::GroupedLastArgument => {
-                (node.get(last_index).unwrap(), grouped.last_mut().unwrap())
-            }
-        };
-        let lambda = T::as_lambda(&argument).expect("a cached grouped argument is a lambda");
-        let params = lambda.params.span;
-
-        // Turns out, using the grouped layout isn't a good fit because some parameters of the
-        // grouped lambda break. In that case, fall back to the all args expanded formatting.
-        // This back tracking is required because testing if the grouped argument breaks would
-        // also return `true` if any content of the lambda body breaks. But, as far as this is
-        // concerned, it's only interested if any content in the signature breaks.
-        let Some(cached_element) = f.context().get_cached_element(&params) else {
-            unreachable!("The parameters should have already been formatted and cached");
-        };
-
-        // Remove soft lines from the cached parameters and check if they would break.
-        // If they break even without soft lines, we need to use the expanded layout.
-        let interned = f.intern(&format_once(|f| {
-            f.remove_soft_lines(|f| f.write_element(cached_element));
-        }));
-
-        if let Some(interned) = interned {
-            if interned.will_break() {
-                return format_all_elements_broken_out(node, grouped.into_iter(), false, f);
-            }
-
-            // No break; it should print the element without soft lines.
-            f.context_mut().cache_element(&params, interned);
-        }
-
-        *grouped_element = f.intern(&format_once(|f| {
-            FormatLambdaExpression::new_with_options(
-                &lambda,
-                FormatLambdaExpressionOptions {
-                    cache_mode: FunctionCacheMode::Cache,
-                    call_argument_layout: Some(group_layout),
-                    body_group,
-                    ..FormatLambdaExpressionOptions::default()
-                },
-            )
-            .fmt(f);
-            if last_index != 0 && group_layout.is_grouped_first() {
-                ",".fmt(f);
-            }
-        }));
-    }
-
-    // In the grouped layouts the closing parenthesis shares its line.
-    let close = ")";
-    // Write the second variant that forces the group of the first/last argument to expand.
-    let middle_variant = best_fitting_variant(f, |f| {
-        if let Some(own_line) = &own_line {
-            let (on_call_line, leading) = grouped.split_last().expect("argument");
-            write_placed_lambda(leading, on_call_line.as_ref(), own_line.as_ref(), &close, f);
-            return;
-        }
-        write!(
-            f,
-            [
-                "(",
-                format_with(|f| {
-                    let mut joiner = f.join_with(soft_line_break_or_space());
-
-                    for (i, element) in grouped.iter().enumerate() {
-                        if (group_layout.is_grouped_first() && i == 0)
-                            || (group_layout.is_grouped_last() && i == last_index)
-                        {
-                            joiner.entry(
-                                &group(&format_with(|f| {
-                                    if let Some(arg_element) = element.clone() {
-                                        f.write_element(arg_element);
-                                    }
-                                }))
-                                .should_expand(true)
-                                // The other arguments follow its closing line.
-                                .fits_last_line(group_layout.is_grouped_first()),
-                            );
-                        } else {
-                            joiner.entry(&format_with(|f| {
-                                if let Some(arg_element) = element.clone() {
-                                    f.write_element(arg_element);
-                                }
-                            }));
-                        }
+/// The arguments in the source's rows of `width`, each row on its own line
+/// between the `(` and the `)`, which take lines of their own.
+fn write_argument_rows<'p, 'a, T: Argument<'a>>(
+    node: &AstNode<'p, 'a, Vec<'a, T>>,
+    width: usize,
+    f: &mut JavaFormatter<'_, 'a>,
+) where
+    AstNode<'p, 'a, T>: Format<'a, JavaFormatContext<'a>>,
+{
+    let count = node.len();
+    let first_start = node.first().expect("argument").span().start;
+    let end = closing_parenthesis(node.last().expect("argument").span(), f);
+    let rows = Rows { count, width, end };
+    let arguments = format_once(|f| {
+        format_opening_bracket("(", first_start).fmt(f);
+        let mut grouped_rows = std::vec::Vec::with_capacity(count / width);
+        let mut entries = std::vec::Vec::with_capacity(count);
+        for start in (0..count).step_by(width) {
+            // Chosen before the row prints, as a list's grouped argument is,
+            // so that the comments before it count.
+            let second = node.get(start + 1).expect("a row of two");
+            // A comment that puts a grouped last lambda's body below its `->`
+            // puts the list's `)` on a line of its own, and a row has none.
+            let breaks_before_close =
+                T::as_lambda(&second).is_some_and(|lambda| comment_puts_body_below(&lambda, f));
+            let grouped = T::pair_grouped_layout(&node.get(start).expect("argument"), &second, f)
+                .filter(|layout| !(layout.is_grouped_last() && breaks_before_close))
+                .map(|layout| GroupedArguments::new(node, start..start + width, layout, f));
+            for index in start..start + width {
+                let argument = node.get(index).expect("argument");
+                let content = format_with(|f| match &grouped {
+                    Some(grouped) if index == grouped.grouped_index() => {
+                        grouped.format_grouped(&argument, f);
                     }
-                }),
-                close
-            ]
-        );
+                    _ => argument.fmt(f),
+                });
+                entries.push(RowEntry::format(&argument, &content, index, rows, f));
+            }
+            grouped_rows.push(grouped);
+        }
+        let rows = format_with(|f| {
+            write_rows(f, width, &entries, |f, start, row| {
+                let comma_after_last = start + width < count;
+                let frame = ArgumentsFrame::Row { entries: row, comma_after_last };
+                match &grouped_rows[start / width] {
+                    // A blank line inside the row keeps the row's lines.
+                    Some(grouped) if !row[1..].iter().any(|entry| entry.blank_before) => {
+                        let elements = row
+                            .iter()
+                            .enumerate()
+                            .map(|(index, entry)| {
+                                f.intern(&format_with(|f| {
+                                    if let Some(element) = &entry.element {
+                                        f.write_element(element.clone());
+                                    }
+                                    frame.write_after(index, row.len(), f);
+                                }))
+                            })
+                            .collect();
+                        grouped.write(elements, frame, f);
+                    }
+                    _ => write_filled_row(f, row, comma_after_last),
+                }
+            });
+        });
+        write!(f, [block_indent(&rows), ")"]);
     });
+    write_moved_in_brackets(node.parent().span(), &arguments, f);
+}
 
-    // If the grouped content breaks, then we can skip the most_flat variant,
-    // since we already know that it won't be fitting on a single line.
-    let variants = if grouped_breaks {
-        write!(f, [expand_parent()]);
-        Vec::from_iter_in([middle_variant, most_expanded], f)
-    } else {
-        // Write the most flat variant with the first or last argument grouped.
-        let most_flat = best_fitting_variant(f, |f| {
+/// Where grouped arguments are written.
+#[derive(Clone, Copy)]
+enum ArgumentsFrame<'r, 'a> {
+    /// The whole list, between its `(` and `)`.
+    Parentheses,
+    /// A row of a list kept in rows, with a comma after its last argument
+    /// unless it ends the list.
+    Row { entries: &'r [RowEntry<'a>], comma_after_last: bool },
+}
+
+impl<'a> ArgumentsFrame<'_, 'a> {
+    /// The arguments' `elements` without a grouped argument: in parentheses,
+    /// each on its own line, and on a row, filling its lines. With
+    /// `flat_lines`, each is flat on its own line, and the group fits only
+    /// where each of its lines does.
+    fn write_broken_out<'p, T>(
+        self,
+        node: &AstNode<'p, 'a, Vec<'a, T>>,
+        elements: impl Iterator<Item = Option<FormatElement<'a>>>,
+        flat_lines: bool,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        match self {
+            Self::Parentheses => format_all_elements_broken_out(node, elements, flat_lines, f),
+            Self::Row { entries, comma_after_last } if !flat_lines => {
+                write_filled_row(f, entries, comma_after_last);
+            }
+            Self::Row { .. } => {
+                let mut elements = elements.flatten();
+                let first = elements.next();
+                let rest = format_once(|f| {
+                    for element in elements {
+                        hard_line_break().fmt(f);
+                        f.write_element(element);
+                    }
+                });
+                let first =
+                    format_once(|f| first.into_iter().for_each(|first| f.write_element(first)));
+                group(&format_args!(first, indent(&rest))).fits_all_lines(true).fmt(f);
+            }
+        }
+    }
+
+    /// Writes what follows the argument at `index` of `count`: on a row, the
+    /// comments on its line, and the comma after it.
+    fn write_after(self, index: usize, count: usize, f: &mut JavaFormatter<'_, 'a>) {
+        let comma = match self {
+            Self::Parentheses => index + 1 < count,
+            Self::Row { entries, comma_after_last } => {
+                if let Some(comments) = &entries[index].comments_on_line {
+                    f.write_element(comments.clone());
+                }
+                comma_after_last || index + 1 < count
+            }
+        };
+        if comma {
+            ",".fmt(f);
+        }
+    }
+
+    fn has_parentheses(self) -> bool {
+        matches!(self, Self::Parentheses)
+    }
+}
+
+/// Arguments of a list, or of a row of one, that can break inside one grouped
+/// argument while the others stay on their line.
+struct GroupedArguments<'n, 'p, 'a, T> {
+    node: &'n AstNode<'p, 'a, Vec<'a, T>>,
+    /// The arguments' indices in `node`.
+    range: Range<usize>,
+    layout: GroupedCallArgumentLayout,
+    /// The group of a grouped last lambda whose body takes the layouts, which
+    /// place it on the line of the other arguments or on a line of its own.
+    body_group: Option<GroupId>,
+}
+
+impl<'n, 'p, 'a, T: Argument<'a>> GroupedArguments<'n, 'p, 'a, T>
+where
+    AstNode<'p, 'a, T>: Format<'a, JavaFormatContext<'a>>,
+{
+    fn new(
+        node: &'n AstNode<'p, 'a, Vec<'a, T>>,
+        range: Range<usize>,
+        layout: GroupedCallArgumentLayout,
+        f: &JavaFormatter<'_, 'a>,
+    ) -> Self {
+        let body_group = (layout.is_grouped_last()
+            && node
+                .get(range.end - 1)
+                .and_then(|argument| T::as_lambda(&argument))
+                .is_some_and(|lambda| body_takes_layouts(&lambda, f)))
+        .then(|| f.state().group_id("lambda_body"));
+        Self { node, range, layout, body_group }
+    }
+
+    fn grouped_index(&self) -> usize {
+        if self.layout.is_grouped_first() { self.range.start } else { self.range.end - 1 }
+    }
+
+    /// Formats the grouped argument. A lambda caches its signature and body,
+    /// so that its grouped format reuses them.
+    fn format_grouped(&self, argument: &AstNode<'p, 'a, T>, f: &mut JavaFormatter<'_, 'a>) {
+        let Some(lambda) = T::as_lambda(argument) else {
+            return argument.fmt(f);
+        };
+        FormatLambdaExpression::new_with_options(
+            &lambda,
+            FormatLambdaExpressionOptions {
+                cache_mode: FunctionCacheMode::Cache,
+                body_group: self.body_group,
+                ..FormatLambdaExpressionOptions::default()
+            },
+        )
+        .fmt(f);
+    }
+
+    /// Writes the arguments' `elements`, each with the comma after it, as the
+    /// first of their layouts that fits.
+    fn write(
+        &self,
+        elements: std::vec::Vec<Option<FormatElement<'a>>>,
+        frame: ArgumentsFrame<'_, 'a>,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        let node = self.node;
+        let group_layout = self.layout;
+        let body_group = self.body_group;
+        let grouped_index = self.grouped_index() - self.range.start;
+        let last_index = elements.len() - 1;
+        let breaks = |element: &Option<FormatElement<'a>>| {
+            element.as_ref().is_some_and(FormatElement::will_break)
+        };
+        let grouped_breaks = breaks(&elements[grouped_index]);
+        let non_grouped_breaks = elements
+            .iter()
+            .enumerate()
+            .any(|(index, element)| index != grouped_index && breaks(element));
+
+        // If any of the not grouped elements break, then fall back to the variant where
+        // all arguments are printed in expanded mode.
+        if non_grouped_breaks {
+            return frame.write_broken_out(node, elements.into_iter(), false, f);
+        }
+
+        // First write the most expanded variant because it needs `arguments`.
+        let most_expanded = best_fitting_variant(f, |f| {
+            frame.write_broken_out(node, elements.iter().cloned(), false, f);
+        });
+
+        // Each argument flat on its own line, where every line then fits.
+        let flat_lines = (group_layout.is_grouped_last()
+            && !grouped_breaks
+            && T::prefers_own_line(&node[self.range.end - 1]))
+        .then(|| {
+            best_fitting_variant(f, |f| {
+                frame.write_broken_out(node, elements.iter().cloned(), true, f);
+            })
+        });
+
+        // A placed lambda keeps its first format, for a line of its own.
+        let own_line = body_group.map(|_| elements[last_index].clone());
+
+        // Now reformat the first or last argument if it happens to be a lambda.
+        // The grouped lambda removes the soft line breaks from its parameters.
+        //
+        // This caches the lambda's body when it is first formatted, so a body that
+        // contains another call with a lambda as first or last argument is not
+        // formatted again for each layout, which would be quadratic.
+        let mut grouped = elements;
+        let argument = node.get(self.grouped_index()).expect("argument");
+        if let Some(lambda) = T::as_lambda(&argument) {
+            let params = lambda.params.span;
+
+            // Turns out, using the grouped layout isn't a good fit because some parameters of the
+            // grouped lambda break. In that case, fall back to the all args expanded formatting.
+            // This back tracking is required because testing if the grouped argument breaks would
+            // also return `true` if any content of the lambda body breaks. But, as far as this is
+            // concerned, it's only interested if any content in the signature breaks.
+            let Some(cached_element) = f.context().get_cached_element(&params) else {
+                unreachable!("The parameters should have already been formatted and cached");
+            };
+
+            // Remove soft lines from the cached parameters and check if they would break.
+            // If they break even without soft lines, we need to use the expanded layout.
+            let interned = f.intern(&format_once(|f| {
+                f.remove_soft_lines(|f| f.write_element(cached_element));
+            }));
+
+            if let Some(interned) = interned {
+                if interned.will_break() {
+                    return frame.write_broken_out(node, grouped.into_iter(), false, f);
+                }
+
+                // No break; it should print the element without soft lines.
+                f.context_mut().cache_element(&params, interned);
+            }
+
+            grouped[grouped_index] = f.intern(&format_once(|f| {
+                FormatLambdaExpression::new_with_options(
+                    &lambda,
+                    FormatLambdaExpressionOptions {
+                        cache_mode: FunctionCacheMode::Cache,
+                        call_argument_layout: Some(group_layout),
+                        body_group,
+                        ..FormatLambdaExpressionOptions::default()
+                    },
+                )
+                .fmt(f);
+                frame.write_after(grouped_index, last_index + 1, f);
+            }));
+        }
+
+        // In the grouped layouts a list's closing parenthesis shares its line.
+        let parentheses = frame.has_parentheses();
+        let (open, close) = (parentheses.then_some("("), parentheses.then_some(")"));
+        // Write the second variant that forces the group of the first/last argument to expand.
+        let middle_variant = best_fitting_variant(f, |f| {
+            if let Some(own_line) = &own_line {
+                let (on_call_line, leading) = grouped.split_last().expect("argument");
+                write_placed_lambda(
+                    leading,
+                    on_call_line.as_ref(),
+                    own_line.as_ref(),
+                    parentheses,
+                    f,
+                );
+                return;
+            }
             write!(
                 f,
                 [
-                    "(",
-                    format_once(|f| {
-                        // Flat, the placed lambda takes its body beside the `->`.
-                        if let Some(own_line) = own_line {
-                            grouped[last_index] = own_line;
-                        }
-                        f.join_with(soft_line_break_or_space()).entries(grouped.into_iter().map(
-                            |element| {
-                                format_once(move |f| {
-                                    if let Some(element) = element {
-                                        f.write_element(element);
+                    open,
+                    format_with(|f| {
+                        let mut joiner = f.join_with(soft_line_break_or_space());
+
+                        for (i, element) in grouped.iter().enumerate() {
+                            if i == grouped_index {
+                                joiner.entry(
+                                    &group(&format_with(|f| {
+                                        if let Some(arg_element) = element.clone() {
+                                            f.write_element(arg_element);
+                                        }
+                                    }))
+                                    .should_expand(true)
+                                    // The other arguments follow its closing line.
+                                    .fits_last_line(group_layout.is_grouped_first()),
+                                );
+                            } else {
+                                joiner.entry(&format_with(|f| {
+                                    if let Some(arg_element) = element.clone() {
+                                        f.write_element(arg_element);
                                     }
-                                })
-                            },
-                        ));
+                                }));
+                            }
+                        }
                     }),
-                    close,
+                    close
                 ]
             );
         });
 
-        match flat_lines {
-            Some(flat_lines) => {
-                Vec::from_iter_in([most_flat, flat_lines, middle_variant, most_expanded], f)
-            }
-            None => Vec::from_iter_in([most_flat, middle_variant, most_expanded], f),
-        }
-    };
+        // If the grouped content breaks, then we can skip the most_flat variant,
+        // since we already know that it won't be fitting on a single line.
+        let variants = if grouped_breaks {
+            write!(f, [expand_parent()]);
+            Vec::from_iter_in([middle_variant, most_expanded], f)
+        } else {
+            // Write the most flat variant with the first or last argument grouped.
+            let most_flat = best_fitting_variant(f, |f| {
+                write!(
+                    f,
+                    [
+                        open,
+                        format_once(|f| {
+                            // Flat, the placed lambda takes its body beside the `->`.
+                            if let Some(own_line) = own_line {
+                                grouped[last_index] = own_line;
+                            }
+                            f.join_with(soft_line_break_or_space()).entries(
+                                grouped.into_iter().map(|element| {
+                                    format_once(move |f| {
+                                        if let Some(element) = element {
+                                            f.write_element(element);
+                                        }
+                                    })
+                                }),
+                            );
+                        }),
+                        close,
+                    ]
+                );
+            });
 
-    // SAFETY: Safe because variants is guaranteed to contain at least 2 entries:
-    // * most flat (optional)
-    // * each argument flat on its own line (optional)
-    // * middle
-    // * most expanded
-    // ... and best fitting only requires the most flat/and expanded.
-    unsafe {
-        f.write_element(FormatElement::BestFitting(BestFittingElement::from_vec_unchecked(
-            variants,
-        )));
+            match flat_lines {
+                Some(flat_lines) => {
+                    Vec::from_iter_in([most_flat, flat_lines, middle_variant, most_expanded], f)
+                }
+                None => Vec::from_iter_in([most_flat, middle_variant, most_expanded], f),
+            }
+        };
+
+        // SAFETY: Safe because variants is guaranteed to contain at least 2 entries:
+        // * most flat (optional)
+        // * each argument flat on its own line (optional)
+        // * middle
+        // * most expanded
+        // ... and best fitting only requires the most flat/and expanded.
+        unsafe {
+            f.write_element(FormatElement::BestFitting(BestFittingElement::from_vec_unchecked(
+                variants,
+            )));
+        }
     }
 }
 
@@ -684,17 +907,20 @@ fn write_grouped_arguments<'p, 'a, T: Argument<'a>>(
 /// body below the `->`, or `on_own_line` with every argument on a line of
 /// its own. The group before it tries each layout of the body on the call's
 /// line, then on a line of its own; the other arguments, each with its comma,
-/// are `leading`.
+/// are `leading`. Without `parentheses`, the arguments are a row, and the
+/// first stays at its start.
 fn write_placed_lambda<'a>(
     leading: &[Option<FormatElement<'a>>],
     on_call_line: Option<&FormatElement<'a>>,
     on_own_line: Option<&FormatElement<'a>>,
-    close: &impl Format<'a, JavaFormatContext<'a>>,
+    parentheses: bool,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     let placement = f.state().group_id("lambda_argument");
     let leading = format_with(|f| {
-        soft_line_break().fmt(f);
+        if parentheses {
+            soft_line_break().fmt(f);
+        }
         for element in leading.iter().flatten() {
             f.write_element(element.clone());
             soft_line_break_or_space().fmt(f);
@@ -719,14 +945,17 @@ fn write_placed_lambda<'a>(
     write!(
         f,
         [
-            group(&format_args!("(", indent(&leading)))
+            group(&format_args!(parentheses.then_some("("), indent(&leading)))
                 .with_group_id(Some(placement))
                 .tries_layouts()
                 .nests_layouts(true),
             // Expanded, as the `)` starts its line in both layouts.
-            group(&format_args!(indent_if_group_breaks(&lambda, placement), soft_line_break()))
-                .should_expand(true),
-            close
+            group(&format_args!(
+                indent_if_group_breaks(&lambda, placement),
+                parentheses.then_some(soft_line_break())
+            ))
+            .should_expand(true),
+            parentheses.then_some(")")
         ]
     );
 }

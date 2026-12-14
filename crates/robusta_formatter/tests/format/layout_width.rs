@@ -319,6 +319,354 @@ class C {
 }
 
 #[test]
+fn argument_lists_keep_the_rows_of_their_source() {
+    let source = r#"void main() {
+  camera.lookAt(0, 0, 10,
+                0, 0, 0,
+                0, 1, 0);
+
+  light.lookAt(
+       0, 5, 0,
+      -1, 0, 0,
+       0, 1, 0);
+
+  Map<String, String> env = Map.of(
+      "COLLECTOR_OTLP_ENABLED", "true",
+
+      "SPAN_STORAGE_TYPE_FOR_THE_TRACE_COLLECTOR", "badger");
+
+  Map<String, Handler> handlers = Map.of(
+      "start", event -> {
+        log(event);
+        start(event);
+      },
+      "stop", event -> stop(event));
+}
+"#;
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    void main() {
+      camera.lookAt(0, 0, 10, 0, 0, 0, 0, 1, 0);
+
+      light.lookAt(0, 5, 0, -1, 0, 0, 0, 1, 0);
+
+      Map<String, String> env = Map.of(
+        "COLLECTOR_OTLP_ENABLED", "true",
+
+        "SPAN_STORAGE_TYPE_FOR_THE_TRACE_COLLECTOR",
+          "badger"
+      );
+
+      Map<String, Handler> handlers = Map.of(
+        "start", event -> {
+          log(event);
+          start(event);
+        },
+        "stop", event -> stop(event)
+      );
+    }
+    "#);
+}
+
+#[test]
+fn argument_lists_keep_only_rows_of_two() {
+    // Rows of three, a short last row, and an annotation's pairs, which are
+    // not arguments, join as before.
+    let source = r#"@Mapping(
+    source = "a", target = "b",
+    method = "c", order = "d")
+class C {
+  void f() {
+    transform(
+        1, 0, 0,
+        0, 1, 0);
+    Map.of(
+        "a", 1,
+        "b", 2,
+        "c");
+    Map.of(
+        "a", 1,
+        "b", 2);
+  }
+}"#;
+    assert_snapshot!(fmt(source), @r#"
+    @Mapping(source = "a", target = "b", method = "c", order = "d")
+    class C {
+      void f() {
+        transform(1, 0, 0, 0, 1, 0);
+        Map.of("a", 1, "b", 2, "c");
+        Map.of(
+          "a", 1,
+          "b", 2
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
+fn no_argument_list_keeps_rows_at_an_indent_width_of_0() {
+    let source = "void main() {
+  Map.of(
+      \"a\", 1,
+      \"b\", 2);
+}
+";
+    let options = Options { indent_width: indent_width(0), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    void main() {
+    Map.of("a", 1, "b", 2);
+    }
+    "#);
+}
+
+#[test]
+fn argument_rows_break_inside_a_grouped_argument_as_a_list_does() {
+    // As a list of its two arguments: a block lambda, an anonymous class, or
+    // an array that does not fit on a line of its own breaks inside, first or
+    // last; a lambda whose parameters would break, or an array that fits on a
+    // line of its own, takes the row's next line; a lambda's expression body
+    // starts below its `->` where that fits; and a blank line inside a row
+    // stays.
+    let source = r#"class C {
+  void f() {
+    first(
+        () -> {
+          run();
+        }, "a",
+        () -> {
+          stop();
+        }, "b");
+    anonymous(
+        "a", new Runnable() {
+          public void run() {}
+        },
+        "b", new Runnable() {
+          public void run() {}
+        });
+    signatures(
+        "aVeryLongKeyNameThatTakesRoomAndMore", (VeryLongParameterTypeName event) -> {
+          log(event);
+        },
+        "b", e -> {});
+    arrays(
+        "aVeryLongKeyName", new int[] {1, 2, 3, 4, 5, 6, 7, 8, 9},
+        "regions", new String[] {"north", "south", "east", "west", "central"},
+        "b", new int[] {1});
+    bodies(
+        "aVeryLongKeyNameThatTakesRoom", event -> handleTheEventWithAVeryLongMethodName(event),
+        "b", e -> e);
+    texts(
+        "a", """
+            one
+            """,
+        "b", """
+            two
+            """);
+    blank(
+        "a",
+
+            event -> {
+              run();
+            },
+        "b", e -> {});
+  }
+}"#;
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class C {
+      void f() {
+        first(
+          () -> {
+            run();
+          }, "a",
+          () -> {
+            stop();
+          }, "b"
+        );
+        anonymous(
+          "a", new Runnable() {
+            public void run() {}
+          },
+          "b", new Runnable() {
+            public void run() {}
+          }
+        );
+        signatures(
+          "aVeryLongKeyNameThatTakesRoomAndMore",
+            (VeryLongParameterTypeName event) -> {
+              log(event);
+            },
+          "b", e -> {}
+        );
+        arrays(
+          "aVeryLongKeyName",
+            new int[] {1, 2, 3, 4, 5, 6, 7, 8, 9},
+          "regions", new String[] {
+            "north",
+            "south",
+            "east",
+            "west",
+            "central",
+          },
+          "b", new int[] {1}
+        );
+        bodies(
+          "aVeryLongKeyNameThatTakesRoom", event ->
+            handleTheEventWithAVeryLongMethodName(
+              event
+            ),
+          "b", e -> e
+        );
+        texts(
+          "a", """
+            one
+            """,
+          "b", """
+            two
+            """
+        );
+        blank(
+          "a",
+
+            event -> {
+              run();
+            },
+          "b", e -> {}
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
+fn argument_rows_keep_their_rows_in_every_argument_list() {
+    let source = r#"enum Color {
+  RED(
+      "red", 1,
+      "rouge", 2);
+  Color(Object... values) {}
+}
+class C {
+  C() {
+    this(
+        "a", 1,
+        "b", 2);
+  }
+  C(Object... values) {
+    Object o = new Foo(
+        "a", 1,
+        "b", 2) {
+      void g() {}
+    };
+    Map<String, Integer> m = ImmutableMap.builder().putAll(
+        "alpha", 1,
+        "beta", 2).build();
+  }
+}"#;
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    enum Color {
+      RED(
+        "red", 1,
+        "rouge", 2
+      );
+
+      Color(Object... values) {}
+    }
+
+    class C {
+      C() {
+        this(
+          "a", 1,
+          "b", 2
+        );
+      }
+
+      C(Object... values) {
+        Object o = new Foo(
+          "a", 1,
+          "b", 2
+        ) {
+          void g() {}
+        };
+        Map<String, Integer> m =
+          ImmutableMap.builder()
+            .putAll(
+              "alpha", 1,
+              "beta", 2
+            )
+            .build();
+      }
+    }
+    "#);
+}
+
+#[test]
+fn comments_in_argument_rows_keep_their_places() {
+    // A comment after a grouped argument's row stays after its comma, and one
+    // that puts a lambda's body below its `->` makes the row fill its lines.
+    let source = r#"class C {
+  void f() {
+    comments( // open
+        // first row
+        "a", 1, // after a
+        "b", 2,
+        // before c
+        "c", 3 /* last */);
+    handlers = Map.of(
+        // start handler
+        "start", event -> {
+          log(event);
+        }, // after start
+        "stop", event -> {
+          stop(event);
+        } /* after stop */,
+        "end", event -> end(event)
+        // after end
+        );
+    below = Map.of(
+        "start", event ->
+            // why
+            startTheEventWithALongName(event),
+        "stop", event -> stop(event));
+  }
+}"#;
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class C {
+      void f() {
+        comments( // open
+          // first row
+          "a", 1, // after a
+          "b", 2,
+          // before c
+          "c", 3 /* last */
+        );
+        handlers = Map.of(
+          // start handler
+          "start", event -> {
+            log(event);
+          }, // after start
+          "stop", event -> {
+              stop(event);
+            } /* after stop */,
+          "end", event -> end(event)
+          // after end
+        );
+        below = Map.of(
+          "start",
+            event ->
+              // why
+              startTheEventWithALongName(event),
+          "stop", event -> stop(event)
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
 fn long_creation_argument_lists_break_one_per_line() {
     let source = "class C { void f() { cache = new ReplacementCache(firstExtremelyLongArgumentName, \
                   secondExtremelyLongArgumentName, thirdExtremelyLongArgumentName); } }";

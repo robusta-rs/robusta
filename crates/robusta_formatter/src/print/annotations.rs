@@ -265,6 +265,24 @@ impl<'a> Argument<'a> for AnnotationArgument<'a> {
     fn prefers_own_line(_argument: &Self) -> bool {
         false
     }
+
+    /// An annotation's element-value pairs are not arguments, and its single
+    /// value is the only entry of its list.
+    fn row_width(
+        _arguments: &AstNode<'_, 'a, Vec<'a, Self>>,
+        _f: &JavaFormatter<'_, 'a>,
+    ) -> Option<usize> {
+        None
+    }
+
+    /// A pair groups as little as an assignment.
+    fn pair_grouped_layout(
+        _first: &AstNode<'_, 'a, Self>,
+        _second: &AstNode<'_, 'a, Self>,
+        _f: &JavaFormatter<'_, 'a>,
+    ) -> Option<GroupedCallArgumentLayout> {
+        None
+    }
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ElementValuePair<'a>> {
