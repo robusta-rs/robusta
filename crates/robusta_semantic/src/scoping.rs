@@ -176,10 +176,30 @@ impl SymbolKind {
         )
     }
 
+    /// Whether a declaration of this kind may not share its name with an
+    /// earlier one of `other` in scope: both are local variables or
+    /// parameters, both are fields, or both declare or singly import a class
+    /// or interface (JLS 6.4, 7.5.1, 8.3).
+    pub(crate) const fn conflicts_with(self, other: Self) -> bool {
+        (self.is_local_or_parameter() && other.is_local_or_parameter())
+            || (self.is_field() && other.is_field())
+            || (self.is_type_name() && other.is_type_name())
+    }
+
     /// A local variable, or a method, constructor, lambda, or exception
-    /// parameter: the variables a redeclaration conflicts with (JLS 6.4).
-    pub(crate) const fn is_local_or_parameter(self) -> bool {
+    /// parameter.
+    const fn is_local_or_parameter(self) -> bool {
         self.is_local_variable() || matches!(self, Self::Parameter | Self::CatchParameter)
+    }
+
+    /// A field, including an enum constant or a record component's field.
+    const fn is_field(self) -> bool {
+        matches!(self, Self::Field | Self::RecordComponent | Self::EnumConstant)
+    }
+
+    /// A class or interface, or a single-type import of one.
+    const fn is_type_name(self) -> bool {
+        matches!(self, Self::Type | Self::Import(ImportKind::SingleType))
     }
 
     pub const fn is_variable(self) -> bool {

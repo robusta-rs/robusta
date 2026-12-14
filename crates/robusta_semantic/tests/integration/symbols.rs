@@ -497,12 +497,16 @@ fn resolve_breaks_priority_ties_toward_the_earliest_declaration() {
 
 /// The names the class with `members` redeclares, in source order.
 fn redeclared_names(members: &str) -> Vec<String> {
-    let source = format!("class A {{ {members} }}");
+    redeclared_names_in(&format!("class A {{ {members} }}"))
+}
+
+/// The names `source` redeclares, in source order.
+fn redeclared_names_in(source: &str) -> Vec<String> {
     let allocator = Allocator::new();
-    build_with_errors(&allocator, &source)
+    build_with_errors(&allocator, source)
         .diagnostics
         .iter()
-        .map(|diagnostic| diagnostic.labels[1].span().source_text(&source).to_owned())
+        .map(|diagnostic| diagnostic.labels[1].span().source_text(source).to_owned())
         .collect()
 }
 
@@ -573,6 +577,63 @@ fn a_local_or_parameter_redeclared_in_its_scope_is_an_error() {
         ),
     ] {
         assert_eq!(redeclared_names(members), expected, "{members}");
+    }
+}
+
+#[test]
+fn a_class_member_or_import_redeclared_in_its_scope_is_an_error() {
+    for (source, expected) in [
+        ("class A { void m() { class L {} class L {} } }", &["L"][..]),
+        ("class A { void m() { class L {} { record L() {} } } }", &["L"]),
+        ("class A { void m() { class L {} Runnable r = () -> { class L {} }; } }", &["L"]),
+        ("class A { void m() { Runnable r = () -> { class L {} class L {} }; } }", &["L"]),
+        ("class A { int f; int f; }", &["f"]),
+        ("class A { int f, f; }", &["f"]),
+        ("enum E { X, X }", &["X"]),
+        ("enum E { X; int X; }", &["X"]),
+        ("interface I { int X = 1; int X = 2; }", &["X"]),
+        ("record R(int x, int x) {}", &["x"]),
+        ("record R(int x) { static int x; }", &["x"]),
+        ("class A { Object o = new Object() { int f; int f; }; }", &["f"]),
+        ("class A { class B {} interface B {} }", &["B"]),
+        ("class A {} class A {}", &["A"]),
+        ("class A {} class A {} enum A {}", &["A", "A"]),
+        ("import java.util.List; class List {}", &["List"]),
+        ("import java.util.List; import java.awt.List; class A {}", &["List"]),
+        ("package a; import a.A.B; class A { static class B {} } class B {}", &["B"]),
+        ("package a; import b.A; class A {}", &["A"]),
+        ("class A { class A {} }", &["A"]),
+        ("class A { void m() { class A {} } }", &["A"]),
+        ("class A { class B { interface A {} } }", &["A"]),
+        ("class A { Object o = new Object() { class A {} }; }", &["A"]),
+        ("class A { class A {} class A {} }", &["A", "A"]),
+        // A class declared in the scope may reuse a local class's name (JLS 6.4).
+        ("class A { void m() { class L {} class M { void n() { class L {} } } } }", &[]),
+        ("class A { void m() { class L {} new Object() { class L {} }; } }", &[]),
+        ("class A { void m() { { class L {} } { class L {} } } }", &[]),
+        ("class A { void m() { class L {} } void n() { class L {} } }", &[]),
+        (
+            "class A { void m(int k) { switch (k) { case 1: class L {} break; case 2: class L {} } } }",
+            &[],
+        ),
+        ("class A { class L {} void m() { class L {} } }", &[]),
+        ("class A { void m() { int L = 0; class L {} } }", &[]),
+        ("class A { <T> void m() { class T {} } }", &[]),
+        ("class A { int f; void f() {} class f {} }", &[]),
+        ("class A { Object o; boolean s = o instanceof String s; }", &[]),
+        ("record R(int x) { static boolean b = new Object() instanceof Integer x; }", &[]),
+        ("class A { Object o; boolean b = o instanceof String o && o.isEmpty(); }", &[]),
+        ("class A { class B {} } class B {}", &[]),
+        ("class A { class B { class C {} } class C {} }", &[]),
+        ("package a; import a.A; class A {}", &[]),
+        ("package a; import a.A; import a.A; class A {}", &[]),
+        ("import java.util.List; import java.util.List; class A {}", &[]),
+        ("import java.util.List; class A { class List {} }", &[]),
+        ("import java.util.*; class List {}", &[]),
+        ("import static java.util.Map.Entry; class Entry {}", &[]),
+        ("import static java.util.List.of; import static java.util.Set.of; class A {}", &[]),
+    ] {
+        assert_eq!(redeclared_names_in(source), expected, "{source}");
     }
 }
 
