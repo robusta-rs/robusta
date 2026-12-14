@@ -1,0 +1,22 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "lldb",
+      "request": "launch",
+      "name": "Debug Robusta",
+      "cargo": {
+        "env": {
+          "RUSTFLAGS": "-g"
+        },
+        "args": ["build", "--bin=robusta", "--package=robusta_cli"],
+        "filter": {
+          "name": "robusta",
+          "kind": "bin"
+        }
+      }
+      // "args": ["--ARGS-TO-ROBUSTA"],
+      // "cwd": "PATH-TO-TEST-PROJECT"
+    }
+  ]
+}
