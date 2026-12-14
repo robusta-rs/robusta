@@ -10,8 +10,8 @@ use crate::print::annotations::{
 };
 use crate::print::array_dimension::format_array_type_dimensions;
 use crate::print::{
-    FormatWrite, NameBreak, format_name_after_type, format_qualified_keyword,
-    format_type_before_name, short_type_keeps_name,
+    FormatWrite, NameBreak, format_modifiers_and_type, format_name_after_type,
+    format_qualified_keyword, format_type_before_name, short_type_keeps_name,
 };
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::statement_body::{
@@ -144,13 +144,7 @@ fn format_receiver_parameter<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     receiver: &AstNode<'_, 'ast, ReceiverParameter<'ast>>,
 ) {
-    let modifiers = receiver.modifiers();
-    format_modifiers_grouped(f, &modifiers);
-    let name_break = NameBreak::new(false, annotations_measure_name(&modifiers, false));
-    let ty = format_with(|f| {
-        format_content_without_comments_after(&receiver.ty(), receiver.ty.span().end, f);
-    });
-    format_type_before_name(&ty, name_break, f);
+    let name_break = format_modifiers_and_type(&receiver.modifiers(), &receiver.ty(), f);
     if let Some(qualifier) = receiver.qualifier() {
         let qualified = format_once(|f| format_qualified_keyword(f, &qualifier, "this"));
         format_name_after_type(qualifier.span().start, &qualified, name_break, f);

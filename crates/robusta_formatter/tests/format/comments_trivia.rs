@@ -2079,7 +2079,8 @@ fn inline_annotations_with_comments_keep_the_surrounding_layout() {
         for (
           @Size( // one per step
             4
-          ) int[] steps =
+          )
+          int[] steps =
             {firstStepLength, secondStepLength, thirdStepLength, fourthStepLength, fifthStepLength};
           ;
         ) {}

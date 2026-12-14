@@ -30,20 +30,19 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LocalVariableDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         let wrapped = node.ty.as_type().is_some_and(|ty| type_wraps_line(f, ty));
-        let (ty, declarators) = (&self.ty(), &self.declarators());
-        // A basic `for` initializer, a resource, and a type pattern use the same
-        // production inside other code: their annotations stay on their line,
-        // and the code around them prints any `;` that follows.
-        if matches!(
-            self.parent(),
-            AstNodes::ForStatement(_) | AstNodes::TryStatement(_) | AstNodes::TypePattern(_)
-        ) {
+        if follows_keyword(self) {
             format_modifiers_inline(f, &self.modifiers());
-            format_type_and_declarators(f, ty, wrapped, declarators, None);
         } else {
             format_modifiers_grouped(f, &self.modifiers());
-            format_type_and_declarators(f, ty, wrapped, declarators, Some(node.span.end));
         }
+        // A basic `for` initializer, a resource, and a type pattern use the same
+        // production inside other code, which prints any `;` that follows.
+        let node_end = (!matches!(
+            self.parent(),
+            AstNodes::ForStatement(_) | AstNodes::TryStatement(_) | AstNodes::TypePattern(_)
+        ))
+        .then_some(node.span.end);
+        format_type_and_declarators(f, &self.ty(), wrapped, &self.declarators(), node_end);
     }
 }
 
@@ -119,7 +118,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, VariableD
         if matches!(name_break, NameBreak::Never) {
             write!(f, [space(), indent(&all)]);
         } else {
-            super::format_separated_name(name_start, false, &all, f);
+            super::format_separated_name(name_start, false, &all, false, f);
         }
     }
 }
@@ -138,26 +137,14 @@ fn name_break(
             type_starts_line(&field.modifiers),
             annotations_measure_name(&field.modifiers, false),
         ),
-        AstNodes::LocalVariableDeclaration(local) => {
-            // A `for` initializer, a resource, and a record pattern's component
-            // start the line their parentheses break before, with no modifier
-            // ahead. Another type pattern follows `instanceof` or `case`.
-            let (starts_line, grouped) = match local.parent() {
-                AstNodes::ForStatement(_) | AstNodes::TryStatement(_) => {
-                    (local.modifiers.is_empty(), false)
-                }
-                AstNodes::TypePattern(pattern) => (
-                    local.modifiers.is_empty()
-                        && matches!(pattern.parent(), AstNodes::RecordPattern(_)),
-                    false,
-                ),
-                _ => (
-                    type_starts_line(&local.modifiers),
-                    annotations_measure_name(&local.modifiers, false),
-                ),
-            };
-            (local.ty.as_type(), starts_line, grouped)
+        AstNodes::LocalVariableDeclaration(local) if follows_keyword(local) => {
+            (local.ty.as_type(), false, false)
         }
+        AstNodes::LocalVariableDeclaration(local) => (
+            local.ty.as_type(),
+            type_starts_line(&local.modifiers),
+            annotations_measure_name(&local.modifiers, false),
+        ),
         _ => return NameBreak::IfNotFits,
     };
     let keeps = starts_line
@@ -165,6 +152,14 @@ fn name_break(
             .zip(declarators.first())
             .is_some_and(|(ty, first)| short_type_keeps_name(ty, first.span.start, false, f));
     NameBreak::new(keeps, grouped)
+}
+
+/// Whether `local` is a type pattern after `instanceof` or `case`, rather
+/// than a record pattern's component. Its annotations stay on its line, since
+/// the line does not break after the keyword.
+fn follows_keyword(local: &AstNode<'_, '_, LocalVariableDeclaration<'_>>) -> bool {
+    matches!(local.parent(), AstNodes::TypePattern(pattern)
+        if !matches!(pattern.parent(), AstNodes::RecordPattern(_)))
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, VariableDeclarator<'a>> {
