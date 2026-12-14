@@ -150,7 +150,6 @@ class RobustaWorkflowFunctionalTest {
                 Stream.concat(
                     workflow.arguments().stream(),
                     Stream.of(
-                        ".",
                         workflow.taskName(),
                         "two words",
                         "single quoted",
@@ -277,9 +276,9 @@ class RobustaWorkflowFunctionalTest {
         assertTrue(changed.getOutput().contains("Configuration cache entry stored"));
         assertEquals(
             List.of(
-                List.of("lint", ".", "--deny-warnings"),
-                List.of("lint", ".", "--deny-warnings"),
-                List.of("lint", ".", "--max-warnings=3")
+                List.of("lint", "--deny-warnings"),
+                List.of("lint", "--deny-warnings"),
+                List.of("lint", "--max-warnings=3")
             ),
             readInvocations(record).stream().map(Invocation::arguments).toList()
         );

@@ -321,7 +321,7 @@ class RobustaMultiProjectFunctionalTest {
     }
 
     @Test
-    void identicalExtraArgumentsKeepTheFullScopeAndSkipNestedRuns() throws Exception {
+    void namedPathsReplaceTheScopeAndIdenticalArgumentsSkipNestedRuns() throws Exception {
         Path project = project("same-args", "");
         Files.writeString(project.resolve("build.gradle.kts"), "plugins { id(\"rs.robusta\") }\n");
         Files.writeString(
@@ -343,7 +343,7 @@ class RobustaMultiProjectFunctionalTest {
         assertEquals(TaskOutcome.SKIPPED, result.task(":lib:robustaLint").getOutcome());
         assertEquals(
             List.of(
-                new Invocation(real(project), List.of("lint", ".", "extra.java", "--deny-warnings"))
+                new Invocation(real(project), List.of("lint", "extra.java", "--deny-warnings"))
             ),
             readInvocations(record)
         );
@@ -402,7 +402,7 @@ class RobustaMultiProjectFunctionalTest {
     }
 
     @Test
-    void realEngineKeepsExtraPathsInsideTheProject() throws Exception {
+    void realEngineFormatsOnlyTheNamedPathsInsideTheProject() throws Exception {
         Path project = project(
             "extra-paths",
             """
@@ -415,9 +415,12 @@ class RobustaMultiProjectFunctionalTest {
         String dirty = "class Dirty{}\n";
         String formatted = "class Dirty {}\n";
         Path app = project.resolve("app/Dirty.java");
+        Path other = project.resolve("app/Other.java");
+        Path nested = project.resolve("app/Nested Dir/Dirty.java");
         Path lib = project.resolve("lib/Dirty.java");
         Path outside = temporaryDirectory.resolve("outside/Dirty.java");
-        for (Path file : List.of(app, lib, outside)) {
+        Files.createDirectories(nested.getParent());
+        for (Path file : List.of(app, other, nested, lib, outside)) {
             Files.writeString(file, dirty);
         }
 
@@ -448,7 +451,7 @@ class RobustaMultiProjectFunctionalTest {
             rootRejected.getOutput().contains(", not " + outside + "."),
             rootRejected.getOutput()
         );
-        for (Path file : List.of(app, lib, outside)) {
+        for (Path file : List.of(app, other, nested, lib, outside)) {
             assertEquals(dirty, Files.readString(file));
         }
 
@@ -459,7 +462,13 @@ class RobustaMultiProjectFunctionalTest {
                 + " --config 'shared config/robusta.yaml' app/Dirty.java"
         ).build();
         assertEquals(formatted, Files.readString(app));
-        assertEquals(dirty, Files.readString(lib));
+        for (Path file : List.of(other, nested, lib)) {
+            assertEquals(dirty, Files.readString(file));
+        }
+
+        realRunner(project, ":app:robustaFormatFix", "--args='app/Nested Dir'").build();
+        assertEquals(formatted, Files.readString(nested));
+        assertEquals(dirty, Files.readString(other));
 
         realRunner(project, ":external:robustaFormatFix").build();
         assertEquals(formatted, Files.readString(outside));

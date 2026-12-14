@@ -3,7 +3,6 @@ package rs.robusta.plugin.common;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
-import java.util.ArrayList;
 import java.util.List;
 
 /** Physical source containment under the native directory traversal policy. */
@@ -53,12 +52,7 @@ public final class SourceDirectories {
         List<String> arguments,
         String label
     ) throws RobustaPluginException {
-        List<String> paths = new ArrayList<>(CommandLineArguments.paths(arguments));
-        String stdinFilepath = CommandLineArguments.stdinFilepath(arguments);
-        if (stdinFilepath != null) {
-            paths.add(stdinFilepath);
-        }
-        for (String path : paths) {
+        for (String path : CommandLineArguments.selectedPaths(arguments)) {
             if (!contains(directory, workingDirectory, path)) {
                 throw new RobustaPluginException(
                     label + " can only select paths inside " + directory + ", not " + path + "."
