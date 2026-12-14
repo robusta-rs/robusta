@@ -1011,6 +1011,46 @@ fn lint_unsafe_fixes_widen_writes_and_previews() {
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), SOURCE);
 }
 
+/// A fix run lints the fixed source again and applies the fixes it finds,
+/// ten passes at most.
+#[test]
+fn lint_fix_repeats_passes_until_none_applies() {
+    use std::fmt::Write;
+
+    const RULES: [&str; 5] = ["-A", "all", "-D", "unused-local-variable", "--unsafe-fixes"];
+    // Removing each local leaves the one before it unread.
+    let chain = |length: usize| {
+        let mut source = String::from("class Example {\n    void f() {\n        int a0 = 0;\n");
+        for i in 1..length {
+            writeln!(source, "        int a{i} = a{};", i - 1).unwrap();
+        }
+        source + "    }\n}\n"
+    };
+    let fixed = "class Example {\n    void f() {\n    }\n}\n";
+
+    let temp = TempJava::new(&chain(2));
+    let diff = robusta_with_path(&[&["lint", "--diff"][..], &RULES].concat(), &temp.file);
+    assert_eq!(diff.status.code(), Some(1), "{}", stderr(&diff));
+    assert_eq!(candidate_from_diff(&stdout(&diff)), fixed);
+    let list = robusta_with_path(&[&["lint", "--list-different"][..], &RULES].concat(), &temp.file);
+    assert_eq!(stdout(&list), format!("{}\n", presentation_path(&temp.file)));
+    let write = robusta_with_path(&[&["lint", "--fix"][..], &RULES].concat(), &temp.file);
+    assert_eq!(write.status.code(), Some(0), "{}", stderr(&write));
+    assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), fixed);
+
+    let temp = TempJava::new(&chain(2));
+    let check = robusta_with_path(&[&["check", "--fix"][..], &RULES].concat(), &temp.file);
+    assert_eq!(check.status.code(), Some(0), "{}", stderr(&check));
+    assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), "class Example {\n  void f() {}\n}\n");
+
+    // Ten passes remove the last ten of twelve locals.
+    let temp = TempJava::new(&chain(12));
+    let write = robusta_with_path(&[&["lint", "--fix"][..], &RULES].concat(), &temp.file);
+    assert_eq!(write.status.code(), Some(1), "{}", stderr(&write));
+    assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), chain(2));
+    assert!(stdout(&write).contains("local variable `a1` is never read"), "{}", stdout(&write));
+}
+
 #[test]
 fn lint_fix_does_not_rewrite_files_that_fail_to_parse() {
     let source = "class Example { long value = ; }\n";
