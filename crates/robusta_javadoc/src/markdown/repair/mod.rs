@@ -14,14 +14,16 @@ type Repair<'a> = (usize, Cow<'a, str>);
 /// Parse `content` with text inserted where markdown-rs would otherwise read it unlike CommonMark.
 pub fn parse(content: &str, options: &ParseOptions) -> Option<Node> {
     let mut underlines = underline::Underlines::new(content);
-    let mut repairs = Vec::from_iter(end_line_ending(content));
+    let end = Vec::from_iter(end_line_ending(content));
+    let (mut spaces, mut repairs) = (Vec::new(), Vec::new());
     let mut tabs = Vec::new();
+    let mut known = end.clone();
     // The line ending sorts after every break.
-    let mut all = [underlines.breaks(), &repairs].concat();
+    let mut all = [underlines.breaks(), &known].concat();
     let mut root = parse_repaired(content, &all, options)?;
     // Each repair changes how later lines read, so look again after each parse.
     loop {
-        if !underlines.settle(&root, content, &repairs) {
+        if !underlines.settle(&root, content, &known) {
             // Tabs follow the latest reading alone, so that no padding stays in what became code.
             let mut measured = Vec::new();
             wide_tabs(&root, content, &mut measured);
@@ -29,30 +31,39 @@ pub fn parse(content: &str, options: &ParseOptions) -> Option<Node> {
             measured.dedup();
             // The other repairs read the lines as the tabs measure them.
             if measured == tabs {
-                let known = repairs.len();
-                unguarded_paragraphs(&root, content, &mut repairs);
-                repairs.extend(next_guard_repair(&root, content, &repairs));
-                repairs.sort_unstable();
-                repairs.dedup();
-                // A table waits for the blocks before it, which can take its lines in.
-                if repairs.len() == known {
+                let mut found = Vec::new();
+                unguarded_paragraphs(&root, content, &mut found);
+                found.retain(|space| !spaces.contains(space));
+                found.sort_unstable();
+                found.dedup();
+                // The other repairs wait for the spaces, which change how the lines after them
+                // read. A space stays, as a reading without it can join its paragraph's next line.
+                if let Some(first) = found.first() {
+                    supersede(&mut repairs, first);
+                    spaces.append(&mut found);
+                } else {
                     let read_with = |repair| {
                         let mut trial = [all.as_slice(), &[repair]].concat();
                         trial.sort_unstable();
                         parse_repaired(content, &trial, options)
                     };
-                    repairs.extend(table::definition_head(&root, content, &read_with));
-                    repairs.sort_unstable();
-                    repairs.dedup();
-                    if repairs.len() == known {
+                    // A table waits for the blocks before it, which can take its lines in.
+                    let Some(repair) = next_guard_repair(&root, content, &known)
+                        .or_else(|| table::definition_head(&root, content, &read_with))
+                        .filter(|repair| !known.contains(repair))
+                    else {
                         break;
-                    }
+                    };
+                    supersede(&mut repairs, &repair);
+                    repairs.push(repair);
                 }
+                known = [spaces.as_slice(), &repairs, &end].concat();
+                known.sort_unstable();
             }
             tabs = measured;
             underlines.unsettle();
         }
-        all = [repairs.as_slice(), tabs.as_slice(), underlines.breaks()].concat();
+        all = [known.as_slice(), &tabs, underlines.breaks()].concat();
         all.sort_unstable();
         root = parse_repaired(content, &all, options)?;
     }
@@ -60,6 +71,12 @@ pub fn parse(content: &str, options: &ParseOptions) -> Option<Node> {
         remove_inserted_breaks(&mut root);
     }
     Some(root)
+}
+
+/// Remove the sorted `repairs` after `repair`. Each was found on a reading with every repair
+/// before it, so it is found again on one with `repair`, if that reading still calls for it.
+fn supersede(repairs: &mut Vec<Repair<'_>>, repair: &Repair<'_>) {
+    repairs.truncate(repairs.partition_point(|kept| kept < repair));
 }
 
 /// The thematic break that repairs insert to close blocks.

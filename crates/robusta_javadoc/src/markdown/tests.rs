@@ -360,6 +360,20 @@ fn a_link_reference_definition_heads_no_table() {
 }
 
 #[test]
+fn lines_after_a_repair_read_as_the_repair_leaves_them() {
+    // Once a definition takes the head row, a lazy line continues the quote's paragraph.
+    assert_eq!(read("> [a]: b\n> |-|\nc |\n> d |"), "root[quote[other, paragraph]]");
+    assert_eq!(read("> [a]:\n> -|\n|\n-"), "root[quote[other, paragraph], list[item[]]]");
+    // The space before `{` comes first, as it changes how the lines after it read.
+    assert_eq!(
+        read("> > <textarea\n> {\n    ~\n|\n* |"),
+        "root[quote[quote[other], paragraph], list[item[paragraph]]]"
+    );
+    // The space before an unguarded paragraph stays when a repair before it comes later.
+    assert_eq!(read("> a\n<b>\nc |\n\n{\n<pre"), "root[quote[paragraph], paragraph, other]");
+}
+
+#[test]
 fn an_indented_first_line_of_a_container_after_a_paragraph_is_code() {
     // The code line is an `other`, so a dash line after it is a thematic break.
     assert_eq!(read("x\n>     a\n> ---"), "root[paragraph, quote[other, other]]");
