@@ -324,11 +324,21 @@ pub fn set_operands_layout(
     layout: AssignmentLikeLayout,
     f: &mut JavaFormatter<'_, '_>,
 ) {
+    if matches!(code, Expression::Binary(_) | Expression::Instanceof(_)) {
+        f.context_mut().set_assignment_layout(code.span(), layout);
+    } else {
+        set_starting_chain_layout(code, layout, f);
+    }
+}
+
+/// Hands `layout` to the method chain that starts `code`, or the test of the
+/// conditional `code` is, past the operators before it, which do not take it.
+pub fn set_starting_chain_layout(
+    code: &Expression<'_>,
+    layout: AssignmentLikeLayout,
+    f: &mut JavaFormatter<'_, '_>,
+) {
     let chain = match code {
-        Expression::Binary(_) | Expression::Instanceof(_) => {
-            f.context_mut().set_assignment_layout(code.span(), layout);
-            return;
-        }
         // The test's operators indent past the `?` and `:` in every layout.
         Expression::Conditional(conditional) => starting_chain(&conditional.condition),
         code => starting_chain(code),
