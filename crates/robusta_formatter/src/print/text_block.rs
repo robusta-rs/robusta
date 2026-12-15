@@ -1,5 +1,5 @@
 use robusta_ast::{Expression, StringLiteral};
-use robusta_formatter_core::{LINE_TERMINATORS, arena_cow_str, normalize_newlines, write};
+use robusta_formatter_core::{normalize_newlines_in, write};
 use robusta_lexer::{Translated, translate};
 use robusta_syntax::line_terminator::{contains_line_terminator, split_lines};
 
@@ -22,13 +22,13 @@ pub fn format_text_block<'a>(
         // The IR carries LF as its only break, so CR and CRLF fold to LF here
         // and the printer re-emits the configured line ending. JLS §3.10.6
         // normalizes them the same way before anything else.
-        let normalized = normalize_newlines(raw, LINE_TERMINATORS);
+        let normalized = normalize_newlines_in(raw, f.allocator());
         // With `text_blocks`, a text block breaks the groups around it as its
         // line breaks do, even where only a Unicode escape spells them.
         if f.options().text_blocks {
             expand_parent().fmt(f);
         }
-        text(arena_cow_str(&normalized, f)).fmt(f);
+        text(normalized).fmt(f);
         return;
     };
 

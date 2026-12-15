@@ -15,6 +15,7 @@
 //!
 mod context;
 pub mod format_element;
+mod normalize_newlines;
 mod printer;
 mod source;
 mod write;
@@ -33,16 +34,16 @@ pub use format_element::tag::{
     self, Align, Condition, DedentMode, Group, GroupMode, Label, LabelId, Tag, TagKind,
 };
 pub use format_element::{
-    BestFittingElement, FormatElement, FormatElements, Interned, LINE_TERMINATORS, LineMode,
-    PrintMode, normalize_newlines, text_width,
+    BestFittingElement, FormatElement, FormatElements, Interned, LineMode, PrintMode, text_width,
 };
+pub use normalize_newlines::normalize_newlines_in;
 pub use printer::error::{ActualStart, InvalidDocumentError, PrintError};
 pub use printer::{PrintResult, PrintWidth, Printed, PrinterOptions};
 pub use source::SourceText;
 pub use write::Format;
 pub use write::arguments::{Argument, Arguments};
 pub use write::extensions::{MemoizeFormat, Memoized};
-pub use write::formatter::{Formatter, arena_cow_str};
+pub use write::formatter::Formatter;
 pub use write::state::FormatState;
 
 // `Printer` stays crate-internal: `Document::print` / `print_with_indent` are the

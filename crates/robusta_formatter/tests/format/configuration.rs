@@ -2042,6 +2042,20 @@ fn text_block_interiors_follow_the_configured_line_ending() {
 }
 
 #[test]
+fn text_blocks_kept_as_written_follow_the_configured_line_ending() {
+    // A `\u000a` escape keeps the text block as written, line breaks and all.
+    let source = "class A {\nString s = \"\"\"\n    a\\u000a    b\n    \"\"\";\n}\n";
+    for (line_ending, newline) in [(LineEnding::Lf, "\n"), (LineEnding::Crlf, "\r\n")] {
+        let options = Options { line_ending, ..Options::default() };
+        let expected = "class A {\n  String s = \"\"\"\n    a\\u000a    b\n    \"\"\";\n}\n"
+            .cow_replace('\n', newline);
+        for ending in ["\n", "\r\n", "\r"] {
+            assert_eq!(format_raw(&source.cow_replace('\n', ending), &options), expected);
+        }
+    }
+}
+
+#[test]
 fn line_ending_choice_changes_terminator_bytes_only() {
     // The JLS (§3.10.6) normalizes text-block terminators to LF before escape
     // interpretation, so terminator-only divergence pins that formatting under

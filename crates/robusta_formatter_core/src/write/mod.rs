@@ -44,8 +44,8 @@ use crate::Formatter;
 /// ```
 ///
 /// [`text`](crate::builders::text) borrows for `'ast`, so content that the
-/// implementor owns has to be interned into the arena first; see
-/// [`arena_cow_str`](crate::arena_cow_str).
+/// implementor owns has to be allocated in the arena first, through
+/// [`Formatter::allocator`].
 pub trait Format<'ast, C> {
     /// Formats the object using the given formatter.
     fn fmt(&self, f: &mut Formatter<'_, 'ast, C>);
