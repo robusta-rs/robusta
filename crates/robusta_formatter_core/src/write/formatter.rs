@@ -1,7 +1,5 @@
 #![allow(clippy::module_inception)]
 
-use std::borrow::Cow;
-
 use robusta_allocator::{Allocator, GetAllocator, Vec as ArenaVec};
 
 use crate::{
@@ -42,15 +40,6 @@ fn intern_tail<'ast>(
         // Doesn't get cheaper than calling clone, use the element directly
         1 => elements.pop(),
         _ => Some(FormatElement::Interned(Interned::new(take_tail(elements, start, allocator)))),
-    }
-}
-
-/// Lifts a `Cow<'ast, str>` to `&'ast str`, allocating in the arena only for the owned case.
-/// Borrowed Cows already point into arena-resident source, so they pass through unchanged.
-pub fn arena_cow_str<'ast, C>(cow: &Cow<'ast, str>, f: &Formatter<'_, 'ast, C>) -> &'ast str {
-    match cow {
-        Cow::Borrowed(s) => s,
-        Cow::Owned(s) => f.allocator().alloc_str(s),
     }
 }
 

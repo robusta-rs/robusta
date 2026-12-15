@@ -14,8 +14,7 @@
 use crate::formatter::prelude::*;
 use crate::{CommentLineStrategy, JavaLabels};
 use robusta_ast::Comment;
-use robusta_formatter_core::format_element::{LINE_TERMINATORS, normalize_newlines};
-use robusta_formatter_core::{FormatElement, GroupId, LabelId, Tag, arena_cow_str, write};
+use robusta_formatter_core::{FormatElement, GroupId, LabelId, Tag, normalize_newlines_in, write};
 
 use robusta_span::Span;
 use robusta_syntax::line_terminator::{contains_line_terminator, split_lines};
@@ -536,8 +535,8 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatCommentText {
                     });
                     align_to_column(&lines).fmt(f);
                 } else {
-                    let normalized = normalize_newlines(content, LINE_TERMINATORS);
-                    text(arena_cow_str(&normalized, f)).fmt(f);
+                    let normalized = normalize_newlines_in(content, f.allocator());
+                    text(normalized).fmt(f);
                     // Line breaks written as `\u000a` escapes break the group
                     // as written ones do.
                     if !contains_line_terminator(content) {

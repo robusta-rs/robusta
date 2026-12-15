@@ -19,6 +19,7 @@ mod convert;
 pub mod hash_map;
 #[cfg(feature = "pool")]
 mod pool;
+mod string_builder;
 mod take_in;
 #[cfg(all(feature = "track_allocations", not(feature = "disable_track_allocations")))]
 mod tracking;
@@ -30,6 +31,7 @@ pub use self::allocator::Allocator;
 pub use self::hash_map::HashMap;
 #[cfg(feature = "pool")]
 pub use self::pool::{AllocatorGuard, AllocatorPool};
+pub use self::string_builder::StringBuilder;
 
 /// Arena-backed collection types the AST is built from. AST list fields use
 /// [`Vec`]; single owned children use [`Box`].

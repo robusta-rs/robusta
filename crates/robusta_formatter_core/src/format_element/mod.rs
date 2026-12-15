@@ -8,8 +8,8 @@ pub mod tag;
 mod thin;
 
 use std::hash::{Hash, Hasher};
+use std::ops::Deref;
 use std::ptr;
-use std::{borrow::Cow, ops::Deref};
 
 use unicode_width::UnicodeWidthStr;
 
@@ -163,49 +163,6 @@ impl<'a> Deref for Interned<'a> {
 
     fn deref(&self) -> &Self::Target {
         self.0.get()
-    }
-}
-
-/// The line-terminator characters to normalize away besides `\n` itself.
-///
-/// Java terminates lines with LF, CR, or CRLF alone (JLS §3.4); the Unicode
-/// separators U+2028/U+2029 are ordinary characters in Java source.
-pub const LINE_TERMINATORS: [char; 1] = ['\r'];
-
-/// Replace the line terminators matching the provided list with "\n"
-/// since its the only line break type supported by the printer
-pub fn normalize_newlines<const N: usize>(text: &str, terminators: [char; N]) -> Cow<'_, str> {
-    // Most texts have none: rule them out by the terminator's first UTF-8 byte
-    const { assert!(N == 1) };
-    let first_byte = terminators[0].encode_utf8(&mut [0; 4]).as_bytes()[0];
-    // A first UTF-8 byte starts a char, so the search can resume there
-    let Some(first) = memchr::memchr(first_byte, text.as_bytes()) else {
-        return Cow::Borrowed(text);
-    };
-
-    let mut result = String::new();
-    let mut last_end = 0;
-
-    for (start, part) in text[first..].match_indices(terminators) {
-        let start = first + start;
-        result.push_str(&text[last_end..start]);
-        result.push('\n');
-
-        last_end = start + part.len();
-        // If the current character is \r and the
-        // next is \n, skip over the entire sequence
-        if part == "\r" && text[last_end..].starts_with('\n') {
-            last_end += 1;
-        }
-    }
-
-    // If the result is empty no line terminators were matched,
-    // return the entire input text without allocating a new String
-    if result.is_empty() {
-        Cow::Borrowed(text)
-    } else {
-        result.push_str(&text[last_end..text.len()]);
-        Cow::Owned(result)
     }
 }
 
