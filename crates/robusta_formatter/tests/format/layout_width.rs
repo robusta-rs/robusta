@@ -3539,7 +3539,11 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
                   return ab.lines().filter(line -> line.isOpen()).filter(line -> line.isShipped()).count(); \
                   totals = orders.map(openLinesOfTheOrdersShippedToTheCustomerInTheRegion -> ab.lines().filter(line -> line.isOpen()).count()); \
                   totals = orders.map(ab -> ab.lines().filter(line -> line.isOpen()).count() + orderCountForTheRegion); \
-                  openLineTotalsForTheRegionTheCustomerAndTheShippings = ab.lines().filter(line -> line.isOpen()).count(); } }";
+                  openLineTotalsForTheRegionTheCustomerAndTheShippings = ab.lines().filter(line -> line.isOpen()).count(); \
+                  for (var lineOfTheOrderInTheRegionOfTheCustomerAndShipping : ab.lines().filter(line -> line.isOpen()).toList()) {} \
+                  for (var lineOfTheOrderInTheRegionOfTheCustomerAndShipping : ab.lines().filter(line -> line.isOpen()).isEmpty() ? firstLines : lines) {} \
+                  for (var line : ab.lines().filter(line -> line.isOpen()).filter(line -> line.isShipped()).toList()) {} \
+                  for (var lineOfTheOrderInTheRegionOfTheCustomerAndShipp : /* c */ ab.lines().filter(line -> line.isOpen()).toList()) {} } }";
     let options =
         Options { line_width: line_width(60), indent_width: indent_width(2), ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @"
@@ -3633,6 +3637,29 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
           ab.lines()
             .filter(line -> line.isOpen())
             .count();
+        for (var
+            lineOfTheOrderInTheRegionOfTheCustomerAndShipping :
+            ab.lines()
+                .filter(line -> line.isOpen())
+                .toList()) {}
+        for (var
+            lineOfTheOrderInTheRegionOfTheCustomerAndShipping :
+            ab.lines()
+                  .filter(line -> line.isOpen())
+                  .isEmpty()
+                ? firstLines
+                : lines) {}
+        for (var line : ab
+            .lines()
+            .filter(line -> line.isOpen())
+            .filter(line -> line.isShipped())
+            .toList()) {}
+        for (var
+            lineOfTheOrderInTheRegionOfTheCustomerAndShipp :
+            /* c */ ab
+                .lines()
+                .filter(line -> line.isOpen())
+                .toList()) {}
       }
     }
     ");

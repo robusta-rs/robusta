@@ -55,7 +55,10 @@ use crate::print::type_parameters::format_type_arguments_before_name;
 
 use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
 use crate::ast_nodes::{AstNode, AstNodes};
-use crate::utils::assignment_like::{AssignmentLike, starts_next_line_after_comments};
+use crate::utils::assignment_like::{
+    AssignmentLike, AssignmentLikeLayout, set_starting_chain_layout,
+    starts_next_line_after_comments,
+};
 use crate::utils::braced_body::format_head_body;
 use crate::utils::conditional::should_extra_indent;
 use crate::utils::expression::{end_before_postfix_comment, moved_postfix_comments};
@@ -1102,6 +1105,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                         .fmt(f);
                 } else {
                     let id = f.state().group_id("enhanced_for_iterable");
+                    // The iterable's operators wrap as a header condition's
+                    // in every layout, so only the chain that starts it
+                    // takes the layouts. As after `=`, it does not after
+                    // comments on the `:`'s line.
+                    if leading.is_empty() {
+                        let layout = AssignmentLikeLayout::FirstThatFits(id);
+                        set_starting_chain_layout(&node.iterable, layout, f);
+                    }
                     // On the `:`'s line, the iterable's wrapped lines indent
                     // past the name's line, which wraps where the name moves.
                     let iterable = f.intern(&iterable).expect("an iterable");
