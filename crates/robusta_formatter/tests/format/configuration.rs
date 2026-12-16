@@ -2088,7 +2088,7 @@ fn cr_line_endings_stay_apart_from_an_escaped_line_feed_after_them() {
     assert_eq!(
         formatted,
         "class A {\rString s = \"\"\"\ra\r \\u000ab\"\"\";\r/* c\r \\u000a d */\r\
-         String t = \"\"\"\ra\\u000ab\"\"\";\r/* e\r\\u000a f */\r}\r"
+         String t = \"\"\"\ra\\u000ab\"\"\";\r/* e\\u000a f */\r}\r"
     );
     assert_eq!(format_raw(&formatted, &cr), formatted);
     robusta_formatter::detect_code_removal(source, &formatted).unwrap();
@@ -2100,6 +2100,28 @@ fn cr_line_endings_stay_apart_from_an_escaped_line_feed_after_them() {
         let expected = "class A {\nString s = \"\"\"\na\n\\u000ab\"\"\";\n/* c\n\\u000a d */\n}\n"
             .cow_replace('\n', newline);
         assert_eq!(format_raw(source, &options), expected);
+    }
+}
+
+#[test]
+fn block_comments_keep_line_breaks_a_terminator_spells_with_an_escape_beside_it() {
+    // A line terminator and an escape beside it may spell one line break (JLS
+    // §3.4): its escape alone prints it, and a space keeps two apart.
+    let options = Options { indent_width: indent_width(0), ..Options::default() };
+    for (line_ending, source, expected) in [
+        (LineEnding::Lf, "/* a\r\\u000a b */", "/* a\\u000a b */"),
+        (LineEnding::Crlf, "/* a\\u000d\n b */", "/* a\\u000d b */"),
+        (LineEnding::Lf, "/* a\\u000d\r b */", "/* a\\u000d \n b */"),
+        (LineEnding::Lf, "/* a\\u000d\n\r\\u000a b */", "/* a\\u000d \\u000a b */"),
+        (LineEnding::Lf, "/*\r * a\\u000d\r * b\r */", "/*\n * a\\u000d \n * b\n */"),
+        // Its physical lines as printed are the ones aligned.
+        (LineEnding::Cr, "/* a\r   * b\r\\u000a * c */", "/* a\r * b\\u000a * c */"),
+    ] {
+        let options = Options { line_ending, ..options.clone() };
+        let newline = std::str::from_utf8(line_ending.as_bytes()).unwrap();
+        let formatted = format_raw(&format!("class A {{\n{source}\n}}\n"), &options);
+        assert_eq!(formatted, format!("class A {{{newline}{expected}{newline}}}{newline}"));
+        assert_eq!(format_raw(&formatted, &options), formatted);
     }
 }
 

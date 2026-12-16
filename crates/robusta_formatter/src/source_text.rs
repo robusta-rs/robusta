@@ -48,8 +48,35 @@ pub fn line_breaks(text: &str) -> impl Iterator<Item = u8> + '_ {
 /// form one line break with it: a `\r` before a `\n` written as a Unicode
 /// escape (JLS §3.4).
 pub fn merges_with_line_break_before(text: &str, line_ending: LineEnding) -> bool {
-    line_ending.is_carriage_return()
-        && unicode_escape(text.as_bytes(), 0).is_some_and(|(value, _)| value == u32::from(b'\n'))
+    line_ending.is_carriage_return() && starts_with_escaped_line_feed(text)
+}
+
+/// Whether a line break printed as `line_ending` right after `text` would
+/// form one line break with it: a `\r` written as a Unicode escape before a
+/// `\n` (JLS §3.4).
+pub fn merges_with_line_break_after(text: &str, line_ending: LineEnding) -> bool {
+    line_ending.is_line_feed() && ends_with_escaped_carriage_return(text)
+}
+
+/// Whether `text` starts with a `\n` written as a Unicode escape.
+pub fn starts_with_escaped_line_feed(text: &str) -> bool {
+    unicode_escape(text.as_bytes(), 0).is_some_and(|(value, _)| value == u32::from(b'\n'))
+}
+
+/// Whether `text`, which starts where a Unicode escape may, ends with a `\r`
+/// written as one.
+pub fn ends_with_escaped_carriage_return(text: &str) -> bool {
+    // Only the scan from the start knows which backslashes begin an escape.
+    if !matches!(text.as_bytes(), [.., b'0', b'0', b'0', b'd' | b'D']) {
+        return false;
+    }
+    let mut start = 0;
+    let mut escaped = false;
+    for (byte, end) in SourceBytes::new(text) {
+        escaped = byte == b'\r' && end - start > 1;
+        start = end;
+    }
+    escaped
 }
 
 /// Java-specific source scanning, layered on the core mechanical [`SourceText`].
