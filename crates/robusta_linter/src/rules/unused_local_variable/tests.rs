@@ -184,6 +184,25 @@ fn a_name_that_may_refer_to_a_pattern_variable_is_a_read_of_both() {
 }
 
 #[test]
+fn a_pattern_variable_an_abrupt_finally_block_may_keep_in_scope_is_read() {
+    // JLS 14.22 lets the `break` exit the loop, but javac stops it at the
+    // `finally` block, so `s` may still be in scope after the `if`.
+    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+        "class A { void f(Object o) { if (!(o instanceof String s)) { while (true) { \
+             try { throw new RuntimeException(); } catch (RuntimeException e) { break; } \
+             finally { return; } } } System.out.println(s); } }",
+    );
+    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+        "class A { void f(Object o) { if (!(o instanceof String s)) { while (true) { \
+             try { throw new RuntimeException(); } catch (RuntimeException e) { break; } \
+             finally { return; } } } } }",
+        "class A { void f(Object o) { if (!(o instanceof String)) { while (true) { \
+             try { throw new RuntimeException(); } catch (RuntimeException e) { break; } \
+             finally { return; } } } } }",
+    );
+}
+
+#[test]
 fn honors_suppression_annotations() {
     Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
             "class A { void f() { @SuppressWarnings(\"robusta:unused-local-variable\") int stale = 1; } }",
