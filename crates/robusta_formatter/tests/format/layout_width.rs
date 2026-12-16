@@ -3317,6 +3317,66 @@ fn a_conditional_takes_its_own_lines_after_closing_brackets_where_it_does_not_fi
 }
 
 #[test]
+fn a_conditional_stays_after_an_operator_that_stays_after_closing_brackets() {
+    // The `?` stays where an `&&` in its place would, and where it fits
+    // after the right side. Where the brackets fit on their line, they stay
+    // flat and the operators break as without them.
+    let source = "class A { void m() { \
+                  return countOf(order.customer(), order.region()) > limit ? SHIP : HOLD; \
+                  return countOf(order.customer(), o.r()) > limitOfIt ? SHIP : HOLD; \
+                  return countOf(order.customer(), o.r()) > limitOfIt && ready; \
+                  return (int) countOf(order.customer(), o.r()) > limitOfIt ? SHIP : HOLD; \
+                  return isShippable(order.customer(), order.region()) instanceof Order o ? SHIP : HOLD; \
+                  return countOf(order.customer(), order.region()) > limit ? shipTheOrderNow : holdTheOrder; \
+                  return countOf(order.customer(), order.region()) > limit /* c */ ? SHIP : HOLD; \
+                  return countOf(order.customer(), order.region()) > limitFor(theRegion, x) ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return countOf(
+          order.customer(),
+          order.region()
+        ) > limit ? SHIP : HOLD;
+        return countOf(order.customer(), o.r())
+            > limitOfIt
+          ? SHIP
+          : HOLD;
+        return countOf(order.customer(), o.r())
+            > limitOfIt && ready;
+        return (int) countOf(
+          order.customer(),
+          o.r()
+        ) > limitOfIt ? SHIP : HOLD;
+        return isShippable(
+          order.customer(),
+          order.region()
+        ) instanceof Order o ? SHIP : HOLD;
+        return countOf(
+            order.customer(),
+            order.region()
+          ) > limit
+          ? shipTheOrderNow
+          : holdTheOrder;
+        return countOf(
+            order.customer(),
+            order.region()
+          ) > limit /* c */
+          ? SHIP
+          : HOLD;
+        return countOf(
+            order.customer(),
+            order.region()
+          ) > limitFor(theRegion, x)
+          ? SHIP
+          : HOLD;
+      }
+    }
+    ");
+}
+
+#[test]
 fn an_unbraced_body_follows_the_closing_brackets_of_a_binary_condition() {
     let source = "class A { void m() { \
                   if (ready && isShippable(order.customer(), order.region())) return ship(order); \

@@ -52,6 +52,102 @@ pub fn write_moved_in_brackets<'a>(
     );
 }
 
+/// The group that breaks where closing brackets start the last line of the
+/// code it holds, which the code after them reads to follow them.
+#[derive(Clone, Copy)]
+pub struct ClosingBrackets {
+    pub group: GroupId,
+    /// The layouts of the code after the brackets that decide whether they
+    /// break, where it chooses among layouts.
+    pub layouts: Option<BracketsLayouts>,
+}
+
+/// The groups that tell closing brackets which layout of the code after
+/// them prints, each broken only in its own layout. In the other layouts
+/// the brackets break where they do not fit.
+#[derive(Clone, Copy)]
+pub struct BracketsLayouts {
+    /// The layout that keeps the code after the brackets on their line. It
+    /// is measured with them broken, so it prints them broken.
+    pub joined: GroupId,
+    /// The layout that breaks the code after the brackets as it breaks
+    /// without them. It is measured with them flat, so it is chosen only
+    /// where they fit flat.
+    pub flat: GroupId,
+}
+
+impl ClosingBrackets {
+    /// The brackets of the group `id`, whatever the layout.
+    pub const fn new(group: GroupId) -> Self {
+        Self { group, layouts: None }
+    }
+
+    /// Writes `content` in the brackets' group, which is a
+    /// [first operand](robusta_formatter_core::builders::Group::first_operand)
+    /// where `first_operand` says so.
+    pub fn write<'a>(
+        self,
+        content: &impl Format<'a, JavaFormatContext<'a>>,
+        first_operand: bool,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        let Some(layouts) = self.layouts else {
+            self.group(content, first_operand).fmt(f);
+            return;
+        };
+        let content = f.intern(content);
+        let content = format_with(|f| {
+            if let Some(content) = &content {
+                f.write_element(content.clone());
+            }
+        });
+        // Broken, the group does not break the groups around it, which
+        // print it only in the joined layout.
+        let joined = self.group(&content, first_operand).expand_alone();
+        let flat = self.group(&content, first_operand).measure_flat();
+        let other = self.group(&content, first_operand);
+        let not_joined = format_with(|f| {
+            write!(
+                f,
+                [
+                    if_group_breaks(&flat).with_group_id(Some(layouts.flat)),
+                    if_group_fits_on_line(&other).with_group_id(Some(layouts.flat)),
+                ]
+            );
+        });
+        write!(
+            f,
+            [
+                if_group_breaks(&joined).with_group_id(Some(layouts.joined)),
+                if_group_fits_on_line(&not_joined).with_group_id(Some(layouts.joined)),
+            ]
+        );
+    }
+
+    fn group<'c, 'a>(
+        self,
+        content: &'c impl Format<'a, JavaFormatContext<'a>>,
+        first_operand: bool,
+    ) -> robusta_formatter_core::builders::Group<'c, 'a, JavaFormatContext<'a>> {
+        let group = group(content).with_group_id(Some(self.group));
+        if first_operand { group.first_operand() } else { group }
+    }
+}
+
+/// Writes `content` in the group of `brackets`, where there is one, for the
+/// code after a chain or cast whose closing brackets start its last line
+/// where that group breaks.
+pub fn write_closing_brackets_group<'a>(
+    content: &impl Format<'a, JavaFormatContext<'a>>,
+    brackets: Option<ClosingBrackets>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    match brackets {
+        Some(brackets) => brackets.write(content, false, f),
+        None => content.fmt(f),
+    }
+}
+
 /// An operand whose closing brackets start its last line, where it breaks
 /// inside them, before an operator or a `?` on a line of its own. The
 /// brackets move in with the lines inside them to line up with that line.
@@ -63,6 +159,9 @@ pub struct MovedInOperand {
     /// one indent only while the group that tells a conditional's layouts
     /// apart stays flat.
     pub indent: OperatorIndent,
+    /// The layouts that decide whether the brackets break, where the code
+    /// after them chooses among layouts.
+    pub layouts: Option<BracketsLayouts>,
 }
 
 /// Writes `formatted`, the code of `node`, with the closing brackets of the

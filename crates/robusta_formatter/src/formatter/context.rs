@@ -11,7 +11,7 @@ use crate::formatter::Comments;
 use crate::formatter::javadoc::JavadocDeclarations;
 use crate::print::binary_like_expression::OperatorIndent;
 use crate::utils::assignment_like::AssignmentLikeLayout;
-use crate::utils::member_chain::{MovedInBrackets, MovedInOperand};
+use crate::utils::member_chain::{ClosingBrackets, MovedInBrackets, MovedInOperand};
 
 pub struct JavaFormatContext<'a> {
     /// The file being formatted, as mechanical offset-keyed access. It sits
@@ -42,7 +42,7 @@ pub struct JavaFormatContext<'a> {
     /// its span, for the group that breaks where the closing brackets that
     /// end it start its last line. The code after it follows them where it
     /// does.
-    closing_brackets_group: Option<(Span, GroupId)>,
+    closing_brackets_group: Option<(Span, ClosingBrackets)>,
     /// One-shot handoff to the binary expression that is the first operand of
     /// another or a conditional's test, keyed by its span: how far the
     /// operators around it indent past its first line.
@@ -160,20 +160,20 @@ impl<'a> JavaFormatContext<'a> {
     /// that `owner` replaces, which a nested operand restores once it formats.
     pub(crate) fn replace_closing_brackets_group(
         &mut self,
-        owner: Option<(Span, GroupId)>,
-    ) -> Option<(Span, GroupId)> {
+        owner: Option<(Span, ClosingBrackets)>,
+    ) -> Option<(Span, ClosingBrackets)> {
         std::mem::replace(&mut self.closing_brackets_group, owner)
     }
 
     /// See the [`Self::closing_brackets_group`] field. The group handed to
     /// the chain or cast at `span`, which an operator nested in the operand
     /// shares, as the same brackets end both operands.
-    pub(crate) fn closing_brackets_group(&self, span: Span) -> Option<GroupId> {
+    pub(crate) fn closing_brackets_group(&self, span: Span) -> Option<ClosingBrackets> {
         self.closing_brackets_group.filter(|(key, _)| *key == span).map(|(_, group)| group)
     }
 
     /// See the [`Self::closing_brackets_group`] field.
-    pub(crate) fn take_closing_brackets_group(&mut self, span: Span) -> Option<GroupId> {
+    pub(crate) fn take_closing_brackets_group(&mut self, span: Span) -> Option<ClosingBrackets> {
         self.closing_brackets_group.take_if(|(key, _)| *key == span).map(|(_, group)| group)
     }
 
