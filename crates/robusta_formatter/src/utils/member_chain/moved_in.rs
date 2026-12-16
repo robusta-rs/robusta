@@ -76,6 +76,35 @@ pub struct BracketsLayouts {
     pub flat: GroupId,
 }
 
+impl BracketsLayouts {
+    /// Writes `joined`, `flat`, or `other`, as the layout that prints is the
+    /// joined one, the flat one, or another.
+    pub fn write<'a>(
+        self,
+        joined: &impl Format<'a, JavaFormatContext<'a>>,
+        flat: &impl Format<'a, JavaFormatContext<'a>>,
+        other: &impl Format<'a, JavaFormatContext<'a>>,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        let not_joined = format_with(|f| {
+            write!(
+                f,
+                [
+                    if_group_breaks(flat).with_group_id(Some(self.flat)),
+                    if_group_fits_on_line(other).with_group_id(Some(self.flat)),
+                ]
+            );
+        });
+        write!(
+            f,
+            [
+                if_group_breaks(joined).with_group_id(Some(self.joined)),
+                if_group_fits_on_line(&not_joined).with_group_id(Some(self.joined)),
+            ]
+        );
+    }
+}
+
 impl ClosingBrackets {
     /// The brackets of the group `id`, whatever the layout.
     pub const fn new(group: GroupId) -> Self {
@@ -106,22 +135,7 @@ impl ClosingBrackets {
         let joined = self.group(&content, first_operand).expand_alone();
         let flat = self.group(&content, first_operand).measure_flat();
         let other = self.group(&content, first_operand);
-        let not_joined = format_with(|f| {
-            write!(
-                f,
-                [
-                    if_group_breaks(&flat).with_group_id(Some(layouts.flat)),
-                    if_group_fits_on_line(&other).with_group_id(Some(layouts.flat)),
-                ]
-            );
-        });
-        write!(
-            f,
-            [
-                if_group_breaks(&joined).with_group_id(Some(layouts.joined)),
-                if_group_fits_on_line(&not_joined).with_group_id(Some(layouts.joined)),
-            ]
-        );
+        layouts.write(&joined, &flat, &other, f);
     }
 
     fn group<'c, 'a>(
@@ -203,6 +217,23 @@ pub fn one_call_chain<'a>(
     let call = expression.as_method_call().filter(|call| call.member().is_some())?;
     let chain = MemberChain::new(f, call.in_arena(f.allocator()));
     (!chain.separates_members(f) && chain.layout.breaks_before_one_call()).then_some(call.span)
+}
+
+/// The span of the chain of two calls, which `expression` is or a prefix
+/// operator applies to, whose head ends with closing brackets that keep the
+/// second call on their line where they break. It chooses whether they
+/// break, so it takes their group.
+pub fn two_call_chain<'a>(
+    expression: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> Option<Span> {
+    if let Some(unary) = expression.as_unary() {
+        return two_call_chain(&unary.operand(), f);
+    }
+    let call = expression.as_method_call().filter(|call| call.member().is_some())?;
+    (has_brackets(call.inner())
+        && MemberChain::new(f, call.in_arena(f.allocator())).closes_before_second_call(f))
+    .then_some(call.span)
 }
 
 /// Writes `operand`, a cast's operand after the group `line` that breaks
@@ -322,13 +353,18 @@ impl<'p, 'a> MemberChain<'p, 'a> {
     /// those that end the head of a chain of two calls, where the second call
     /// stays after them, or [those of its last call](Self::closes_in_its_last_call).
     fn can_close_on_own_line(&self, f: &JavaFormatter<'_, 'a>) -> bool {
-        if self.closes_on_own_line(f) {
-            true
-        } else if !self.separates_members(f) && self.layout.breaks_between_two_calls() {
-            matches!(self.moved_in(f), Some(MovedIn::Head))
-        } else {
-            self.closes_in_its_last_call(f)
-        }
+        self.closes_on_own_line(f)
+            || self.closes_before_second_call(f)
+            || self.closes_in_its_last_call(f)
+    }
+
+    /// Whether the chain is one of two calls that breaks between them, whose
+    /// head ends with closing brackets that keep the second call on their
+    /// line where they break.
+    fn closes_before_second_call(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        !self.separates_members(f)
+            && self.layout.breaks_between_two_calls()
+            && matches!(self.moved_in(f), Some(MovedIn::Head))
     }
 
     /// Whether the chain breaks before its calls, not only between two of

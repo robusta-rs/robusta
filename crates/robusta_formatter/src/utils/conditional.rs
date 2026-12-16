@@ -16,8 +16,8 @@ use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
-    BracketsLayouts, MovedInOperand, closes_on_own_line, innermost_cast, one_call_chain,
-    write_moved_in_operand,
+    BracketsLayouts, ClosingBrackets, MovedInOperand, closes_on_own_line, innermost_cast,
+    one_call_chain, two_call_chain, write_moved_in_operand,
 };
 use crate::utils::small_expression::is_small_one_line_expression;
 
@@ -202,7 +202,8 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
     }
 
     /// Whether the conditional can stay whole on the line of closing brackets
-    /// that end its test, or its test's first operand before an operator
+    /// that end its test, the head of a test that is a [chain of two
+    /// calls](two_call_chain), or its test's first operand before an operator
     /// that stays there too: an `&&` in place of the `?` would stay there,
     /// and both branches are small expressions on one line.
     fn stays_after_test(&self, f: &JavaFormatter<'_, 'a>) -> bool {
@@ -215,6 +216,7 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
                 .next()
                 .is_none()
             && (closes_on_own_line(&condition, f)
+                || two_call_chain(&condition, f).is_some()
                 || operand_that_keeps_its_operator(&condition, f).is_some())
     }
 }
@@ -232,10 +234,11 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
 /// only its operand: where the line breaks after its `)`, its operand's
 /// lines indent past it already. A [chain of one call](one_call_chain) moves
 /// in where it formats, as its call on a line of its own lines up with the
-/// operators already. Brackets before an operator that stays after them
-/// also [break by those groups](BracketsLayouts), as only that layout is
-/// measured with them broken; the third layout, which exists only for
-/// them, keeps them flat where they fit.
+/// operators already. Brackets before an operator that stays after them,
+/// and those that end the head of a chain of two calls, which chooses where
+/// it breaks, also [break by those groups](BracketsLayouts), as only that
+/// layout is measured with them broken; the third layout, which exists only
+/// for them, keeps them flat where they fit.
 fn write_after_test_where_it_fits<'a>(
     condition: &AstNode<'_, 'a, Expression<'a>>,
     test: &impl Format<'a, JavaFormatContext<'a>>,
@@ -243,23 +246,35 @@ fn write_after_test_where_it_fits<'a>(
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     let operand = operand_that_keeps_its_operator(condition, f);
+    let chain = two_call_chain(condition, f);
     let moves_in_itself =
         innermost_cast(condition.inner()).is_some() || one_call_chain(condition, f).is_some();
+    let breaks_by_layouts = operand.is_some() || chain.is_some();
     let joined =
-        (operand.is_some() || moves_in_itself).then(|| f.state().group_id("joined_layout"));
-    let layouts = joined.filter(|_| operand.is_some()).map(|joined| {
+        (breaks_by_layouts || moves_in_itself).then(|| f.state().group_id("joined_layout"));
+    let layouts = joined.filter(|_| breaks_by_layouts).map(|joined| {
         let flat = f.state().group_id("flat_brackets_layout");
         BracketsLayouts { joined, flat }
     });
     let flat = layouts.map(|layouts| layouts.flat);
     let moved_in = joined.map(|joined| MovedInOperand {
-        span: operand.as_ref().map_or(condition.span(), GetSpan::span),
+        span: operand.as_ref().map_or(chain.unwrap_or(condition.span()), GetSpan::span),
         indent: OperatorIndent::on_operator_line(joined),
         layouts,
     });
-    let test = format_with(|f| match moved_in {
-        Some(moved_in) => write_moved_in_operand(condition, test, moved_in, f),
-        None => test.fmt(f),
+    // A chain of two calls takes the group of its closing brackets, with
+    // the layouts that break them.
+    let chain_brackets = chain.map(|chain| {
+        let group = f.state().group_id("test_brackets");
+        (chain, ClosingBrackets { group, layouts })
+    });
+    let test = format_with(|f| {
+        let enclosing = f.context_mut().replace_closing_brackets_group(chain_brackets);
+        match moved_in {
+            Some(moved_in) => write_moved_in_operand(condition, test, moved_in, f),
+            None => test.fmt(f),
+        }
+        f.context_mut().replace_closing_brackets_group(enclosing);
     });
     let Some(test) = f.intern(&test) else { return };
     let Some(tail) = f.intern(tail) else { return };

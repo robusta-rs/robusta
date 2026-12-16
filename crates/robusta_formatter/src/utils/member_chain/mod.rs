@@ -9,7 +9,7 @@ pub use chain_member::MemberChainSegment;
 pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{
     BracketsLayouts, ClosingBrackets, MovedInBrackets, MovedInOperand, can_close_on_own_line,
-    closes_on_own_line, closing_brackets_owner, innermost_cast, one_call_chain,
+    closes_on_own_line, closing_brackets_owner, innermost_cast, one_call_chain, two_call_chain,
     write_closing_brackets_group, write_moved_in_brackets, write_moved_in_cast_operand,
     write_moved_in_operand,
 };
@@ -609,7 +609,10 @@ impl<'a> MemberChain<'_, 'a> {
     /// [breaks between them](MemberChainLayout::breaks_between_two_calls), as
     /// a longer chain does, where each call then fits on one line. The
     /// [brackets](Self::brackets) group, if any, breaks where the chain
-    /// breaks inside the brackets of its calls instead.
+    /// breaks inside the brackets of its calls instead. Where the code after
+    /// the chain [chooses among layouts](ClosingBrackets::layouts), the chain
+    /// breaks inside its head's brackets, with its call flat, in the layout
+    /// that keeps that code after them.
     fn write_two_calls(&self, head: &Group<'a>, call: &Group<'a>, f: &mut JavaFormatter<'_, 'a>) {
         let brackets = self.brackets;
         // Where an operator after the chain takes its own line, the closing
@@ -619,8 +622,9 @@ impl<'a> MemberChain<'_, 'a> {
         let format_head = format_with(|f| write_group(f, head));
         let format_call = format_with(|f| write_group(f, call));
         let write_inside = |head: &dyn Format<'a, JavaFormatContext<'a>>,
+                            call: &dyn Format<'a, JavaFormatContext<'a>>,
                             f: &mut JavaFormatter<'_, 'a>| {
-            let calls = format_with(|f| write!(f, [head, format_call]));
+            let calls = format_with(|f| write!(f, [head, call]));
             match moved_in {
                 Some(moved_in) => moved_in.indent.write(&calls, f),
                 None => calls.fmt(f),
@@ -628,7 +632,7 @@ impl<'a> MemberChain<'_, 'a> {
         };
         if will_break(head) || will_break(call) {
             // A call that breaks does not fit on one line.
-            let calls = format_with(|f| write_inside(&format_head, f));
+            let calls = format_with(|f| write_inside(&format_head, &format_call, f));
             write_closing_brackets_group(&calls, brackets, f);
             return;
         }
@@ -642,40 +646,63 @@ impl<'a> MemberChain<'_, 'a> {
         // The first line of the chain broken between its calls is its first
         // operand, which stays on one line after an assignment operator while
         // it can.
-        let head = group(&format_head).first_operand();
-        let lines = format_with(|f| {
-            if moved_in.is_none() && brackets.is_none() {
+        let head = || group(&format_head).first_operand();
+        // Writes the chain, broken between its calls or inside them, with its
+        // head measured flat where `head_measured_flat` says so.
+        let write_chain = |head_measured_flat: bool, f: &mut JavaFormatter<'_, 'a>| {
+            let head = if head_measured_flat { head().measure_flat() } else { head() };
+            let lines = format_with(|f| {
+                if moved_in.is_none() && brackets.is_none() {
+                    write!(
+                        f,
+                        [
+                            head,
+                            if_group_breaks(&call_line).with_group_id(Some(id)),
+                            if_group_fits_on_line(&format_call).with_group_id(Some(id)),
+                        ]
+                    );
+                    return;
+                }
+                // No closing brackets start the last line where the chain
+                // breaks between its calls. The flat group comes before the
+                // call, which is measured with the code after it.
+                let between = format_with(|f| {
+                    write!(f, [head]);
+                    if let Some(brackets) = brackets {
+                        let empty = format_with(|_| {});
+                        write!(f, [group(&empty).with_group_id(Some(brackets.group))]);
+                    }
+                    write!(f, [call_line]);
+                });
+                let inside = format_with(|f| write_inside(&head, &format_call, f));
+                let inside = format_with(|f| write_closing_brackets_group(&inside, brackets, f));
                 write!(
                     f,
                     [
-                        head,
-                        if_group_breaks(&call_line).with_group_id(Some(id)),
-                        if_group_fits_on_line(&format_call).with_group_id(Some(id)),
+                        if_group_breaks(&between).with_group_id(Some(id)),
+                        if_group_fits_on_line(&inside).with_group_id(Some(id)),
                     ]
                 );
-                return;
-            }
-            // No closing brackets start the last line where the chain breaks
-            // between its calls. The flat group comes before the call, which
-            // is measured with the code after it.
-            let between = format_with(|f| {
-                write!(f, [head]);
-                if let Some(brackets) = brackets {
-                    write!(f, [group(&format_with(|_| {})).with_group_id(Some(brackets.group))]);
-                }
-                write!(f, [call_line]);
             });
-            let inside = format_with(|f| write_inside(&head, f));
+            write!(f, [group(&lines).with_group_id(Some(id)).breaks_into_flat_lines()]);
+        };
+        let chain = format_with(|f| {
+            let Some(layouts) = brackets.and_then(|brackets| brackets.layouts) else {
+                write_chain(false, f);
+                return;
+            };
+            // The layouts of the code after the chain that decide whether its
+            // closing brackets break are measured as they print: the chain
+            // broken inside its head's brackets where the code stays after
+            // them, with its call flat, which does not break to make room for
+            // that code, and its head flat where they are measured flat.
+            let call = group(&format_call).measure_flat();
+            let inside = format_with(|f| write_inside(&head(), &call, f));
             let inside = format_with(|f| write_closing_brackets_group(&inside, brackets, f));
-            write!(
-                f,
-                [
-                    if_group_breaks(&between).with_group_id(Some(id)),
-                    if_group_fits_on_line(&inside).with_group_id(Some(id)),
-                ]
-            );
+            let flat = format_with(|f| write_chain(true, f));
+            let other = format_with(|f| write_chain(false, f));
+            layouts.write(&inside, &flat, &other, f);
         });
-        let chain = group(&lines).with_group_id(Some(id)).breaks_into_flat_lines();
         write!(f, [labelled(LabelId::of(JavaLabels::MemberChain), &chain)]);
     }
 

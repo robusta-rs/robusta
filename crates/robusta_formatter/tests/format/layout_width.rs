@@ -3377,6 +3377,70 @@ fn a_conditional_stays_after_an_operator_that_stays_after_closing_brackets() {
 }
 
 #[test]
+fn a_conditional_stays_after_the_closing_brackets_of_a_chain_of_two_calls() {
+    // The second call stays after the head's brackets, and the `?` after it
+    // where an `&&` in its place would stay. Where the head fits on its line,
+    // the chain breaks before its second call instead. A second call that
+    // fits on that line only without the `? :` does not break to make room
+    // for it.
+    let source = "class A { void m() { \
+                  return linesOf(order.customer(), order.region()).size() ? SHIP : HOLD; \
+                  return linesOf(order.customer(), order.region()).size() > limit ? SHIP : HOLD; \
+                  return !linesOf(order.customer(), order.region()).isEmpty() ? SHIP : HOLD; \
+                  return linesOf(order.customer(), order.region()).size() && ready; \
+                  return linesOf(order.customer(), o.r()).size() > limitOf ? SHIP : HOLD; \
+                  return linesOf(order.customer(), order.region()).size() > limit ? shipTheOrderNow : holdTheOrder; \
+                  return linesOf(order.customer(), order.region()).size(order.x(), order.y()) > limit ? SHIP : HOLD; \
+                  return linesOf(order.customer(), order.region()).anyMatch(o -> o.isLate()) ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return linesOf(
+          order.customer(),
+          order.region()
+        ).size() ? SHIP : HOLD;
+        return linesOf(
+          order.customer(),
+          order.region()
+        ).size() > limit ? SHIP : HOLD;
+        return !linesOf(
+          order.customer(),
+          order.region()
+        ).isEmpty() ? SHIP : HOLD;
+        return linesOf(
+          order.customer(),
+          order.region()
+        ).size() && ready;
+        return linesOf(order.customer(), o.r())
+          .size() > limitOf
+          ? SHIP
+          : HOLD;
+        return linesOf(
+            order.customer(),
+            order.region()
+          ).size() > limit
+          ? shipTheOrderNow
+          : holdTheOrder;
+        return linesOf(
+            order.customer(),
+            order.region()
+          ).size(order.x(), order.y()) > limit
+          ? SHIP
+          : HOLD;
+        return linesOf(
+            order.customer(),
+            order.region()
+          ).anyMatch(o -> o.isLate())
+          ? SHIP
+          : HOLD;
+      }
+    }
+    ");
+}
+
+#[test]
 fn an_unbraced_body_follows_the_closing_brackets_of_a_binary_condition() {
     let source = "class A { void m() { \
                   if (ready && isShippable(order.customer(), order.region())) return ship(order); \
