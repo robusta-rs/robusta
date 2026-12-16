@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
-use crate::gitignore;
+use crate::{gitignore, normalize_path};
 
 /// The run's `--ignore-path` files and `--ignore-pattern` arguments.
 ///
@@ -42,7 +42,7 @@ impl IgnoreMatcher {
     fn load_files(paths: &[PathBuf], root: &Path) -> io::Result<Vec<Gitignore>> {
         let mut matchers = Vec::with_capacity(paths.len() + 1);
         for path in paths {
-            let absolute = normalize_absolute_path(path, root);
+            let absolute = normalize_path(root.join(path));
             let metadata = std::fs::metadata(&absolute).map_err(|err| {
                 io::Error::new(err.kind(), format!("ignore file {}: {err}", path.display()))
             })?;
@@ -137,23 +137,6 @@ fn matches_with_ancestors(matcher: &Gitignore, path: &Path, is_dir: bool) -> boo
 
 fn is_ignored_by(matcher: &Gitignore, path: &Path, is_dir: bool) -> bool {
     gitignore::decision(matcher, path, is_dir) == Some(true)
-}
-
-fn normalize_absolute_path(path: &Path, root: &Path) -> PathBuf {
-    use std::path::Component;
-
-    let absolute = if path.is_absolute() { path.to_path_buf() } else { root.join(path) };
-    let mut normalized = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            _ => normalized.push(component),
-        }
-    }
-    normalized
 }
 
 #[cfg(test)]
