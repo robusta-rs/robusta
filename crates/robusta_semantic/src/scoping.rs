@@ -112,8 +112,11 @@ impl<'cell> ScopingInner<'cell> {
         self.resolved_references = relationship_lists(
             allocator,
             symbols,
-            references.iter_enumerated().filter_map(|(id, reference)| {
-                reference.symbol_id.map(|symbol| (symbol.index(), id))
+            references.iter_enumerated().flat_map(|(id, reference)| {
+                [reference.symbol_id, reference.possible_symbol_id]
+                    .into_iter()
+                    .flatten()
+                    .map(move |symbol| (symbol.index(), id))
             }),
         );
     }
@@ -296,6 +299,7 @@ pub struct Reference<'a> {
     pub(crate) scope_id: ScopeId,
     pub(crate) node_id: NodeId,
     pub(crate) symbol_id: Option<SymbolId>,
+    pub(crate) possible_symbol_id: Option<SymbolId>,
 }
 
 impl<'a> Reference<'a> {
@@ -326,6 +330,14 @@ impl<'a> Reference<'a> {
 
     pub const fn symbol_id(&self) -> Option<SymbolId> {
         self.symbol_id
+    }
+
+    /// A pattern variable the name refers to instead of
+    /// [`symbol_id`](Self::symbol_id) where the pattern's part after an `if`
+    /// holds, which declarations outside the file decide: whether the `if`'s
+    /// unmatched branch can complete normally (JLS 6.3.2.2).
+    pub const fn possible_symbol_id(&self) -> Option<SymbolId> {
+        self.possible_symbol_id
     }
 }
 
@@ -400,7 +412,8 @@ impl<'a> Scoping<'a> {
             .find(|part| part.start <= position && position <= part.end)
     }
 
-    /// References resolved to a symbol, in source order.
+    /// References resolved to a symbol, or that may refer to it as their
+    /// [possible symbol](Reference::possible_symbol_id), in source order.
     pub fn resolved_reference_ids(&self, id: SymbolId) -> &[ReferenceId] {
         &self.cell.borrow_dependent().resolved_references[id.index()]
     }
@@ -448,7 +461,8 @@ impl<'a> Scoping<'a> {
             .map(move |&symbol_id| (symbol_id, &self.symbols[symbol_id]))
     }
 
-    /// The references resolved to `symbol_id`, in source order.
+    /// The references resolved to `symbol_id`, or that may refer to it as their
+    /// [possible symbol](Reference::possible_symbol_id), in source order.
     pub fn references_for_symbol(
         &self,
         symbol_id: SymbolId,

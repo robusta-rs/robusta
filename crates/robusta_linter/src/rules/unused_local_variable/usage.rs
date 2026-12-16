@@ -21,11 +21,13 @@ pub(super) struct CachedValue {
 }
 
 impl Local<'_, '_> {
+    /// A name that may refer to another binding counts as a read, since the
+    /// fix cannot tell whose write it would delete.
     pub fn is_read(&self) -> bool {
-        self.semantic
-            .scoping()
-            .references_for_symbol(self.symbol_id)
-            .any(|reference| reference.kind().is_read() && self.update(reference).is_none())
+        self.semantic.scoping().references_for_symbol(self.symbol_id).any(|reference| {
+            reference.possible_symbol_id().is_some()
+                || reference.kind().is_read() && self.update(reference).is_none()
+        })
     }
 
     pub fn update(&self, reference: &Reference<'_>) -> Option<NodeId> {

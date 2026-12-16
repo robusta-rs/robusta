@@ -168,6 +168,22 @@ fn pattern_variables_are_read_where_java_flow_puts_them_in_scope() {
 }
 
 #[test]
+fn a_name_that_may_refer_to_a_pattern_variable_is_a_read_of_both() {
+    // Whether each `switch` can complete normally depends on declarations
+    // outside the file, so each `s` after one may be the pattern variable or
+    // the field or local, and neither binding nor the write goes.
+    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+        "class A { String s; void f(Object o, int n) { \
+             if (!(o instanceof String s)) \
+             switch (n) { case Integer.MAX_VALUE -> throw new AssertionError(); } \
+             s = \"\"; } \
+             void g(Object o, int n) { String s = \"\"; new Object() { void h() { \
+             if (!(o instanceof String s)) switch (n) { case MAX -> throw new Error(); } \
+             use(s); } }; } }",
+    );
+}
+
+#[test]
 fn honors_suppression_annotations() {
     Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
             "class A { void f() { @SuppressWarnings(\"robusta:unused-local-variable\") int stale = 1; } }",

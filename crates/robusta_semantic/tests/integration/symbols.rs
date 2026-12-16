@@ -526,6 +526,12 @@ fn a_local_or_parameter_redeclared_in_its_scope_is_an_error() {
         ("void m(Object o) { if (o instanceof String s) { String s = \"\"; } }", &["s"]),
         ("void m(Object o) { if (!(o instanceof String s)) return; String s = \"\"; }", &["s"]),
         (
+            "void m(Object o, int n) { if (!(o instanceof String s)) \
+             switch (n) { case 1 -> throw new Error(); default -> throw new Error(); } \
+             String s = \"\"; }",
+            &["s"],
+        ),
+        (
             "void m(Object o, Object t) { if (o instanceof String s && t instanceof String s) {} }",
             &["s"],
         ),
@@ -567,6 +573,18 @@ fn a_local_or_parameter_redeclared_in_its_scope_is_an_error() {
             &[],
         ),
         ("void m(Object o) { while (!(o instanceof String s)) { break; } String s = \"\"; }", &[]),
+        // Whether these `switch` and `while` statements can complete normally
+        // depends on declarations outside the file.
+        (
+            "void m(Object o, int n) { if (!(o instanceof String s)) \
+             switch (n) { case Integer.MAX_VALUE -> throw new Error(); } String s = \"\"; }",
+            &[],
+        ),
+        (
+            "boolean on; void m(Object o) { if (!(o instanceof String s)) while (A.on) {} \
+             String s = \"\"; }",
+            &[],
+        ),
         (
             "void m(Object o) { switch (o) { case String s -> {} case Integer s -> {} default -> {} } }",
             &[],

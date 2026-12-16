@@ -104,7 +104,7 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         (
             "interface K { boolean c = true; } new K() { void g(Object o) { \
              if (!(o instanceof String s)) { while (c) {} } use(s); } };",
-            &["pattern 0"],
+            &["field or pattern 0"],
         ),
         (
             "class L { void g(Object o) { \
@@ -187,6 +187,35 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         ),
         ("if (!(o instanceof String s)) { switch (c ? 1 : 2) {} } use(s);", &["field"]),
         (
+            "if (!(o instanceof String s)) { switch (n) { case Integer.MAX_VALUE -> throw new Error(); } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (n) { case MAX -> throw new Error(); } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (p) { case E.A -> { return; } } } use(s);",
+            &["field or pattern 0"],
+        ),
+        ("if (!(o instanceof String s)) { while (A.on) {} } use(s);", &["field or pattern 0"]),
+        ("if (!(o instanceof String s)) { while (ext) {} } use(s);", &["field or pattern 0"]),
+        ("if (!(o instanceof String s)) { while (ext) {} } String s = \"\"; use(s);", &["local"]),
+        (
+            "if (!(o instanceof String s)) { while (ext) {} } if (!(p instanceof Integer s)) return; use(s);",
+            &["pattern 1"],
+        ),
+        (
+            "if (!(p instanceof Boolean ON)) { while (ext) {} } if (!(o instanceof String s)) { while (ON) {} } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { if (!(p instanceof Integer i)) { \
+             if (!(p instanceof Boolean ON)) { while (ext) {} } while (ON) {} } \
+             else { throw new Error(); } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
             "if (!(o instanceof String s)) { switch (c ? 1 : 2) { case 1: return; } } use(s);",
             &["field"],
         ),
@@ -240,7 +269,7 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
     ] {
         let source = format!(
             "class A {{ String s; void f(Object o, Object p, boolean c) {{ {body} }} \
-             boolean flag; static final boolean ON = true, CHAIN = ON; static final int ONE = 1; }}"
+             boolean flag, on; static final boolean ON = true, CHAIN = ON; static final int ONE = 1; }}"
         );
         let allocator = Allocator::new();
         let semantic = build(&allocator, &source);
@@ -252,20 +281,26 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
             .filter(|(_, symbol)| symbol.name() == "s")
             .map(|(symbol_id, _)| symbol_id)
             .collect();
+        let describe = |symbol_id: Option<SymbolId>| match symbol_id {
+            Some(id) if scoping.symbol(id).kind() == SymbolKind::Field => "field".to_string(),
+            Some(id) if scoping.symbol(id).kind() == SymbolKind::LocalVariable => {
+                "local".to_string()
+            }
+            Some(id) => {
+                let index = patterns.iter().position(|&pattern| pattern == id).unwrap();
+                format!("pattern {index}")
+            }
+            None => "none".to_string(),
+        };
         let resolved: Vec<String> = scoping
             .references()
             .iter()
             .filter(|reference| reference.name() == "s")
-            .map(|reference| match reference.symbol_id() {
-                Some(id) if scoping.symbol(id).kind() == SymbolKind::Field => "field".to_string(),
-                Some(id) if scoping.symbol(id).kind() == SymbolKind::LocalVariable => {
-                    "local".to_string()
+            .map(|reference| match reference.possible_symbol_id() {
+                Some(possible) => {
+                    format!("{} or {}", describe(reference.symbol_id()), describe(Some(possible)))
                 }
-                Some(id) => {
-                    let index = patterns.iter().position(|&pattern| pattern == id).unwrap();
-                    format!("pattern {index}")
-                }
-                None => "none".to_string(),
+                None => describe(reference.symbol_id()),
             })
             .collect();
         assert_eq!(resolved, expected, "{body}");
@@ -281,7 +316,7 @@ fn constant_chains_end_in_code_that_does_not_compile() {
     let scoping = semantic.scoping();
     let read = scoping.references().iter().rfind(|reference| reference.name() == "s").unwrap();
     assert_eq!(
-        read.symbol_id().map(|id| scoping.symbol(id).kind()),
+        read.possible_symbol_id().map(|id| scoping.symbol(id).kind()),
         Some(SymbolKind::PatternVariable)
     );
 }
