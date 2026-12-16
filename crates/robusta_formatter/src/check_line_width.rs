@@ -312,14 +312,15 @@ impl ClosedSelectors<'_> {
             members.truncate(members.len() - head_members);
         }
         let Some(&(_, head, start)) = members.last() else { return };
+        let mut separated =
+            head_has_member_comment(head, |start, end| self.has_comment_between(start, end));
         let merges = merges_first_group(
             head,
+            members.len() == 1 && head_takes_member_accesses(head) && !separated,
             self.has_comment_between(head.span().end, start),
             starts_line.then_some(self.indent_width),
             self.source,
         );
-        let mut separated =
-            head_has_member_comment(head, |start, end| self.has_comment_between(start, end));
         let mut groups = MemberGroups::default();
         let starts: Vec<_> = members
             .iter()
@@ -569,21 +570,26 @@ mod tests {
     }
 
     #[test]
-    fn a_one_segment_chain_is_kept_together() {
-        // Each half fits, but a one-call chain prints inline at any width.
-        assert_eq!(
-            causes("class A {\nvoid m() {\n    aaaaaaaaaaaa.bbbb(c);\n}\n}\n"),
-            [WideLineCause::KeptTogether]
-        );
+    fn a_one_call_chain_can_break_before_its_call() {
+        for source in [
+            "class A {\nvoid m() {\n    aaaaaaaaaaaa.bbbb(c);\n}\n}\n",
+            "class A {\nvoid m() {\n    new C().bbbbbbbb();\n}\n}\n",
+        ] {
+            assert_eq!(causes(source), [WideLineCause::Miss], "{source}");
+            let formatted = crate::format(source, &narrow_options()).expect("valid source");
+            assert!(!causes(&formatted).contains(&WideLineCause::Miss), "{formatted}");
+        }
     }
 
     #[test]
     fn selector_breaks_follow_ast_chains() {
         for (expression, breaks) in [
-            ("receiver.call()", vec![false]),
-            ("receiver.<T>call()", vec![false]),
-            ("a.b.call()", vec![true, false]),
-            ("new C().call()", vec![false]),
+            ("receiver.call()", vec![true]),
+            ("receiver.<T>call()", vec![true]),
+            ("a.b.call()", vec![true, true]),
+            ("new C().call()", vec![true]),
+            ("Stream.of(a)", vec![true]),
+            ("this.call()", vec![true]),
             ("a.b().c()", vec![true, true]),
             ("Stream.of(a).b()", vec![false, true]),
             ("Stream.of(a).b().c()", vec![false, true, true]),
@@ -593,25 +599,25 @@ mod tests {
             ("a.b(c).d()", vec![true, true]),
             ("\"text\".call(c)", vec![true]),
             ("\"text\".call()", vec![true]),
-            ("a.b().field", vec![false, true]),
-            ("a.field.b()", vec![true, false]),
-            ("this.a.b(c)", vec![true, false]),
-            ("a[0].b.c(d)", vec![true, false]),
-            ("a[0].call()", vec![false]),
+            ("a.b().field", vec![true, true]),
+            ("a.field.b()", vec![true, true]),
+            ("this.a.b(c)", vec![true, true]),
+            ("a[0].b.c(d)", vec![true, true]),
+            ("a[0].call()", vec![true]),
             ("a.b()[0].c()", vec![true, true]),
             ("a.b()[i].c()", vec![true, false]),
             ("Stream.of(a) /* c */ .b()", vec![false, true]),
             ("Stream.of(a)\n\n.b()", vec![false, true]),
             ("Stream.of(a)\n.\nb()", vec![false, true]),
-            ("this.a.b.c(d)", vec![true, true, false]),
+            ("this.a.b.c(d)", vec![true, true, true]),
             ("this.a /* c */ .b.c(d)", vec![true, true, true]),
             ("f(a.b(), c.d())", vec![false, false]),
             ("f(a.b().c().d())", vec![false, true, true]),
             ("f(x -> a.b().c().d())", vec![true, true, true]),
             ("f(a.b().c().d() + e)", vec![false, true, true]),
             ("f(e + a.b().c().d())", vec![true, true, true]),
-            ("new C(a.b()).c()", vec![false, false]),
-            ("(a.b()).c()", vec![false, false]),
+            ("new C(a.b()).c()", vec![false, true]),
+            ("(a.b()).c()", vec![true, true]),
             ("a.b.C.class", vec![true, true, false]),
             ("a.b::method", vec![true, true]),
             ("a.b(c.d()).e(f.g())", vec![true, false, true, false]),
@@ -639,13 +645,10 @@ mod tests {
     }
 
     #[test]
-    fn constructor_receivers_and_merged_first_calls_keep_their_selectors() {
-        for source in [
-            "class A {\nvoid m() {\n    new C().bbbbbbbb();\n}\n}\n",
-            "class A {\nvoid m() {\n    Aaaaaaaaaa.bbbb()\n        .c()\n        .d();\n}\n}\n",
-        ] {
-            assert_eq!(causes(source), [WideLineCause::KeptTogether], "{source}");
-        }
+    fn merged_first_calls_keep_their_selectors() {
+        let source =
+            "class A {\nvoid m() {\n    Aaaaaaaaaa.bbbb()\n        .c()\n        .d();\n}\n}\n";
+        assert_eq!(causes(source), [WideLineCause::KeptTogether]);
     }
 
     #[test]

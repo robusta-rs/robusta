@@ -68,24 +68,42 @@ pub struct MovedInOperand {
 /// Writes `formatted`, the code of `node`, with the closing brackets of the
 /// operand that `moved_in` names moved in: `node` itself, or an operand
 /// inside it, or the head of a chain of two calls, which moves in where it
-/// formats. Behind a cast they move in where the cast formats its operand.
+/// formats. Behind a cast they move in where the cast formats its operand,
+/// and from a [chain of one call](one_call_chain) where it formats.
 pub fn write_moved_in_operand<'a>(
     node: &AstNode<'_, 'a, Expression<'a>>,
     formatted: &impl Format<'a, JavaFormatContext<'a>>,
     mut moved_in: MovedInOperand,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    let cast = innermost_cast(node.inner()).filter(|_| node.span() == moved_in.span);
-    if let Some(cast) = cast {
-        moved_in.span = cast;
+    let owner = (node.span() == moved_in.span)
+        .then(|| innermost_cast(node.inner()).or_else(|| one_call_chain(node, f)))
+        .flatten();
+    if let Some(owner) = owner {
+        moved_in.span = owner;
     }
-    if cast.is_none() && node.span() == moved_in.span && closes_on_own_line(node, f) {
+    if owner.is_none() && node.span() == moved_in.span && closes_on_own_line(node, f) {
         moved_in.indent.write(formatted, f);
     } else {
         let previous = f.context_mut().moved_in_operand.replace(moved_in);
         formatted.fmt(f);
         f.context_mut().moved_in_operand = previous;
     }
+}
+
+/// The span of the chain of one call that can break before it, which
+/// `expression` is or a prefix operator applies to. It moves its closing
+/// brackets in itself, only where the call stays on the line of its head.
+pub fn one_call_chain<'a>(
+    expression: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> Option<Span> {
+    if let Some(unary) = expression.as_unary() {
+        return one_call_chain(&unary.operand(), f);
+    }
+    let call = expression.as_method_call().filter(|call| call.member().is_some())?;
+    let chain = MemberChain::new(f, call.in_arena(f.allocator()));
+    (!chain.separates_members(f) && chain.layout.breaks_before_one_call()).then_some(call.span)
 }
 
 /// Writes `operand`, a cast's operand after the group `line` that breaks
@@ -166,23 +184,38 @@ impl<'p, 'a> MemberChain<'p, 'a> {
     }
 
     /// Whether a chain of one call ends with closing brackets that start
-    /// their line whenever it breaks: it cannot break before the call, and
-    /// its head and the call's arguments break, if at all, only inside
-    /// closing brackets that then start their line.
+    /// their line whenever it breaks: it breaks before the call only where
+    /// nothing else fits, and its head and the call's arguments break, if at
+    /// all, only inside closing brackets that then start their line.
     fn closes_on_own_line(&self, f: &JavaFormatter<'_, 'a>) -> bool {
-        if self.calls().nth(1).is_some() || self.layout.can_break(self.separates_members(f)) {
+        let separated = self.separates_members(f);
+        if self.calls().nth(1).is_some()
+            || (self.layout.can_break(separated)
+                && (separated || !self.layout.breaks_before_one_call()))
+        {
             return false;
         }
-        let mut head = self.head;
-        while let Some(access) = head.as_field_access() {
-            head = access.in_arena(f.allocator()).target();
-        }
+        let head = self.head_object(f);
         let head_breaks = !is_name(head.inner());
         if head_breaks && !closes_on_own_line(&head, f) {
             return false;
         }
         let args = self.root().args();
         if args.is_empty() { head_breaks } else { arguments_close_on_own_line(&args, f) }
+    }
+
+    /// Whether the head is a name, or fields after one, which hold no brackets.
+    pub(super) fn head_is_name(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        is_name(self.head_object(f).inner())
+    }
+
+    /// The head without the field accesses after its object.
+    fn head_object(&self, f: &JavaFormatter<'_, 'a>) -> AstNode<'p, 'a, Expression<'a>> {
+        let mut head = self.head;
+        while let Some(access) = head.as_field_access() {
+            head = access.in_arena(f.allocator()).target();
+        }
+        head
     }
 
     /// Whether the chain ends with closing brackets that start their line

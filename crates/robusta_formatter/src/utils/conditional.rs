@@ -15,7 +15,7 @@ use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
-    MovedInOperand, closes_on_own_line, innermost_cast, write_moved_in_operand,
+    MovedInOperand, closes_on_own_line, innermost_cast, one_call_chain, write_moved_in_operand,
 };
 use crate::utils::small_expression::is_small_one_line_expression;
 
@@ -220,21 +220,25 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
 ///
 /// A cast moves in only its operand, and only in the last layout, which a
 /// group that breaks in the layouts before it tells it: where the line
-/// breaks after its `)`, its operand's lines indent past it already. On one
-/// line that group stays flat, as nothing moves in there, so the conditional
-/// does not read as one that always breaks.
+/// breaks after its `)`, its operand's lines indent past it already. A
+/// [chain of one call](one_call_chain) is told the same way, as its call on
+/// a line of its own lines up with the operators already. On one line that
+/// group stays flat, as nothing moves in there, so the conditional does not
+/// read as one that always breaks.
 fn write_after_test_where_it_fits<'a>(
     condition: &AstNode<'_, 'a, Expression<'a>>,
     test: &impl Format<'a, JavaFormatContext<'a>>,
     tail: &impl Format<'a, JavaFormatContext<'a>>,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    let cast = innermost_cast(condition.inner()).is_some().then(|| {
+    let moves_in_itself =
+        innermost_cast(condition.inner()).is_some() || one_call_chain(condition, f).is_some();
+    let moved_in_layout = moves_in_itself.then(|| {
         let id = f.state().group_id("moved_in_layout");
         let indent = OperatorIndent::on_operator_line(id);
         (MovedInOperand { span: condition.span(), indent }, id)
     });
-    let test = format_with(|f| match cast {
+    let test = format_with(|f| match moved_in_layout {
         Some((moved_in, _)) => write_moved_in_operand(condition, test, moved_in, f),
         None => test.fmt(f),
     });
@@ -245,7 +249,7 @@ fn write_after_test_where_it_fits<'a>(
     let tail = format_with(|f| f.write_element(tail.clone()));
     let layout = |moved_in: bool| {
         format_with(move |f| {
-            if let Some((_, id)) = cast {
+            if let Some((_, id)) = moved_in_layout {
                 let empty = format_with(|_| {});
                 group(&empty).with_group_id(Some(id)).should_expand(!moved_in).fmt(f);
             }
@@ -258,7 +262,7 @@ fn write_after_test_where_it_fits<'a>(
     });
     let moved_in = format_with(|f| {
         let test = group(&test).first_operand();
-        if cast.is_some() {
+        if moved_in_layout.is_some() {
             write!(f, [layout(true), test, own_lines]);
         } else {
             write!(f, [indent(&test), own_lines]);
