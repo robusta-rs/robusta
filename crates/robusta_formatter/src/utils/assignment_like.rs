@@ -319,12 +319,16 @@ pub fn layouts_line_break<'a>(
 /// or to the method chain that starts the test of the conditional `code` is.
 /// It needs the layout inside its `write`, which is reached through the
 /// generated `fmt`, so the span-keyed context slot hands it across that frame.
+/// Only the first layout that fits changes how a binary expression's
+/// operators indent, so any other goes to the method chain that starts it.
 pub fn set_operands_layout(
     code: &Expression<'_>,
     layout: AssignmentLikeLayout,
     f: &mut JavaFormatter<'_, '_>,
 ) {
-    if matches!(code, Expression::Binary(_) | Expression::Instanceof(_)) {
+    if matches!(code, Expression::Binary(_) | Expression::Instanceof(_))
+        && matches!(layout, AssignmentLikeLayout::FirstThatFits(_))
+    {
         f.context_mut().set_assignment_layout(code.span(), layout);
     } else {
         set_starting_chain_layout(code, layout, f);

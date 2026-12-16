@@ -1098,21 +1098,20 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                         .printed_line_comment_after(variable_end)
                         .is_some_and(|comment| !statement_comments.contains(&comment));
                 let leading = f.comments().comments_before(iterable_span.start);
+                // The iterable's operators wrap as a header condition's in
+                // every layout, so only the chain that starts it takes the
+                // layout.
                 if ends_colon_line
                     || starts_next_line_after_comments(leading, Some(&node.iterable), f)
                 {
+                    let layout = AssignmentLikeLayout::BreakAfterOperator;
+                    set_starting_chain_layout(&node.iterable, layout, f);
                     wrapped_indent(true, &format_args!(soft_line_break_or_space(), iterable))
                         .fmt(f);
                 } else {
                     let id = f.state().group_id("enhanced_for_iterable");
-                    // The iterable's operators wrap as a header condition's
-                    // in every layout, so only the chain that starts it
-                    // takes the layouts. As after `=`, it does not after
-                    // comments on the `:`'s line.
-                    if leading.is_empty() {
-                        let layout = AssignmentLikeLayout::FirstThatFits(id);
-                        set_starting_chain_layout(&node.iterable, layout, f);
-                    }
+                    let layout = AssignmentLikeLayout::FirstThatFits(id);
+                    set_starting_chain_layout(&node.iterable, layout, f);
                     // On the `:`'s line, the iterable's wrapped lines indent
                     // past the name's line, which wraps where the name moves.
                     let iterable = f.intern(&iterable).expect("an iterable");
