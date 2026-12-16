@@ -7,7 +7,7 @@ use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
     ClosingBrackets, MovedInOperand, can_close_on_own_line, closes_on_own_line,
-    closing_brackets_owner, starting_chain, write_moved_in_operand,
+    closing_brackets_owner, starting_chain, two_call_chain, write_moved_in_operand,
 };
 use crate::utils::small_expression::is_small_one_line_expression;
 use robusta_allocator::Allocator;
@@ -507,8 +507,9 @@ pub fn first_operand_with_closing_brackets<'a, 'b>(
 /// of one operator other than `&&` and `||`, whose closing brackets keep that
 /// operator and its small right side on their line where they break, as
 /// they would keep an `&&` after the expression. They start that line
-/// whenever the operand breaks, which a chain that can break between its
-/// calls instead does not tell.
+/// whenever the operand breaks, or end the head of a [chain of two
+/// calls](two_call_chain), which breaks inside them where the operator stays.
+/// Another chain that can break between its calls instead does not tell.
 pub fn operand_that_keeps_its_operator<'a, 'b>(
     expression: &AstNode<'b, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -519,7 +520,7 @@ pub fn operand_that_keeps_its_operator<'a, 'b>(
         && binary.is_right_small()
         && !binary.has_same_kind_neighbor()
         && !binary.has_comment_before_right(f)
-        && closes_on_own_line(&left, f);
+        && (closes_on_own_line(&left, f) || two_call_chain(&left, f).is_some());
     keeps.then_some(left)
 }
 
