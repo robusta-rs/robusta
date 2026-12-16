@@ -174,6 +174,10 @@ where
                     w!(f, [token("line_suffix_boundary")]);
                 }
 
+                FormatElement::LineIndent => {
+                    w!(f, [token("line_indent")]);
+                }
+
                 FormatElement::BestFitting(best_fitting) => {
                     w!(f, [token("best_fitting([")]);
                     f.write_elements([

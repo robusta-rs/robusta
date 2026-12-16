@@ -734,9 +734,31 @@ String openerLineBreak = """\u000a    a""";
         """;
       String lineBreak =
         """
-        a\u000a    b""";
+        a\u000a    b\
+        """;
       String openerLineBreak =
-        """\u000a    a""";
+        """\u000a    a\
+        """;
+    }
+    "#);
+}
+
+#[test]
+fn text_block_lines_after_escaped_line_breaks_take_tab_indentation() {
+    let source = "class A {\nString s = \"\"\"\\u000a    a\\u000a      b\"\"\";\n}";
+    let options = Options { indent_style: IndentStyle::Tab, ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+    	String s = """\u000a		a\u000a		  b""";
+    }
+    "#);
+
+    let options = Options { text_blocks: true, ..options };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+    	String s =
+    		"""\u000a		a\u000a		  b\
+    		""";
     }
     "#);
 }
@@ -2042,8 +2064,8 @@ fn text_block_interiors_follow_the_configured_line_ending() {
 }
 
 #[test]
-fn text_blocks_kept_as_written_follow_the_configured_line_ending() {
-    // A `\u000a` escape keeps the text block as written, line breaks and all.
+fn text_blocks_with_escaped_line_breaks_follow_the_configured_line_ending() {
+    // The line terminators print as configured, around the escaped line break.
     let source = "class A {\nString s = \"\"\"\n    a\\u000a    b\n    \"\"\";\n}\n";
     for (line_ending, newline) in [(LineEnding::Lf, "\n"), (LineEnding::Crlf, "\r\n")] {
         let options = Options { line_ending, ..Options::default() };

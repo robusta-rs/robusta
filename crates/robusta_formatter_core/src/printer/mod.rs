@@ -209,6 +209,11 @@ impl<'a> Printer<'a> {
                 // Handled in `Document::propagate_expands()
             }
 
+            FormatElement::LineIndent => {
+                self.flush_pending_indention_and_space();
+                self.print_indention(indent_stack.indention());
+            }
+
             FormatElement::LineSuffixBoundary => {
                 const HARD_BREAK: &FormatElement = &FormatElement::Line(LineMode::Hard);
                 self.flush_line_suffixes(queue, stack, indent_stack, Some(HARD_BREAK));
@@ -1616,6 +1621,15 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 }
             }
 
+            FormatElement::LineIndent => {
+                self.measure_pending_indention_and_space();
+                let indent_width = self.options().indent_width().value() as usize;
+                self.state.line_width += self.indent_stack.indention().width(indent_width);
+                if self.overflows() {
+                    return Ok(Fits::No);
+                }
+            }
+
             FormatElement::BestFitting(best_fitting) => {
                 let slice = match args.mode() {
                     PrintMode::Flat => best_fitting.most_flat(),
@@ -1919,7 +1933,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             .filter(|nested| nested.group.is_none())
     }
 
-    fn fits_text(&mut self, text: Text) -> Fits {
+    /// Measures the pending indention and space, which printed content materializes.
+    fn measure_pending_indention_and_space(&mut self) {
         let indent = std::mem::take(&mut self.state.line_indent.pending);
         self.state.line_width += indent.width(self.options().indent_width().value() as usize);
 
@@ -1928,6 +1943,10 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         {
             self.state.line_width += 1;
         }
+    }
+
+    fn fits_text(&mut self, text: Text) -> Fits {
+        self.measure_pending_indention_and_space();
 
         match text {
             Text::Token(text) => {
@@ -2087,9 +2106,9 @@ mod tests {
         builders::{
             align, align_to_column, best_fitting_variant, block_indent, dedent_to_root, empty_line,
             exact_line_breaks, expand_parent, group, hard_line_break, if_group_breaks,
-            if_group_fits_on_line, indent, indent_from_line, line_suffix, literal_line_break,
-            mark_as_root, soft_block_indent, soft_line_break, soft_line_break_or_space, space,
-            text, token,
+            if_group_fits_on_line, indent, indent_from_line, line_indent, line_suffix,
+            literal_line_break, mark_as_root, soft_block_indent, soft_line_break,
+            soft_line_break_or_space, space, text, token,
         },
         format_args,
         printer::PrintWidth,
@@ -2748,6 +2767,60 @@ two lines`,
             options,
         );
         assert_eq!("\tx = [a\n\t\tb]", result.as_code());
+    }
+
+    #[test]
+    fn line_indent_writes_the_indention_of_a_new_line_in_place() {
+        let allocator = Allocator::default();
+        let block = test_format_with(|f| {
+            write!(
+                f,
+                [indent_from_line(&format_args!(
+                    token("[a;"),
+                    line_indent(),
+                    token("b"),
+                    hard_line_break(),
+                    token("c]")
+                ))]
+            );
+        });
+
+        let result = format_simple(
+            &allocator,
+            &indent(&format_args!(hard_line_break(), token("x ="), space(), block)),
+        );
+        assert_eq!("  x = [a;    b\n    c]", result.as_code());
+
+        let options =
+            PrinterOptions { indent_style: IndentStyle::Tab, ..PrinterOptions::default() };
+        let result = format_simple_with_options(
+            &allocator,
+            &indent(&format_args!(hard_line_break(), token("x ="), space(), block)),
+            options,
+        );
+        assert_eq!("\tx = [a;\t\tb\n\t\tc]", result.as_code());
+    }
+
+    #[test]
+    fn line_indent_counts_toward_the_width_of_its_line() {
+        let allocator = Allocator::default();
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(10), ..PrinterOptions::default() };
+        let result = format_simple_with_options(
+            &allocator,
+            &indent(&format_args!(
+                hard_line_break(),
+                group(&format_args!(
+                    token("aaaa"),
+                    soft_line_break_or_space(),
+                    token("b"),
+                    line_indent(),
+                    token("c")
+                ))
+            )),
+            options,
+        );
+        assert_eq!("  aaaa\n  b  c", result.as_code());
     }
 
     #[test]

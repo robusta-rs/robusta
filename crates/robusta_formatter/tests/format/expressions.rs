@@ -1584,6 +1584,46 @@ fn text_block_lines_keep_the_white_space_the_compiler_keeps() {
 }
 
 #[test]
+fn text_block_lines_after_escaped_line_breaks_take_the_indentation_of_the_others() {
+    let source = r#"class A {
+String reindented = """\u000a        a\u000a          b\u000a        """;
+String blank = """
+        a\u000a\u000a        b\u000a   \u000a
+        c
+        """;
+}"#;
+    assert_snapshot!(fmt(source), @r#"
+    class A {
+      String reindented = """\u000a    a\u000a      b\u000a    """;
+      String blank = """
+        a\u000a\u000a    b\u000a\u000a
+        c
+        """;
+    }
+    "#);
+
+    // A line terminator and an escape that spell one line break together
+    // print as the escape alone.
+    let source = "class A {\nString a = \"\"\"\r\\u000a    a\"\"\";\n\
+                  String b = \"\"\"\n    a\\u000d\n    b\"\"\";\n}";
+    assert_snapshot!(fmt(source), @r#"
+    class A {
+      String a = """\u000a    a""";
+      String b = """
+        a\u000d    b""";
+    }
+    "#);
+
+    // A blank line after an escaped `\r` keeps a space, so that the line
+    // break after it stays a line break of its own.
+    let source = "class A {\nString a = \"\"\"\n    a\\u000d\n\n    b\"\"\";\n\
+                  String b = \"\"\"\n    a\\u000d   \\u000a    b\"\"\";\n}";
+    let formatted = "class A {\n  String a = \"\"\"\n    a\\u000d \n    b\"\"\";\n  \
+                     String b = \"\"\"\n    a\\u000d \\u000a    b\"\"\";\n}\n";
+    assert_eq!(fmt(source), formatted);
+}
+
+#[test]
 fn a_text_block_is_a_small_chain_argument_and_an_array_initializer_is_not() {
     let source = r#"class A { void m() {
         assertThat(error).hasMessageThat().contains(new String[] {
@@ -1656,8 +1696,8 @@ fn text_block_lambda_bodies_stay_on_the_arrow_line() {
         chain = a -> () -> """
           text
           """;
-        supplier =
-          () -> """\u000a    a text block written on one line that is too wide for it\u000a    """;
+        supplier = () ->
+          """\u000a      a text block written on one line that is too wide for it\u000a      """;
       }
     }
     "#);
