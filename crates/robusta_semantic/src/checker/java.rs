@@ -1,7 +1,7 @@
 use robusta_ast::{AstKind, BreakStatement, ContinueStatement, LabelIdentifier, LabeledStatement};
 use robusta_diagnostics::RobustaDiagnostic;
 
-use crate::{SemanticBuilder, diagnostics};
+use crate::{SemanticBuilder, builder::is_type_scope, diagnostics};
 
 pub fn check_break_statement(stmt: &BreakStatement, ctx: &SemanticBuilder<'_>) {
     // It is a compile-time error if a break statement has no break target in
@@ -97,14 +97,18 @@ pub fn check_labeled_statement(stmt: &LabeledStatement, ctx: &SemanticBuilder<'_
     // It is a compile-time error if a label is used again within the
     // statement it labels (JLS 14.7).
     for kind in ctx.nodes.ancestor_kinds(ctx.current_node_id) {
-        if let AstKind::LabeledStatement(label_stmt) = kind
-            && stmt.label.name == label_stmt.label.name
-        {
-            return ctx.error(diagnostics::label_redeclaration(
-                stmt.label.name,
-                label_stmt.label.span,
-                stmt.label.span,
-            ));
+        match kind {
+            // A class declared within the statement starts a fresh set of
+            // labels, as javac has it; a lambda body does not.
+            kind if is_type_scope(kind) => break,
+            AstKind::LabeledStatement(label_stmt) if stmt.label.name == label_stmt.label.name => {
+                return ctx.error(diagnostics::label_redeclaration(
+                    stmt.label.name,
+                    label_stmt.label.span,
+                    stmt.label.span,
+                ));
+            }
+            _ => {}
         }
     }
 }

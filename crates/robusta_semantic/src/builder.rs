@@ -798,7 +798,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
 
 /// A scope that members bind in, because they are in scope only in the body
 /// (JLS 6.3).
-const fn is_type_scope(kind: AstKind<'_>) -> bool {
+pub const fn is_type_scope(kind: AstKind<'_>) -> bool {
     matches!(
         kind,
         AstKind::CompactCompilationUnit(_)
