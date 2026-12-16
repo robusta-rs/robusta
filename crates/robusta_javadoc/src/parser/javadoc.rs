@@ -17,8 +17,9 @@ pub enum JavadocKind {
 /// A documentation comment borrowed from a Java source file.
 ///
 /// [`Javadoc::lines`], [`Javadoc::structure`], and [`Javadoc::literal_regions`]
-/// read the delimiters as written, so a comment that spells one with a Unicode
-/// escape is read through [`Javadoc::translated_structure`].
+/// read the delimiters and line terminators as written, so a comment that
+/// spells one with a Unicode escape is read through
+/// [`Javadoc::translated_structure`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Javadoc<'a> {
     pub(super) text: &'a str,
@@ -78,6 +79,13 @@ impl<'a> Javadoc<'a> {
                 utils::markdown_literal_lines(self.text).all(|line| line.is_some())
             }
         }
+    }
+
+    /// Whether a traditional comment writes each line terminator inside it
+    /// literally, so that [`Self::lines`] ends its lines where javadoc does
+    /// (JLS §3.4). A Markdown run's line terminators separate its comments.
+    pub fn has_literal_line_terminators(self) -> bool {
+        self.kind == JavadocKind::Markdown || !utils::has_escaped_line_terminator(self.text)
     }
 
     /// Whether this comment is Javadoc where it stands: the token it attaches
@@ -142,6 +150,23 @@ mod tests {
         let document = parse("/**\r\n * first\r *   second\n */");
 
         assert_eq!(document.lines(), ["", "first", "  second", ""]);
+    }
+
+    #[test]
+    fn line_terminators_are_literal_unless_a_traditional_comment_escapes_one() {
+        for (source, literal) in [
+            ("/**\r\n * a\r * b\n */", true),
+            (r"/** a \\u000a b \u005cu000d */", true),
+            (r"/** a \u000a b */", false),
+            ("/** a\r\\uu000D\n * b */", false),
+        ] {
+            assert_eq!(parse(source).has_literal_line_terminators(), literal, "{source:?}");
+        }
+        let source = "/// a\\u000a/// b\nclass A {}";
+        let comments = robusta_lexer::tokenize(source).comments;
+        let (document, consumed) = Javadoc::from_comments(source, &comments).expect("Javadoc");
+        assert_eq!(consumed, 2);
+        assert!(document.has_literal_line_terminators());
     }
 
     #[test]

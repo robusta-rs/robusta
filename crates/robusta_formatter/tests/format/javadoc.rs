@@ -6,8 +6,8 @@ mod embedded;
 use cow_utils::CowUtils;
 use insta::assert_snapshot;
 use robusta_formatter::{
-    CommentLineStrategy, DescriptionWithDot, JavadocOptions, LineWrappingStyle, Options,
-    SeparateTagGroups,
+    CommentLineStrategy, DescriptionWithDot, JavadocOptions, LineEnding, LineWrappingStyle,
+    Options, SeparateTagGroups,
 };
 
 use crate::fixtures::{
@@ -1182,6 +1182,32 @@ fn javadoc_with_escaped_delimiters_stays_as_written() {
     );
 
     assert_eq!(fmt_with_options(source, &settings(JavadocOptions::default())), source);
+}
+
+#[test]
+fn javadoc_with_escaped_line_terminators_stays_as_written() {
+    // javadoc ends a line at a `\u000a` or `\u000d` escape, where the lines
+    // as written do not end, so the comment prints as a block comment does.
+    for (line_ending, comment, expected) in [
+        (
+            LineEnding::Lf,
+            "/**\r * <pre>\r * a\r\\u000a * b\r * </pre>\r */",
+            "/**\n * <pre>\n * a\\u000a * b\n * </pre>\n */",
+        ),
+        (
+            LineEnding::Crlf,
+            "/**\n * <pre>\n * a\\u000d\n * b\n * </pre>\n */",
+            "/**\r\n * <pre>\r\n * a\\u000d * b\r\n * </pre>\r\n */",
+        ),
+        (LineEnding::Lf, "/**\r * a\\u000d\r * b   c\r */", "/**\n * a\\u000d \n * b   c\n */"),
+    ] {
+        let options = Options { line_ending, ..settings(JavadocOptions::default()) };
+        let newline = std::str::from_utf8(line_ending.as_bytes()).unwrap();
+        assert_eq!(
+            fmt_with_options(&format!("{comment}\nclass A {{}}\n"), &options),
+            format!("{expected}{newline}class A {{}}{newline}")
+        );
+    }
 }
 
 #[test]

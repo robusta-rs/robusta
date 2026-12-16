@@ -17,6 +17,18 @@ pub fn traditional_lines(inner: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Whether `text`, which starts where a Unicode escape may, writes a line
+/// terminator as one.
+pub fn has_escaped_line_terminator(text: &str) -> bool {
+    let mut start = 0;
+    text.contains("\\u")
+        && SourceBytes::new(text).any(|(byte, end)| {
+            let escaped = matches!(byte, b'\r' | b'\n') && end - start > 1;
+            start = end;
+            escaped
+        })
+}
+
 /// Drop indentation, leading asterisks, one following space, and trailing
 /// spaces and tabs. A star-less line keeps its indentation unless it is the
 /// first. A trailing form feed stays, as javadoc does not skip it before the
