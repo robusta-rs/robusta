@@ -5,7 +5,7 @@ use robusta_syntax::line_terminator::{split_lines, terminator_len};
 
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
-use crate::source_text::merges_with_line_break_before;
+use crate::source_text::{ends_with_escaped_carriage_return, merges_with_line_break_before};
 use crate::utils::expression::leftmost;
 use crate::utils::starts_header_condition;
 
@@ -47,7 +47,7 @@ pub fn format_text_block<'a>(
             if line.text.is_empty() {
                 // A `\r` and the `\n` right after it are one line break (JLS
                 // §3.4), so a blank line after an escaped `\r` keeps a space.
-                if translate(line.escaped_break).cooked.ends_with('\r') {
+                if ends_with_escaped_carriage_return(line.escaped_break) {
                     token(" ").fmt(f);
                 }
                 continue;
