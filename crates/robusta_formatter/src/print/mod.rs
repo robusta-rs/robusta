@@ -63,7 +63,7 @@ use crate::utils::braced_body::format_head_body;
 use crate::utils::conditional::should_extra_indent;
 use crate::utils::expression::{end_before_postfix_comment, moved_postfix_comments};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::member_chain::{closes_on_own_line, innermost_cast};
+use crate::utils::member_chain::{ClosingBrackets, closes_on_own_line, innermost_cast};
 use crate::utils::statement_body::{
     FormatStatementBody, StatementContinuation, format_continuation_keyword,
     write_comments_after_unbraced_body, write_comments_before_call_opener,
@@ -853,7 +853,7 @@ pub fn format_header_condition<'ast>(
     let cast = closes
         .then(|| innermost_cast(condition.inner()))
         .flatten()
-        .map(|span| (span, f.state().group_id("header_condition")));
+        .map(|span| (span, ClosingBrackets::new(f.state().group_id("header_condition"))));
     let enclosing_cast = f.context_mut().replace_closing_brackets_group(cast);
     // The leading comments are formatted apart, so their breaks do not count
     // as the condition's.
@@ -869,7 +869,7 @@ pub fn format_header_condition<'ast>(
     let untaken = f.context_mut().replace_last_condition_operand(enclosing);
     let last_operand = last_operand.filter(|_| untaken.is_none()).map(|(_, id)| id);
     let untaken = f.context_mut().replace_closing_brackets_group(enclosing_cast);
-    let cast = cast.filter(|_| untaken.is_none()).map(|(_, id)| id);
+    let cast = cast.filter(|_| untaken.is_none()).map(|(_, brackets)| brackets.group);
     let closes = cast.is_none() && (closes || (!has_trailing_comment && !can_break));
     let id = closes.then(|| f.state().group_id("header_condition"));
     let leading = format_once(move |f| {

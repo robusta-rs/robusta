@@ -8,9 +8,10 @@ mod one_call;
 pub use chain_member::MemberChainSegment;
 pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{
-    MovedInBrackets, MovedInOperand, can_close_on_own_line, closes_on_own_line,
-    closing_brackets_owner, innermost_cast, one_call_chain, write_moved_in_brackets,
-    write_moved_in_cast_operand, write_moved_in_operand,
+    BracketsLayouts, ClosingBrackets, MovedInBrackets, MovedInOperand, can_close_on_own_line,
+    closes_on_own_line, closing_brackets_owner, innermost_cast, one_call_chain,
+    write_closing_brackets_group, write_moved_in_brackets, write_moved_in_cast_operand,
+    write_moved_in_operand,
 };
 
 use crate::JavaLabels;
@@ -61,7 +62,7 @@ pub struct MemberChain<'p, 'a> {
     merges_where_broken: Option<GroupId>,
     /// The group to write that breaks where the chain's closing brackets
     /// start its last line, which the code after the chain follows.
-    brackets: Option<GroupId>,
+    brackets: Option<ClosingBrackets>,
 }
 
 impl<'p, 'a> MemberChain<'p, 'a> {
@@ -525,9 +526,9 @@ impl<'a> MemberChain<'_, 'a> {
         }
         let with_brackets: SmallVec<[Group<'a>; 4]>;
         let tail = match (brackets, tail.split_last()) {
-            (Some(id), Some((last, rest))) => {
+            (Some(brackets), Some((last, rest))) => {
                 let last = format_with(|f| write_group(f, last));
-                let last = f.intern(&group(&last).with_group_id(Some(id)));
+                let last = f.intern(&format_with(|f| brackets.write(&last, false, f)));
                 with_brackets = rest.iter().cloned().chain([last]).collect();
                 &with_brackets[..]
             }
@@ -659,8 +660,8 @@ impl<'a> MemberChain<'_, 'a> {
             // is measured with the code after it.
             let between = format_with(|f| {
                 write!(f, [head]);
-                if brackets.is_some() {
-                    write!(f, [group(&format_with(|_| {})).with_group_id(brackets)]);
+                if let Some(brackets) = brackets {
+                    write!(f, [group(&format_with(|_| {})).with_group_id(Some(brackets.group))]);
                 }
                 write!(f, [call_line]);
             });
@@ -707,21 +708,6 @@ impl<'a> MemberChain<'_, 'a> {
                 next.format_target_comments(f);
             }
         }
-    }
-}
-
-/// Writes `content` in a group with the id `brackets`, where there is one,
-/// for the code after a chain or cast whose closing brackets start its last
-/// line where that group breaks.
-pub fn write_closing_brackets_group<'a>(
-    content: &impl Format<'a, JavaFormatContext<'a>>,
-    brackets: Option<GroupId>,
-    f: &mut JavaFormatter<'_, 'a>,
-) {
-    if brackets.is_some() {
-        group(content).with_group_id(brackets).fmt(f);
-    } else {
-        content.fmt(f);
     }
 }
 
