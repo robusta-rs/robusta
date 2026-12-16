@@ -7,7 +7,7 @@
 //! whitespace after Unicode escape translation (JLS §3.3).
 
 use robusta_ast::Comment;
-use robusta_formatter_core::SourceText;
+use robusta_formatter_core::{LineEnding, SourceText};
 use robusta_span::Span;
 use robusta_syntax::{
     identifier::is_horizontal_whitespace,
@@ -42,6 +42,14 @@ pub fn line_breaks(text: &str) -> impl Iterator<Item = u8> + '_ {
         previous = byte;
         is_break
     })
+}
+
+/// Whether a line break printed as `line_ending` right before `text` would
+/// form one line break with it: a `\r` before a `\n` written as a Unicode
+/// escape (JLS §3.4).
+pub fn merges_with_line_break_before(text: &str, line_ending: LineEnding) -> bool {
+    line_ending.is_carriage_return()
+        && unicode_escape(text.as_bytes(), 0).is_some_and(|(value, _)| value == u32::from(b'\n'))
 }
 
 /// Java-specific source scanning, layered on the core mechanical [`SourceText`].

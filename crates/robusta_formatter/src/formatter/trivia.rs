@@ -20,6 +20,7 @@ use robusta_span::Span;
 use robusta_syntax::line_terminator::{contains_line_terminator, split_lines};
 
 use crate::formatter::javadoc::{format_javadoc_comment, javadoc_options};
+use crate::source_text::merges_with_line_break_before;
 
 /// Whether `current` and `next` are alignable block comments with nothing
 /// between them. Nestled comments stay adjacent, as written.
@@ -535,6 +536,7 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatCommentText {
                     });
                     align_to_column(&lines).fmt(f);
                 } else {
+                    let content = separate_escaped_line_feeds(content, f);
                     let normalized = normalize_newlines_in(content, f.allocator());
                     text(normalized).fmt(f);
                     // Line breaks written as `\u000a` escapes break the group
@@ -549,6 +551,27 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatCommentText {
         }
         f.write_element(FormatElement::Tag(Tag::EndLabelled));
     }
+}
+
+/// `content` with a space after each `\n` that, printed, would form one line
+/// break with an escaped `\n` after it ([`merges_with_line_break_before`]).
+fn separate_escaped_line_feeds<'a>(content: &'a str, f: &JavaFormatter<'_, 'a>) -> &'a str {
+    let line_ending = f.options().line_ending;
+    let mut separated = String::new();
+    let mut last_end = 0;
+    for (index, _) in content.match_indices('\n') {
+        let end = index + 1;
+        if merges_with_line_break_before(&content[end..], line_ending) {
+            separated.push_str(&content[last_end..end]);
+            separated.push(' ');
+            last_end = end;
+        }
+    }
+    if last_end == 0 {
+        return content;
+    }
+    separated.push_str(&content[last_end..]);
+    f.allocator().alloc_str(&separated)
 }
 
 /// A comment a printer selected, marked printed and written in place: a line
