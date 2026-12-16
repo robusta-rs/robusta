@@ -364,6 +364,101 @@ class Orders {
 }
 
 #[test]
+fn type_pattern_annotations_print_as_the_design_example_shows() {
+    let source = r"class A {
+  void f(Object o) {
+    if (o instanceof @Nullable
+        String s) {}
+    switch (o) {
+      case @Nullable
+          String s -> {}
+      case @Nullable @Valid ShippingOrderWithAddress shippingOrder -> {}
+      default -> {}
+    }
+  }
+}
+";
+    let expected = r"class A {
+  void f(Object o) {
+    if (o instanceof @Nullable String s) {}
+    switch (o) {
+      case @Nullable String s -> {}
+      case @Nullable @Valid
+          ShippingOrderWithAddress shippingOrder -> {}
+      default -> {}
+    }
+  }
+}
+";
+    // The class and method add 4 columns to the design's 50-column example.
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_eq!(fmt_with_options(source, &options), expected);
+}
+
+#[test]
+fn type_pattern_annotations_that_do_not_fit_take_lines_of_their_own() {
+    let source = r#"class A { void f(Object o) {
+    switch (o) {
+      case @Nullable @Valid @SuppressWarnings("unchecked") ShippingOrderWithAddress shippingOrder -> {}
+      case @Nullable final ShippingOrderWithAddressAndMore order -> {}
+      default -> {}
+    }
+    if (o instanceof @Nullable @Valid ShippingOrderWithAddress shippingOrder) {}
+    if (o instanceof @Nullable @Valid @SuppressWarnings("unchecked") ShippingOrderWithAddress shippingOrder) {}
+} }"#;
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      void f(Object o) {
+        switch (o) {
+          case @Nullable
+              @Valid
+              @SuppressWarnings("unchecked")
+              ShippingOrderWithAddress shippingOrder -> {}
+          case @Nullable
+              final ShippingOrderWithAddressAndMore order
+                -> {}
+          default -> {}
+        }
+        if (o
+            instanceof @Nullable @Valid
+              ShippingOrderWithAddress shippingOrder) {}
+        if (o
+            instanceof @Nullable
+              @Valid
+              @SuppressWarnings("unchecked")
+              ShippingOrderWithAddress shippingOrder) {}
+      }
+    }
+    "#);
+}
+
+#[test]
+fn comments_starting_a_line_after_type_pattern_annotations_line_up_with_the_type() {
+    let source = "class A { void f(Object o) { switch (o) { case @Nullable\n// own line\nString s -> {} \
+                  case @Nullable\n/* block */ String s -> {} default -> {} } \
+                  if (o instanceof @Nullable\n// own line\nString s) {} } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void f(Object o) {
+        switch (o) {
+          case @Nullable
+              // own line
+              String s -> {}
+          case @Nullable
+              /* block */ String s -> {}
+          default -> {}
+        }
+        if (o
+            instanceof @Nullable
+              // own line
+              String s) {}
+      }
+    }
+    ");
+}
+
+#[test]
 fn package_module_and_type_annotations_each_take_a_line() {
     let package = r#"@Deprecated @Generated("tool") package com.example.orders;"#;
     assert_snapshot!(fmt(package), @r#"
@@ -643,7 +738,7 @@ fn catch_parameter_and_record_pattern_annotations_break_as_parameter_annotations
     }
   }
 }";
-    assert_snapshot!(fmt_with_options(source, &width_50()), @r"
+    assert_snapshot!(fmt_with_options(source, &width_50()), @"
     class Orders {
       void ship(Object shipment) {
         try {
@@ -659,12 +754,11 @@ fn catch_parameter_and_record_pattern_annotations_break_as_parameter_annotations
         }
         switch (shipment) {
           case Parcel(
-              @Nullable Carrier carrier,
-              @Nullable
-              Region region,
-              @Nullable
-              ShippingCarrierRegistry registry
-            ) -> {}
+            @Nullable Carrier carrier,
+            @Nullable
+            Region region,
+            @Nullable ShippingCarrierRegistry registry
+          ) -> {}
           case @Nullable Letter letter -> {}
           default -> {}
         }

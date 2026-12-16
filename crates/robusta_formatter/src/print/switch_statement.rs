@@ -1,11 +1,10 @@
 use crate::ast_nodes::impls::ast_nodes::format_child_trailing_comments;
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
-use crate::formatter::separated::format_undelimited_list;
 use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::binary_like_expression::format_operator_and_break;
 use crate::print::semicolon::FormatContentWithSemicolon;
-use crate::print::{FormatWrite, format_header_condition};
+use crate::print::{FormatWrite, comments_move_name, format_header_condition};
 use crate::utils::assignment_like::{
     AssignmentLikeLayout, layouts_line_break, set_operands_layout, starts_next_line_after_comments,
 };
@@ -16,10 +15,10 @@ use crate::utils::statement_body::{
     FormatStatementBody, comments_staying_before_attached_opener, format_unbraced_body,
 };
 use robusta_ast::{
-    CaseLabel, CasePatternLabel, Statement, SwitchCase, SwitchExpression, SwitchRule,
+    CaseLabel, CasePatternLabel, Pattern, Statement, SwitchCase, SwitchExpression, SwitchRule,
     SwitchRuleBody, SwitchStatement, match_expression,
 };
-use robusta_formatter_core::{GroupId, write};
+use robusta_formatter_core::{format_args, write};
 use robusta_span::{GetSpan, Span};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchStatement<'a>> {
@@ -61,7 +60,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchCase<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         let lone_block = matches!(node.statements[..], [Statement::Block(_)]);
-        format_label(self.as_ast_nodes(), lone_block.then_some(b':'), None, f);
+        format_label(self.as_ast_nodes(), lone_block.then_some(b':'), f);
         ":".fmt(f);
         if node.statements.is_empty() {
             return;
@@ -91,24 +90,24 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchRule<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         let before_block = matches!(node.body, SwitchRuleBody::Block(_));
-        let label = f.state().group_id("switch_rule_label");
-        format_label(self.as_ast_nodes(), before_block.then_some(b'-'), Some(label), f);
-        group(&indent(&format_once(|f| {
-            write!(f, [soft_line_break_or_space(), "->"]);
-        })))
-        .fmt(f);
+        format_label(self.as_ast_nodes(), before_block.then_some(b'-'), f);
+        // Like the body, the `->` continues the label's last line.
+        let arrow = format_once(|f| {
+            group(&indent(&format_args!(soft_line_break_or_space(), "->"))).fmt(f);
+        });
+        indent_from_line(&arrow).with_levels(0).fmt(f);
         let body = self.body();
         match &node.body {
             SwitchRuleBody::Block(_) => {
                 format_head_body(&body.as_block().expect("block variant"), f);
             }
-            SwitchRuleBody::Throw(_) => format_arrow_body(&node.body, label, f, |f| {
+            SwitchRuleBody::Throw(_) => format_arrow_body(&node.body, f, |f| {
                 format_unbraced_body(body.span().end, f, |f| body.fmt(f));
             }),
             // The `;` belongs to the rule (JLS 14.11.1).
             it @ match_expression!(SwitchRuleBody) => {
                 let content = format_with(|f| {
-                    format_arrow_body(&node.body, label, f, |f| body.fmt(f));
+                    format_arrow_body(&node.body, f, |f| body.fmt(f));
                 });
                 let end = it.to_expression().span().end;
                 FormatContentWithSemicolon::new(&content, end, node.span.end)
@@ -124,12 +123,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchRule<'a>> {
 /// takes the comments after it as a label would. Before a block, the comments
 /// before the `:` or `->` that stay there follow the label. Those that would
 /// end its line move after the block's `{` with the comments after the
-/// separator, as [`format_head_body`] places them. Otherwise the label's own
-/// code, without the comments after it, is in the group `label_group`.
+/// separator, as [`format_head_body`] places them.
 fn format_label<'a>(
     item: AstNodes<'_, 'a>,
     block_separator: Option<u8>,
-    label_group: Option<GroupId>,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     let (label, following_start) = match item {
@@ -143,15 +140,10 @@ fn format_label<'a>(
     let end =
         label.map_or_else(|| keyword_end(f, item.span().start, "default"), |it| it.span().end);
     match (label, block_separator) {
-        (Some(label), None) if label_group.is_some() => {
-            let code = format_with(|f| format_content_without_comments_after(&label, end, f));
-            group(&code).with_group_id(label_group).fmt(f);
-            label.format_trailing_comments(f);
-        }
         (Some(label), None) => label.fmt(f),
         (Some(label), Some(_)) => format_content_without_comments_after(&label, end, f),
         (None, None) => {
-            group(&"default").with_group_id(label_group).fmt(f);
+            "default".fmt(f);
             let keyword = Span::new(item.span().start, end);
             format_child_trailing_comments(&item, keyword, following_start, f);
         }
@@ -167,11 +159,10 @@ fn format_label<'a>(
 /// Format a switch rule's `body` after `->`, an expression or a `throw`
 /// statement, by the first of the layouts of an assignment's right side that
 /// fits, unless it [starts the next line](starts_next_line_after_comments).
-/// Where the group of the rule's `label` breaks, the body continues the
-/// label's last line as a wrapped line.
+/// The body continues the label's last line as a wrapped line, wherever the
+/// label breaks.
 fn format_arrow_body<'ast>(
     body: &SwitchRuleBody<'ast>,
-    label: GroupId,
     f: &mut JavaFormatter<'_, 'ast>,
     render: impl FnOnce(&mut JavaFormatter<'_, 'ast>),
 ) {
@@ -193,7 +184,7 @@ fn format_arrow_body<'ast>(
         }
         write!(f, [layouts_line_break(group_id, false), indent_if_group_breaks(&render, group_id)]);
     });
-    indent_if_group_breaks(&content, label).fmt(f);
+    indent_from_line(&content).with_levels(0).fmt(f);
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CaseLabel<'a>> {
@@ -202,7 +193,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CaseLabel<'a>> {
         write!(f, ["case", space()]);
         let constants = self.constants();
         let mut constants_iter = constants.iter();
-        format_undelimited_list(f, node.constants.len(), |f, index| {
+        let first_start = node.constants[0].span().start;
+        format_label_entries(f, first_start, false, node.constants.len(), |f, index| {
             let constant = constants_iter.next().expect("case constant");
             if index + 1 < constants.len() || node.has_default {
                 write!(f, [constant, ",", line_suffix_boundary()]);
@@ -223,10 +215,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CasePatternLabel<'a>> {
         let guard = self.guard();
         // The guard follows the patterns as a binary operand follows the
         // operator, so a line comment before `when` breaks the line there.
+        // Where a record pattern breaks, the entry or guard after it takes a
+        // line of its own, which its `)` moves in to line up with.
+        let first_moves_in = matches!(self.patterns.first(), Some(Pattern::RecordPattern(_)))
+            && (count > 1 || guard.is_some());
         group(&format_once(|f| {
-            format_undelimited_list(f, count, |f, index| {
-                let pattern = self.patterns().get(index).expect("pattern");
-                pattern.fmt(f);
+            let first_start = self.patterns[0].span().start;
+            format_label_entries(f, first_start, first_moves_in, count, |f, index| {
+                self.patterns().get(index).expect("pattern").fmt(f);
                 if index + 1 < count {
                     ",".fmt(f);
                 }
@@ -236,9 +232,43 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CasePatternLabel<'a>> {
                     format_operator_and_break("when", guard.span(), f);
                     guard.fmt(f);
                 });
-                indent(&when).fmt(f);
+                wrapped_indent(true, &when).fmt(f);
             }
         }))
         .fmt(f);
     }
+}
+
+/// The constants or patterns of a label from `first_start`, each printed with
+/// the separator after it by `render`. The first stays on the `case` line,
+/// unless a comment before it moves it, and where they do not fit there, each
+/// later one starts a line too. An entry that starts a line is indented twice
+/// past the `case` line, so it does not line up with the body below. A break
+/// inside an entry indents from the entry's line, except that the lines after
+/// the first entry's first move in with it where `first_moves_in` is set, as
+/// the closing brackets before an operator line do.
+fn format_label_entries<'ast>(
+    f: &mut JavaFormatter<'_, 'ast>,
+    first_start: u32,
+    first_moves_in: bool,
+    count: usize,
+    mut render: impl FnMut(&mut JavaFormatter<'_, 'ast>, usize),
+) {
+    let first_moves = comments_move_name(f.comments().comments_before(first_start));
+    group(&format_once(|f| {
+        for index in 0..count {
+            let entry = format_once(|f| {
+                if index > 0 {
+                    soft_line_break_or_space().fmt(f);
+                }
+                render(f, index);
+            });
+            if index == 0 && !first_moves && !first_moves_in {
+                entry.fmt(f);
+            } else {
+                wrapped_indent(true, &entry).fmt(f);
+            }
+        }
+    }))
+    .fmt(f);
 }

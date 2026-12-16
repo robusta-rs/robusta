@@ -1532,9 +1532,9 @@ fn switch_labels_put_one_entry_per_line() {
       void f(int value) {
         switch (value) {
           case FIRST_CONSTANT,
-            SECOND_CONSTANT,
-            THIRD_CONSTANT,
-            FOURTH_CONSTANT -> {}
+              SECOND_CONSTANT,
+              THIRD_CONSTANT,
+              FOURTH_CONSTANT -> {}
           default -> {}
         }
       }

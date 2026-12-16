@@ -75,21 +75,6 @@ pub fn format_empty_brackets(
     }
 }
 
-/// An undelimited list whose entries own their separators and comments,
-/// with wrapped lines one level deeper.
-pub fn format_undelimited_list<'ast>(
-    f: &mut JavaFormatter<'_, 'ast>,
-    count: usize,
-    render: impl FnMut(&mut JavaFormatter<'_, 'ast>, usize),
-) {
-    write!(
-        f,
-        [group(&indent(&format_once(|f| {
-            format_list_entries(f, count, render);
-        })))]
-    );
-}
-
 /// An undelimited list after a keyword, which ends its line when the list
 /// breaks, with each entry on a line one level deeper.
 pub fn format_list_after_keyword<'ast>(
