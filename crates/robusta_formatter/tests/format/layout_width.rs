@@ -1968,7 +1968,7 @@ fn switch_pattern_lists_wrap_and_keep_block_bodies_attached() {
       void f(Object value) {
         switch (value) {
           case FirstExtremelyLongType _,
-            SecondExtremelyLongType _ -> {}
+              SecondExtremelyLongType _ -> {}
           default -> {}
         }
       }
@@ -4941,7 +4941,7 @@ fn switch_type_pattern_breaks_before_its_binding() {
       void f(Object value) {
         switch (value) {
           case QualifiedDescriptorType
-              descriptorValue -> {}
+            descriptorValue -> {}
           default -> {}
         }
       }
@@ -4960,7 +4960,7 @@ fn switch_pattern_guard_can_break_after_the_binding() {
       void f(Object value) {
         switch (value) {
           case Descriptor descriptorValue
-            when descriptorValue.isReady() -> {}
+              when descriptorValue.isReady() -> {}
           default -> {}
         }
       }
@@ -4973,9 +4973,81 @@ fn switch_pattern_guard_can_break_after_the_binding() {
       void f(Object value) {
         switch (value) {
           case Descriptor descriptorValue
-            when descriptorValue.isReady()
-            -> {}
+              when descriptorValue.isReady()
+                -> {}
           default -> {}
+        }
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_wrapped_case_label_indents_its_later_lines_twice() {
+    let source = "class C { void f() { \
+                  switch (tree) { case MethodTree method when method.isConstructor() -> { check(method); } \
+                  default -> {} } \
+                  switch (shape) { case Point(int xCoordinate, int yCoordinate, int zCoordinate) -> {} \
+                  case FirstRecordName firstName, SecondRecordName secondName -> {} \
+                  case Point(int xCoordinate, int yCoordinate, int zCoordinate) when xCoordinate > 0 -> {} \
+                  case Point(int _, int _, int zCoordinateOfThePoint), Origin _ -> {} \
+                  case\n// moved\nPoint(int xCoordinate, int yCoordinate, int zCoordinate) when xCoordinate > 0 -> {} \
+                  default -> {} } \
+                  switch (state) { case FIRST_CONSTANT, SECOND_CONSTANT, THIRD_CONSTANT_LONGER: break; \
+                  case\n/* moved */\nLAST: break; default: } } }";
+    // The class and method add 4 columns to the design's 50-column example.
+    let options =
+        Options { line_width: line_width(54), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class C {
+      void f() {
+        switch (tree) {
+          case MethodTree method
+              when method.isConstructor() -> {
+            check(method);
+          }
+          default -> {}
+        }
+        switch (shape) {
+          case Point(
+            int xCoordinate,
+            int yCoordinate,
+            int zCoordinate
+          ) -> {}
+          case FirstRecordName firstName,
+              SecondRecordName secondName -> {}
+          case Point(
+                int xCoordinate,
+                int yCoordinate,
+                int zCoordinate
+              )
+              when xCoordinate > 0 -> {}
+          case Point(
+                int _,
+                int _,
+                int zCoordinateOfThePoint
+              ),
+              Origin _ -> {}
+          case
+              // moved
+              Point(
+                int xCoordinate,
+                int yCoordinate,
+                int zCoordinate
+              )
+              when xCoordinate > 0 -> {}
+          default -> {}
+        }
+        switch (state) {
+          case FIRST_CONSTANT,
+              SECOND_CONSTANT,
+              THIRD_CONSTANT_LONGER:
+            break;
+          case
+              /* moved */
+              LAST:
+            break;
+          default:
         }
       }
     }
@@ -5590,7 +5662,7 @@ fn qualified_names_stay_together_at_header_and_suffix_breaks() {
     ";
     let options =
         Options { line_width: line_width(36), indent_width: indent_width(2), ..Options::default() };
-    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    assert_snapshot!(fmt_with_options(source, &options), @"
     class C {
       void f() {
         if (
@@ -5603,10 +5675,10 @@ fn qualified_names_stay_together_at_header_and_suffix_breaks() {
       int read(int value) {
         return switch (value) {
           case Codes.FIRST, // original
-            Codes.SECOND -> 1;
+              Codes.SECOND -> 1;
           default -> 0;
         };
       }
     }
-    "#);
+    ");
 }

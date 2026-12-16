@@ -522,9 +522,9 @@ fn own_line_block_comments_after_catch_tokens_and_case_keep_their_line() {
         ) {}
         switch (v) {
           case
-            /* e
+              /* e
          f */
-            1:
+              1:
             break;
         }
       }
@@ -594,14 +594,14 @@ fn comments_at_a_catch_pipe_and_before_a_case_guard() {
             | /* b */ C e) {}
         switch (o) {
           case R r,
-            S s // s
-            when s.ok() -> {}
+              S s // s
+              when s.ok() -> {}
           case T t
-            // t
-            when t.ok() -> {}
+              // t
+              when t.ok() -> {}
           case U u
-            /* u */
-            when u.ok() -> {}
+              /* u */
+              when u.ok() -> {}
           default -> {}
         }
       }
@@ -2612,11 +2612,11 @@ fn block_comment_ending_a_pattern_type_line_keeps_the_name_beside_it_as_in_a_loc
             && t.isEmpty()) {}
         switch (o) {
           case String /* c */ u // d
-            when u.isEmpty() -> {}
+              when u.isEmpty() -> {}
           case Point(
-              int /* c */ x, // d
-              int y
-            ) -> {}
+            int /* c */ x, // d
+            int y
+          ) -> {}
           default -> {}
         }
       }

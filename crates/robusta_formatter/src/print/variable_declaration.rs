@@ -3,7 +3,7 @@
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::print::annotations::{
-    annotations_measure_name, format_modifiers_grouped, format_modifiers_inline, type_starts_line,
+    annotations_measure_name, format_modifiers_grouped, format_pattern_modifiers, type_starts_line,
 };
 use crate::print::array_dimension::type_wraps_line;
 use crate::print::semicolon::FormatContentWithSemicolon;
@@ -30,11 +30,16 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LocalVariableDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         let wrapped = node.ty.as_type().is_some_and(|ty| type_wraps_line(f, ty));
-        if follows_keyword(self) {
-            format_modifiers_inline(f, &self.modifiers());
-        } else {
-            format_modifiers_grouped(f, &self.modifiers());
+        if let Some(keyword) = keyword_before(self) {
+            // The pattern is inside other code, which prints what follows it.
+            let rest = format_with(|f| {
+                format_type_and_declarators(f, &self.ty(), wrapped, &self.declarators(), None);
+            });
+            let double = keyword == PatternKeyword::Case;
+            format_pattern_modifiers(f, &self.modifiers(), double, &rest);
+            return;
         }
+        format_modifiers_grouped(f, &self.modifiers());
         // A basic `for` initializer, a resource, and a type pattern use the same
         // production inside other code, which prints any `;` that follows.
         let node_end = (!matches!(
@@ -137,8 +142,8 @@ fn name_break(
             type_starts_line(&field.modifiers),
             annotations_measure_name(&field.modifiers, false),
         ),
-        AstNodes::LocalVariableDeclaration(local) if follows_keyword(local) => {
-            (local.ty.as_type(), false, false)
+        AstNodes::LocalVariableDeclaration(local) if keyword_before(local).is_some() => {
+            (local.ty.as_type(), false, annotations_measure_name(&local.modifiers, false))
         }
         AstNodes::LocalVariableDeclaration(local) => (
             local.ty.as_type(),
@@ -154,12 +159,26 @@ fn name_break(
     NameBreak::new(keeps, grouped)
 }
 
-/// Whether `local` is a type pattern after `instanceof` or `case`, rather
-/// than a record pattern's component. Its annotations stay on its line, since
-/// the line does not break after the keyword.
-fn follows_keyword(local: &AstNode<'_, '_, LocalVariableDeclaration<'_>>) -> bool {
-    matches!(local.parent(), AstNodes::TypePattern(pattern)
-        if !matches!(pattern.parent(), AstNodes::RecordPattern(_)))
+/// The keyword a type pattern directly follows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PatternKeyword {
+    Instanceof,
+    Case,
+}
+
+/// The keyword `local` directly follows where it is a type pattern after
+/// `instanceof` or `case`, rather than a record pattern's component. Its
+/// first annotation stays on the keyword's line, since the line does not
+/// break after the keyword.
+fn keyword_before(local: &AstNode<'_, '_, LocalVariableDeclaration<'_>>) -> Option<PatternKeyword> {
+    let AstNodes::TypePattern(pattern) = local.parent() else {
+        return None;
+    };
+    match pattern.parent() {
+        AstNodes::RecordPattern(_) => None,
+        AstNodes::CasePatternLabel(_) => Some(PatternKeyword::Case),
+        _ => Some(PatternKeyword::Instanceof),
+    }
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, VariableDeclarator<'a>> {

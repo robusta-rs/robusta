@@ -25,13 +25,6 @@ use robusta_ast::{
 use robusta_formatter_core::write;
 use robusta_span::{GetSpan, Span};
 
-pub fn format_modifiers_inline<'ast>(
-    f: &mut JavaFormatter<'_, 'ast>,
-    modifiers: &AstNode<'_, 'ast, Vec<'ast, Modifier<'ast>>>,
-) {
-    format_inline_modifiers(f, modifiers.iter());
-}
-
 fn format_inline_modifiers<'parent, 'ast: 'parent>(
     f: &mut JavaFormatter<'_, 'ast>,
     modifiers: impl IntoIterator<Item = AstNode<'parent, 'ast, Modifier<'ast>>>,
@@ -56,18 +49,97 @@ pub fn format_inline_nodes<'ast>(
     nodes: impl IntoIterator<Item = impl Format<'ast, JavaFormatContext<'ast>> + GetSpan>,
 ) {
     for node in nodes {
-        let printed = f.comments().printed_comments().len();
-        node.fmt(f);
-        let end = node.span().end;
-        // A comment hoisted ahead of the statement was printed before the node.
-        if f.comments().printed_comments()[printed..].iter().any(|comment| {
-            comment.span.start >= end && (comment.is_line() || comment.preceded_by_newline())
-        }) {
+        if format_node_ending_line(f, &node) {
             hard_line_break().fmt(f);
         } else {
             space().fmt(f);
         }
     }
+}
+
+/// Print `node` through its generated passes, and return whether its trailing
+/// pass printed a comment that must end the line, as in [`format_inline_nodes`].
+fn format_node_ending_line<'ast>(
+    f: &mut JavaFormatter<'_, 'ast>,
+    node: &(impl Format<'ast, JavaFormatContext<'ast>> + GetSpan),
+) -> bool {
+    let printed = f.comments().printed_comments().len();
+    node.fmt(f);
+    let end = node.span().end;
+    // A comment hoisted ahead of the statement was printed before the node.
+    f.comments().printed_comments()[printed..].iter().any(|comment| {
+        comment.span.start >= end && (comment.is_line() || comment.preceded_by_newline())
+    })
+}
+
+/// Format the modifiers of a type pattern directly after `instanceof` or
+/// `case`, then `rest`, the pattern's type and name. The first annotation
+/// stays on the keyword's line, and a line break the source has after an
+/// annotation gives it no line of its own. Where the pattern, with the
+/// annotations on that line, would break before its name, `rest` starts the
+/// next line instead. Where the annotations do not fit on that line either,
+/// each after the first takes a line of its own as well. These lines are
+/// indented twice past the keyword's line where `double` is set. A comment
+/// that starts a line after the last modifier leads the code after it, which
+/// stays on the comment's line, as after a declaration's annotations.
+pub fn format_pattern_modifiers<'ast>(
+    f: &mut JavaFormatter<'_, 'ast>,
+    modifiers: &AstNode<'_, 'ast, Vec<'ast, Modifier<'ast>>>,
+    double: bool,
+    rest: &impl Format<'ast, JavaFormatContext<'ast>>,
+) {
+    let lead = leading_annotation_count(modifiers);
+    if lead == 0 {
+        format_inline_modifiers(f, modifiers.iter());
+        rest.fmt(f);
+        return;
+    }
+    let leading_rest = (lead == modifiers.len())
+        .then(|| comment_starting_line_after(modifiers[lead - 1].span().end, f))
+        .flatten();
+    let content = format_once(|f| {
+        let mut annotations = modifiers.iter().take(lead).enumerate();
+        let format_annotation =
+            |f: &mut JavaFormatter<'_, 'ast>, (index, annotation)| match leading_rest {
+                Some((comment_start, _)) if index + 1 == lead => {
+                    format_content_without_comments_after(&annotation, comment_start, f);
+                    true
+                }
+                _ => format_node_ending_line(f, &annotation),
+            };
+        let first = annotations.next().expect("a leading annotation");
+        let mut ends_line = format_annotation(f, first);
+        let group_id = (lead > 1).then(|| f.state().group_id("pattern_annotations"));
+        if group_id.is_some() {
+            let later = format_once(|f| {
+                for annotation in annotations {
+                    if ends_line { hard_line_break() } else { soft_line_break_or_space() }.fmt(f);
+                    ends_line = format_annotation(f, annotation);
+                }
+            });
+            group(&later).with_group_id(group_id).fmt(f);
+        }
+        let line = soft_line_break_or_space();
+        match group_id {
+            _ if ends_line => hard_line_break().fmt(f),
+            Some(id) => write!(
+                f,
+                [
+                    // Without expanding the groups around it, which break too
+                    // wherever the annotations do.
+                    if_group_breaks(&group(&line).expand_alone()).with_group_id(Some(id)),
+                    if_group_fits_on_line(&group(&line)).with_group_id(Some(id))
+                ]
+            ),
+            None => group(&line).fmt(f),
+        }
+        if let Some((_, code_start)) = leading_rest {
+            format_leading_comments(Span::empty(code_start)).fmt(f);
+        }
+        format_inline_modifiers(f, modifiers.iter().skip(lead));
+        rest.fmt(f);
+    });
+    wrapped_indent(double, &content).fmt(f);
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, KeywordModifier> {

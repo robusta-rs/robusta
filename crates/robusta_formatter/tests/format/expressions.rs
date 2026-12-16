@@ -858,7 +858,7 @@ fn a_switch_rules_body_continues_the_last_line_of_a_wrapped_label() {
         case OPEN, PAID, PACKED, SHIPPED, DELIVERED, INVOICED -> invoiceService.createInvoice(customer, items);
         case LOST, // reported by the carrier
             RETURNED -> throw new IllegalStateException(message);
-        case Order order when order.isEligibleForTheShippingRegion() -> shipTheOrder(order);
+        case Order order when order.isEligibleForTheRegion() -> shipTheOrder(order);
         case CLOSED, // archived
             CANCELLED -> {
             yield null;
@@ -872,22 +872,22 @@ fn a_switch_rules_body_continues_the_last_line_of_a_wrapped_label() {
       Object m() {
         return switch (kind) {
           case OPEN,
-            PAID,
-            PACKED,
-            SHIPPED,
-            DELIVERED,
-            INVOICED -> invoiceService.createInvoice(
-              customer,
-              items
-            );
+              PAID,
+              PACKED,
+              SHIPPED,
+              DELIVERED,
+              INVOICED -> invoiceService.createInvoice(
+                customer,
+                items
+              );
           case LOST, // reported by the carrier
-            RETURNED ->
-              throw new IllegalStateException(message);
+              RETURNED ->
+                throw new IllegalStateException(message);
           case Order order
-            when order.isEligibleForTheShippingRegion() ->
-              shipTheOrder(order);
+              when order.isEligibleForTheRegion() ->
+                shipTheOrder(order);
           case CLOSED, // archived
-            CANCELLED -> {
+              CANCELLED -> {
             yield null;
           }
           default -> null;
@@ -2547,10 +2547,10 @@ fn record_pattern_keeps_comments_before_its_closer() {
       void f(Object o) {
         switch (o) {
           case P(
-              int a,
-              Q(int b)
-              /* own */
-            ) -> y();
+            int a,
+            Q(int b)
+            /* own */
+          ) -> y();
           case P(int a /* inline */) -> z();
           default -> {}
         }
