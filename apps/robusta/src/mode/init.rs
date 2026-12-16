@@ -8,7 +8,7 @@ use robusta_diagnostics::Output;
 use crate::result::CliRunResult;
 
 const SCAFFOLD: &str = concat!(
-    "# yaml-language-server: $schema=https://raw.githubusercontent.com/robusta-rs/robusta/v",
+    "# yaml-language-server: $schema=https://raw.githubusercontent.com/robusta-rs/robusta/robusta_v",
     env!("CARGO_PKG_VERSION"),
     "/robusta.schema.json\n",
     r#"# Robusta configuration.
