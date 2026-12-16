@@ -5,6 +5,7 @@ use robusta_syntax::line_terminator::{split_lines, terminator_len};
 
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
+use crate::source_text::merges_with_line_break_before;
 use crate::utils::expression::leftmost;
 use crate::utils::starts_header_condition;
 
@@ -28,6 +29,13 @@ pub fn format_text_block<'a>(
                 line_breaks += 1;
             } else {
                 write_line_breaks(line_breaks, f);
+                // A space keeps the escapes from joining the line break
+                // before them, and the compiler strips it with its blank line.
+                if line_breaks > 0
+                    && merges_with_line_break_before(line.escaped_break, f.options().line_ending)
+                {
+                    token(" ").fmt(f);
+                }
                 line_breaks = 0;
                 text(line.escaped_break).fmt(f);
                 // With `text_blocks`, a text block breaks the groups around it

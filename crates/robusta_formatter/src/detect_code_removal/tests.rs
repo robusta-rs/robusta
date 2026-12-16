@@ -104,6 +104,16 @@ fn a_line_break_that_escapes_spell_keeps_them() {
 }
 
 #[test]
+fn a_line_break_merged_into_an_escaped_one_is_caught() {
+    let input = "class A { String s = \"\"\"\n    a\n\\u000a    b\"\"\"; }";
+    let separated = "class A { String s = \"\"\"\ra\r \\u000ab\"\"\"; }";
+    let merged = "class A { String s = \"\"\"\ra\r\\u000ab\"\"\"; }";
+
+    assert!(detect_code_removal(input, separated).is_ok());
+    assert!(detect_code_removal(input, merged).is_err());
+}
+
+#[test]
 fn a_dropped_token_is_caught() {
     assert_eq!(
         detect_code_removal("class A { int x; int y; }", "class A { int x; }").unwrap_err(),

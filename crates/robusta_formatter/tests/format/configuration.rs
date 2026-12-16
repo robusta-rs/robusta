@@ -2078,6 +2078,32 @@ fn text_blocks_with_escaped_line_breaks_follow_the_configured_line_ending() {
 }
 
 #[test]
+fn cr_line_endings_stay_apart_from_an_escaped_line_feed_after_them() {
+    // `\r` and `\n` are one line break, even where an escape spells the `\n`.
+    let source = "class A {\nString s = \"\"\"\n    a\n\\u000a    b\"\"\";\n/* c\n\\u000a d */\n\
+                  String t = \"\"\"\n    a\r\\u000a    b\"\"\";\n/* e\r\\u000a f */\n}\n";
+    let options = Options { indent_width: indent_width(0), ..Options::default() };
+    let cr = Options { line_ending: LineEnding::Cr, ..options.clone() };
+    let formatted = format_raw(source, &cr);
+    assert_eq!(
+        formatted,
+        "class A {\rString s = \"\"\"\ra\r \\u000ab\"\"\";\r/* c\r \\u000a d */\r\
+         String t = \"\"\"\ra\\u000ab\"\"\";\r/* e\r\\u000a f */\r}\r"
+    );
+    assert_eq!(format_raw(&formatted, &cr), formatted);
+    robusta_formatter::detect_code_removal(source, &formatted).unwrap();
+
+    let source =
+        "class A {\nString s = \"\"\"\n    a\n\\u000a    b\"\"\";\n/* c\n\\u000a d */\n}\n";
+    for (line_ending, newline) in [(LineEnding::Lf, "\n"), (LineEnding::Crlf, "\r\n")] {
+        let options = Options { line_ending, ..options.clone() };
+        let expected = "class A {\nString s = \"\"\"\na\n\\u000ab\"\"\";\n/* c\n\\u000a d */\n}\n"
+            .cow_replace('\n', newline);
+        assert_eq!(format_raw(source, &options), expected);
+    }
+}
+
+#[test]
 fn line_ending_choice_changes_terminator_bytes_only() {
     // The JLS (§3.10.6) normalizes text-block terminators to LF before escape
     // interpretation, so terminator-only divergence pins that formatting under
