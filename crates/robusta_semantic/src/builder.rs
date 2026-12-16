@@ -48,6 +48,9 @@ pub struct SemanticBuilder<'a> {
     /// Pattern variables whose last part follows an `if` and holds only if
     /// this unmatched branch cannot complete normally.
     pub(crate) pending_patterns: Vec<(SymbolId, &'a Statement<'a>)>,
+    /// Pattern variables, sorted, whose last part waits on an unmatched
+    /// branch that declarations outside the file decide, so it may not hold.
+    possible_patterns: Vec<SymbolId>,
     /// Pattern variables, each with the name of an earlier one it may not
     /// share its name with.
     pub(crate) pattern_redeclarations: Vec<(SymbolId, Span)>,
@@ -79,6 +82,7 @@ impl<'a> SemanticBuilder<'a> {
             scoping: Scoping::default(),
             symbol_parts: Vec::new(),
             pending_patterns: Vec::new(),
+            possible_patterns: Vec::new(),
             pattern_redeclarations: Vec::new(),
             errors: RefCell::new(Vec::new()),
         }
@@ -222,6 +226,7 @@ impl<'a> SemanticBuilder<'a> {
             scope_id: self.current_scope_id,
             node_id: self.current_node_id,
             symbol_id: None,
+            possible_symbol_id: None,
         });
         name.reference_id.set(Some(reference_id));
     }
@@ -233,10 +238,26 @@ impl<'a> SemanticBuilder<'a> {
         let mut pending = mem::take(&mut self.pending_patterns);
         pending.sort_unstable_by_key(|(_, unmatched)| unmatched.span().end);
         for (symbol_id, unmatched) in pending {
-            if can_complete_normally(unmatched, &*self) {
-                self.scoping.pop_symbol_part(symbol_id);
+            match can_complete_normally(unmatched, &*self) {
+                Some(true) => self.scoping.pop_symbol_part(symbol_id),
+                Some(false) => {}
+                None => {
+                    // `part_at` searches the list while later branches are decided.
+                    if let Err(index) = self.possible_patterns.binary_search(&symbol_id) {
+                        self.possible_patterns.insert(index, symbol_id);
+                    }
+                }
             }
         }
+    }
+
+    /// The one of `id`'s parts that holds `position`, and whether that part
+    /// may not hold.
+    fn part_at(&self, id: SymbolId, position: u32) -> Option<(Span, bool)> {
+        let part = self.scoping.symbol_part_at(id, position)?;
+        let possible = self.possible_patterns.binary_search(&id).is_ok()
+            && self.scoping.symbol_parts(id).last() == Some(&part);
+        Some((part, possible))
     }
 
     /// A declaration may not share its name with an earlier one in scope that
@@ -244,7 +265,8 @@ impl<'a> SemanticBuilder<'a> {
     /// encloses it (JLS 6.4, 8.1), and a pattern variable may not share its
     /// name with the earlier one [`Self::pattern_redeclarations`] records for
     /// it. Each declaration reports one error. This runs once pattern scopes
-    /// end, which can drop a pattern variable's last part.
+    /// end, which can drop a pattern variable's last part. A part that may not
+    /// hold shows no error.
     fn check_redeclarations(&mut self) {
         let mut patterns = mem::take(&mut self.pattern_redeclarations).into_iter().peekable();
         for symbol_id in self.scoping.symbols.indices() {
@@ -285,7 +307,7 @@ impl<'a> SemanticBuilder<'a> {
                     .find(|&(id, candidate)| {
                         candidate.kind.conflicts_with(symbol.kind)
                             && candidate.name_span.start < position
-                            && self.scoping.symbol_part_at(id, position).is_some()
+                            && self.part_at(id, position).is_some_and(|(_, possible)| !possible)
                             && !self.imports_same_type(candidate, symbol)
                     })
                     .map(|(id, _)| id)
@@ -327,37 +349,43 @@ impl<'a> SemanticBuilder<'a> {
 
     fn resolve_all_references(&mut self) {
         for reference_id in self.scoping.references.indices() {
-            let reference = &self.scoping.references[reference_id];
-            let symbol_id = self.resolve(
-                reference.name,
-                reference.kind,
-                reference.scope_id,
-                reference.span.start,
-            );
-            self.scoping.references[reference_id].symbol_id = symbol_id;
+            let (symbol_id, possible_symbol_id) =
+                self.resolve(&self.scoping.references[reference_id]);
+            let reference = &mut self.scoping.references[reference_id];
+            reference.symbol_id = symbol_id;
+            reference.possible_symbol_id = possible_symbol_id;
         }
     }
 
-    /// The binding of `name` at `position`, looked up from `scope_id` outward.
-    fn resolve(
-        &self,
-        name: Ident<'a>,
-        kind: ReferenceKind,
-        scope_id: ScopeId,
-        position: u32,
-    ) -> Option<SymbolId> {
-        self.scoping.scope_ancestors(scope_id).find_map(|scope_id| {
+    /// The binding of `reference`'s name, and a pattern variable that takes
+    /// its place if a part that may not hold does.
+    fn resolve(&self, reference: &Reference<'a>) -> (Option<SymbolId>, Option<SymbolId>) {
+        match self.lookup(reference, true) {
+            Some((possible, true)) => {
+                (self.lookup(reference, false).map(|(id, _)| id), Some(possible))
+            }
+            found => (found.map(|(id, _)| id), None),
+        }
+    }
+
+    /// The binding of `reference`'s name at its position, looked up from its
+    /// scope outward, and whether its part may not hold. Such a part counts
+    /// only `with_possible`.
+    fn lookup(&self, reference: &Reference<'a>, with_possible: bool) -> Option<(SymbolId, bool)> {
+        let position = reference.span.start;
+        self.scoping.scope_ancestors(reference.scope_id).find_map(|scope_id| {
             // The binding whose part starts latest before `position` wins.
             // Ties keep the first.
             self.scoping
-                .symbols_for_name(scope_id, name)
-                .filter(|(_, symbol)| compatible(symbol.kind, kind))
+                .symbols_for_name(scope_id, reference.name)
+                .filter(|(_, symbol)| compatible(symbol.kind, reference.kind))
                 .filter_map(|(id, symbol)| {
-                    let part = self.scoping.symbol_part_at(id, position)?;
-                    Some((id, symbol_priority(symbol.kind), part.start))
+                    let (part, possible) = self.part_at(id, position)?;
+                    let rank = (symbol_priority(symbol.kind), Reverse(part.start));
+                    (with_possible || !possible).then_some((id, possible, rank))
                 })
-                .min_by_key(|&(_, priority, start)| (priority, Reverse(start)))
-                .map(|(id, ..)| id)
+                .min_by_key(|&(.., rank)| rank)
+                .map(|(id, possible, _)| (id, possible))
         })
     }
 
@@ -382,11 +410,9 @@ impl<'a> SemanticBuilder<'a> {
 
 impl<'a> NameContext<'a> for SemanticBuilder<'a> {
     fn name_value(&self, name: &IdentifierReference<'a>) -> NameValue<'a> {
-        let position = name.span.start;
         let reference = self.scoping.reference(name.reference_id());
         let scope_id = reference.scope_id;
-        let Some(symbol_id) = self.resolve(reference.name, ReferenceKind::Read, scope_id, position)
-        else {
+        let (Some(symbol_id), None) = self.resolve(reference) else {
             return NameValue::Unknown;
         };
         let symbol = &self.scoping.symbols[symbol_id];

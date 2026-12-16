@@ -263,6 +263,18 @@ class Names {
     }
 
     #[test]
+    fn a_pattern_variable_that_may_be_in_scope_does_not_hide_an_import_use() {
+        // Whether the `switch` can complete normally depends on whether
+        // `Integer.MAX_VALUE` is a constant, which the file does not show.
+        Tester::new(&UNUSED_IMPORT).passes(
+            "import static java.io.File.separator; class A { String f(Object o, int n) { \
+             if (!(o instanceof String separator)) \
+             switch (n) { case Integer.MAX_VALUE -> throw new AssertionError(); } \
+             return separator; } }",
+        );
+    }
+
+    #[test]
     fn type_parameters_do_not_count_as_import_uses() {
         let report =
             Tester::new(&UNUSED_IMPORT).reports("import example.T; class A<T> { T value; }");

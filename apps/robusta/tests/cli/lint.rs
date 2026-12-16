@@ -1102,6 +1102,43 @@ fn lint_fix_does_not_rewrite_files_that_redeclare_a_local() {
 }
 
 #[test]
+fn lint_fix_keeps_bindings_a_pattern_variable_may_shadow() {
+    // Whether each `switch` can complete normally depends on whether
+    // `Integer.MAX_VALUE` is a constant, which the file does not show.
+    for (source, fixed) in [
+        (
+            concat!(
+                "import static java.io.File.separator;\n",
+                "class A { String f(Object o, int n) { if (!(o instanceof String separator)) ",
+                "switch (n) { case Integer.MAX_VALUE -> throw new Error(); } return separator; } }\n",
+            ),
+            None,
+        ),
+        (
+            concat!(
+                "class A { String f(Object o, int n) { if (!(o instanceof String s)) ",
+                "switch (n) { case Integer.MAX_VALUE -> throw new Error(); } ",
+                "String s = \"\"; return s; } }\n",
+            ),
+            Some(concat!(
+                "class A { String f(Object o, int n) { if (!(o instanceof String)) ",
+                "switch (n) { case Integer.MAX_VALUE -> throw new Error(); } ",
+                "String s = \"\"; return s; } }\n",
+            )),
+        ),
+    ] {
+        let temp = TempJava::new(source);
+        let args =
+            ["lint", "-A", "all", "-W", "unused-import", "-W", "unused-local-variable", "--fix"];
+        let output = robusta_with_path(&args, &temp.file);
+
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert!(output.stderr.is_empty(), "{}", stderr(&output));
+        assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), fixed.unwrap_or(source));
+    }
+}
+
+#[test]
 fn lint_preview_and_write_use_the_same_safe_fix_candidate() {
     let source = "class Example {\n    long value = 10l;\n}\n";
     let temp = TempJava::new(source);
