@@ -9,8 +9,6 @@ use robusta_linter::{LintDiagnostic, UNUSED_SUPPRESSION_ID, rules};
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
-use crate::walk;
-
 pub const FILE_NAME: &str = "robusta-suppressions.json";
 
 /// What a run does with the baseline besides enforcing it.
@@ -44,7 +42,7 @@ impl Baseline {
     ///
     /// Returns a message when the file cannot be read or is malformed.
     pub fn load(mode: Mode) -> Result<Option<Self>, String> {
-        let root = walk::absolute_path(Path::new("."))
+        let root = std::env::current_dir()
             .map_err(|error| format!("failed to read the working directory: {error}"))?;
         let contents = match std::fs::read(root.join(FILE_NAME)) {
             Ok(bytes) => Some(bytes),

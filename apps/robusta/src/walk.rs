@@ -1,9 +1,10 @@
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cow_utils::CowUtils;
 use indexmap::{IndexMap, map::Entry};
+use robusta_config::normalize_path;
 use robusta_diagnostics::Output;
 use robusta_formatter::Options;
 use robusta_linter::{ConfigStoreBuilder, LintFilter, Linter, RunOptions};
@@ -172,10 +173,9 @@ pub fn config_for_input(
     input: &Path,
     features: SelectionFeatures,
 ) -> Result<config_loader::Config, ()> {
-    let input = absolute_path(input).map_err(|err| {
-        out.stderr_line(&format!("{}: {err}", input.display()));
-    })?;
-    let config_path = single_config_path(out, options, &input)?;
+    let working_directory = working_directory(out)?;
+    let input = normalize_path(working_directory.join(input));
+    let config_path = single_config_path(options, &working_directory, &input);
     let (mut config, format) = if let Some(config_path) = config_path {
         let loaded = config_loader::load_path(&config_path).map_err(|err| {
             out.stderr_line(&err.to_string());
@@ -269,20 +269,18 @@ impl ConfigCache<editorconfig::Resolver> {
 }
 
 impl ConfigResolver {
-    /// Build the resolver for a command. `config_root` anchors the one
-    /// `robusta.yaml` lookup with `--no-nested-config`. An explicit `--config`
-    /// takes precedence. EditorConfig discovery stays per file.
+    /// Build the resolver for a command run from `working_directory`, an
+    /// absolute directory. It anchors the one `robusta.yaml` lookup with
+    /// `--no-nested-config` and a relative `--config`, which takes precedence.
+    /// EditorConfig discovery stays per file.
     pub fn new(
         out: &mut Output,
         options: &ConfigOptions,
-        config_root: &Path,
+        working_directory: &Path,
         features: SelectionFeatures,
         filters: &[LintFilter],
     ) -> Result<Self, ()> {
-        let config_root = absolute_path(config_root).map_err(|err| {
-            out.stderr_line(&format!("{}: {err}", config_root.display()));
-        })?;
-        let main_path = single_config_path(out, options, &config_root)?;
+        let main_path = single_config_path(options, working_directory, working_directory);
         let main = main_path
             .as_deref()
             .map(|path| load_selection(out, path, features, filters))
@@ -452,8 +450,10 @@ pub fn selected_files(
     // excludes it.
     let mut selected: IndexMap<PathBuf, Option<SelectedFile>, FxBuildHasher> = IndexMap::default();
 
-    for path in paths {
-        match collect_candidate_files(path, ignore_matcher, threads) {
+    let roots: Vec<_> =
+        paths.iter().map(|path| normalize_path(working_directory.join(path))).collect();
+    for (path, root) in paths.iter().zip(&roots) {
+        match collect_candidate_files(root, ignore_matcher, threads) {
             Ok(candidates) => {
                 for candidate in candidates {
                     let Entry::Vacant(entry) = selected.entry(candidate.clone()) else {
@@ -482,11 +482,6 @@ pub fn selected_files(
         );
         Err(())
     } else {
-        let roots = paths
-            .iter()
-            .map(|path| absolute_path(path))
-            .collect::<io::Result<_>>()
-            .map_err(|error| out.stderr_line(&error.to_string()))?;
         Ok(Selection {
             files,
             run_options: resolver.run_options,
@@ -505,10 +500,8 @@ pub fn stdin_file(
     features: SelectionFeatures,
     filters: &[LintFilter],
 ) -> Result<Selection, ()> {
-    let absolute = absolute_path(path).map_err(|err| {
-        out.stderr_line(&format!("{}: {err}", path.display()));
-    })?;
     let working_directory = working_directory(out)?;
+    let absolute = normalize_path(working_directory.join(path));
     let mut resolver =
         ConfigResolver::new(out, config_options, &working_directory, features, filters)?;
     let files = select_file(out, absolute.clone(), &working_directory, &mut resolver)?
@@ -530,16 +523,15 @@ fn collect_candidate_files(
     ignore_matcher: &robusta_config::IgnoreMatcher,
     threads: usize,
 ) -> io::Result<Vec<PathBuf>> {
-    let absolute = absolute_path(path)?;
-    let metadata = std::fs::metadata(&absolute)?;
-    if ignore_matcher.is_ignored(&absolute, metadata.is_dir(), true) {
+    let metadata = std::fs::metadata(path)?;
+    if ignore_matcher.is_ignored(path, metadata.is_dir(), true) {
         return Ok(Vec::new());
     }
-    if metadata.is_file() && robusta_config::is_java_path(&absolute) {
-        return Ok(vec![absolute]);
+    if metadata.is_file() && robusta_config::is_java_path(path) {
+        return Ok(vec![path.to_path_buf()]);
     }
     if metadata.is_dir() {
-        let mut files = robusta_config::collect_java_files(&absolute, ignore_matcher, threads)?;
+        let mut files = robusta_config::collect_java_files(path, ignore_matcher, threads)?;
         files.sort();
         return Ok(files);
     }
@@ -565,18 +557,17 @@ fn select_file(
 }
 
 /// The one configuration used when discovery is not per file: an explicit
-/// `--config`, otherwise the nearest `robusta.yaml` at or above `root`.
+/// `--config` relative to `working_directory`, otherwise the nearest
+/// `robusta.yaml` at or above `root`.
 fn single_config_path(
-    out: &mut Output,
     options: &ConfigOptions,
+    working_directory: &Path,
     root: &Path,
-) -> Result<Option<PathBuf>, ()> {
-    let Some(config_path) = &options.config else {
-        return Ok(robusta_config::discover_config_path(root));
-    };
-    absolute_path(config_path).map(Some).map_err(|err| {
-        out.stderr_line(&format!("{}: {err}", config_path.display()));
-    })
+) -> Option<PathBuf> {
+    match &options.config {
+        Some(config_path) => Some(normalize_path(working_directory.join(config_path))),
+        None => robusta_config::discover_config_path(root),
+    }
 }
 
 fn working_directory(out: &mut Output) -> Result<PathBuf, ()> {
@@ -626,27 +617,6 @@ pub fn load_selection(
         format_ignore_patterns,
         lint_ignore_patterns,
     })
-}
-
-/// Make `path` absolute against the current directory and lexically resolve
-/// `.` and `..` components, so equivalent spellings of one path compare
-/// equal. Normalization never touches the filesystem: symlinked spellings of
-/// a file intentionally remain distinct paths.
-pub fn absolute_path(path: &Path) -> io::Result<PathBuf> {
-    let absolute =
-        if path.is_absolute() { path.to_path_buf() } else { std::env::current_dir()?.join(path) };
-    let mut normalized = PathBuf::new();
-    for component in absolute.components() {
-        match component {
-            Component::CurDir => {}
-            // At the root, `..` stays at the root; `pop` then returns false.
-            Component::ParentDir => {
-                normalized.pop();
-            }
-            _ => normalized.push(component),
-        }
-    }
-    Ok(normalized)
 }
 
 #[cfg(test)]
