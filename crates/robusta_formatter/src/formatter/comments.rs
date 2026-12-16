@@ -609,7 +609,7 @@ impl<'c> Comments<'_, 'c> {
 // Classification of a single comment (no cursor involved)
 impl<'a> Comments<'a, '_> {
     /// Whether formatter policy may rewrite `comment` as Javadoc: it documents
-    /// a declaration with literal delimiters.
+    /// a declaration with literal delimiters and line terminators.
     pub(crate) fn should_format_javadoc(&self, comment: Comment) -> bool {
         Javadoc::from_comment(self.source.as_str(), &comment)
             .is_some_and(|document| self.is_rewritable(document))
@@ -625,6 +625,7 @@ impl<'a> Comments<'a, '_> {
         !continues
             && document.text() != "/**/"
             && document.has_literal_delimiters()
+            && document.has_literal_line_terminators()
             && document.is_attached(self.lexed, self.declarations.starts())
     }
 
