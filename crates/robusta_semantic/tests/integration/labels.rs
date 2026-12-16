@@ -21,7 +21,7 @@ fn a_label_used_again_inside_its_statement_is_an_error() {
         "void m() { a: b: a: {} }",
         "void m() { a: while (true) { Runnable r = () -> { a: for (;;) {} }; } }",
         "int m(int x) { a: { return switch (x) { default -> { a: {} yield 1; } }; } }",
-        "void m() { a: while (true) { class L { void n() { a: {} } } } }",
+        "void m() { a: while (true) { class L { void n() { a: {} } } Runnable r = () -> { a: {} }; } }",
     ] {
         assert_eq!(errors(members), [redeclared], "{members}");
     }
@@ -29,6 +29,12 @@ fn a_label_used_again_inside_its_statement_is_an_error() {
         "void m() { a: {} a: {} }",
         "void m() { a: { b: {} } b: { a: {} } }",
         "void m() { a: {} } void n() { a: {} }",
+        "void m() { a: while (true) { new Object() { void n() { a: { break a; } } }; } }",
+        "void m() { a: while (true) { class L { void n() { a: {} } } } }",
+        "void m() { a: while (true) { class L { Runnable r = () -> { a: {} }; } } }",
+        "void m() { a: while (true) { record R() { void n() { a: {} } } } }",
+        "void m() { a: while (true) { interface I { default void n() { a: {} } } } }",
+        "void m() { a: while (true) { enum E { X { void n() { a: {} } }; void n() { a: {} } } } }",
     ] {
         assert_eq!(errors(members), [""; 0], "{members}");
     }
@@ -41,6 +47,10 @@ fn a_break_or_continue_needs_a_target_in_its_body() {
         ("A() { break; }", "Illegal break statement"),
         ("static { break; }", "Illegal break statement"),
         ("void m() { while (true) { break b; } }", "Use of undefined label"),
+        (
+            "void m() { a: while (true) { class L { void n() { b: { break a; } } } } }",
+            "Use of undefined label",
+        ),
         ("void m() { while (true) { Runnable r = () -> { break; }; } }", "Illegal break statement"),
         (
             "void m() { a: while (true) { Runnable r = () -> { break a; }; } }",
