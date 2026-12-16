@@ -141,6 +141,44 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
             "if (!(o instanceof String s)) { while (true) { try { break; } finally { return; } } } use(s);",
             &["pattern 0"],
         ),
+        // JLS 14.22 lets a jump out of a `catch` block exit through an abrupt
+        // `finally` block, but javac stops it there.
+        (
+            "if (!(o instanceof String s)) { while (true) { \
+             try { throw new Error(); } catch (Error e) { break; } finally { return; } } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { l: while (true) { \
+             try { throw new Error(); } catch (Error e) { break l; } finally { return; } } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { do { \
+             try { throw new Error(); } catch (Error e) { continue; } finally { return; } \
+             } while (o != null); } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { switch (p.hashCode()) { case 1: \
+             try { throw new Error(); } catch (Error e) { break; } finally { return; } \
+             default: return; } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { while (true) { \
+             try { throw new Error(); } catch (Error e) { break; } finally {} } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { while (true) { try {} finally { break; } } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) { while (true) { try { \
+             try { throw new Error(); } catch (Error e) { break; } } finally { return; } } } use(s);",
+            &["pattern 0"],
+        ),
         (
             "if (!(o instanceof String s)) { l: do continue l; while (o != null); } use(s);",
             &["field"],

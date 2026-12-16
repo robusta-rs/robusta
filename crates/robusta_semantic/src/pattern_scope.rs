@@ -286,7 +286,7 @@ pub struct Unresolved;
 impl NameContext<'_> for Unresolved {}
 
 /// Whether `statement` can complete normally (JLS 14.22), or `None` where
-/// declarations outside the file decide.
+/// declarations outside the file decide or javac departs from that rule.
 pub fn can_complete_normally<'a>(
     statement: &Statement<'a>,
     names: &impl NameContext<'a>,
@@ -310,7 +310,8 @@ pub fn block_can_complete_normally<'a>(
 }
 
 /// Decides whether statements can complete normally (JLS 14.22), settling
-/// each fact the file leaves open as `possible` says.
+/// each fact the file leaves open, and each departure of javac from that
+/// rule, as `possible` says.
 struct Completion<'n, N> {
     names: &'n N,
     /// Whether an open fact lets a statement complete normally, which asks
@@ -528,16 +529,19 @@ impl<'a, N: NameContext<'a>> Completion<'_, N> {
             Statement::Synchronized(statement) => in_block(&statement.body.statements, target),
             Statement::Try(statement) => {
                 // An abrupt `finally` block stops a jump out of the `try` block.
+                // JLS 14.22 lets a jump out of a `catch` block exit, but javac
+                // stops that one too, so it only may exit.
                 let finally_completes = statement
                     .finally_block
                     .as_ref()
                     .is_none_or(|block| self.block_can_complete_normally(&block.statements));
-                ((finally_completes || !target.exits)
-                    && in_block(&statement.block.statements, target))
-                    || statement
-                        .catches
-                        .iter()
-                        .any(|catch| in_block(&catch.block.statements, target))
+                let exits = finally_completes || !target.exits;
+                (exits && in_block(&statement.block.statements, target))
+                    || ((exits || self.possible)
+                        && statement
+                            .catches
+                            .iter()
+                            .any(|catch| in_block(&catch.block.statements, target)))
                     || statement
                         .finally_block
                         .as_ref()
