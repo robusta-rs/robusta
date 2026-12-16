@@ -9,7 +9,9 @@ use documentation::{
 };
 use normalize::normalize_tokens;
 
-use crate::print::text_block::{spelled_offset, split_closing_line, text_block_lines};
+use crate::print::text_block::{
+    TextBlockLine, spelled_offset, split_closing_line, text_block_lines,
+};
 
 /// One lexed revision, with imports sorted and trailing commas dropped.
 #[derive(Debug)]
@@ -156,26 +158,34 @@ fn preserves_source_spelling(kind: TokenKind) -> bool {
 /// The spelling formatting must keep: a text block's without the indentation
 /// the compiler removes, which moves with the text block, and with a closing
 /// `"""` after text on that text's line, from which it may move to the next
-/// line after a `\`.
+/// line after a `\`. A line break that escapes spell keeps them.
 fn spelling(kind: TokenKind, source: &str) -> String {
-    let is_text_block =
-        kind == TokenKind::StringLiteral && StringLiteral::spells_text_block(source);
-    let Some(lines) = text_block_lines(source).filter(|_| is_text_block) else {
+    if kind != TokenKind::StringLiteral || !StringLiteral::spells_text_block(source) {
         return source.to_string();
-    };
-    let mut lines = lines.collect::<Vec<_>>();
+    }
+    let mut lines = text_block_lines(source).collect::<Vec<_>>();
     let closing = lines.pop().expect("a text block has a closing line");
-    let (text, delimiter) = split_closing_line(closing);
+    let (text, delimiter) = split_closing_line(closing.text);
     if let Some(text) = text {
-        lines.push(text);
+        lines.push(TextBlockLine { text, ..closing });
     } else {
         let last = lines.pop().expect("a text block has an opening line");
-        match strip_line_continuation(last) {
-            Some(text) => lines.push(text),
-            None => lines.extend([last, ""]),
+        let joined =
+            strip_line_continuation(last.text).filter(|_| closing.escaped_break.is_empty());
+        match joined {
+            Some(text) => lines.push(TextBlockLine { text, ..last }),
+            None => lines.extend([last, TextBlockLine { text: "", ..closing }]),
         }
     }
-    lines.join("\n") + delimiter
+    let mut spelling = String::with_capacity(source.len());
+    for (index, line) in lines.iter().enumerate() {
+        if index > 0 {
+            let line_break = if line.escaped_break.is_empty() { "\n" } else { line.escaped_break };
+            spelling.push_str(line_break);
+        }
+        spelling.push_str(line.text);
+    }
+    spelling + delimiter
 }
 
 /// `line` without the `\` that ends it and the line break after it (JLS

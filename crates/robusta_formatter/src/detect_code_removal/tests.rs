@@ -88,6 +88,22 @@ fn a_closing_text_block_delimiter_keeps_the_spelling_of_its_unicode_escapes() {
 }
 
 #[test]
+fn a_line_break_that_escapes_spell_keeps_them() {
+    let input = r#"class A { String s = """\u000a        a\u000a        b"""; }"#;
+    let moved = r#"class A { String s =
+  """\u000a  a\u000a  b\
+  """; }"#;
+    let unescaped = r#"class A { String s = """
+  a\u000a  b"""; }"#;
+    let continued = r#"class A { String s = """\u000a  a\
+  b"""; }"#;
+
+    assert!(detect_code_removal(input, moved).is_ok());
+    assert!(detect_code_removal(input, unescaped).is_err());
+    assert!(detect_code_removal(input, continued).is_err());
+}
+
+#[test]
 fn a_dropped_token_is_caught() {
     assert_eq!(
         detect_code_removal("class A { int x; int y; }", "class A { int x; }").unwrap_err(),
