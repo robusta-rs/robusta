@@ -38,12 +38,9 @@ pub fn format_member_chain<'a>(
     f: &mut JavaFormatter<'_, 'a>,
     root: &AstNode<'_, 'a, MethodCall<'a>>,
 ) {
-    let operator_line = match f.context_mut().take_assignment_layout(root.span()) {
-        Some(AssignmentLikeLayout::FirstThatFits(id)) => Some(id),
-        _ => None,
-    };
+    let layout = f.context_mut().take_assignment_layout(root.span());
     let brackets = f.context_mut().take_closing_brackets_group(root.span());
-    MemberChain { brackets, ..MemberChain::after_operator(f, root, operator_line) }.fmt(f);
+    MemberChain { brackets, ..MemberChain::after_operator(f, root, layout) }.fmt(f);
 }
 
 /// A chain of calls, rooted at its last call: the member accesses after that
@@ -72,13 +69,15 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         Self::after_operator(f, root, None)
     }
 
-    /// The chain, where with `operator_line` it starts the code after an
-    /// operator: on the operator's line while that group stays flat, and on
-    /// the next line once it breaks.
+    /// The chain, where with `layout` it starts the code after an operator.
+    /// By the first layout that fits, it starts on the operator's line while
+    /// that layout's group stays flat, and on the next line once it breaks.
+    /// After a break after the operator, it starts the next line wherever it
+    /// breaks.
     fn after_operator(
         f: &JavaFormatter<'_, 'a>,
         root: &'p AstNode<'p, 'a, MethodCall<'a>>,
-        operator_line: Option<GroupId>,
+        layout: Option<AssignmentLikeLayout>,
     ) -> Self {
         let allocator = f.allocator();
         // The common Java chains (`a.b()` and `a.b.c()`) stay entirely on the stack.
@@ -133,9 +132,15 @@ impl<'p, 'a> MemberChain<'p, 'a> {
                 )
             })
         };
-        let (merges, merges_where_broken) = match operator_line {
-            Some(id) if !merges_where(false) && merges_where(true) => (false, Some(id)),
-            Some(_) => (merges_where(false), None),
+        let (merges, merges_where_broken) = match layout {
+            Some(AssignmentLikeLayout::FirstThatFits(id))
+                if !merges_where(false) && merges_where(true) =>
+            {
+                (false, Some(id))
+            }
+            Some(layout) => {
+                (merges_where(layout == AssignmentLikeLayout::BreakAfterOperator), None)
+            }
             None => (merges_where(starts_line(root.parent(), root.span())), None),
         };
         let mut groups = MemberGroups::default();

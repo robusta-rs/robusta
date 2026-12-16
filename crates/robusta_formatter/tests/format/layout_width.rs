@@ -3686,7 +3686,11 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
                   for (var lineOfTheOrderInTheRegionOfTheCustomerAndShipping : ab.lines().filter(line -> line.isOpen()).toList()) {} \
                   for (var lineOfTheOrderInTheRegionOfTheCustomerAndShipping : ab.lines().filter(line -> line.isOpen()).isEmpty() ? firstLines : lines) {} \
                   for (var line : ab.lines().filter(line -> line.isOpen()).filter(line -> line.isShipped()).toList()) {} \
-                  for (var lineOfTheOrderInTheRegionOfTheCustomerAndShipp : /* c */ ab.lines().filter(line -> line.isOpen()).toList()) {} } }";
+                  for (var lineOfTheOrderInTheRegionOfTheCustomerAndShipp : /* c */ ab.lines().filter(line -> line.isOpen()).toList()) {} \
+                  totals = // all\n ab.lines().filter(line -> line.isOpen()).count(); \
+                  totals = // all\n ab.lines().filter(line -> line.isOpen()).count() + orderCountForTheRegion; \
+                  totals = orders.map(x -> // all\n ab.lines().filter(line -> line.isOpen()).count()); \
+                  for (var x : // c\n ab.lines().filter(line -> line.isOpen()).toList()) {} } }";
     let options =
         Options { line_width: line_width(60), indent_width: indent_width(2), ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @"
@@ -3799,8 +3803,25 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
             .toList()) {}
         for (var
             lineOfTheOrderInTheRegionOfTheCustomerAndShipp :
-            /* c */ ab
-                .lines()
+            /* c */ ab.lines()
+                .filter(line -> line.isOpen())
+                .toList()) {}
+        totals = // all
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .count();
+        totals = // all
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .count() + orderCountForTheRegion;
+        totals = orders.map(x ->
+          // all
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .count()
+        );
+        for (var x : // c
+            ab.lines()
                 .filter(line -> line.isOpen())
                 .toList()) {}
       }
