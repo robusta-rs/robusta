@@ -3,20 +3,20 @@
 mod chain_member;
 mod groups;
 mod moved_in;
+mod one_call;
 
 pub use chain_member::MemberChainSegment;
 pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{
     MovedInBrackets, MovedInOperand, can_close_on_own_line, closes_on_own_line,
-    closing_brackets_owner, innermost_cast, write_moved_in_brackets, write_moved_in_cast_operand,
-    write_moved_in_operand,
+    closing_brackets_owner, innermost_cast, one_call_chain, write_moved_in_brackets,
+    write_moved_in_cast_operand, write_moved_in_operand,
 };
 
 use crate::JavaLabels;
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::print::call_like_expression::arguments::is_function_like;
-use crate::print::text_block::is_text_block;
 use crate::source_text::{character_end, line_breaks};
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -117,10 +117,16 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         }
         segments.reverse();
 
+        let mut has_comment = head_has_member_comment(head.inner(), |start, end| {
+            f.comments().all_comments_in_range(start, end).next().is_some()
+        });
+        let one_call =
+            segments.len() == 1 && head_takes_member_accesses(head.inner()) && !has_comment;
         let merges_where = |starts_line: bool| {
             segments.first().is_some_and(|first| {
                 merges_first_group(
                     head.inner(),
+                    one_call,
                     first.has_comment(f),
                     starts_line.then_some(f.options().indent_width),
                     f.source_text().as_str(),
@@ -132,9 +138,6 @@ impl<'p, 'a> MemberChain<'p, 'a> {
             Some(_) => (merges_where(false), None),
             None => (merges_where(starts_line(root.parent(), root.span())), None),
         };
-        let mut has_comment = head_has_member_comment(head.inner(), |start, end| {
-            f.comments().all_comments_in_range(start, end).next().is_some()
-        });
         let mut groups = MemberGroups::default();
         let mut tail = SmallVec::new();
         for (index, segment) in segments.iter().enumerate() {
@@ -230,41 +233,44 @@ pub struct MemberChainLayout {
     /// The groups that start a line when the chain breaks.
     tail: usize,
     merges_first_group: bool,
-    head_is_indivisible: bool,
-    /// Whether the chain, its head included, has only two calls.
-    has_two_calls: bool,
+    /// The calls in the chain, its head included.
+    calls: usize,
 }
 
 impl MemberChainLayout {
     /// The layout of a chain of `groups` after `head`.
     pub fn new(head: &Expression<'_>, groups: &MemberGroups, merges_first_group: bool) -> Self {
-        let calls = groups.calls() + usize::from(matches!(head, Expression::MethodCall(_)));
         Self {
             tail: groups.count() - usize::from(merges_first_group),
             merges_first_group,
-            head_is_indivisible: head_is_indivisible(head),
-            has_two_calls: calls == 2,
+            calls: groups.calls() + usize::from(matches!(head, Expression::MethodCall(_))),
         }
     }
 
-    /// Whether more than one group can start a line, or one after a head that
-    /// no layout can shorten.
+    /// Whether more than one group can start a line.
     pub fn is_member_call_chain(&self) -> bool {
-        self.tail > 1 || (self.tail > 0 && self.head_is_indivisible)
+        self.tail > 1
     }
 
     /// Whether a chain of only two calls breaks between them only where each
     /// then fits on one line. Oxc breaks such a chain only inside its calls,
     /// unless a receiver before them takes a line of its own.
     pub fn breaks_between_two_calls(&self) -> bool {
-        self.has_two_calls && !self.is_member_call_chain()
+        self.calls == 2 && !self.is_member_call_chain()
+    }
+
+    /// Whether a chain of one call breaks before it only where its line
+    /// through the call's `(` would not fit otherwise. Oxc breaks such a
+    /// chain only inside its head and arguments.
+    pub fn breaks_before_one_call(&self) -> bool {
+        self.calls == 1 && self.tail == 1
     }
 
     /// Whether the chain can break. It also can before one group when a
     /// comment or blank line separates its members, which `separated` tells,
-    /// or between two calls.
+    /// or between two calls or before one.
     pub fn can_break(&self, separated: bool) -> bool {
-        self.is_member_call_chain() || (self.tail > 0 && (separated || self.has_two_calls))
+        self.is_member_call_chain() || (self.tail > 0 && (separated || self.calls <= 2))
     }
 
     /// Whether group `group` starts a line when the chain breaks.
@@ -284,10 +290,13 @@ impl MemberChainLayout {
 
 /// Whether a chain's first group prints on its head's line: after `this`, a
 /// capitalized factory name, or an identifier or string literal whose spelling
-/// fits the indent when the chain starts its line. A comment before the first
-/// group keeps it on its own line.
+/// fits the indent when the chain starts its line. A chain of `one_call`
+/// with no comment in its head keeps it there only after such a short name,
+/// as it breaks before the call only where its line would not fit otherwise.
+/// A comment before the first group keeps it on its own line.
 pub fn merges_first_group(
     head: &Expression<'_>,
+    one_call: bool,
     has_comment: bool,
     indent_width: Option<IndentWidth>,
     source: &str,
@@ -301,10 +310,10 @@ pub fn merges_first_group(
         })
     };
     match head {
-        Expression::This(_) | Expression::QualifiedThis(_) => true,
-        Expression::Identifier(name) => is_factory(name.name) || is_short(),
+        Expression::This(_) | Expression::QualifiedThis(_) => !one_call,
+        Expression::Identifier(name) => (!one_call && is_factory(name.name)) || is_short(),
         Expression::StringLiteral(literal) => !literal.is_text_block() && is_short(),
-        Expression::FieldAccess(access) => is_factory(access.name.name),
+        Expression::FieldAccess(access) => !one_call && is_factory(access.name.name),
         _ => false,
     }
 }
@@ -357,6 +366,17 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
             return;
         }
         let Some(operator_line) = self.merges_where_broken else {
+            if !self.is_separated(&empty_lines) && self.layout.breaks_before_one_call() {
+                // No brackets move in to line up with a call on its own line,
+                // and the head and the call print once each, so they need no
+                // interning but where an operator's brackets move in.
+                let previous = f.context_mut().moved_in_brackets.take();
+                let head = format_with(|f| self.format_head(f, self.tail[0]));
+                let call = format_with(|f| self.format_group(f, self.tail[0], self.segments.len()));
+                self.write_one_call(&head, &call, f);
+                f.context_mut().moved_in_brackets = previous;
+                return;
+            }
             let moved_in = self.moved_in_where_broken(&empty_lines, f);
             let (head, tail) = self.format_groups(moved_in, None, f);
             self.write_groups(&head, &tail, moved_in, &empty_lines, f);
@@ -426,7 +446,8 @@ impl<'a> MemberChain<'_, 'a> {
     ) -> Option<MovedIn> {
         let separated = self.is_separated(empty_lines);
         if !self.layout.can_break(separated)
-            || (!separated && self.layout.breaks_between_two_calls())
+            || (!separated
+                && (self.layout.breaks_between_two_calls() || self.layout.breaks_before_one_call()))
         {
             None
         } else {
@@ -489,6 +510,12 @@ impl<'a> MemberChain<'_, 'a> {
         }
         if !separated && self.layout.breaks_between_two_calls() {
             self.write_two_calls(head, &tail[0], f);
+            return;
+        }
+        if !separated && self.layout.breaks_before_one_call() {
+            let head = format_with(|f| write_group(f, head));
+            let call = format_with(|f| write_group(f, &tail[0]));
+            self.write_one_call(&head, &call, f);
             return;
         }
         let with_brackets: SmallVec<[Group<'a>; 4]>;
@@ -710,14 +737,4 @@ pub fn starting_chain<'e, 'a>(mut code: &'e Expression<'a>) -> Option<&'e Method
 /// they do unless the head is itself a call.
 pub fn head_takes_member_accesses(head: &Expression<'_>) -> bool {
     !matches!(head, Expression::MethodCall(_))
-}
-
-/// Whether the chain head is a single token that no layout can shorten.
-///
-/// Only such a head makes the dot after it the line's one break position, which
-/// is what earns a chain of one group the right to break at all. The exception
-/// is deliberate: `"long text".formatted(x)` may wrap before `.formatted`. A
-/// text block is placed as an array literal, whose one call stays on its end.
-fn head_is_indivisible(head: &Expression<'_>) -> bool {
-    head.is_literal() && !is_text_block(head)
 }

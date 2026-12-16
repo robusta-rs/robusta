@@ -999,6 +999,117 @@ fn a_chain_of_two_calls_breaks_between_them_where_each_call_fits_on_one_line() {
 }
 
 #[test]
+fn a_chain_of_one_call_breaks_before_it_where_its_line_through_the_paren_does_not_fit() {
+    // The statements start at column 4, so the lines have the 50 columns the
+    // rule's example gives them.
+    let source = "class C { void f() { \
+                  log(orderShippedText.formatted(order.id(), customer.name())); \
+                  log(\"Order %s shipped to %s\".formatted(order.id(), customer.name())); \
+                  log(orderShippedToCustomerTemplateTextWithDate.formatted(order.id(), customer.name(), date)); \
+                  log(\"Order %s was shipped to the customer %s on %s\".formatted(order.id(), customer.name(), date)); \
+                  log(orderShippedToCustomerTemplateTextWithDate.strip()); \
+                  log(this.orderShippedToCustomerTemplateText.formatted(order.id())); \
+                  log(order.shippedToCustomerTemplateTextWithDate.strip()); } }";
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class C {
+      void f() {
+        log(
+          orderShippedText.formatted(
+            order.id(),
+            customer.name()
+          )
+        );
+        log(
+          "Order %s shipped to %s".formatted(
+            order.id(),
+            customer.name()
+          )
+        );
+        log(
+          orderShippedToCustomerTemplateTextWithDate
+            .formatted(order.id(), customer.name(), date)
+        );
+        log(
+          "Order %s was shipped to the customer %s on %s"
+            .formatted(order.id(), customer.name(), date)
+        );
+        log(
+          orderShippedToCustomerTemplateTextWithDate
+            .strip()
+        );
+        log(
+          this.orderShippedToCustomerTemplateText
+            .formatted(order.id())
+        );
+        log(
+          order.shippedToCustomerTemplateTextWithDate
+            .strip()
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
+fn a_chain_of_one_call_breaks_before_it_after_a_capitalized_name_or_this() {
+    let source = "class C { void f() { \
+                  log(OrderShippedToCustomerTemplateTextWithDateX.formatted(order.id(), customer.name())); \
+                  log(this.formatOrderShippedToCustomerTemplateTextNow(order.id(), customer.name())); } }";
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      void f() {
+        log(
+          OrderShippedToCustomerTemplateTextWithDateX
+            .formatted(order.id(), customer.name())
+        );
+        log(
+          this
+            .formatOrderShippedToCustomerTemplateTextNow(
+              order.id(),
+              customer.name()
+            )
+        );
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_chain_of_one_call_on_its_own_line_lines_up_with_the_operators_after_it() {
+    let source = "class C { void f() { \
+                  log(orderShippedToCustomerTemplateTextWithDate.matches(order.id()) ? first : second); \
+                  log(\"Order %s was shipped to the customer %s on %s\".formatted(order.id(), date) \
+                  + suffix + more); \
+                  log(!orderShippedToCustomerTemplateTextWithDateXXX.matches(a) && second.isDone(b, c, d)); } }";
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class C {
+      void f() {
+        log(
+          orderShippedToCustomerTemplateTextWithDate
+            .matches(order.id())
+            ? first
+            : second
+        );
+        log(
+          "Order %s was shipped to the customer %s on %s"
+            .formatted(order.id(), date)
+            + suffix
+            + more
+        );
+        log(
+          !orderShippedToCustomerTemplateTextWithDateXXX
+            .matches(a)
+            && second.isDone(b, c, d)
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
 fn a_chain_of_two_calls_breaks_before_a_call_whose_lambda_fits_on_its_line() {
     let source = "class C { void f() { \
                   when(service.getAppointment(context.id())).thenAnswer(i -> result(i)); \
@@ -1858,7 +1969,7 @@ fn switch_arrow_breaks_preserve_comment_boundaries() {
 }
 
 #[test]
-fn literal_headed_chain_breaks_before_its_only_selector() {
+fn literal_headed_chain_keeps_its_only_call_where_its_line_through_the_paren_fits() {
     let source = "class C { String f(String fieldName) { return \
                   \"ARRAY type should be denoted by 'element' in the path; found '%s'\"\
                   .formatted(fieldName); } }";
@@ -1866,8 +1977,9 @@ fn literal_headed_chain_breaks_before_its_only_selector() {
     assert_snapshot!(fmt_with_options(source, &options), @r#"
     class C {
       String f(String fieldName) {
-        return "ARRAY type should be denoted by 'element' in the path; found '%s'"
-          .formatted(fieldName);
+        return "ARRAY type should be denoted by 'element' in the path; found '%s'".formatted(
+          fieldName
+        );
       }
     }
     "#);
