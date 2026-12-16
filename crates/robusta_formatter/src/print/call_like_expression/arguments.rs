@@ -16,7 +16,7 @@ use crate::formatter::trivia::format_trailing_comments;
 use crate::print::array_element_list::can_concisely_print_array_list;
 use crate::print::lambda_expression::{
     FormatLambdaExpression, FormatLambdaExpressionOptions, FunctionCacheMode,
-    GroupedCallArgumentLayout, body_takes_layouts, comment_puts_body_below,
+    GroupedCallArgumentLayout, body_takes_layouts,
 };
 use crate::print::text_block::is_array_like_text_block;
 use crate::source_text::line_breaks;
@@ -537,12 +537,7 @@ fn write_argument_rows<'p, 'a, T: Argument<'a>>(
             // Chosen before the row prints, as a list's grouped argument is,
             // so that the comments before it count.
             let second = node.get(start + 1).expect("a row of two");
-            // A comment that puts a grouped last lambda's body below its `->`
-            // puts the list's `)` on a line of its own, and a row has none.
-            let breaks_before_close =
-                T::as_lambda(&second).is_some_and(|lambda| comment_puts_body_below(&lambda, f));
             let grouped = T::pair_grouped_layout(&node.get(start).expect("argument"), &second, f)
-                .filter(|layout| !(layout.is_grouped_last() && breaks_before_close))
                 .map(|layout| GroupedArguments::new(node, start..start + width, layout, f));
             for index in start..start + width {
                 let argument = node.get(index).expect("argument");
@@ -790,6 +785,7 @@ where
                     FormatLambdaExpressionOptions {
                         cache_mode: FunctionCacheMode::Cache,
                         call_argument_layout: Some(group_layout),
+                        in_argument_row: !frame.has_parentheses(),
                         body_group,
                         ..FormatLambdaExpressionOptions::default()
                     },

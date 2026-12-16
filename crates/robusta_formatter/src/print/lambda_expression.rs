@@ -36,12 +36,24 @@ pub struct FormatLambdaExpression<'a, 'b> {
 pub struct FormatLambdaExpressionOptions {
     pub assignment_layout: Option<AssignmentLikeLayout>,
     pub call_argument_layout: Option<GroupedCallArgumentLayout>,
+    /// Grouped in a row of an argument list kept in rows. The row ends its
+    /// line, so the list's `)` does not follow a grouped last lambda.
+    pub in_argument_row: bool,
     /// The group that holds the line break after the `->` of a body that takes
     /// the layouts, shared by the lambda's formats as a grouped argument and on
     /// a line of its own, whose body is formatted once.
     pub body_group: Option<GroupId>,
     // Determine whether the signature and body should be cached.
     pub cache_mode: FunctionCacheMode,
+}
+
+impl FormatLambdaExpressionOptions {
+    /// Whether the lambda is a grouped last call argument that the list's `)`
+    /// follows.
+    fn closes_call(self) -> bool {
+        self.call_argument_layout.is_some_and(GroupedCallArgumentLayout::is_grouped_last)
+            && !self.in_argument_row
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -124,15 +136,11 @@ fn write_body_below_when_broken<'a>(
     options: FormatLambdaExpressionOptions,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    let is_last_call_arg = matches!(
-        options.call_argument_layout,
-        Some(GroupedCallArgumentLayout::GroupedLastArgument)
-    );
     write!(
         f,
         [group(&format_args!(
             soft_line_indent_or_space(format_body),
-            is_last_call_arg.then_some(soft_line_break())
+            options.closes_call().then_some(soft_line_break())
         ))]
     );
 }
@@ -432,7 +440,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
                         f,
                         [group(&format_args!(
                             indent_if_group_breaks(&format_tail_body, group_id),
-                            soft_line_break()
+                            self.options.closes_call().then_some(soft_line_break())
                         ))
                         .should_expand(true)]
                     );
@@ -461,20 +469,6 @@ pub fn body_takes_layouts(lambda: &LambdaExpression<'_>, f: &JavaFormatter<'_, '
         Expression::Lambda(next) => body_takes_layouts(next, f),
         body => !starts_next_line_after_comments(comments_leading_body(lambda, f), Some(body), f),
     })
-}
-
-/// Whether a comment puts the expression body of the lambda, or of the last
-/// lambda in the chain it starts, below its `->` in every layout, or an
-/// own-line comment leads a lambda of the chain. A grouped last lambda then
-/// ends with the call's `)` on a line of its own.
-pub fn comment_puts_body_below(lambda: &LambdaExpression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    match &lambda.body {
-        LambdaBody::Block(_) => false,
-        LambdaBody::Lambda(next) => {
-            has_own_line_comment_before_body(lambda, f) || comment_puts_body_below(next, f)
-        }
-        _ => !body_takes_layouts(lambda, f),
-    }
 }
 
 /// Whether an own-line comment sits between the lambda's signature and its

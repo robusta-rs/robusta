@@ -605,7 +605,8 @@ class C {
 #[test]
 fn comments_in_argument_rows_keep_their_places() {
     // A comment after a grouped argument's row stays after its comma, and one
-    // that puts a lambda's body below its `->` makes the row fill its lines.
+    // that puts a lambda's body below its `->` leaves the row's other lines as
+    // they are without it.
     let source = r#"class C {
   void f() {
     comments( // open
@@ -629,6 +630,20 @@ fn comments_in_argument_rows_keep_their_places() {
         "start", event ->
             // why
             startTheEventWithALongName(event),
+        "stop", event -> stop(event));
+    without = Map.of(
+        "start", event ->
+            startTheEventWithALongName(event),
+        "stop", event -> stop(event));
+    lastRow = Map.of(
+        "start", event -> start(event),
+        "stop", event ->
+            // last
+            stopTheEventWithALongName(event));
+    chain = Map.of(
+        "start", event -> context ->
+            // chain
+            startTheEvent(event, context),
         "stop", event -> stop(event));
   }
 }"#;
@@ -655,10 +670,26 @@ fn comments_in_argument_rows_keep_their_places() {
           // after end
         );
         below = Map.of(
-          "start",
-            event ->
-              // why
-              startTheEventWithALongName(event),
+          "start", event ->
+            // why
+            startTheEventWithALongName(event),
+          "stop", event -> stop(event)
+        );
+        without = Map.of(
+          "start", event ->
+            startTheEventWithALongName(event),
+          "stop", event -> stop(event)
+        );
+        lastRow = Map.of(
+          "start", event -> start(event),
+          "stop", event ->
+            // last
+            stopTheEventWithALongName(event)
+        );
+        chain = Map.of(
+          "start", event -> context ->
+            // chain
+            startTheEvent(event, context),
           "stop", event -> stop(event)
         );
       }
