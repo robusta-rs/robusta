@@ -219,12 +219,7 @@ class RobustaMultiProjectFunctionalTest {
         Path record = project.resolve("invocations.txt");
         FakeRobusta.writeBehavior(project, record, 0);
 
-        runner(
-            project,
-            ":app:robustaConfigShow",
-            ":app:robustaConfigInit",
-            ":app:robustaVersion"
-        ).build();
+        runner(project, ":app:robustaConfig", ":app:robustaInit", ":app:robustaVersion").build();
 
         List<Invocation> inApp = List.of(
             new Invocation(real(project.resolve("app")), List.of("--version")),
@@ -235,10 +230,10 @@ class RobustaMultiProjectFunctionalTest {
 
         Files.delete(record);
         String[] arguments = {
-            ":app:nested:robustaConfigInit",
+            ":app:nested:robustaInit",
             ":app:nested:robustaVersion",
-            "robustaConfigShow",
-            "robustaConfigInit",
+            "robustaConfig",
+            "robustaInit",
             "robustaVersion",
             CONFIGURATION_CACHE,
         };
@@ -257,11 +252,11 @@ class RobustaMultiProjectFunctionalTest {
         for (String child : List.of("app", "app:nested", "lib")) {
             assertEquals(
                 TaskOutcome.SKIPPED,
-                reused.task(":" + child + ":robustaConfigShow").getOutcome()
+                reused.task(":" + child + ":robustaConfig").getOutcome()
             );
             assertEquals(
                 TaskOutcome.SKIPPED,
-                reused.task(":" + child + ":robustaConfigInit").getOutcome()
+                reused.task(":" + child + ":robustaInit").getOutcome()
             );
             assertEquals(
                 TaskOutcome.SKIPPED,

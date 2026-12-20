@@ -26,7 +26,7 @@ import static rs.robusta.plugin.common.FakeRobusta.readInvocations;
 class RobustaConfigFunctionalTest {
     private static final String CONFIGURATION_CACHE = "--configuration-cache";
     private static final String PLUGIN_BUILD = "plugins { id(\"rs.robusta\") }\n";
-    private static final String SHOW_DESCRIPTION =
+    private static final String CONFIG_DESCRIPTION =
         "Prints the Robusta configuration resolved from this project directory.";
     private static final String INIT_DESCRIPTION =
         "Creates a starter robusta.yaml in this project directory.";
@@ -39,10 +39,10 @@ class RobustaConfigFunctionalTest {
         Path record = project.resolve("invocations.txt");
         FakeRobusta.writeBehavior(project, record, 0);
 
-        BuildResult result = runner(project, "robustaConfigShow", "robustaConfigInit").build();
+        BuildResult result = runner(project, "robustaConfig", "robustaInit").build();
 
-        assertEquals(TaskOutcome.SUCCESS, result.task(":robustaConfigShow").getOutcome());
-        assertEquals(TaskOutcome.SUCCESS, result.task(":robustaConfigInit").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, result.task(":robustaConfig").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, result.task(":robustaInit").getOutcome());
         assertEquals(2, occurrences(result.getOutput(), "fake robusta stdout"));
         assertEquals(2, occurrences(result.getOutput(), "fake robusta stderr"));
         Path cwd = project.toRealPath();
@@ -60,9 +60,9 @@ class RobustaConfigFunctionalTest {
 
         runner(
             project,
-            "robustaConfigShow",
+            "robustaConfig",
             "--args=--config \"alternate config.yaml\" --no-nested-config",
-            "robustaConfigInit",
+            "robustaInit",
             "--args=--color=never"
         ).build();
 
@@ -85,7 +85,7 @@ class RobustaConfigFunctionalTest {
         FakeRobusta.writeBehavior(verificationProject, null, 1);
         BuildResult verificationFailure = runner(
             verificationProject,
-            "robustaConfigShow"
+            "robustaConfig"
         ).buildAndFail();
         assertTrue(
             verificationFailure
@@ -95,10 +95,7 @@ class RobustaConfigFunctionalTest {
 
         Path operationalProject = createSingleProject("operational-exit");
         FakeRobusta.writeBehavior(operationalProject, null, 2);
-        BuildResult operationalFailure = runner(
-            operationalProject,
-            "robustaConfigInit"
-        ).buildAndFail();
+        BuildResult operationalFailure = runner(operationalProject, "robustaInit").buildAndFail();
         assertTrue(
             operationalFailure.getOutput().contains("Robusta failed with operational exit code 2.")
         );
@@ -110,8 +107,8 @@ class RobustaConfigFunctionalTest {
         Path record = project.resolve("invocations.txt");
         FakeRobusta.writeBehavior(project, record, 0);
 
-        assertAlwaysRunsWithConfigurationCache(project, "robustaConfigShow");
-        assertAlwaysRunsWithConfigurationCache(project, "robustaConfigInit");
+        assertAlwaysRunsWithConfigurationCache(project, "robustaConfig");
+        assertAlwaysRunsWithConfigurationCache(project, "robustaInit");
 
         assertEquals(
             List.of(List.of("config"), List.of("config"), List.of("init"), List.of("init")),
@@ -124,12 +121,12 @@ class RobustaConfigFunctionalTest {
         Path project = createSingleProject("task-ux");
 
         BuildResult tasks = runner(project, "tasks", "--group", "robusta").build();
-        assertTrue(tasks.getOutput().contains("robustaConfigShow - " + SHOW_DESCRIPTION));
-        assertTrue(tasks.getOutput().contains("robustaConfigInit - " + INIT_DESCRIPTION));
+        assertTrue(tasks.getOutput().contains("robustaConfig - " + CONFIG_DESCRIPTION));
+        assertTrue(tasks.getOutput().contains("robustaInit - " + INIT_DESCRIPTION));
 
-        BuildResult showHelp = assertTaskHelp(project, "robustaConfigShow", SHOW_DESCRIPTION);
-        BuildResult initHelp = assertTaskHelp(project, "robustaConfigInit", INIT_DESCRIPTION);
-        for (BuildResult help : List.of(showHelp, initHelp)) {
+        BuildResult configHelp = assertTaskHelp(project, "robustaConfig", CONFIG_DESCRIPTION);
+        BuildResult initHelp = assertTaskHelp(project, "robustaInit", INIT_DESCRIPTION);
+        for (BuildResult help : List.of(configHelp, initHelp)) {
             assertTrue(help.getOutput().contains("--args"));
             assertFalse(help.getOutput().contains("--config"));
             assertFalse(help.getOutput().contains("--no-nested-config"));
@@ -138,8 +135,8 @@ class RobustaConfigFunctionalTest {
         }
 
         BuildResult allTasks = runner(project, "tasks", "--all").build();
-        assertEquals(1, occurrences(allTasks.getOutput(), "robustaConfigShow -"));
-        assertEquals(1, occurrences(allTasks.getOutput(), "robustaConfigInit -"));
+        assertEquals(1, occurrences(allTasks.getOutput(), "robustaConfig -"));
+        assertEquals(1, occurrences(allTasks.getOutput(), "robustaInit -"));
     }
 
     @Test
@@ -159,43 +156,39 @@ class RobustaConfigFunctionalTest {
         Files.writeString(project.resolve("Broken.java"), "not java\n", StandardCharsets.UTF_8);
         Files.writeString(project.resolve("app/Broken.java"), "not java\n", StandardCharsets.UTF_8);
 
-        BuildResult root = realRunner(project, ":robustaConfigShow").build();
-        assertEquals(TaskOutcome.SUCCESS, root.task(":robustaConfigShow").getOutcome());
-        assertNull(root.task(":app:robustaConfigShow"));
+        BuildResult root = realRunner(project, ":robustaConfig").build();
+        assertEquals(TaskOutcome.SUCCESS, root.task(":robustaConfig").getOutcome());
+        assertNull(root.task(":app:robustaConfig"));
         assertTrue(root.getOutput().contains("line-width: 120"));
         assertFalse(root.getOutput().contains("line-width: 88"));
 
-        BuildResult app = realRunner(
-            project,
-            ":app:robustaConfigShow",
-            CONFIGURATION_CACHE
-        ).build();
-        assertNull(app.task(":robustaConfigShow"));
-        assertEquals(TaskOutcome.SUCCESS, app.task(":app:robustaConfigShow").getOutcome());
+        BuildResult app = realRunner(project, ":app:robustaConfig", CONFIGURATION_CACHE).build();
+        assertNull(app.task(":robustaConfig"));
+        assertEquals(TaskOutcome.SUCCESS, app.task(":app:robustaConfig").getOutcome());
         assertTrue(app.getOutput().contains("line-width: 88"));
         assertTrue(app.getOutput().contains("Configuration cache entry stored"));
 
         BuildResult reusedApp = realRunner(
             project,
-            ":app:robustaConfigShow",
+            ":app:robustaConfig",
             CONFIGURATION_CACHE
         ).build();
-        assertEquals(TaskOutcome.SUCCESS, reusedApp.task(":app:robustaConfigShow").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, reusedApp.task(":app:robustaConfig").getOutcome());
         assertTrue(reusedApp.getOutput().contains("Reusing configuration cache"));
         assertTrue(reusedApp.getOutput().contains("Configuration cache entry reused"));
-        assertFalse(reusedApp.getOutput().contains(":app:robustaConfigShow UP-TO-DATE"));
+        assertFalse(reusedApp.getOutput().contains(":app:robustaConfig UP-TO-DATE"));
     }
 
     @Test
     void realEngineInitCreatesOnlyTheQualifiedProjectConfigAndRefusesOverwrite() throws Exception {
         Path project = createMultiProject("qualified-init");
 
-        BuildResult root = realRunner(project, ":robustaConfigInit", CONFIGURATION_CACHE).build();
+        BuildResult root = realRunner(project, ":robustaInit", CONFIGURATION_CACHE).build();
         Path rootConfig = project.resolve("robusta.yaml");
         Path appConfig = project.resolve("app/robusta.yaml");
         Path plainConfig = project.resolve("plain/robusta.yaml");
-        assertEquals(TaskOutcome.SUCCESS, root.task(":robustaConfigInit").getOutcome());
-        assertNull(root.task(":app:robustaConfigInit"));
+        assertEquals(TaskOutcome.SUCCESS, root.task(":robustaInit").getOutcome());
+        assertNull(root.task(":app:robustaInit"));
         assertTrue(root.getOutput().contains("Created robusta.yaml"));
         assertTrue(Files.isRegularFile(rootConfig));
         assertFalse(Files.exists(appConfig));
@@ -204,23 +197,23 @@ class RobustaConfigFunctionalTest {
 
         BuildResult refusal = realRunner(
             project,
-            ":robustaConfigInit",
+            ":robustaInit",
             CONFIGURATION_CACHE
         ).buildAndFail();
-        assertEquals(TaskOutcome.FAILED, refusal.task(":robustaConfigInit").getOutcome());
+        assertEquals(TaskOutcome.FAILED, refusal.task(":robustaInit").getOutcome());
         assertTrue(refusal.getOutput().contains("robusta.yaml already exists"));
         assertFalse(refusal.getOutput().contains("--force"));
         assertTrue(refusal.getOutput().contains("Robusta failed with operational exit code 2."));
         assertTrue(refusal.getOutput().contains("Reusing configuration cache"));
         assertTrue(refusal.getOutput().contains("Configuration cache entry reused"));
-        assertFalse(refusal.getOutput().contains(":robustaConfigInit UP-TO-DATE"));
+        assertFalse(refusal.getOutput().contains(":robustaInit UP-TO-DATE"));
         assertEquals(rootBytes, Files.readString(rootConfig, StandardCharsets.UTF_8));
         assertFalse(Files.exists(appConfig));
         assertFalse(Files.exists(plainConfig));
 
-        BuildResult app = realRunner(project, ":app:robustaConfigInit").build();
-        assertNull(app.task(":robustaConfigInit"));
-        assertEquals(TaskOutcome.SUCCESS, app.task(":app:robustaConfigInit").getOutcome());
+        BuildResult app = realRunner(project, ":app:robustaInit").build();
+        assertNull(app.task(":robustaInit"));
+        assertEquals(TaskOutcome.SUCCESS, app.task(":app:robustaInit").getOutcome());
         assertEquals(rootBytes, Files.readString(rootConfig, StandardCharsets.UTF_8));
         assertTrue(Files.isRegularFile(appConfig));
         assertFalse(Files.exists(plainConfig));
@@ -230,11 +223,11 @@ class RobustaConfigFunctionalTest {
     void realEngineUnqualifiedInitCreatesOneConfigurationInTheOutermostProject() throws Exception {
         Path project = createMultiProject("fan-out-init");
 
-        BuildResult result = realRunner(project, "robustaConfigInit").build();
+        BuildResult result = realRunner(project, "robustaInit").build();
 
-        assertEquals(TaskOutcome.SUCCESS, result.task(":robustaConfigInit").getOutcome());
-        assertEquals(TaskOutcome.SKIPPED, result.task(":app:robustaConfigInit").getOutcome());
-        assertNull(result.task(":plain:robustaConfigInit"));
+        assertEquals(TaskOutcome.SUCCESS, result.task(":robustaInit").getOutcome());
+        assertEquals(TaskOutcome.SKIPPED, result.task(":app:robustaInit").getOutcome());
+        assertNull(result.task(":plain:robustaInit"));
         assertEquals(1, occurrences(result.getOutput(), "Created robusta.yaml"));
         assertTrue(Files.isRegularFile(project.resolve("robusta.yaml")));
         assertFalse(Files.exists(project.resolve("app/robusta.yaml")));

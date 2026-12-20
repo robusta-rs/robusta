@@ -137,7 +137,7 @@ class RobustaMavenPluginFunctionalTest {
         Path project = createProject(temporaryDirectory, "cache", minimalPom("cache"));
         Path localRepository = temporaryDirectory.resolve("redirected-repo");
 
-        Result result = runMaven(project, localRepository, goalCoordinate("config-show"));
+        Result result = runMaven(project, localRepository, goalCoordinate("config"));
 
         assertEquals(0, result.exitCode(), result.output());
         RobustaPlatform platform = RobustaPlatform.detect(
@@ -412,23 +412,23 @@ class RobustaMavenPluginFunctionalTest {
         writeJavaSource(project, "source dir/Example.java", "class Example {}\n");
         Path localRepository = temporaryDirectory.resolve("local-repo");
 
-        Result show = runMaven(
+        Result config = runMaven(
             project,
             localRepository,
             "-Drobusta.args=--files 'source dir'",
-            goalCoordinate("config-show")
+            goalCoordinate("config")
         );
-        assertEquals(0, show.exitCode(), show.output());
+        assertEquals(0, config.exitCode(), config.output());
         assertTrue(
-            show.output().replace('\\', '/').contains("source dir/Example.java"),
-            show.output()
+            config.output().replace('\\', '/').contains("source dir/Example.java"),
+            config.output()
         );
 
         Result init = runMaven(
             project,
             localRepository,
             "-Drobusta.args=--help",
-            goalCoordinate("config-init")
+            goalCoordinate("init")
         );
         assertEquals(0, init.exitCode(), init.output());
         // Usage names the program by its file name, which is robusta.exe on Windows.
