@@ -108,7 +108,8 @@ pub fn run_formatter_corpus(files: &[SourceFile]) -> (Vec<CoverageResult>, Vec<L
 
 fn render_errors(path: &Path, source: &str, errors: &[RobustaDiagnostic]) -> String {
     let mut output = String::new();
-    GraphicalReportHandler::new_themed(GraphicalTheme::none())
+    GraphicalReportHandler::new()
+        .with_theme(GraphicalTheme::none())
         .render_reports(
             &mut output,
             &NamedSource::new(display_path(path), source),
