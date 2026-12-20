@@ -54,7 +54,7 @@ class RobustaProcessLockFunctionalTest {
         String dependencies = separateRealmDependencies(temporaryDirectory.resolve("local-repo"));
         writeModules(
             robusta("format-fix", "--exit=0"),
-            robusta("config-show", "--exit=0", dependencies)
+            robusta("config", "--exit=0", dependencies)
         );
         Result result = run("-T", "3", "validate");
         assertEquals(0, result.exitCode(), result.output());
@@ -127,8 +127,8 @@ class RobustaProcessLockFunctionalTest {
         return Stream.of(
             Arguments.of("format-fix", "format-fix"),
             Arguments.of("format-fix", "version"),
-            Arguments.of("config-show", "lint-fix"),
-            Arguments.of("config-init", "version"),
+            Arguments.of("config", "lint-fix"),
+            Arguments.of("init", "version"),
             Arguments.of("version", "version")
         );
     }

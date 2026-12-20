@@ -37,8 +37,8 @@ class MultiModuleFunctionalTest {
                     "lint",
                     "lint-diff",
                     "lint-fix",
-                    "config-show",
-                    "config-init",
+                    "config",
+                    "init",
                     "version"
                 )) {
             Files.deleteIfExists(record);
@@ -54,13 +54,13 @@ class MultiModuleFunctionalTest {
         Path wrapper = wrapper();
         Path record = temporaryDirectory.resolve("calls.txt");
         writeBehavior(temporaryDirectory, record, 0);
-        run(root, wrapper, "-pl", "app", goalCoordinate("config-show"));
+        run(root, wrapper, "-pl", "app", goalCoordinate("config"));
         assertEquals(
             List.of(new Invocation(root.resolve("app").toRealPath(), List.of("config"))),
             readInvocations(record)
         );
         Files.delete(record);
-        run(root, wrapper, "-pl", "app/inner,app", goalCoordinate("config-init"));
+        run(root, wrapper, "-pl", "app/inner,app", goalCoordinate("init"));
         assertEquals(
             List.of(new Invocation(root.resolve("app").toRealPath(), List.of("init"))),
             readInvocations(record)
@@ -315,7 +315,7 @@ class MultiModuleFunctionalTest {
         Path wrapper = wrapper();
         Path record = temporaryDirectory.resolve("calls.txt");
         writeBehavior(temporaryDirectory, record, 0);
-        for (String goal : List.of("format", "config-show")) {
+        for (String goal : List.of("format", "config")) {
             Files.deleteIfExists(record);
             run(root, wrapper, goalCoordinate(goal));
             assertEquals(List.of(root.toRealPath().toString()), workingDirectories(record), goal);

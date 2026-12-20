@@ -34,8 +34,8 @@ class RobustaPluginTest {
         Map.entry("robustaLint", List.of("lint")),
         Map.entry("robustaLintDiff", List.of("lint", "--diff")),
         Map.entry("robustaLintFix", List.of("lint", "--fix")),
-        Map.entry("robustaConfigShow", List.of("config")),
-        Map.entry("robustaConfigInit", List.of("init")),
+        Map.entry("robustaConfig", List.of("config")),
+        Map.entry("robustaInit", List.of("init")),
         Map.entry("robustaVersion", List.of("--version"))
     );
 

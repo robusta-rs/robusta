@@ -68,16 +68,16 @@ public enum RobustaFixedCommand {
     /** Apply safe lint fixes. */
     LINT_FIX("robustaLintFix", "lint-fix", "Applies lint fixes with Robusta.", "lint", "--fix"),
     /** Print the resolved configuration. */
-    CONFIG_SHOW(
-        "robustaConfigShow",
-        "config-show",
+    CONFIG(
+        "robustaConfig",
+        "config",
         "Prints the Robusta configuration resolved from this project directory.",
         "config"
     ),
     /** Create a starter {@code robusta.yaml}. */
-    CONFIG_INIT(
-        "robustaConfigInit",
-        "config-init",
+    INIT(
+        "robustaInit",
+        "init",
         "Creates a starter robusta.yaml in this project directory.",
         "init"
     ),

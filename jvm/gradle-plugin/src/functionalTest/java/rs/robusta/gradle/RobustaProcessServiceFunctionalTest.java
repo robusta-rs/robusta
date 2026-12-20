@@ -124,7 +124,7 @@ class RobustaProcessServiceFunctionalTest {
         );
         String[] arguments = {
             ":alpha:robustaFormatFix",
-            ":beta:robustaConfigShow",
+            ":beta:robustaConfig",
             ":other:releaseNative",
             "--parallel",
             "--max-workers=3",
@@ -173,8 +173,8 @@ class RobustaProcessServiceFunctionalTest {
         return Stream.of(
             Arguments.of("robustaFormatFix", "robustaFormatFix"),
             Arguments.of("robustaFormatFix", "robustaVersion"),
-            Arguments.of("robustaConfigShow", "robustaLintFix"),
-            Arguments.of("robustaConfigInit", "robustaVersion"),
+            Arguments.of("robustaConfig", "robustaLintFix"),
+            Arguments.of("robustaInit", "robustaVersion"),
             Arguments.of("robustaVersion", "robustaVersion")
         );
     }

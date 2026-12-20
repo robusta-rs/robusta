@@ -61,8 +61,8 @@ class RobustaFixedCommandTest {
     @Test
     void onlyTheConfigAndVersionCommandsReadNoSources() {
         Set<RobustaFixedCommand> sourceless = EnumSet.of(
-            RobustaFixedCommand.CONFIG_SHOW,
-            RobustaFixedCommand.CONFIG_INIT,
+            RobustaFixedCommand.CONFIG,
+            RobustaFixedCommand.INIT,
             RobustaFixedCommand.VERSION
         );
         for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
@@ -101,11 +101,11 @@ class RobustaFixedCommandTest {
     @Test
     void aTaskNameResolvesToItsCommandAndAnUnknownOneFails() {
         assertEquals(
-            RobustaFixedCommand.CONFIG_INIT,
-            RobustaFixedCommand.forGradleTaskName("robustaConfigInit")
+            RobustaFixedCommand.INIT,
+            RobustaFixedCommand.forGradleTaskName("robustaInit")
         );
         assertThrows(IllegalArgumentException.class, () ->
-            RobustaFixedCommand.forGradleTaskName("robustaConfigInitialise")
+            RobustaFixedCommand.forGradleTaskName("robustaInitialise")
         );
     }
 }
