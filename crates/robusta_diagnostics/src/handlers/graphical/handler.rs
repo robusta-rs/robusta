@@ -22,6 +22,14 @@ pub(super) enum LinkStyle {
 }
 
 impl GraphicalReportHandler {
+    /// Create a new `GraphicalReportHandler` with the
+    /// [`unicode`](GraphicalTheme::unicode) theme. This will use both unicode
+    /// characters and colors.
+    #[must_use]
+    pub fn new() -> Self {
+        Self { links: LinkStyle::Link, termwidth: 400, theme: GraphicalTheme::unicode() }
+    }
+
     /// Create a new `GraphicalReportHandler` with a given [`GraphicalTheme`].
     #[must_use]
     pub fn new_themed(theme: GraphicalTheme) -> Self {
@@ -35,10 +43,23 @@ impl GraphicalReportHandler {
         self
     }
 
+    /// Set a theme for this handler.
+    #[must_use]
+    pub fn with_theme(mut self, theme: GraphicalTheme) -> Self {
+        self.theme = theme;
+        self
+    }
+
     /// Sets the width to wrap the report at.
     #[must_use]
     pub fn with_width(mut self, width: usize) -> Self {
         self.termwidth = width;
         self
+    }
+}
+
+impl Default for GraphicalReportHandler {
+    fn default() -> Self {
+        Self::new()
     }
 }
