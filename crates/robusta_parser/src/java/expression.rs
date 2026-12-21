@@ -91,11 +91,11 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn conditional_expression(&mut self) -> Result<Expression<'a>> {
         let condition = self.binary_expression(Precedence::Conditional)?;
-        if self.eat(TokenKind::Question).is_none() {
+        let Some(question) = self.eat(TokenKind::Question) else {
             return Ok(condition);
-        }
+        };
         let when_true = self.expression()?;
-        self.expect(TokenKind::Colon, "`:` in the conditional expression")?;
+        self.expect_conditional_alternative(question.span)?;
         // The false branch allows lambdas, excluding assignments (JLS §15.25).
         let when_false = if self.at_lambda() {
             self.lambda_expression()?
