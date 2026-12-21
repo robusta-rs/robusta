@@ -20,12 +20,12 @@
 //! shadowing, and the rule stays silent there.
 //!
 //! Unboxing calls a method on the wrapper, so it is a dereference too. The rule
-//! has no type inference, so it sees unboxing only where declarations show it:
-//! the variable is declared with a `java.lang` wrapper type, and it is a
-//! primitive cast's operand, a conditional's condition, or an array index, or
-//! the operator decides alone, or the other operand is a literal, a
-//! primitive-valued operator, or a variable declared with a primitive or
-//! wrapper type.
+//! has no type inference, so it sees unboxing only where declarations and casts
+//! show it: the variable is declared with, or cast to, a `java.lang` wrapper
+//! type, and it is a primitive cast's operand, a conditional's condition, or an
+//! array index, or the operator decides alone, or the other operand is a
+//! literal, a primitive-valued operator, or a variable declared with a
+//! primitive or wrapper type.
 
 use robusta_allocator::GetAddress;
 use robusta_ast::{AstKind, BinaryExpression, ClassType, Expression, IdentifierReference, Type};
@@ -42,16 +42,17 @@ declare_robusta_lint! {
     /// variable or parameter `x` that the chain does not assign, where
     /// short-circuit evaluation reaches the dereference only when `x` is null.
     ///
-    /// When `x` is declared with a `java.lang` wrapper type, such as `Integer`
-    /// or `Boolean`, unboxing it is a dereference too. The rule takes `x` as
-    /// unboxed when it is cast to a primitive type, is the condition of `?:` or
-    /// an array index, or is the operand of a unary operator, of a binary
-    /// operator other than `==`, `!=`, and `+`, of `==` or `!=` with a primitive
-    /// other operand, or of `+` with a primitive or wrapper other operand. The
-    /// other operand's type is known only when it is a literal, an operator
-    /// with a primitive result, such as `-1` or `i * 2`, or a local variable or
-    /// parameter whose declaration shows it, so `x + y` with an unknown `y` may
-    /// be string concatenation and is not reported.
+    /// When `x` is declared with, or cast to, a `java.lang` wrapper type, such
+    /// as `Integer` or `Boolean`, unboxing it is a dereference too. The rule
+    /// takes `x` as unboxed when it is cast to a primitive type, is the
+    /// condition of `?:` or an array index, or is the operand of a unary
+    /// operator, of a binary operator other than `==`, `!=`, and `+`, of `==` or
+    /// `!=` with a primitive other operand, or of `+` with a primitive or
+    /// wrapper other operand. The other operand's type is known only when it
+    /// is a literal, an operator with a primitive result, such as `-1` or
+    /// `i * 2`, or a local variable or parameter whose declaration shows it, so
+    /// `x + y` with an unknown `y` may be string concatenation and is not
+    /// reported.
     BrokenNullCheck {
         id: BROKEN_NULL_CHECK_ID,
         rule: BROKEN_NULL_CHECK,
@@ -224,9 +225,9 @@ fn dereference_within(
     symbol: SymbolId,
     context: &LintContext<'_, '_, '_>,
 ) -> Option<Span> {
-    let is_wrapper = declared_type(symbol, context) == OperandType::Wrapper;
+    let declared_wrapper = declared_type(symbol, context) == OperandType::Wrapper;
     references_within(operand, symbol, context)
-        .find_map(|(node_id, _)| dereference_at(node_id, is_wrapper, context))
+        .find_map(|(node_id, _)| dereference_at(node_id, declared_wrapper, context))
 }
 
 fn references_within<'a>(
@@ -243,17 +244,18 @@ fn references_within<'a>(
 
 /// The span of the dereference the name at `node_id` is the target of, or
 /// `None` when the name merely stands for its own value: the whole access, or
-/// the name itself when it is declared with a wrapper type (`is_wrapper`) and
-/// the operator it is an operand of unboxes it (JLS 5.1.8).
+/// the name itself when it is declared with a wrapper type
+/// (`declared_wrapper`), or cast to one, and the operator it is an operand of
+/// unboxes it (JLS 5.1.8).
 fn dereference_at(
     node_id: NodeId,
-    is_wrapper: bool,
+    declared_wrapper: bool,
     context: &LintContext<'_, '_, '_>,
 ) -> Option<Span> {
     let nodes = context.nodes();
     let kind = nodes.kind(node_id);
     let AstKind::IdentifierReference(name) = kind else { return None };
-    let mut unboxable = is_wrapper;
+    let mut unboxable = declared_wrapper;
     // The target may be the name inside parentheses and reference casts, which
     // pass its value on unchanged: casting null succeeds (JLS §5.5).
     let mut target = kind;
@@ -266,8 +268,9 @@ fn dereference_at(
                     && !matches!(cast.ty, Type::Primitive(_)) =>
             {
                 target = parent;
-                // The cast's type, not the declared one, decides unboxing.
-                unboxable = false;
+                // The cast's type, not the declared one, decides unboxing. An
+                // intersection cast's first bound is its only class (JLS 15.16).
+                unboxable = cast.ty.as_class_type().is_some_and(|ty| is_wrapper(ty, context));
             }
             AstKind::MethodMember(member) if member.target.address() == target.address() => {
                 return Some(nodes.parent_kind(parent_id).span());
@@ -746,6 +749,32 @@ mod tests {
         5:35: warning[broken-null-check]: `b` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("b")
         6:48: warning[broken-null-check]: `n` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("n")
         7:37: warning[broken-null-check]: `n` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("n")
+        "#);
+    }
+
+    #[test]
+    fn reports_unboxing_after_a_cast_to_a_wrapper() {
+        let source = r"class A {
+    void f(Object x, Integer y, Integer n, Object o, String s) {
+        boolean a = x == null && (Integer) x > 0; // Reported.
+        boolean b = x != null || ((Boolean) x ? true : false); // Reported.
+        boolean c = x == null && (java.lang.Long) (x) * 2 > 0; // Reported.
+        boolean d = x == null && (Integer & java.io.Serializable) x > 0; // Reported.
+        boolean e = x == null && (int) (Integer) x > 0; // Reported.
+        boolean f = x == null && (Integer) x == y; // Not reported, since two wrappers compare by reference.
+        boolean g = x == null && ((Integer) x + s).isEmpty(); // Not reported, since `+` may concatenate.
+        boolean h = n == null && (Object) (Integer) n == o; // Not reported, since the last cast is to Object.
+        boolean i = x == null && (p.Integer) x == 1; // Not reported, since p.Integer is not a wrapper.
+        boolean j = x != null && (Integer) x > 0; // Not reported, since the guard is correct.
+    }
+}
+";
+        insta::assert_snapshot!(tester().reports(source), @r#"
+        3:44: warning[broken-null-check]: `x` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("x")
+        4:45: warning[broken-null-check]: `x` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("x")
+        5:52: warning[broken-null-check]: `x` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("x")
+        6:67: warning[broken-null-check]: `x` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("x")
+        7:50: warning[broken-null-check]: `x` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("x")
         "#);
     }
 
