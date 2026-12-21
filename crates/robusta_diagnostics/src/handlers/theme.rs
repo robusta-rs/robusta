@@ -1,6 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/ac4785a13909f6db5c986b0a2bc11fc4d8c3cc3c/crates/oxc_diagnostics/src/handlers/theme.rs
 
-use std::fmt;
+use std::{env, ffi::OsString, fmt};
 
 /// Theme used by [`GraphicalReportHandler`](crate::GraphicalReportHandler).
 ///
@@ -11,8 +11,28 @@ pub struct GraphicalTheme {
     pub(super) styles: ThemeStyles,
 }
 
-// The caller resolves color once per output stream.
 impl GraphicalTheme {
+    /// Chooses a graphical theme for a report written to a stream that is or
+    /// is not a terminal, under `CI`, `FORCE_COLOR`, and `NO_COLOR`.
+    #[must_use]
+    pub fn new(is_terminal: bool) -> Self {
+        Self::from_env(is_terminal, |name| env::var_os(name))
+    }
+
+    fn from_env(is_terminal: bool, var: impl Fn(&str) -> Option<OsString>) -> Self {
+        // Assume CI can always print colors.
+        let force_color =
+            var("CI").is_some() || var("FORCE_COLOR").is_some_and(|value| value != "0");
+        if !is_terminal && !force_color {
+            return Self::none();
+        }
+        // https://no-color.org: a `NO_COLOR` that is not empty wins over forced color.
+        match var("NO_COLOR") {
+            Some(value) if !value.is_empty() => Self::unicode_nocolor(),
+            _ => Self::unicode(),
+        }
+    }
+
     /// Graphical theme that draws using both RGB ANSI colors and unicode
     /// characters.
     #[must_use]
@@ -32,6 +52,12 @@ impl GraphicalTheme {
     #[must_use]
     pub fn none() -> Self {
         Self { characters: ThemeCharacters::ascii(), styles: ThemeStyles::none() }
+    }
+
+    /// This theme's characters, drawn in monochrome.
+    #[must_use]
+    pub fn without_color(self) -> Self {
+        Self { styles: ThemeStyles::none(), ..self }
     }
 }
 
@@ -194,5 +220,51 @@ impl ThemeCharacters {
             warning: "!",
             advice: ">",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn chosen(is_terminal: bool, env: &[(&str, &str)]) -> &'static str {
+        let theme = GraphicalTheme::from_env(is_terminal, |name| {
+            env.iter().find(|(key, _)| *key == name).map(|(_, value)| OsString::from(value))
+        });
+        match (theme.characters == ThemeCharacters::unicode(), theme.styles.error.is_plain()) {
+            (true, false) => "unicode",
+            (true, true) => "unicode_nocolor",
+            (false, true) => "none",
+            (false, false) => unreachable!("ASCII characters are never colored"),
+        }
+    }
+
+    #[test]
+    fn a_terminal_or_forced_color_draws_unicode_in_color() {
+        assert_eq!(chosen(true, &[]), "unicode");
+        assert_eq!(chosen(false, &[]), "none");
+        assert_eq!(chosen(false, &[("CI", "")]), "unicode");
+        assert_eq!(chosen(false, &[("FORCE_COLOR", "1")]), "unicode");
+        assert_eq!(chosen(false, &[("FORCE_COLOR", "0")]), "none");
+        assert_eq!(chosen(true, &[("FORCE_COLOR", "0")]), "unicode");
+    }
+
+    #[test]
+    fn no_color_that_is_not_empty_leaves_the_color_out() {
+        assert_eq!(chosen(true, &[("NO_COLOR", "1")]), "unicode_nocolor");
+        assert_eq!(chosen(true, &[("NO_COLOR", "0")]), "unicode_nocolor");
+        assert_eq!(chosen(true, &[("NO_COLOR", "")]), "unicode");
+        assert_eq!(chosen(false, &[("NO_COLOR", "1")]), "none");
+        assert_eq!(chosen(false, &[("NO_COLOR", "1"), ("CI", "true")]), "unicode_nocolor");
+        assert_eq!(chosen(false, &[("NO_COLOR", "1"), ("FORCE_COLOR", "1")]), "unicode_nocolor");
+        assert_eq!(chosen(false, &[("NO_COLOR", ""), ("FORCE_COLOR", "1")]), "unicode");
+    }
+
+    #[test]
+    fn without_color_keeps_the_characters() {
+        let theme = GraphicalTheme::unicode().without_color();
+        assert_eq!(theme.characters, ThemeCharacters::unicode());
+        assert!(theme.styles.error.is_plain());
+        assert_eq!(GraphicalTheme::none().without_color().characters, ThemeCharacters::ascii());
     }
 }

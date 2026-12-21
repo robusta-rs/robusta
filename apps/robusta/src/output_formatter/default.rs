@@ -1,17 +1,14 @@
 use std::{fmt::Write, path::Path};
 
 use robusta_diagnostics::{
-    Diagnostic, DiagnosticSummary, FileReport, GraphicalReportHandler, GraphicalTheme, Reporter,
+    Diagnostic, DiagnosticSummary, FileReport, GraphicalReportHandler, Reporter,
 };
 use robusta_linter::{RuleId, table::RuleTable};
 use robusta_syntax::line_terminator::{is_line_terminator, split_lines_with_endings};
 use rustc_hash::FxHashSet;
 use similar::{ChangeTag, TextDiff};
 
-use crate::{
-    output_formatter::{ReportStyle, StreamStyle},
-    parallel::Sink,
-};
+use crate::{output_formatter::StreamStyle, parallel::Sink};
 
 const ANSI_RED: &str = "\x1b[31m";
 const ANSI_GREEN: &str = "\x1b[32m";
@@ -45,12 +42,8 @@ impl DefaultReporter {
         output
     }
 
-    pub fn new(style: StreamStyle) -> Self {
-        let theme = match style.report {
-            ReportStyle::Plain => GraphicalTheme::none(),
-            ReportStyle::Graphical => GraphicalTheme::unicode_nocolor(),
-            ReportStyle::GraphicalColor => GraphicalTheme::unicode(),
-        };
+    pub fn new(style: &StreamStyle) -> Self {
+        let theme = style.theme.clone();
         Self { handler: GraphicalReportHandler::new().with_theme(theme).with_links(style.links) }
     }
 
@@ -184,17 +177,19 @@ mod diagnostic_tests {
     use std::path::Path;
 
     use robusta_diagnostics::{
-        DiagnosticSummary, FileReport, Finding, Reporter, RobustaDiagnostic, RuleInfo, Severity,
-        SourceLocator, labeled_span, primary_labeled_span,
+        DiagnosticSummary, FileReport, Finding, GraphicalTheme, Reporter, RobustaDiagnostic,
+        RuleInfo, Severity, SourceLocator, labeled_span, primary_labeled_span,
     };
     use robusta_span::Span;
 
     use super::DefaultReporter;
-    use crate::output_formatter::{ReportStyle, StreamStyle};
+    use crate::output_formatter::StreamStyle;
 
     const RULE: RuleInfo = RuleInfo { id: "demo", summary: None };
-    const PLAIN: StreamStyle =
-        StreamStyle { color: false, report: ReportStyle::Plain, links: false };
+
+    fn plain() -> StreamStyle {
+        StreamStyle { color: false, theme: GraphicalTheme::none(), links: false }
+    }
 
     fn offset(source: &str, needle: &str) -> u32 {
         u32::try_from(source.find(needle).expect("test source should contain the span"))
@@ -210,12 +205,12 @@ mod diagnostic_tests {
             SourceLocator::new(source).range(span),
         );
         let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
-        DefaultReporter::new(PLAIN).report(report).expect("report should render")
+        DefaultReporter::new(&plain()).report(report).expect("report should render")
     }
 
     #[test]
     fn totals_pluralize_each_count_and_lead_with_a_blank_line_only_after_findings() {
-        let mut reporter = DefaultReporter::new(PLAIN);
+        let mut reporter = DefaultReporter::new(&plain());
         assert_eq!(
             reporter.finish(DiagnosticSummary::default()).as_deref(),
             Some("Found 0 warnings and 0 errors.\n")
@@ -301,7 +296,7 @@ mod diagnostic_tests {
             SourceLocator::new(source).range(static_span),
         );
         let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
-        let rendered = DefaultReporter::new(PLAIN).report(report).expect("report should render");
+        let rendered = DefaultReporter::new(&plain()).report(report).expect("report should render");
 
         insta::assert_snapshot!(rendered, @r###"
 
@@ -327,9 +322,10 @@ mod diagnostic_tests {
             let range = SourceLocator::new(source).range(span);
             let finding = Finding::from_diagnostic(RULE, diagnostic, range);
             let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
-            let style = StreamStyle { color: false, report: ReportStyle::Graphical, links };
+            let style =
+                StreamStyle { color: false, theme: GraphicalTheme::unicode_nocolor(), links };
             let rendered =
-                DefaultReporter::new(style).report(report).expect("report should render");
+                DefaultReporter::new(&style).report(report).expect("report should render");
             rendered.lines().nth(1).expect("report should have a title").to_owned()
         };
 
