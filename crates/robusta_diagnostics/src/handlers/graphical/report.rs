@@ -388,6 +388,40 @@ mod tests {
     }
 
     #[test]
+    fn every_java_line_terminator_starts_a_source_line() {
+        const EXPECTED: &str = "
+  x uppercase-long-suffix: use uppercase `L` for the long literal suffix
+   ,-[Tabs.java:2:13]
+ 1 | class Tabs {
+ 2 |     long n = 10l;
+   :                ^
+ 3 | }
+   `----
+  help: Replace the lowercase suffix with `L`.
+";
+        // LF, CR LF, a lone CR, then all three in one file.
+        for source in [
+            "class Tabs {\n\tlong n = 10l;\n}\n",
+            "class Tabs {\r\n\tlong n = 10l;\r\n}\r\n",
+            "class Tabs {\r\tlong n = 10l;\r}\r",
+            "class Tabs {\r\tlong n = 10l;\r\n}\n",
+        ] {
+            let suffix = u32::try_from(source.find("l;").unwrap()).unwrap();
+            let diagnostic = RobustaDiagnostic::error(
+                "uppercase-long-suffix: use uppercase `L` for the long literal suffix",
+                Span::sized(suffix, 1),
+            )
+            .with_help("Replace the lowercase suffix with `L`.")
+            .with_source_code(NamedSource::new("Tabs.java", source));
+            let mut output = String::new();
+            GraphicalReportHandler::new_themed(GraphicalTheme::none())
+                .render_report(&mut output, diagnostic.as_ref())
+                .unwrap();
+            assert_eq!(output, EXPECTED, "{source:?}");
+        }
+    }
+
+    #[test]
     fn plain_line_numbers_and_locations_pad_across_digit_counts() {
         let text = "x\n".repeat(100);
         for (start, top, location, gutter) in [
