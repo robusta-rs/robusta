@@ -17,7 +17,7 @@ use super::{
     handler::GraphicalReportHandler,
     label::write_repeated_char,
     span::{FancySpan, LabelRenderMode},
-    text::{escape_controls, has_controls, write_visible_char},
+    text::{escape_invisible, has_invisible, write_visible_char},
 };
 use crate::{
     Diagnostic, LabeledSpan,
@@ -153,7 +153,7 @@ impl GraphicalReportHandler {
 
         match source_name {
             Some(source_name) => {
-                let source_name = escape_controls(source_name);
+                let source_name = escape_invisible(source_name);
                 let style = self.theme.styles.link;
                 if style.is_plain() {
                     Self::write_location(
@@ -272,9 +272,9 @@ impl GraphicalReportHandler {
         f.write_str("]\n")
     }
 
-    /// Renders visible controls and expands tabs to their source display columns.
+    /// Writes invisible characters as code points and expands tabs to their columns.
     pub(super) fn render_line_text(f: &mut impl fmt::Write, text: &str) -> fmt::Result {
-        if !has_controls(text) {
+        if !has_invisible(text) {
             f.write_str(text)?;
             return f.write_char('\n');
         }

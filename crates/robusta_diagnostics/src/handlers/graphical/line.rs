@@ -8,7 +8,8 @@
 //! The [`visual_offset`](GraphicalReportHandler::visual_offset) /
 //! [`line_visual_char_width`](GraphicalReportHandler::line_visual_char_width)
 //! helpers translate byte offsets into terminal columns, accounting for tabs,
-//! visible control characters, and wide/combining Unicode graphemes.
+//! invisible characters written as code points, and wide/combining Unicode
+//! graphemes.
 
 use std::{
     iter::Peekable,
@@ -19,7 +20,11 @@ use smallvec::SmallVec;
 use unicode_segmentation::{GraphemeIndices, UnicodeSegmentation};
 use unicode_width::UnicodeWidthStr;
 
-use super::{handler::GraphicalReportHandler, span::FancySpan};
+use super::{
+    handler::GraphicalReportHandler,
+    span::FancySpan,
+    text::{code_point_width, is_invisible},
+};
 use crate::source_impls::SpanContents;
 
 #[derive(Debug)]
@@ -90,12 +95,15 @@ impl Line<'_> {
 /// Iterator over the visual (terminal-column) width of each `char` in a line.
 ///
 /// ASCII text takes a fast path where every printable char is width 1. For
-/// non-ASCII text we lazily visit graphemes and only charge the grapheme's
-/// width to its first `char`, so combining marks contribute 0.
-/// Controls use the width of their visible spelling, never ANSI semantics.
+/// non-ASCII text we lazily visit the graphemes of each run of shown text and
+/// only charge the grapheme's width to its first `char`, so combining marks
+/// contribute 0. An invisible character takes the width of its code point.
 struct CharWidthIterator<'a> {
+    text: &'a str,
+    ascii: bool,
     chars: CharIndices<'a>,
-    graphemes: Option<Peekable<GraphemeIndices<'a>>>,
+    /// The graphemes of the run of shown text being measured, with its offset.
+    graphemes: Option<(usize, Peekable<GraphemeIndices<'a>>)>,
     column: usize,
 }
 
@@ -105,16 +113,24 @@ impl Iterator for CharWidthIterator<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         let (byte_pos, c) = self.chars.next()?;
 
-        let grapheme = self
-            .graphemes
-            .as_mut()
-            .and_then(|graphemes| graphemes.next_if(|(pos, _)| *pos == byte_pos));
-        let width = match c {
-            '\t' => 4 - self.column % 4,
-            '\0'..='\u{1f}' | '\u{7f}' => 1,
-            '\u{80}'..='\u{9f}' => 8,
-            _ if self.graphemes.is_some() => grapheme.map_or(0, |(_, grapheme)| grapheme.width()),
-            _ => 1,
+        let width = if c == '\t' {
+            self.graphemes = None;
+            4 - self.column % 4
+        } else if is_invisible(c) {
+            self.graphemes = None;
+            code_point_width(c)
+        } else if self.ascii {
+            1
+        } else {
+            let text = self.text;
+            let (start, graphemes) = self.graphemes.get_or_insert_with(|| {
+                let run = &text[byte_pos..];
+                let run = &run[..run.find(is_invisible).unwrap_or(run.len())];
+                (byte_pos, run.grapheme_indices(true).peekable())
+            });
+            graphemes
+                .next_if(|(pos, _)| *start + *pos == byte_pos)
+                .map_or(0, |(_, grapheme)| grapheme.width())
         };
 
         self.column += width;
@@ -125,9 +141,13 @@ impl Iterator for CharWidthIterator<'_> {
 impl GraphicalReportHandler {
     /// Returns an iterator over the visual width of each character in a line.
     pub(super) fn line_visual_char_width(text: &str) -> impl Iterator<Item = usize> + '_ + use<'_> {
-        let graphemes = (!text.is_ascii()).then(|| text.grapheme_indices(true).peekable());
-
-        CharWidthIterator { chars: text.char_indices(), graphemes, column: 0 }
+        CharWidthIterator {
+            text,
+            ascii: text.is_ascii(),
+            chars: text.char_indices(),
+            graphemes: None,
+            column: 0,
+        }
     }
 
     /// Returns the visual column position of a byte offset on a specific line.
@@ -148,8 +168,8 @@ impl GraphicalReportHandler {
             }
         }
         let text = &line.text[..text_index.min(line.text.len())];
-        // ASCII, including visible control pictures, is one column per byte except for tabs.
-        let text_width = if text.is_ascii() && memchr::memchr(b'\t', text.as_bytes()).is_none() {
+        // Printable ASCII is exactly one terminal column per byte.
+        let text_width = if text.bytes().all(|byte| matches!(byte, b' '..=b'~')) {
             text.len()
         } else {
             Self::line_visual_char_width(text).sum()
@@ -233,10 +253,10 @@ mod tests {
     }
 
     #[test]
-    fn controls_and_tabs_preserve_source_geometry() {
-        let text = "é\t\u{8}\u{85}\tLi\u{1b}cst 火e\u{301}";
+    fn invisible_characters_and_tabs_preserve_source_geometry() {
+        let text = "é\t\u{8}\u{85}\tLi\u{1b}cst 火e\u{301}\u{2764}\u{fe0f}\u{e0001}";
         let widths = GraphicalReportHandler::line_visual_char_width(text).collect::<Vec<_>>();
-        assert_eq!(widths, [1, 3, 1, 8, 3, 1, 1, 1, 1, 1, 1, 1, 2, 1, 0]);
+        assert_eq!(widths, [1, 3, 8, 8, 4, 1, 1, 8, 1, 1, 1, 1, 2, 1, 0, 1, 8, 9]);
         let line = Line { number: 1, offset: 0, length: text.len(), text };
         let mut column = 0;
         for ((offset, _), width) in text.char_indices().zip(widths) {

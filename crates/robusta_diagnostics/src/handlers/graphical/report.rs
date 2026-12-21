@@ -13,7 +13,7 @@ use smallvec::SmallVec;
 
 use super::{
     handler::{GraphicalReportHandler, LinkStyle},
-    text::escape_controls,
+    text::{escape_invisible, escape_invisible_prose},
 };
 use crate::{Diagnostic, Severity, handlers::theme::DiagnosticColorize, source_impls::SpanScanner};
 
@@ -104,16 +104,16 @@ impl GraphicalReportHandler {
 
         let mut message = TitleBuffer::new();
         write!(message, "{diagnostic}")?;
-        let message = escape_controls(message.as_str());
+        let message = escape_invisible_prose(message.as_str());
         let code = diagnostic.code();
-        let code = code.as_deref().map(escape_controls);
+        let code = code.as_deref().map(escape_invisible);
         let mut title = TitleBuffer::new();
         match (self.links, diagnostic.url(), code) {
             (LinkStyle::Link, Some(url), Some(code)) => {
                 // magic unicode escape sequences to make the terminal print a hyperlink
                 const CTL: &str = "\u{1b}]8;;";
                 const END: &str = "\u{1b}]8;;\u{1b}\\";
-                let url = escape_controls(&url);
+                let url = escape_invisible(&url);
                 let code = code.style(severity_style);
                 let message = message.style(severity_style);
                 write!(title, "{CTL}{url}\u{1b}\\{code}{END}: {message}")?;
@@ -160,7 +160,7 @@ impl GraphicalReportHandler {
     fn render_footer(&self, f: &mut impl fmt::Write, diagnostic: &dyn Diagnostic) -> fmt::Result {
         if let Some(help) = diagnostic.help() {
             const PREFIX: &str = "  help: ";
-            let help = escape_controls(&help);
+            let help = escape_invisible_prose(&help);
             let width = self.termwidth.saturating_sub(4);
             if memchr::memchr(b'\n', help.as_bytes()).is_none()
                 && PREFIX.len().saturating_add(help.len()) <= width
@@ -179,7 +179,7 @@ impl GraphicalReportHandler {
             f.write_char('\n')?;
         }
         if let Some(note) = diagnostic.note() {
-            let note = escape_controls(&note);
+            let note = escape_invisible_prose(&note);
             // Renders as:
             //   note: This is a note about the error
             let width = self.termwidth.saturating_sub(4);
@@ -295,14 +295,17 @@ impl GraphicalReportHandler {
 mod tests {
     use super::*;
     use crate::{
-        Error, GraphicalTheme, NamedSource, RobustaDiagnostic, SourceCode, primary_labeled_span,
+        Error, GraphicalTheme, NamedSource, RobustaDiagnostic, SourceCode,
+        handlers::graphical::text::is_invisible, primary_labeled_span,
     };
     use robusta_span::Span;
 
     #[test]
-    fn controls_are_visible_in_every_report_field() {
-        const RAW: &str = "\u{1b}[2J\u{1b}]0;title\u{7}\u{8}\0\u{7f}\u{85}";
-        const VISIBLE: &str = "␛[2J␛]0;title␇␈␀␡<U+0085>";
+    fn invisible_characters_are_code_points_in_every_report_field() {
+        const RAW: &str =
+            "\u{1b}[2J\u{1b}]0;title\u{7}\u{8}\0\u{7f}\u{85}\u{200b}\u{2028}\u{e0001}";
+        const VISIBLE: &str = "<U+001B>[2J<U+001B>]0;title<U+0007><U+0008><U+0000><U+007F><U+0085>\
+                               <U+200B><U+2028><U+E0001>";
         let source = NamedSource::new(format!("{RAW}.java"), format!("{RAW}\nx"));
         let diagnostic = RobustaDiagnostic::error(RAW, Span::new(0, 1))
             .with_help(RAW)
@@ -334,18 +337,30 @@ mod tests {
                         assert!(c.is_ascii_digit() || c == ';');
                     }
                 } else {
-                    assert!(!c.is_control() || c == '\n', "{output:?}");
+                    assert!(!is_invisible(c) || c == '\n', "{output:?}");
                 }
             }
         }
     }
 
     #[test]
-    fn source_controls_do_not_move_or_shorten_underlines() {
+    fn invisible_characters_do_not_move_or_shorten_underlines() {
         for (text, start, end, expected) in [
-            ("/* \u{8}\u{8}\u{8} */ int y = ;", 14, 15, "   :               ^"),
-            ("import java.util.Li\u{1b}cst;", 17, 23, "   :                  ^^^^^^"),
+            (
+                "/* \u{8}\u{8}\u{8} */ int y = ;",
+                14,
+                15,
+                "   :                                    ^",
+            ),
+            ("import java.util.Li\u{1b}cst;", 17, 23, "   :                  ^^^^^^^^^^^^^"),
             ("\u{85}\tX", 3, 4, "   :             ^"),
+            (
+                "a\u{7}\u{1b}\u{200b}\u{2028}\u{fe0f}\u{e0001}bc",
+                16,
+                17,
+                "   :                                                   ^",
+            ),
+            ("\u{2764}\u{fe0f}x", 6, 7, "   :          ^"),
         ] {
             let diagnostic = RobustaDiagnostic::error("problem", Span::new(start, end))
                 .with_source_code(NamedSource::new("Example.java", text));
@@ -358,7 +373,7 @@ mod tests {
     }
 
     #[test]
-    fn visible_controls_are_wrapped_at_their_printed_width() {
+    fn code_points_are_wrapped_at_their_printed_width() {
         let diagnostic = RobustaDiagnostic::error("\u{85} \u{85} \u{85}", Span::new(0, 0))
             .with_help("\u{85} \u{85} \u{85}")
             .with_note("\u{85} \u{85} \u{85}");

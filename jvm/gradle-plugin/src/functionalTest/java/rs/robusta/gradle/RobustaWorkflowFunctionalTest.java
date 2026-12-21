@@ -338,10 +338,13 @@ class RobustaWorkflowFunctionalTest {
             .buildAndFail();
         String output = result.getOutput();
         assertEquals(TaskOutcome.FAILED, result.task(":robustaLint").getOutcome());
-        assertTrue(output.contains("␛[2J␛]0;title␇␈␀␡<U+0085>"), output);
+        assertTrue(
+            output.contains("<U+001B>[2J<U+001B>]0;title<U+0007><U+0008><U+0000><U+007F><U+0085>"),
+            output
+        );
         assertTrue(output.contains("imported name `Licst`"), output);
-        assertTrue(output.contains("import java.util.Li␛cst;"), output);
-        assertTrue(output.contains("^^^^^^"), output);
+        assertTrue(output.contains("import java.util.Li<U+001B>cst;"), output);
+        assertTrue(output.contains("^^^^^^^^^^^^^"), output);
         assertTrue(output.contains(" 3 | class Example {}"), output);
         assertFalse(output.contains("\033[2J"));
         assertFalse(output.contains("\033]"));
