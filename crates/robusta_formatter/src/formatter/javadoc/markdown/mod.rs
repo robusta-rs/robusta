@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use markdown::mdast::{AlignKind, Heading, Node, Table, TableCell};
+use markdown::mdast::{AlignKind, Heading, List, Node, Table, TableCell};
 
 use robusta_formatter_core::IndentWidth;
 use robusta_javadoc::markdown::{
@@ -177,7 +177,8 @@ fn same_tree(root: &mut Node, edited: &str) -> bool {
 }
 
 /// Drop what the edits may change without changing the rendering: positions,
-/// line breaks in text, and a short table row's missing cells.
+/// line breaks in text, a short table row's missing cells, and which item of a
+/// loose list holds a blank line.
 fn strip(node: &mut Node) {
     node.position_set(None);
     match node {
@@ -187,6 +188,14 @@ fn strip(node: &mut Node) {
                 *byte = b' ';
             }
             text.value = String::from_utf8(bytes).expect("an ASCII swap keeps UTF-8 valid");
+        }
+        Node::List(list) if is_loose(list) => {
+            list.spread = true;
+            for item in &mut list.children {
+                if let Node::ListItem(item) = item {
+                    item.spread = false;
+                }
+            }
         }
         Node::Table(table) => {
             let columns = table.align.len();
@@ -205,6 +214,13 @@ fn strip(node: &mut Node) {
     for child in node.children_mut().into_iter().flatten() {
         strip(child);
     }
+}
+
+/// Whether blank lines separate the items of `list` or the blocks of one of them, which
+/// CommonMark reads as a loose list.
+fn is_loose(list: &List) -> bool {
+    list.spread
+        || list.children.iter().any(|item| matches!(item, Node::ListItem(item) if item.spread))
 }
 
 /// A replacement of `range` in the Markdown content.
@@ -253,6 +269,8 @@ struct Scope {
     emphasized: bool,
     /// An ancestor item changed width and needs fresh child positions.
     reindented: bool,
+    /// In an item of a loose list, where a blank line between its blocks changes nothing.
+    loose: bool,
 }
 
 struct Normalizer<'a> {
@@ -274,6 +292,9 @@ impl Normalizer<'_> {
         let Some(children) = parent.children() else {
             return;
         };
+        // A blank line between the blocks of an item would loosen a tight list.
+        let separable = !matches!(parent, Node::ListItem(_)) || scope.loose;
+        let mut previous = None;
         for (index, child) in children.iter().enumerate() {
             let scope = if matches!(child, Node::List(_)) {
                 self.list(children, index, scope)
@@ -296,8 +317,13 @@ impl Normalizer<'_> {
                         },
                     )
             }) {
+                previous = None;
                 continue;
             }
+            if separable && let Some(previous) = previous {
+                self.separate_code(previous, child);
+            }
+            previous = Some(child);
             let paragraph_end = index.checked_sub(1).and_then(|index| match &children[index] {
                 node @ Node::Paragraph(_) => span(node).map(|range| range.end),
                 _ => None,
@@ -323,6 +349,7 @@ impl Normalizer<'_> {
                 inner.emphasized = true;
             }
             Node::Strong(_) => self.delimiters(node, range, "__", "**"),
+            Node::List(list) => inner.loose = is_loose(list),
             Node::Table(table) => self.table(table, scope.paragraph_end),
             Node::Paragraph(_)
                 if scope.root && markdown_reflow_start(node, next, self.content) == Some(0) =>

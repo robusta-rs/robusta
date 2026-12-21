@@ -1,7 +1,9 @@
 use std::ops::Range;
 
-use markdown::mdast::Code;
-use robusta_javadoc::markdown::{IndentedCode, block_end, closing_fence, continuation_prefix};
+use markdown::mdast::{Code, Node};
+use robusta_javadoc::markdown::{
+    IndentedCode, block_end, closing_fence, continuation_prefix, span,
+};
 
 use super::super::embedded::code_lines;
 use super::{Edit, Normalizer};
@@ -49,6 +51,28 @@ impl Normalizer<'_> {
         if let Some(group) = group {
             self.push(group);
         }
+    }
+
+    /// Put a blank line between `previous` and the block after it, `next`, where either is a
+    /// code block.
+    pub(super) fn separate_code(&mut self, previous: &Node, next: &Node) {
+        if !matches!(previous, Node::Code(_)) && !matches!(next, Node::Code(_)) {
+            return;
+        }
+        let (Some(previous), Some(next)) = (span(previous), span(next)) else {
+            return;
+        };
+        let gap = &self.content[previous.end..next.start];
+        let line_start = match gap.find('\n') {
+            Some(newline) if gap.matches('\n').count() == 1 => previous.end + newline + 1,
+            // Indented code in a tight item runs to the next block's line, and its fence drops
+            // the blank lines it took.
+            None if self.content[..previous.end].ends_with('\n') => previous.end,
+            _ => return,
+        };
+        // Inside a quote, the blank line keeps its markers.
+        let prefix = self.continuation_prefix(next.start);
+        self.push(vec![Edit::new(line_start..line_start, format!("{}\n", prefix.trim_end()))]);
     }
 
     /// The prefix that lines generated inside the block at `start` continue, after the list

@@ -1344,6 +1344,7 @@ fn markdown_javadoc_wraps_plain_prose_and_preserves_markdown_lines() {
       ///
       /// # Heading
       /// - [List] item
+      ///
       /// ```java
       /// call(value);
       /// ```
@@ -2379,6 +2380,113 @@ fn markdown_description_ending_in_a_container_keeps_one_blank_line_before_block_
       ///
       /// @param x the value
       void e(int x) {}
+    }
+    ");
+}
+
+#[test]
+fn markdown_code_blocks_are_separated_and_keep_a_written_blank_line_before_block_tags() {
+    let source = concat!(
+        "class A {\n",
+        "/// Text before\n",
+        "/// ```\n",
+        "/// code\n",
+        "/// ```\n",
+        "/// Text after.\n",
+        "void a() {}\n",
+        "/// Reads the input.\n",
+        "///\n",
+        "/// @param input the text, as in\n",
+        "///\n",
+        "///   ```\n",
+        "///   a = 1\n",
+        "///   ```\n",
+        "/// @return the value\n",
+        "int b(String input) {}\n",
+        "/// @param input the text, as in\n",
+        "/// ```\n",
+        "/// a = 1\n",
+        "/// ```\n",
+        "///\n",
+        "/// @return the value\n",
+        "int c(String input) {}\n",
+        "/// @param input the items:\n",
+        "/// - one\n",
+        "///   wrapped\n",
+        "///\n",
+        "/// @return the value\n",
+        "int d(String input) {}\n",
+        "/// @param input the items:\n",
+        "/// - one\n",
+        "/// @return the value\n",
+        "int g(String input) {}\n",
+        "/// @param input the text\n",
+        "///\n",
+        "/// @return the value\n",
+        "int e(String input) {}\n",
+        "/// - Item\n",
+        "///   ```\n",
+        "///   code\n",
+        "///   ```\n",
+        "/// - Next\n",
+        "void f() {}\n",
+        "}\n",
+    );
+
+    assert_snapshot!(format_stable_with_options(source, &settings(JavadocOptions::default())), @"
+    class A {
+      /// Text before
+      ///
+      /// ```
+      /// code
+      /// ```
+      ///
+      /// Text after.
+      void a() {}
+
+      /// Reads the input.
+      ///
+      /// @param input the text, as in
+      ///
+      ///   ```
+      ///   a = 1
+      ///   ```
+      /// @return the value
+      int b(String input) {}
+
+      /// @param input the text, as in
+      ///
+      /// ```
+      /// a = 1
+      /// ```
+      ///
+      /// @return the value
+      int c(String input) {}
+
+      /// @param input the items:
+      ///
+      /// - one
+      ///   wrapped
+      ///
+      /// @return the value
+      int d(String input) {}
+
+      /// @param input the items:
+      ///
+      /// - one
+      /// @return the value
+      int g(String input) {}
+
+      /// @param input the text
+      /// @return the value
+      int e(String input) {}
+
+      /// - Item
+      ///   ```
+      ///   code
+      ///   ```
+      /// - Next
+      void f() {}
     }
     ");
 }

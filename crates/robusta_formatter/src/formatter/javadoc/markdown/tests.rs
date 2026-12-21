@@ -169,7 +169,7 @@ fn code_blocks_are_fenced_with_more_backticks_than_any_run_inside() {
     assert_eq!(normalized("Text\n\n    code\n\n      more"), "Text\n\n```\ncode\n\n  more\n```");
     assert_eq!(normalized("    has ``` inside"), "````\nhas ``` inside\n````");
     assert_eq!(normalized("    a\n      \n    b"), "```\na\n  \nb\n```");
-    assert_eq!(normalized("# Title\n    code"), "# Title\n```\ncode\n```");
+    assert_eq!(normalized("# Title\n    code"), "# Title\n\n```\ncode\n```");
     for indent in ["    ", "\t", "  \t"] {
         assert_eq!(normalized(&format!("a\n\n{indent}code")), "a\n\n```\ncode\n```");
     }
@@ -180,8 +180,8 @@ fn code_blocks_are_fenced_with_more_backticks_than_any_run_inside() {
     assert_eq!(normalized("```java\nunclosed"), "```java\nunclosed\n```");
     assert_eq!(normalized("* ```\n- b"), "- ```\n  ```\n\n* b");
     assert_eq!(normalized("- ```\n  x\n1. y"), "- ```\n  x\n  ```\n1. y");
-    assert_eq!(normalized("~~~\nx\n~~~\n    raw"), "```\nx\n```\n```\nraw\n```");
-    assert_eq!(normalized("    raw\n~~~\nx\n~~~"), "```\nraw\n```\n```\nx\n```");
+    assert_eq!(normalized("~~~\nx\n~~~\n    raw"), "```\nx\n```\n\n```\nraw\n```");
+    assert_eq!(normalized("    raw\n~~~\nx\n~~~"), "```\nraw\n```\n\n```\nx\n```");
     assert_eq!(
         normalized("- item\n\n      code\n      more\n- next"),
         "- item\n\n  ```\n  code\n  more\n  ```\n- next"
@@ -201,6 +201,32 @@ fn code_blocks_are_fenced_with_more_backticks_than_any_run_inside() {
 #[test]
 fn code_blocks_javadoc_reads_differently_are_kept_as_written() {
     assert_kept("~~~ a`b\nx\n~~~");
+}
+
+#[test]
+fn a_blank_line_separates_code_blocks_from_the_blocks_around_them() {
+    for (source, expected) in [
+        (
+            "Text before\n```\ncode\n```\nText after.",
+            "Text before\n\n```\ncode\n```\n\nText after.",
+        ),
+        ("Text\n\n```\ncode\n```\n\nText", "Text\n\n```\ncode\n```\n\nText"),
+        ("```\na\n```\n```\nb\n```", "```\na\n```\n\n```\nb\n```"),
+        ("```\na\n```\n- b", "```\na\n```\n\n- b"),
+        ("> Text\n> ```\n> code\n> ```\n> More", "> Text\n>\n> ```\n> code\n> ```\n>\n> More"),
+        ("- Item\n\n  Text\n  ```\n  code\n  ```", "- Item\n\n  Text\n\n  ```\n  code\n  ```"),
+        // A loose list stays loose.
+        ("- Item\n  ```\n  code\n  ```\n\n- Next", "- Item\n\n  ```\n  code\n  ```\n\n- Next"),
+        ("1. a\n   ```\n   x\n   ```\n2. b\n\n   c", "1. a\n\n   ```\n   x\n   ```\n2. b\n\n   c"),
+        // Indented code in a tight item ends where the next block starts.
+        ("- # H\n      code\n  Text\n\n- b", "- # H\n\n  ```\n  code\n  ```\n\n  Text\n\n- b"),
+    ] {
+        assert_eq!(normalized(source), expected, "{source:?}");
+    }
+    // A blank line in a tight list item would loosen its list.
+    for kept in ["- Item\n  ```\n  code\n  ```\n- Next", "- Item\n  ```\n  code\n  ```\n  Text"] {
+        assert_kept(kept);
+    }
 }
 
 #[test]
@@ -306,7 +332,7 @@ fn the_description_and_each_block_tag_are_separate_markdown() {
     );
     assert_kept("@return the value\n---");
     assert_kept("Text\n\n  @return the value\n  ---");
-    assert_eq!(normalized("```\n@Override\n```\n* a"), "```\n@Override\n```\n- a");
+    assert_eq!(normalized("```\n@Override\n```\n* a"), "```\n@Override\n```\n\n- a");
     assert_eq!(normalized("- ```\n  x\n\n@param y z"), "- ```\n  x\n  ```\n\n@param y z");
 }
 
@@ -352,10 +378,12 @@ fn quoted_blocks_are_normalized() {
 
 #[test]
 fn tables_after_closed_blocks_are_padded() {
-    for prefix in ["# Heading\n", "```text\nx\n```\n"] {
+    for (prefix, expected) in
+        [("# Heading\n", "# Heading\n"), ("```text\nx\n```\n", "```text\nx\n```\n\n")]
+    {
         assert_eq!(
             normalized(&format!("{prefix}|a|bb|\n|-|--|\n|x|long|")),
-            format!("{prefix}| a   | bb   |\n| --- | ---- |\n| x   | long |")
+            format!("{expected}| a   | bb   |\n| --- | ---- |\n| x   | long |")
         );
     }
 }
@@ -525,13 +553,13 @@ fn shorter_ordered_markers_leave_the_paragraphs_after_their_list() {
 fn code_in_an_item_with_a_shorter_marker_takes_its_new_column() {
     // The shorter marker would take the tab-indented line into the item unless it is fenced too.
     for (source, expected) in [
-        ("000000001. ```java\n\tb", "1. ```java\n   ```\n```\nb\n```"),
-        ("000000001. ```java\n           a\n\tb", "1. ```java\n   a\n   ```\n```\nb\n```"),
-        ("000000001.     a\n\tb", "1. ```\n   a\n   ```\n```\nb\n```"),
-        ("000000001. 000000001. ```java\n\tb", "1. 1. ```java\n      ```\n```\nb\n```"),
+        ("000000001. ```java\n\tb", "1. ```java\n   ```\n\n```\nb\n```"),
+        ("000000001. ```java\n           a\n\tb", "1. ```java\n   a\n   ```\n\n```\nb\n```"),
+        ("000000001.     a\n\tb", "1. ```\n   a\n   ```\n\n```\nb\n```"),
+        ("000000001. 000000001. ```java\n\tb", "1. 1. ```java\n      ```\n\n```\nb\n```"),
         (
             "000000001. a\n           000000001. ```java\n\tb",
-            "1. a\n   1. ```java\n      ```\n```\nb\n```",
+            "1. a\n   1. ```java\n      ```\n\n```\nb\n```",
         ),
     ] {
         assert_eq!(normalized(source), expected, "{source:?}");
@@ -539,7 +567,7 @@ fn code_in_an_item_with_a_shorter_marker_takes_its_new_column() {
     // A list with a continuation line in a tag keeps its markers, and its code their column.
     assert_eq!(
         normalized("000000001. {@code a\n           b}\n000000002. ```java\n\tc"),
-        "000000001. {@code a\n           b}\n000000002. ```java\n           ```\n```\nc\n```"
+        "000000001. {@code a\n           b}\n000000002. ```java\n           ```\n\n```\nc\n```"
     );
 }
 
