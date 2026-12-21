@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.gradle.FunctionalTestSupport.PLUGIN_BUILD;
 import static rs.robusta.gradle.FunctionalTestSupport.assertTaskHelp;
 import static rs.robusta.gradle.FunctionalTestSupport.copyFixture;
 import static rs.robusta.gradle.FunctionalTestSupport.occurrences;
@@ -34,7 +35,6 @@ import static rs.robusta.gradle.FunctionalTestSupport.runner;
 import static rs.robusta.plugin.common.FakeRobusta.readInvocations;
 
 class RobustaWorkflowFunctionalTest {
-    private static final String PLUGIN_BUILD = "plugins { id(\"rs.robusta\") }\n";
     private static final String JAVA_PLUGIN_BUILD = """
         plugins {
             java

@@ -18,6 +18,7 @@ import rs.robusta.plugin.common.FakeRobusta;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.gradle.FunctionalTestSupport.PLUGIN_BUILD;
 import static rs.robusta.gradle.FunctionalTestSupport.createProject;
 import static rs.robusta.gradle.FunctionalTestSupport.runner;
 
@@ -33,7 +34,7 @@ class JvmCompatibilityFunctionalTest {
     // The consumer build reports the JVM that loaded the plugin, so a daemon that ignored the
     // requested Java home fails the case instead of passing it on the JVM running the tests.
     private static final String REPORTED_JVM = "robusta-consumer-jvm=";
-    private static final String BUILD_SCRIPT = "plugins { id(\"rs.robusta\") }\n"
+    private static final String BUILD_SCRIPT = PLUGIN_BUILD
         + "println(\""
         + REPORTED_JVM
         + "\" + System.getProperty(\"java.specification.version\"))\n";

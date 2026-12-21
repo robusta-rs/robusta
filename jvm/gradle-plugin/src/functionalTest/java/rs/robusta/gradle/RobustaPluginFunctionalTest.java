@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static rs.robusta.gradle.FunctionalTestSupport.createPluginProject;
+import static rs.robusta.gradle.FunctionalTestSupport.createProject;
 import static rs.robusta.gradle.FunctionalTestSupport.kotlinString;
 import static rs.robusta.gradle.FunctionalTestSupport.realRunner;
 import static rs.robusta.gradle.FunctionalTestSupport.runner;
@@ -111,6 +112,23 @@ class RobustaPluginFunctionalTest {
         BuildResult second = runner(project, "robustaVersion", "--configuration-cache").build();
         assertTrue(second.getOutput().contains("Reusing configuration cache"));
         assertTrue(second.getOutput().contains("Configuration cache entry reused"));
+    }
+
+    @Test
+    void failsWhenAppliedInSettings() throws Exception {
+        Path project = createProject(temporaryDirectory, "settings", "");
+        Files.writeString(
+            project.resolve("settings.gradle.kts"),
+            "plugins { id(\"rs.robusta\") }\nrootProject.name = \"settings\"\n",
+            StandardCharsets.UTF_8
+        );
+
+        BuildResult result = runner(project, "help").buildAndFail();
+
+        assertTrue(
+            result.getOutput().contains("but was applied in a settings script"),
+            result.getOutput()
+        );
     }
 
     @Test

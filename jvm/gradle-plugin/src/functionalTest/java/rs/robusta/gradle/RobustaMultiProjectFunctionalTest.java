@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.gradle.FunctionalTestSupport.PLUGIN_BUILD;
 import static rs.robusta.gradle.FunctionalTestSupport.occurrences;
 import static rs.robusta.gradle.FunctionalTestSupport.realExecutable;
 import static rs.robusta.gradle.FunctionalTestSupport.realRunner;
@@ -36,8 +37,8 @@ class RobustaMultiProjectFunctionalTest {
     @TestKitTempDir Path temporaryDirectory;
 
     @Test
-    void settingsRegistersEverySourceTaskAndUnqualifiedRequestsRunOnce() throws Exception {
-        Path project = project("settings", "");
+    void everyProjectRegistersEverySourceTaskAndUnqualifiedRequestsRunOnce() throws Exception {
+        Path project = project("every-project", "");
         Path record = project.resolve("invocations.txt");
         FakeRobusta.writeBehavior(project, record, 0);
         List<String> names = List.of(
@@ -160,6 +161,8 @@ class RobustaMultiProjectFunctionalTest {
             project(":external").projectDir = file("../outside")
             project(":logical").projectDir = file("app/physical")
             """);
+        applyPlugin(temporaryDirectory.resolve("outside"));
+        applyPlugin(project.resolve("app/physical"));
         Path record = project.resolve("invocations.txt");
         FakeRobusta.writeBehavior(project, record, 0);
 
@@ -260,7 +263,7 @@ class RobustaMultiProjectFunctionalTest {
         Path disabled = project("disabled", "");
         Files.writeString(
             disabled.resolve("build.gradle.kts"),
-            "tasks.named(\"robustaLint\") { onlyIf { false } }\n"
+            PLUGIN_BUILD + "tasks.named(\"robustaLint\") { onlyIf { false } }\n"
         );
         Path record = disabled.resolve("invocations.txt");
         FakeRobusta.writeBehavior(disabled, record, 0);
@@ -299,11 +302,6 @@ class RobustaMultiProjectFunctionalTest {
     @Test
     void namedPathsReplaceTheScopeAndIdenticalArgumentsSkipNestedRuns() throws Exception {
         Path project = project("same-args", "");
-        Files.writeString(project.resolve("build.gradle.kts"), "plugins { id(\"rs.robusta\") }\n");
-        Files.writeString(
-            project.resolve("app/build.gradle.kts"),
-            "plugins { id(\"rs.robusta\") }\n"
-        );
         Files.writeString(project.resolve("extra.java"), "class Extra {}\n");
         Path record = project.resolve("invocations.txt");
         FakeRobusta.writeBehavior(project, record, 0);
@@ -381,6 +379,7 @@ class RobustaMultiProjectFunctionalTest {
             include("external")
             project(":external").projectDir = file("../outside")
             """);
+        applyPlugin(temporaryDirectory.resolve("outside"));
         Files.createDirectories(project.resolve("shared config"));
         Files.writeString(project.resolve("shared config/robusta.yaml"), "lint:\n  rules: {}\n");
         String dirty = "class Dirty{}\n";
@@ -501,6 +500,7 @@ class RobustaMultiProjectFunctionalTest {
             """);
         Files.writeString(project.resolve("Example.java"), "class Example {}\n");
         Path generated = Files.createDirectories(project.resolve(".svn/generated"));
+        applyPlugin(generated);
         Path source = generated.resolve("Generated.java");
         Files.writeString(source, "class Generated{}\n");
 
@@ -619,13 +619,18 @@ class RobustaMultiProjectFunctionalTest {
         Files.writeString(
             project.resolve("settings.gradle.kts"),
             """
-            plugins { id("rs.robusta") }
             rootProject.name = "fixture"
             include("app", "app:nested", "lib")
             """ + extraSettings
         );
-        Files.writeString(project.resolve("build.gradle.kts"), "");
+        for (String directory : List.of("", "app", "app/nested", "lib")) {
+            applyPlugin(project.resolve(directory));
+        }
         return project;
+    }
+
+    private static void applyPlugin(Path directory) throws IOException {
+        Files.writeString(directory.resolve("build.gradle.kts"), PLUGIN_BUILD);
     }
 
     /** Runs the real engine quietly with one Java document on standard input. */

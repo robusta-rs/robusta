@@ -35,7 +35,16 @@ class PublishedPluginFunctionalTest {
         Path repository = Path.of(requiredProperty(REPOSITORY_PROPERTY));
         String version = requiredProperty(VERSION_PROPERTY);
         verifyPublication(repository, version);
-        Path project = createProject(temporaryDirectory, "published", "");
+        Path project = createProject(
+            temporaryDirectory,
+            "published",
+            """
+            plugins {
+                id("rs.robusta") version "%s"
+            }
+            """
+                .formatted(version)
+        );
         Files.writeString(
             project.resolve("settings.gradle.kts"),
             """
@@ -43,10 +52,6 @@ class PublishedPluginFunctionalTest {
                 repositories {
                     maven { url = uri("%1$s") }
                 }
-            }
-
-            plugins {
-                id("rs.robusta") version "%2$s"
             }
 
             dependencyResolutionManagement {
@@ -58,7 +63,7 @@ class PublishedPluginFunctionalTest {
 
             rootProject.name = "published-consumer"
             """
-                .formatted(repository.toUri(), version),
+                .formatted(repository.toUri()),
             StandardCharsets.UTF_8
         );
 

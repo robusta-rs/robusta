@@ -28,7 +28,7 @@ final class FunctionalTestSupport {
     private static final String BINARY_REPOSITORY_PROPERTY = "robusta.binary.repository";
     private static final String REAL_BUNDLED_PROPERTY = "robusta.real.bundled";
     private static final String TEST_KIT_ROOT_PROPERTY = "robusta.testkit.root";
-    private static final String PLUGIN_BUILD = "plugins { id(\"rs.robusta\") }\n";
+    static final String PLUGIN_BUILD = "plugins { id(\"rs.robusta\") }\n";
 
     private FunctionalTestSupport() {}
 

@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.gradle.FunctionalTestSupport.PLUGIN_BUILD;
 import static rs.robusta.gradle.FunctionalTestSupport.assertTaskHelp;
 import static rs.robusta.gradle.FunctionalTestSupport.createProject;
 import static rs.robusta.gradle.FunctionalTestSupport.occurrences;
@@ -25,7 +26,6 @@ import static rs.robusta.plugin.common.FakeRobusta.readInvocations;
 
 class RobustaConfigFunctionalTest {
     private static final String CONFIGURATION_CACHE = "--configuration-cache";
-    private static final String PLUGIN_BUILD = "plugins { id(\"rs.robusta\") }\n";
     private static final String CONFIG_DESCRIPTION =
         "Prints the Robusta configuration resolved from this project directory.";
     private static final String INIT_DESCRIPTION =
