@@ -67,6 +67,13 @@ parser_diagnostics! {
         ])
     };
 
+    expected_conditional_alternative(span: Span, question_span: Span) @ span => {
+        RobustaDiagnostic::error(format!("expected {CONDITIONAL_ALTERNATIVE}"), span).with_labels([
+            primary_labeled_span(span, format!("{CONDITIONAL_ALTERNATIVE} expected here")),
+            labeled_span(question_span, "Conditional starts here"),
+        ])
+    };
+
     expected_closing_or_separator(
         separator: &'static str,
         what: &'static str,
@@ -131,6 +138,8 @@ parser_diagnostics! {
     };
 }
 
+const CONDITIONAL_ALTERNATIVE: &str = "`:` in the conditional expression";
+
 const MERGE_CONFLICT_MARKER: &str = "encountered a Git conflict marker";
 
 impl ParserDiagnostic {
@@ -162,6 +171,7 @@ impl ParserDiagnostic {
     fn expected_what(&self) -> Option<&'static str> {
         match self {
             Self::expected { what, .. } | Self::expected_closing { what, .. } => Some(what),
+            Self::expected_conditional_alternative { .. } => Some(CONDITIONAL_ALTERNATIVE),
             _ => None,
         }
     }
@@ -175,14 +185,17 @@ impl ParserDiagnostic {
             Self::Eager(diagnostic) => Some(&diagnostic.message),
             Self::expected { .. }
             | Self::expected_closing { .. }
+            | Self::expected_conditional_alternative { .. }
             | Self::expected_closing_or_separator { .. } => None,
         }
     }
 
     fn has_message(&self, message: &str) -> bool {
         match self {
-            Self::expected { what, .. } | Self::expected_closing { what, .. } => {
-                message.strip_prefix("expected ") == Some(*what)
+            Self::expected { .. }
+            | Self::expected_closing { .. }
+            | Self::expected_conditional_alternative { .. } => {
+                message.strip_prefix("expected ") == self.expected_what()
             }
             Self::expected_closing_or_separator { separator, what, .. } => {
                 message
@@ -225,5 +238,16 @@ mod tests {
         assert!(list.same_identity(&message("expected `,` or `)`", span)));
         assert!(!list.same_identity(&different));
         assert_eq!(list.into_diagnostic().message, "expected `,` or `)`");
+
+        let conditional = expected_conditional_alternative(span, Span::new(0, 1));
+        assert!(conditional.same_identity(&conditional.clone()));
+        assert!(
+            conditional.same_identity(&message("expected `:` in the conditional expression", span))
+        );
+        assert!(!conditional.same_identity(&different));
+        assert_eq!(
+            conditional.into_diagnostic().message,
+            "expected `:` in the conditional expression"
+        );
     }
 }

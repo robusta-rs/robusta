@@ -55,6 +55,16 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Expect the `:` before a conditional's false branch, labeling the `?` when it is missing.
+    #[inline]
+    pub(crate) fn expect_conditional_alternative(&mut self, question_span: Span) -> Result<Token> {
+        if self.kind() == TokenKind::Colon {
+            Ok(self.bump())
+        } else {
+            Err(diagnostics::expected_conditional_alternative(self.cur().span, question_span))
+        }
+    }
+
     /// Expect the delimiter that closes a delimited list, naming `separator` too when it is legal
     /// and labeling the opener. At EOF, name the closer alone.
     #[inline]

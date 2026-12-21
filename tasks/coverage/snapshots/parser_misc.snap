@@ -1,7 +1,7 @@
 parser_misc Summary:
 AST Parsed     : 25/25 (100.00%)
 Positive Passed: 25/25 (100.00%)
-Negative Passed: 186/186 (100.00%)
+Negative Passed: 188/188 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -445,6 +445,26 @@ Negative Passed: 186/186 (100.00%)
    ,-[misc/fail/compact-source-file-initializer.java:1:16]
  1 | void main() {} static {}
    :                ^^^^^^
+   `----
+
+  x expected `:` in the conditional expression
+   ,-[misc/fail/conditional-missing-colon-nested.java:4:17]
+ 3 |     return a
+ 4 |         ? b ? 1 2
+   :             |   |
+   :             |   `-- `:` in the conditional expression expected here
+   :             `-- Conditional starts here
+ 5 |         : 3;
+   `----
+
+  x expected `:` in the conditional expression
+   ,-[misc/fail/conditional-missing-colon.java:2:37]
+ 1 | class Case {
+ 2 |   int f(boolean ok) { return ok ? 1 2; }
+   :                                 |   |
+   :                                 |   `-- `:` in the conditional expression expected here
+   :                                 `-- Conditional starts here
+ 3 | }
    `----
 
   x expected a class name
