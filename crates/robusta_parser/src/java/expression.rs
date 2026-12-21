@@ -176,17 +176,13 @@ impl<'a> Parser<'a> {
 
     fn record_pattern(&mut self) -> Result<Box<'a, RecordPattern<'a>>> {
         let ty = self.ty()?;
-        self.expect(TokenKind::LParen, "`(` to open the record pattern")?;
-        let mut components = Vec::new_in(self);
-        if self.kind() != TokenKind::RParen {
-            loop {
-                components.push(self.component_pattern()?);
-                if self.eat(TokenKind::Comma).is_none() {
-                    break;
-                }
-            }
-        }
-        let end = self.expect(TokenKind::RParen, "`)` to close the record pattern")?.span;
+        let open = self.expect(TokenKind::LParen, "`(` to open the record pattern")?.span;
+        let (components, end) = self.delimited_list(
+            TokenKind::RParen,
+            "`)` to close the record pattern",
+            open,
+            Self::component_pattern,
+        )?;
         Ok(RecordPattern::boxed(ty.span().cover(end), ty, components, self))
     }
 
@@ -338,12 +334,7 @@ impl<'a> Parser<'a> {
     /// Parse a switch expression using the shared block grammar (JLS §15.28).
     fn switch_expression(&mut self) -> Result<Expression<'a>> {
         let start = self.expect(TokenKind::Switch, "`switch`")?.span;
-        self.expect(TokenKind::LParen, "`(` after `switch`")?;
-        let selector = self.expression()?;
-        self.expect(TokenKind::RParen, "`)` after the `switch` selector")?;
-        self.expect(TokenKind::LBrace, "`{` to open the `switch` block")?;
-        let cases = self.switch_cases()?;
-        let end = self.expect(TokenKind::RBrace, "`}` to close the `switch` block")?.span;
+        let (selector, cases, end) = self.switch_rest()?;
         Ok(Expression::new_switch_expression(start.cover(end), selector, cases, self))
     }
 
@@ -486,7 +477,11 @@ impl<'a> Parser<'a> {
                 let start = self.bump().span;
                 let expression = self.expression()?;
                 let end = self
-                    .expect(TokenKind::RParen, "`)` to close the parenthesised expression")?
+                    .expect_closing(
+                        TokenKind::RParen,
+                        "`)` to close the parenthesised expression",
+                        start,
+                    )?
                     .span;
                 Ok(Expression::new_parenthesized_expression(start.cover(end), expression, self))
             }
@@ -778,18 +773,13 @@ impl<'a> Parser<'a> {
 
     /// Parse call arguments and return the closing parenthesis span.
     pub(crate) fn argument_list(&mut self) -> Result<(Vec<'a, Expression<'a>>, Span)> {
-        self.expect(TokenKind::LParen, "`(` to open the argument list")?;
-        let mut args = Vec::new_in(self);
-        if self.kind() != TokenKind::RParen {
-            loop {
-                args.push(self.expression()?);
-                if self.eat(TokenKind::Comma).is_none() {
-                    break;
-                }
-            }
-        }
-        let end = self.expect(TokenKind::RParen, "`)` to close the argument list")?.span;
-        Ok((args, end))
+        let open = self.expect(TokenKind::LParen, "`(` to open the argument list")?.span;
+        self.delimited_list(
+            TokenKind::RParen,
+            "`)` to close the argument list",
+            open,
+            Self::expression,
+        )
     }
 
     /// Consume a literal token, with its span and spelling.

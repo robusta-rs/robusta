@@ -132,15 +132,24 @@ impl<'a> Parser<'a> {
     pub(crate) fn array_initializer(&mut self) -> Result<ArrayInitializer<'a>> {
         let start = self.expect(TokenKind::LBrace, "`{` to open the array initializer")?.span;
         let mut elements = Vec::new_in(self);
+        let mut missing_comma = false;
         if self.eat(TokenKind::Comma).is_none() {
             while !matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
                 elements.push(self.variable_initializer()?);
                 if self.eat(TokenKind::Comma).is_none() {
+                    missing_comma = true;
                     break;
                 }
             }
         }
-        let end = self.expect(TokenKind::RBrace, "`}` to close the array initializer")?.span;
+        let end = self
+            .expect_list_closing(
+                TokenKind::RBrace,
+                missing_comma.then_some("`,`"),
+                "`}` to close the array initializer",
+                start,
+            )?
+            .span;
         Ok(ArrayInitializer::new(start.cover(end), elements, self))
     }
 }

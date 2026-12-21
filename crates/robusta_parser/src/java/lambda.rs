@@ -88,7 +88,12 @@ impl<'a> Parser<'a> {
                     }
                 }
             }
-            let close = self.expect(TokenKind::RParen, "`)` to close the lambda parameters")?;
+            let close = self.expect_list_closing(
+                TokenKind::RParen,
+                Some("`,`"),
+                "`)` to close the lambda parameters",
+                open.span,
+            )?;
             open.span.cover(close.span)
         };
         // JLS §15.27.1 forbids mixing typed and concise parameters.

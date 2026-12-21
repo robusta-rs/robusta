@@ -243,7 +243,12 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        let close = self.expect(TokenKind::RParen, "`)` to close the record header")?;
+        let close = self.expect_list_closing(
+            TokenKind::RParen,
+            Some("`,`"),
+            "`)` to close the record header",
+            open.span,
+        )?;
         Ok(RecordHeader::new(open.span.cover(close.span), components, self))
     }
 
@@ -290,6 +295,7 @@ impl<'a> Parser<'a> {
     fn enum_body(&mut self) -> Result<EnumBody<'a>> {
         let open = self.expect(TokenKind::LBrace, "`{` to open the enum body")?.span;
         let mut constants = Vec::new_in(self);
+        let mut missing_comma = false;
 
         if self.eat(TokenKind::Comma).is_none()
             && !matches!(self.kind(), TokenKind::Semicolon | TokenKind::RBrace)
@@ -297,6 +303,7 @@ impl<'a> Parser<'a> {
             loop {
                 constants.push(self.enum_constant()?);
                 if self.eat(TokenKind::Comma).is_none() {
+                    missing_comma = true;
                     break;
                 }
                 if matches!(self.kind(), TokenKind::Semicolon | TokenKind::RBrace) {
@@ -312,7 +319,19 @@ impl<'a> Parser<'a> {
             Vec::new_in(self)
         };
 
-        let close = self.expect(TokenKind::RBrace, "`}` to close the enum body")?.span;
+        let what = "`}` to close the enum body";
+        // After `;` the body is a member list; before it, a list of constants.
+        let close = if has_body_semicolon {
+            self.expect_closing(TokenKind::RBrace, what, open)
+        } else {
+            self.expect_list_closing(
+                TokenKind::RBrace,
+                missing_comma.then_some("`,`, `;`,"),
+                what,
+                open,
+            )
+        }?
+        .span;
         Ok(EnumBody::new(open.cover(close), constants, has_body_semicolon, members, self))
     }
 
@@ -477,7 +496,7 @@ impl<'a> Parser<'a> {
     ) -> Result<(Span, Vec<'a, T>)> {
         let open = self.expect(TokenKind::LBrace, open_what)?.span;
         let members = self.member_list(empty, member)?;
-        let close = self.expect(TokenKind::RBrace, close_what)?.span;
+        let close = self.expect_closing(TokenKind::RBrace, close_what, open)?.span;
         Ok((open.cover(close), members))
     }
 

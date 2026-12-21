@@ -40,7 +40,9 @@ impl<'a> Parser<'a> {
                 Err(error) => return Err(error),
             }
         }
-        let end = self.expect(TokenKind::RBrace, "`}` to close the constructor body")?.span;
+        let end = self
+            .expect_closing(TokenKind::RBrace, "`}` to close the constructor body", start)?
+            .span;
         Ok(Block::new(start.cover(end), statements, self))
     }
 
@@ -194,7 +196,7 @@ impl<'a> Parser<'a> {
                 Err(error) => return Err(error),
             }
         }
-        let end = self.expect(TokenKind::RBrace, "`}` to close the block")?.span;
+        let end = self.expect_closing(TokenKind::RBrace, "`}` to close the block", start)?.span;
         Ok(Block::new(start.cover(end), statements, self))
     }
 
@@ -277,9 +279,9 @@ impl<'a> Parser<'a> {
 
     fn if_statement(&mut self) -> Result<Statement<'a>> {
         let start = self.bump().span;
-        self.expect(TokenKind::LParen, "`(` after `if`")?;
+        let open = self.expect(TokenKind::LParen, "`(` after `if`")?.span;
         let condition = self.expression()?;
-        self.expect(TokenKind::RParen, "`)` after the `if` condition")?;
+        self.expect_closing(TokenKind::RParen, "`)` after the `if` condition", open)?;
         let then_branch = self.embedded_statement()?;
         // `else` binds to the nearest unmatched `if`.
         let else_branch = if self.eat(TokenKind::Else).is_some() {
@@ -294,16 +296,26 @@ impl<'a> Parser<'a> {
     /// Parse arrow rules or colon cases (JLS §14.11).
     fn switch_statement(&mut self) -> Result<Statement<'a>> {
         let start = self.bump().span;
-        self.expect(TokenKind::LParen, "`(` after `switch`")?;
-        let selector = self.expression()?;
-        self.expect(TokenKind::RParen, "`)` after the `switch` selector")?;
-        self.expect(TokenKind::LBrace, "`{` to open the `switch` block")?;
-        let cases = self.switch_cases()?;
-        let end = self.expect(TokenKind::RBrace, "`}` to close the `switch` block")?.span;
+        let (selector, cases, end) = self.switch_rest()?;
         Ok(Statement::new_switch_statement(start.cover(end), selector, cases, self))
     }
 
-    pub(crate) fn switch_cases(&mut self) -> Result<Vec<'a, SwitchItem<'a>>> {
+    /// Parse the selector and block after `switch`, shared by the statement and expression.
+    /// Return the selector, the cases, and the closing brace span.
+    pub(crate) fn switch_rest(
+        &mut self,
+    ) -> Result<(Expression<'a>, Vec<'a, SwitchItem<'a>>, Span)> {
+        let open = self.expect(TokenKind::LParen, "`(` after `switch`")?.span;
+        let selector = self.expression()?;
+        self.expect_closing(TokenKind::RParen, "`)` after the `switch` selector", open)?;
+        let open = self.expect(TokenKind::LBrace, "`{` to open the `switch` block")?.span;
+        let cases = self.switch_cases()?;
+        let end =
+            self.expect_closing(TokenKind::RBrace, "`}` to close the `switch` block", open)?.span;
+        Ok((selector, cases, end))
+    }
+
+    fn switch_cases(&mut self) -> Result<Vec<'a, SwitchItem<'a>>> {
         let mut cases = Vec::new_in(self);
         if matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
             return Ok(cases);
@@ -494,9 +506,9 @@ impl<'a> Parser<'a> {
 
     fn while_statement(&mut self) -> Result<Statement<'a>> {
         let start = self.bump().span;
-        self.expect(TokenKind::LParen, "`(` after `while`")?;
+        let open = self.expect(TokenKind::LParen, "`(` after `while`")?.span;
         let condition = self.expression()?;
-        self.expect(TokenKind::RParen, "`)` after the `while` condition")?;
+        self.expect_closing(TokenKind::RParen, "`)` after the `while` condition", open)?;
         let body = self.embedded_statement()?;
         Ok(Statement::new_while_statement(start.cover(body.span()), condition, body, self))
     }
@@ -505,9 +517,9 @@ impl<'a> Parser<'a> {
         let start = self.bump().span;
         let body = self.embedded_statement()?;
         self.expect(TokenKind::While, "`while` after the `do` body")?;
-        self.expect(TokenKind::LParen, "`(` after `while`")?;
+        let open = self.expect(TokenKind::LParen, "`(` after `while`")?.span;
         let condition = self.expression()?;
-        self.expect(TokenKind::RParen, "`)` after the `do` condition")?;
+        self.expect_closing(TokenKind::RParen, "`)` after the `do` condition", open)?;
         let end = self.expect(TokenKind::Semicolon, "`;` after the `do` statement")?.span;
         Ok(Statement::new_do_statement(start.cover(end), body, condition, self))
     }
@@ -516,7 +528,7 @@ impl<'a> Parser<'a> {
     /// A colon after the variable and its dimensions identifies the enhanced form.
     fn for_statement(&mut self) -> Result<Statement<'a>> {
         let start = self.bump().span;
-        self.expect(TokenKind::LParen, "`(` after `for`")?;
+        let open = self.expect(TokenKind::LParen, "`(` after `for`")?.span;
         if self.at_enhanced_for() {
             let modifiers = self.modifiers()?;
             let ty = self.variable_type()?;
@@ -528,7 +540,7 @@ impl<'a> Parser<'a> {
             let declaration = self.single_variable_declaration(modifiers, ty, declarator);
             self.expect(TokenKind::Colon, "`:` in the enhanced `for` header")?;
             let iterable = self.expression()?;
-            self.expect(TokenKind::RParen, "`)` to close the `for` header")?;
+            self.expect_closing(TokenKind::RParen, "`)` to close the `for` header", open)?;
             let body = self.embedded_statement()?;
             return Ok(Statement::new_enhanced_for_statement(
                 start.cover(body.span()),
@@ -563,7 +575,7 @@ impl<'a> Parser<'a> {
         } else {
             Some(self.statement_expression_list()?)
         };
-        self.expect(TokenKind::RParen, "`)` to close the `for` header")?;
+        self.expect_closing(TokenKind::RParen, "`)` to close the `for` header", open)?;
         let body = self.embedded_statement()?;
         Ok(Statement::new_for_statement(
             start.cover(body.span()),
@@ -677,7 +689,7 @@ impl<'a> Parser<'a> {
     /// Parse resources, preserving a trailing semicolon (JLS §14.20.3).
     /// Return the resources and trailing-semicolon flag.
     fn resource_specification(&mut self) -> Result<(Vec<'a, Resource<'a>>, bool)> {
-        self.expect(TokenKind::LParen, "`(` to open the resource list")?;
+        let open = self.expect(TokenKind::LParen, "`(` to open the resource list")?.span;
         let mut resources = Vec::new_in(self);
         resources.push(self.resource()?);
         let mut trailing_semicolon = false;
@@ -688,7 +700,12 @@ impl<'a> Parser<'a> {
             }
             resources.push(self.resource()?);
         }
-        self.expect(TokenKind::RParen, "`)` after the resource list")?;
+        self.expect_list_closing(
+            TokenKind::RParen,
+            Some("`;`"),
+            "`)` after the resource list",
+            open,
+        )?;
         Ok((resources, trailing_semicolon))
     }
 
@@ -721,9 +738,9 @@ impl<'a> Parser<'a> {
 
     fn catch_clause(&mut self) -> Result<CatchClause<'a>> {
         let start = self.expect(TokenKind::Catch, "`catch`")?.span;
-        self.expect(TokenKind::LParen, "`(` after `catch`")?;
+        let open = self.expect(TokenKind::LParen, "`(` after `catch`")?.span;
         let param = self.catch_parameter()?;
-        self.expect(TokenKind::RParen, "`)` after the catch parameter")?;
+        self.expect_closing(TokenKind::RParen, "`)` after the catch parameter", open)?;
         let block = self.block()?;
         Ok(CatchClause::new(start.cover(block.span), param, block, self))
     }
@@ -752,9 +769,9 @@ impl<'a> Parser<'a> {
 
     fn synchronized_statement(&mut self) -> Result<Statement<'a>> {
         let start = self.expect(TokenKind::Synchronized, "`synchronized`")?.span;
-        self.expect(TokenKind::LParen, "`(` after `synchronized`")?;
+        let open = self.expect(TokenKind::LParen, "`(` after `synchronized`")?.span;
         let lock = self.expression()?;
-        self.expect(TokenKind::RParen, "`)` after the synchronized lock")?;
+        self.expect_closing(TokenKind::RParen, "`)` after the synchronized lock", open)?;
         let body = self.block()?;
         Ok(Statement::new_synchronized_statement(start.cover(body.span), lock, body, self))
     }

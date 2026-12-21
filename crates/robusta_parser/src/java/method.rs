@@ -113,7 +113,12 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        let close = self.expect(TokenKind::RParen, "`)` to close the parameter list")?;
+        let close = self.expect_list_closing(
+            TokenKind::RParen,
+            Some("`,`"),
+            "`)` to close the parameter list",
+            open.span,
+        )?;
         Ok(FormalParameters::new(open.span.cover(close.span), receiver, params, self))
     }
 

@@ -60,6 +60,25 @@ parser_diagnostics! {
             .with_label(primary_labeled_span(span, format!("{what} expected here")))
     };
 
+    expected_closing(what: &'static str, span: Span, opening_span: Span) @ span => {
+        RobustaDiagnostic::error(format!("expected {what}"), span).with_labels([
+            primary_labeled_span(span, format!("{what} expected here")),
+            labeled_span(opening_span, "Opened here"),
+        ])
+    };
+
+    expected_closing_or_separator(
+        separator: &'static str,
+        what: &'static str,
+        span: Span,
+        opening_span: Span,
+    ) @ span => {
+        RobustaDiagnostic::error(format!("expected {separator} or {what}"), span).with_labels([
+            primary_labeled_span(span, format!("{separator} or {what} expected here")),
+            labeled_span(opening_span, "Opened here"),
+        ])
+    };
+
     message(message: &'static str, span: Span) @ span => {
         RobustaDiagnostic::error(message, span)
     };
@@ -124,11 +143,26 @@ impl ParserDiagnostic {
             (Some(message), _) => other.has_message(message),
             (_, Some(message)) => self.has_message(message),
             (None, None) => match (self, other) {
-                (Self::expected { what: left, .. }, Self::expected { what: right, .. }) => {
-                    left == right
-                }
-                _ => false,
+                (
+                    Self::expected_closing_or_separator { separator, what, .. },
+                    Self::expected_closing_or_separator {
+                        separator: other_separator,
+                        what: other_what,
+                        ..
+                    },
+                ) => separator == other_separator && what == other_what,
+                _ => match (self.expected_what(), other.expected_what()) {
+                    (Some(left), Some(right)) => left == right,
+                    _ => false,
+                },
             },
+        }
+    }
+
+    fn expected_what(&self) -> Option<&'static str> {
+        match self {
+            Self::expected { what, .. } | Self::expected_closing { what, .. } => Some(what),
+            _ => None,
         }
     }
 
@@ -139,13 +173,24 @@ impl ParserDiagnostic {
             }
             Self::merge_conflict_marker { .. } => Some(MERGE_CONFLICT_MARKER),
             Self::Eager(diagnostic) => Some(&diagnostic.message),
-            Self::expected { .. } => None,
+            Self::expected { .. }
+            | Self::expected_closing { .. }
+            | Self::expected_closing_or_separator { .. } => None,
         }
     }
 
     fn has_message(&self, message: &str) -> bool {
         match self {
-            Self::expected { what, .. } => message.strip_prefix("expected ") == Some(*what),
+            Self::expected { what, .. } | Self::expected_closing { what, .. } => {
+                message.strip_prefix("expected ") == Some(*what)
+            }
+            Self::expected_closing_or_separator { separator, what, .. } => {
+                message
+                    .strip_prefix("expected ")
+                    .and_then(|message| message.strip_prefix(*separator))
+                    .and_then(|message| message.strip_prefix(" or "))
+                    == Some(*what)
+            }
             Self::message { message: own, .. } | Self::message_with_help { message: own, .. } => {
                 message == *own
             }
@@ -174,5 +219,11 @@ mod tests {
         assert!(first.same_identity(&message("expected `;`", span)));
         assert!(!first.same_identity(&message("expected `;`", Span::new(4, 6))));
         assert_eq!(first.into_diagnostic().message, "expected `;`");
+
+        let list = expected_closing_or_separator("`,`", "`)`", span, Span::new(0, 1));
+        assert!(list.same_identity(&list.clone()));
+        assert!(list.same_identity(&message("expected `,` or `)`", span)));
+        assert!(!list.same_identity(&different));
+        assert_eq!(list.into_diagnostic().message, "expected `,` or `)`");
     }
 }
