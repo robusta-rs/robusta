@@ -296,6 +296,18 @@ fn dereference_at(
             {
                 return Some(reference.span);
             }
+            // `x.new Inner()` throws when `x` is null (JLS §15.9.4).
+            AstKind::QualifiedClassInstanceCreation(creation)
+                if creation.qualifier.address() == target.address() =>
+            {
+                return Some(creation.span);
+            }
+            // Acquiring the monitor of `x` throws when `x` is null (JLS §14.19).
+            AstKind::SynchronizedStatement(statement)
+                if statement.lock.address() == target.address() =>
+            {
+                return Some(target.span());
+            }
             // A primitive cast unboxes its operand (JLS 5.5).
             AstKind::CastExpression(cast)
                 if unboxable && cast.operand.address() == target.address() =>
@@ -525,6 +537,48 @@ mod tests {
         5:34: warning[broken-null-check]: `s` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("((CharSequence) s).length()")
         6:34: warning[broken-null-check]: `s` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("((Object) ((s))).hashCode()")
         7:39: warning[broken-null-check]: `s` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("((String) (Object) s)::isEmpty")
+        "#);
+    }
+
+    #[test]
+    fn reports_a_qualified_creation_or_monitor_of_the_value() {
+        let source = r"class A {
+    class Inner {
+        Inner(A a) {}
+    }
+
+    void f(A x, Object o, Object p) {
+        boolean a = x == null && x.new Inner(x) != null; // Reported.
+        boolean b = x != null || ((A) (x)).new Inner(null) {} == null; // Reported.
+        boolean c = o == null && test(() -> {
+            synchronized (o) {} // Reported.
+            return true;
+        });
+        boolean d = o != null || test(() -> {
+            synchronized ((Object) o) {} // Reported.
+            return true;
+        });
+        boolean e = x != null && x.new Inner(x) != null; // Not reported, since the guard is correct.
+        boolean f = x == null && this.new Inner(x) != null; // Not reported, since x is only an argument.
+        boolean g = o == null && test(() -> {
+            synchronized (p) { // Not reported, since the body only reads o.
+                Object q = o;
+            }
+            return true;
+        });
+        boolean h = x == null && (x = new A()).new Inner(null) != null; // Not reported, since the chain assigns x.
+    }
+
+    boolean test(java.util.function.BooleanSupplier supplier) {
+        return true;
+    }
+}
+";
+        insta::assert_snapshot!(tester().reports(source), @r#"
+        7:34: warning[broken-null-check]: `x` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("x.new Inner(x)")
+        8:34: warning[broken-null-check]: `x` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("((A) (x)).new Inner(null) {}")
+        10:27: warning[broken-null-check]: `o` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("o")
+        14:27: warning[broken-null-check]: `o` is compared to null, then dereferenced in the operand that runs only when that comparison holds ("(Object) o")
         "#);
     }
 
