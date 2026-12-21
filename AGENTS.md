@@ -125,6 +125,8 @@ cargo run --locked --bin robusta -- lint --rules
 
 ## Testing
 
+Use the affected area's existing test harness for regressions and new features. Add cases or fixtures to it instead of adding standalone unit tests or new test infrastructure. Follow the guidance below and any guide the area's row names under [Where to Add Tests](#where-to-add-tests).
+
 Robusta uses several testing approaches:
 
 - **Unit/Integration tests**: Standard Rust tests, inline and in `tests/` directories
@@ -135,12 +137,25 @@ Robusta uses several testing approaches:
 ### Quick Test Commands
 
 ```bash
-just test                   # Run all Rust tests
-cargo test -p <crate_name>  # Test specific crate
-cargo coverage              # Parser and formatter misc fixtures, plus any Java corpora given
-cargo coverage parser       # Parser coverage only
-cargo conformance           # Compile fix output across Java releases (JDK 25+)
+just test                        # Run all Rust tests
+cargo test -p <crate_name>       # Test specific crate
+just conformance                 # Run coverage tests (alias: cargo coverage)
+cargo coverage parser            # Parser coverage only
+cargo coverage /path/to/corpus   # Also check every .java file under a directory
+cargo conformance                # Compile fix output across Java releases (JDK 25+)
 ```
+
+### Coverage Testing
+
+The coverage task in `tasks/coverage` parses and formats the `misc` fixtures in `tasks/coverage/misc/`, then every corpus directory given on the command line. It checks that each `pass` fixture and corpus file parses, each `fail` fixture is rejected, and formatting keeps every significant token and comment and is stable on a second pass. See [`tasks/coverage/README.md`](tasks/coverage/README.md) for selecting a tool, passing corpus roots, and `--filter`.
+
+Run it with `cargo coverage` or `just conformance`. `cargo conformance` is a separate check that compiles fix output in `tasks/conformance`.
+
+### Snapshot Testing
+
+- Uses `insta` for inline and file snapshots
+- Review and accept them as the [snapshot skill](.agents/skills/insta-snapshots/SKILL.md) describes
+- An unfiltered `cargo coverage` rewrites its reports in `tasks/coverage/snapshots/`, and formatter fixtures compare with their paired `.expected.java` files; `cargo insta` neither lists nor accepts that output
 
 ### JVM Plugin Testing
 
@@ -159,7 +174,8 @@ just maven-test    # Maven plugin unit and functional suites
 
 | Crate                | Location                                                                                   |
 | -------------------- | ------------------------------------------------------------------------------------------ |
-| Parser               | `tasks/coverage/misc/pass/` or `fail/`                                                     |
+| Parser               | `tasks/coverage/misc/pass/` or `fail/`; see the crate's `AGENTS.md`                        |
+| Semantic             | `crates/robusta_semantic/tests/integration/`                                               |
 | Linter               | Inline in rule files; fix fixtures in `tasks/conformance/`; see the crate's `AGENTS.md`    |
 | Formatter            | Inline snapshots, or `tests/fixtures/java/`; see `crates/robusta_formatter_core/AGENTS.md` |
 | CLI                  | `apps/robusta/tests/cli/`                                                                  |
