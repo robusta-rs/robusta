@@ -15,6 +15,10 @@ plugins {
     id("rs.robusta") version "0.2.0"
 }
 
+repositories {
+    mavenCentral()
+}
+
 // Select the JVM configuration explicitly so nested fixture configs cannot override it.
 tasks.withType<RobustaFixedCommandTask>().configureEach {
     arguments.convention(sourceDirectory.map { listOf("--config", "robusta.yaml") }.orElse(emptyList()))

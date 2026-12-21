@@ -31,7 +31,7 @@ class PublishedPluginFunctionalTest {
     // A fresh TestKit directory has empty caches, so each first run resolves the plugin and its
     // binary jar from the rehearsal repository alone.
     @Test
-    void resolvesFinalMarkerAndRunsTheBinaryFromThePluginRepository() throws Exception {
+    void resolvesFinalMarkerAndRunsTheBinaryFromTheSettingsRepositories() throws Exception {
         Path repository = Path.of(requiredProperty(REPOSITORY_PROPERTY));
         String version = requiredProperty(VERSION_PROPERTY);
         verifyPublication(repository, version);
@@ -41,16 +41,19 @@ class PublishedPluginFunctionalTest {
             """
             pluginManagement {
                 repositories {
-                    maven { url = uri("%s") }
+                    maven { url = uri("%1$s") }
                 }
             }
 
             plugins {
-                id("rs.robusta") version "%s"
+                id("rs.robusta") version "%2$s"
             }
 
             dependencyResolutionManagement {
                 repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+                repositories {
+                    maven { url = uri("%1$s") }
+                }
             }
 
             rootProject.name = "published-consumer"
@@ -85,15 +88,19 @@ class PublishedPluginFunctionalTest {
             """
             buildscript {
                 repositories {
-                    maven { url = uri("%s") }
+                    maven { url = uri("%1$s") }
                 }
                 dependencies {
-                    classpath("rs.robusta:robusta-gradle-plugin:%s")
+                    classpath("rs.robusta:robusta-gradle-plugin:%2$s")
                 }
             }
 
             subprojects {
                 apply(plugin = "rs.robusta")
+
+                repositories {
+                    maven { url = uri("%1$s") }
+                }
             }
             """
                 .formatted(repository.toUri(), version)
@@ -142,7 +149,16 @@ class PublishedPluginFunctionalTest {
         Files.createDirectories(project.resolve("app"));
         Files.writeString(
             project.resolve("app/build.gradle.kts"),
-            "plugins {\n    id(\"rs.robusta\")\n}\n",
+            """
+            plugins {
+                id("rs.robusta")
+            }
+
+            repositories {
+                maven { url = uri("%s") }
+            }
+            """
+                .formatted(repository.toUri()),
             StandardCharsets.UTF_8
         );
 

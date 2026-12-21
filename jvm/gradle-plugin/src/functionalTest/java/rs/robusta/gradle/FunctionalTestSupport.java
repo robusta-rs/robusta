@@ -99,7 +99,7 @@ final class FunctionalTestSupport {
 
     /**
      * Runs the plugin with the binary jar from the repository that {@code initScript} adds to the
-     * plugin repositories.
+     * project repositories.
      */
     static GradleRunner runner(
         Path project,

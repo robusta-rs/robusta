@@ -53,9 +53,8 @@ final class BinaryRepository {
     }
 
     /**
-     * Writes an init script that makes {@code repository} the build's only plugin repository,
-     * where the plugin resolves its binary jar from, in place of the Gradle Plugin Portal. TestKit
-     * injects the plugin under test without resolving it from a repository.
+     * Writes an init script that adds {@code repository} to every project's repositories, where
+     * the plugin resolves its binary jar from.
      */
     static Path initScript(Path directory, Path repository) throws IOException {
         Files.createDirectories(directory);
@@ -63,8 +62,10 @@ final class BinaryRepository {
         return Files.writeString(
             directory.resolve("robusta-binary-repository.gradle"),
             """
-            beforeSettings { settings ->
-                settings.pluginManagement.repositories.maven { url = '%s' }
+            allprojects {
+                repositories {
+                    maven { url = '%s' }
+                }
             }
             """
                 .formatted(url),
