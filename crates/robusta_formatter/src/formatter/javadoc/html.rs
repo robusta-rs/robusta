@@ -27,6 +27,16 @@ pub enum UnitContent {
     Preserved(String),
 }
 
+impl UnitContent {
+    /// Whether the unit prints nothing after the marker.
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::Flow { atoms, .. } => atoms.is_empty(),
+            Self::Preserved(line) => line.is_empty(),
+        }
+    }
+}
+
 /// Lay out `blocks` with blank lines around block HTML and list contents
 /// indented under their list. With `paragraph_html_tags`, every paragraph
 /// after the first starts with `<p>`, as Google style and google-java-format

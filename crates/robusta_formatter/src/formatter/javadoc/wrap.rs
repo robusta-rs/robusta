@@ -2,27 +2,21 @@ use robusta_formatter_core::write;
 
 use crate::formatter::prelude::*;
 
-/// Fill `atoms` to the line width, starting each wrapped line with
-/// `break_prefix`.
-pub(super) fn fill<'ast>(
-    atoms: Vec<String>,
-    break_prefix: &'ast str,
-    f: &mut JavaFormatter<'_, 'ast>,
-) {
+/// Fill `atoms` to the line width.
+pub(super) fn fill(atoms: Vec<String>, f: &mut JavaFormatter<'_, '_>) {
     if atoms.is_empty() {
         return;
     }
     let atoms = alloc_atoms(atoms, f);
-    write_fill(&atoms, break_prefix, f);
+    write_fill(&atoms, f);
 }
 
 /// Keep the source lines, split at `line_starts`, when every one fits;
 /// otherwise fill as [`fill`] does.
-pub(super) fn kept_lines_or_fill<'ast>(
+pub(super) fn kept_lines_or_fill(
     atoms: Vec<String>,
     line_starts: &[usize],
-    break_prefix: &'ast str,
-    f: &mut JavaFormatter<'_, 'ast>,
+    f: &mut JavaFormatter<'_, '_>,
 ) {
     let atoms = alloc_atoms(atoms, f);
     let mut lines = Vec::with_capacity(line_starts.len() + 1);
@@ -35,12 +29,12 @@ pub(super) fn kept_lines_or_fill<'ast>(
     let kept = format_with(|f| {
         for (index, &line) in lines.iter().enumerate() {
             if index > 0 {
-                write!(f, [hard_line_break(), text(break_prefix)]);
+                hard_line_break().fmt(f);
             }
             text(line).fmt(f);
         }
     });
-    let filled = format_with(|f| write_fill(&atoms, break_prefix, f));
+    let filled = format_with(|f| write_fill(&atoms, f));
     let content = format_with(|f| {
         write!(
             f,
@@ -57,15 +51,14 @@ pub(super) fn kept_lines_or_fill<'ast>(
 /// multi-line form with the content filled.
 pub(super) fn single_line_or_block(atoms: Vec<String>, f: &mut JavaFormatter<'_, '_>) {
     let atoms = alloc_atoms(atoms, f);
-    let filled = format_with(|f| write_fill(&atoms, " * ", f));
+    let filled = format_with(|f| write_fill(&atoms, f));
+    let body = format_with(|f| write!(f, [soft_line_break_or_space(), filled]));
     let content = format_with(|f| {
         write!(
             f,
             [
                 text("/**"),
-                soft_line_break_or_space(),
-                if_group_breaks(&text(" * ")),
-                filled,
+                prefix_align(&super::TRADITIONAL_MARKER, &body),
                 soft_line_break_or_space(),
                 if_group_breaks(&text(" ")),
                 text("*/"),
@@ -79,13 +72,8 @@ fn alloc_atoms<'ast>(atoms: Vec<String>, f: &JavaFormatter<'_, 'ast>) -> Vec<&'a
     atoms.into_iter().map(|atom| &*f.allocator().alloc_str(&atom)).collect()
 }
 
-fn write_fill<'ast>(atoms: &[&'ast str], break_prefix: &'ast str, f: &mut JavaFormatter<'_, 'ast>) {
-    let separator = format_with(|f| {
-        soft_line_break_or_space().fmt(f);
-        if !break_prefix.is_empty() {
-            write!(f, [if_group_breaks(&text(break_prefix))]);
-        }
-    });
+fn write_fill<'ast>(atoms: &[&'ast str], f: &mut JavaFormatter<'_, 'ast>) {
+    let separator = soft_line_break_or_space();
     let mut fill = f.fill();
     for atom in atoms {
         fill.entry(&separator, &text(atom));

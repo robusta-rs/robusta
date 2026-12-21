@@ -3,19 +3,23 @@ use std::ops::Range;
 
 use markdown::mdast::Node;
 use robusta_allocator::Allocator;
-use robusta_ast::{ClassMember, Comment, CompilationUnitContent, TypeDeclaration};
+use robusta_ast::{ClassMember, Comment, CompilationUnit, CompilationUnitContent, TypeDeclaration};
 use robusta_formatter_core::{Format, SourceText, text_width};
 use robusta_javadoc::markdown::{
     block_end, continuation_prefix, parse, remove_margin, sections, span,
 };
-use robusta_javadoc::{Javadoc, JavadocKind, Structure, balanced_inline_end};
+use robusta_javadoc::{Block, Javadoc, JavadocKind, Structure, balanced_inline_end};
 
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::trivia::FormatTrailingComments;
-use crate::formatter::{Comments, JavaFormatterExt as _, javadoc::JavadocDeclarations};
+use crate::formatter::{
+    Comments, JavaFormatContext, JavaFormatterExt as _, javadoc::JavadocDeclarations,
+};
 use crate::{LineEnding, LineWidth, Options};
 
+use super::html::{Break, Unit, UnitContent};
 use super::markdown::ranges_in;
+use super::{write_markdown, write_units};
 
 /// What formatting the snippets of one comment shares.
 #[derive(Clone, Copy)]
@@ -62,7 +66,8 @@ pub fn format_embedded(allocator: &Allocator, code: String, options: &Options) -
             &document.literal_lines().expect("literal Javadoc delimiters").join("\n"),
             kind,
         ) {
-            edits.push((document.span(), with_margins(&content, kind, &indent, options)));
+            let comment = with_margins(allocator, &parsed.unit, &content, kind, options);
+            edits.push((document.span(), indented(&comment, &indent, options)));
         }
     }
     if edits.is_empty() {
@@ -107,40 +112,42 @@ fn comment_indent<'a>(document: Javadoc<'a>, code: &'a str, options: &Options) -
     Cow::Owned(format!("{indent}{:width$}", ""))
 }
 
-fn with_margins(content: &str, kind: JavadocKind, indent: &str, options: &Options) -> String {
-    let newline = std::str::from_utf8(options.line_ending.as_bytes()).expect("ASCII line ending");
-    let mut output = String::new();
-    match kind {
+/// The comment around `content`, whose lines keep their spacing.
+fn with_margins<'a>(
+    allocator: &'a Allocator,
+    unit: &'a CompilationUnit<'a>,
+    content: &str,
+    kind: JavadocKind,
+    options: &Options,
+) -> String {
+    let javadoc = options.javadoc.expect("snippets are formatted only with Javadoc options");
+    let options = Options { javadoc: None, insert_final_newline: false, ..options.clone() };
+    let context = JavaFormatContext::new(allocator, unit, &options);
+    crate::format_node(allocator, context, |f| match kind {
         JavadocKind::Traditional => {
-            output.push_str("/**");
-            for line in content.trim_matches('\n').split('\n') {
-                output.push_str(newline);
-                output.push_str(indent);
-                output.push_str(" *");
-                if !line.is_empty() {
-                    output.push(' ');
-                    output.push_str(line);
-                }
-            }
-            output.push_str(newline);
-            output.push_str(indent);
-            output.push_str(" */");
+            let units = content
+                .trim_matches('\n')
+                .split('\n')
+                .map(|line| Unit {
+                    break_before: Break::Line,
+                    content: UnitContent::Preserved(line.to_string()),
+                })
+                .collect();
+            write_units(units, javadoc, f);
         }
         JavadocKind::Markdown => {
-            for (index, line) in content.split('\n').enumerate() {
-                if index > 0 {
-                    output.push_str(newline);
-                    output.push_str(indent);
-                }
-                output.push_str("///");
-                if !line.is_empty() {
-                    output.push(' ');
-                    output.push_str(line);
-                }
-            }
+            let blocks =
+                content.split('\n').map(|line| Block::PreservedLine(line.to_string())).collect();
+            write_markdown(blocks, javadoc, f);
         }
-    }
-    output
+    })
+}
+
+/// `comment` with each line after the first starting at `indent`, where host layout put the
+/// comment.
+fn indented(comment: &str, indent: &str, options: &Options) -> String {
+    let newline = std::str::from_utf8(options.line_ending.as_bytes()).expect("ASCII line ending");
+    comment.split(newline).collect::<Vec<_>>().join(&format!("{newline}{indent}"))
 }
 
 /// Format parsed Java regions, keeping everything outside them intact.

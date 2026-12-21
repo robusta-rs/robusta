@@ -1,9 +1,11 @@
 use std::{fmt::Debug, num::NonZeroU8};
 
-use crate::{IndentStyle, InvalidDocumentError, PrintError, PrintMode, PrintResult, TagKind};
+use crate::{
+    IndentStyle, InvalidDocumentError, Prefix, PrintError, PrintMode, PrintResult, TagKind,
+};
 
 use super::{
-    Indention,
+    Indention, PrefixNode,
     stack::{Stack, StackedStack},
 };
 
@@ -292,6 +294,10 @@ pub(super) trait IndentStack {
     }
     fn align(&mut self, count: NonZeroU8) {
         self.push(self.indention().set_align(count));
+    }
+    /// `Tag::StartPrefix`; `nodes` is the printer's prefix arena.
+    fn prefix(&mut self, prefix: Prefix, nodes: &mut Vec<PrefixNode>, indent_style: IndentStyle) {
+        self.push(self.indention().set_prefix(prefix, nodes, indent_style));
     }
 }
 

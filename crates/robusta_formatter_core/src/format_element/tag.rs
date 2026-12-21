@@ -32,6 +32,11 @@ pub enum Tag {
     StartIndentFromLine(u8),
     EndIndentFromLine,
 
+    /// Prints a string after the indention on every line break inside the content
+    /// (Prettier's string `align("> ", doc)`), see [crate::builders::prefix_align].
+    StartPrefix(Prefix),
+    EndPrefix,
+
     /// Reduces the indention of the specified content either by one level or to the root, depending on the mode.
     /// Reverse operation of `Indent` and can be used to *undo* an `Align` for nested content.
     StartDedent(DedentMode),
@@ -82,7 +87,7 @@ pub enum Tag {
 }
 
 // `Tag` must fit next to the tag of [crate::FormatElement] (see the size assertion in `format_element/mod.rs`),
-// so its payloads keep it 4-byte aligned: no `u64` or plain pointer.
+// so its payloads keep it 4-byte aligned: no `u64` or plain pointer (use `packed(4)` like [Prefix]).
 const _: () = assert!(
     size_of::<Tag>() <= 12 && align_of::<Tag>() <= 4,
     "`Tag` exceeds 12 bytes or 4-byte alignment, `FormatElement` would exceed 16 bytes"
@@ -97,6 +102,7 @@ impl Tag {
                 | Tag::StartAlign(_)
                 | Tag::StartAlignToColumn
                 | Tag::StartIndentFromLine(_)
+                | Tag::StartPrefix(_)
                 | Tag::StartDedent(_)
                 | Tag::StartGroup { .. }
                 | Tag::StartConditionalContent(_)
@@ -118,9 +124,9 @@ impl Tag {
         use Tag::{
             EndAlign, EndAlignToColumn, EndConditionalContent, EndDedent, EndEntry, EndFill,
             EndGroup, EndIndent, EndIndentFromLine, EndIndentIfGroupBreaks, EndLineSuffix,
-            EndMarkAsRoot, StartAlign, StartAlignToColumn, StartConditionalContent, StartDedent,
-            StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
-            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot,
+            EndMarkAsRoot, EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent,
+            StartDedent, StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
+            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot, StartPrefix,
         };
 
         match self {
@@ -128,6 +134,7 @@ impl Tag {
             StartAlign(_) | EndAlign => TagKind::Align,
             StartAlignToColumn | EndAlignToColumn => TagKind::AlignToColumn,
             StartIndentFromLine(_) | EndIndentFromLine => TagKind::IndentFromLine,
+            StartPrefix(_) | EndPrefix => TagKind::Prefix,
             StartDedent(_) | EndDedent(_) => TagKind::Dedent,
             StartGroup(_) | EndGroup => TagKind::Group,
             StartConditionalContent(_) | EndConditionalContent => TagKind::ConditionalContent,
@@ -152,6 +159,7 @@ pub enum TagKind {
     Align,
     AlignToColumn,
     IndentFromLine,
+    Prefix,
     Dedent,
     Group,
     ConditionalContent,
@@ -444,6 +452,30 @@ impl Align {
     }
 
     pub fn count(&self) -> NonZeroU8 {
+        self.0
+    }
+}
+
+/// The string a [Tag::StartPrefix] prints after the indention on every new line.
+///
+/// Prefixes are syntax tokens (`" * "`, `"/// "`), so `'static`;
+/// the double reference keeps the payload one pointer wide, and `packed(4)` keeps [Tag] 4-byte aligned
+/// (see the size assertion next to [Tag]).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(C, packed(4))]
+pub struct Prefix(pub(crate) &'static &'static str);
+
+impl Prefix {
+    /// A visible token prefix (`" * "`).
+    pub fn new(text: &'static &'static str) -> Self {
+        debug_assert!(
+            !text.trim().is_empty() && !text.contains(['\n', '\t']),
+            "a prefix is a visible token on its line (spaces alone are `align`)"
+        );
+        Self(text)
+    }
+
+    pub fn text(self) -> &'static str {
         self.0
     }
 }

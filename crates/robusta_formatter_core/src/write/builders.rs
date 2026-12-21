@@ -18,9 +18,9 @@ use crate::{
 
 use Tag::{
     EndAlign, EndAlignToColumn, EndConditionalContent, EndDedent, EndEntry, EndFill, EndGroup,
-    EndIndent, EndIndentFromLine, EndIndentIfGroupBreaks, EndLineSuffix, StartAlign,
+    EndIndent, EndIndentFromLine, EndIndentIfGroupBreaks, EndLineSuffix, EndPrefix, StartAlign,
     StartAlignToColumn, StartConditionalContent, StartDedent, StartEntry, StartFill, StartGroup,
-    StartIndent, StartIndentFromLine, StartIndentIfGroupBreaks, StartLineSuffix,
+    StartIndent, StartIndentFromLine, StartIndentIfGroupBreaks, StartLineSuffix, StartPrefix,
 };
 
 // ---------------------------------------------------------------------------
@@ -688,6 +688,55 @@ impl<C> std::fmt::Debug for IndentFromLine<'_, '_, C> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("IndentFromLine")
             .field("levels", &self.levels)
+            .field("content", &"{{content}}")
+            .finish()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// PrefixAlign
+// ---------------------------------------------------------------------------
+
+/// Prints `prefix` after the indention on every line break inside `content`.
+///
+/// Prettier's `align(" * ", doc)`: a Javadoc comment's ` * ` or `/// `.
+/// `prefix_align(&" * ", &body)`: see [tag::Prefix] for the double reference.
+///
+/// Like [indent], this applies to the line breaks taken inside `content`:
+/// a break as the last element puts the prefix before whatever follows the tag,
+/// and the break that ends the prefixed lines has to sit outside the tag.
+/// Inside the prefix, `indent` / `align` add to the right of it,
+/// so `prefix_align(&" * ", &align(2, ..))` prints ` *   x`
+/// while `align(2, &prefix_align(&" * ", ..))` prints `   * x`.
+/// A blank line inside prints the prefixes with the last one's trailing whitespace trimmed (` *`).
+pub fn prefix_align<'a, 'ast, C, Content>(
+    prefix: &'static &'static str,
+    content: &'a Content,
+) -> PrefixAlign<'a, 'ast, C>
+where
+    Content: Format<'ast, C>,
+{
+    PrefixAlign { prefix: tag::Prefix::new(prefix), content: Argument::new(content) }
+}
+
+#[derive(Copy, Clone)]
+pub struct PrefixAlign<'a, 'ast, C> {
+    prefix: tag::Prefix,
+    content: Argument<'a, 'ast, C>,
+}
+
+impl<'ast, C> Format<'ast, C> for PrefixAlign<'_, 'ast, C> {
+    fn fmt(&self, f: &mut Formatter<'_, 'ast, C>) {
+        f.write_element(FormatElement::Tag(StartPrefix(self.prefix)));
+        Arguments::from(&self.content).fmt(f);
+        f.write_element(FormatElement::Tag(EndPrefix));
+    }
+}
+
+impl<C> std::fmt::Debug for PrefixAlign<'_, '_, C> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PrefixAlign")
+            .field("prefix", &self.prefix)
             .field("content", &"{{content}}")
             .finish()
     }

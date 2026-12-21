@@ -27,6 +27,11 @@ use self::param_order::reorder_param_tags;
 use self::summary::punctuate_summary;
 use self::wrap::{fill, kept_lines_or_fill, single_line_or_block};
 
+/// What starts each line of a `/** ... */` comment after its first.
+const TRADITIONAL_MARKER: &str = " * ";
+/// What starts each line of a `///` comment.
+const MARKDOWN_MARKER: &str = "/// ";
+
 /// The options `comment` is rewritten with, when policy formats it as Javadoc.
 pub(super) fn javadoc_options(
     comment: Comment,
@@ -52,31 +57,70 @@ pub(super) fn format_javadoc_comment(
             let comment = format_once(|f| format_traditional(document, blocks, options, f));
             align_to_column(&comment).fmt(f);
         }
-        JavadocKind::Markdown => {
-            if blocks.is_empty() {
-                text("///").fmt(f);
+        JavadocKind::Markdown => write_markdown(blocks, options, f),
+    }
+}
+
+/// Write the `///` form of a comment made of `blocks`.
+fn write_markdown(blocks: Vec<Block>, options: JavadocOptions, f: &mut JavaFormatter<'_, '_>) {
+    let marker_only = blocks.first().is_none_or(is_marker_only);
+    text(if marker_only { MARKDOWN_MARKER.trim_end() } else { MARKDOWN_MARKER }).fmt(f);
+    let body = format_once(|f| {
+        let mut breaks = LineBreaks::default();
+        for (index, block) in blocks.into_iter().enumerate() {
+            if index > 0 {
+                breaks.add(1);
             }
-            for (index, block) in blocks.into_iter().enumerate() {
-                if index > 0 {
-                    hard_line_break().fmt(f);
-                }
-                match block {
-                    Block::Blank => text("///").fmt(f),
-                    Block::Flow(flow) => {
-                        text("/// ").fmt(f);
-                        let prefix = if flow.kind() == FlowKind::Prose { "/// " } else { "///   " };
-                        let line_starts = flow.line_starts().to_vec();
-                        let style = options.line_wrapping_style;
-                        write_atoms(flow.into_atoms(), &line_starts, prefix, style, f);
-                    }
-                    Block::PreservedLine(line) => {
-                        text("///").fmt(f);
-                        if !line.is_empty() {
-                            write!(f, [text(" "), text(f.allocator().alloc_str(&line))]);
-                        }
-                    }
-                }
+            if is_marker_only(&block) {
+                continue;
             }
+            breaks.write(f);
+            match block {
+                Block::Flow(flow) => {
+                    let hang = if flow.kind() == FlowKind::Prose { 0 } else { 2 };
+                    let line_starts = flow.line_starts().to_vec();
+                    let style = options.line_wrapping_style;
+                    write_atoms(flow.into_atoms(), &line_starts, hang, style, f);
+                }
+                Block::PreservedLine(line) => text(f.allocator().alloc_str(&line)).fmt(f),
+                Block::Blank => unreachable!("a blank line holds only the marker"),
+            }
+        }
+        breaks.finish(f);
+    });
+    prefix_align(&MARKDOWN_MARKER, &body).fmt(f);
+}
+
+/// Whether `block` prints as a line with only the marker.
+fn is_marker_only(block: &Block) -> bool {
+    match block {
+        Block::Blank => true,
+        Block::Flow(flow) => flow.atoms().is_empty(),
+        Block::PreservedLine(line) => line.is_empty(),
+    }
+}
+
+/// The line breaks before a comment's next line with content. A line with
+/// only the marker is one more break: the printer writes the marker there
+/// without its trailing space.
+#[derive(Default)]
+struct LineBreaks(usize);
+
+impl LineBreaks {
+    fn add(&mut self, count: usize) {
+        self.0 += count;
+    }
+
+    /// Start the next line with content.
+    fn write(&mut self, f: &mut JavaFormatter<'_, '_>) {
+        write_line_breaks(std::mem::take(&mut self.0), f);
+    }
+
+    /// End the lines with only the marker after the last line with content,
+    /// so that the break after the comment's body starts a line of its own.
+    fn finish(self, f: &mut JavaFormatter<'_, '_>) {
+        if self.0 > 0 {
+            exact_line_breaks(self.0 + 1).fmt(f);
         }
     }
 }
@@ -99,26 +143,38 @@ fn format_traditional(
         single_line_or_block(atoms, f);
         return;
     }
-    text("/**").fmt(f);
-    for unit in units {
-        hard_line_break().fmt(f);
-        if unit.break_before == Break::Blank {
-            write!(f, [text(" *"), hard_line_break()]);
-        }
-        match unit.content {
-            UnitContent::Flow { atoms, line_starts, indent, hang, .. } => {
-                let allocator = f.allocator();
-                text(allocator.alloc_str(&format!(" * {:indent$}", ""))).fmt(f);
-                let prefix = allocator.alloc_str(&format!(" * {:hang$}", ""));
-                write_atoms(atoms, &line_starts, prefix, options.line_wrapping_style, f);
+    write_units(units, options, f);
+}
+
+/// Write the `/** ... */` form of a comment made of `units`.
+fn write_units(units: Vec<Unit>, options: JavadocOptions, f: &mut JavaFormatter<'_, '_>) {
+    let body = format_once(|f| {
+        let mut breaks = LineBreaks::default();
+        for unit in units {
+            breaks.add(if unit.break_before == Break::Blank { 2 } else { 1 });
+            if unit.content.is_empty() {
+                continue;
             }
-            UnitContent::Preserved(line) if line.is_empty() => text(" *").fmt(f),
-            UnitContent::Preserved(line) => {
-                write!(f, [text(" * "), text(f.allocator().alloc_str(&line))]);
+            match unit.content {
+                UnitContent::Flow { atoms, line_starts, indent, hang, .. } => {
+                    breaks.write(f);
+                    if indent > 0 {
+                        text(f.allocator().alloc_str(&format!("{:indent$}", ""))).fmt(f);
+                    }
+                    write_atoms(atoms, &line_starts, hang, options.line_wrapping_style, f);
+                }
+                UnitContent::Preserved(line) => {
+                    breaks.write(f);
+                    text(f.allocator().alloc_str(&line)).fmt(f);
+                }
             }
         }
-    }
-    write!(f, [hard_line_break(), text(" */")]);
+        breaks.finish(f);
+    });
+    write!(
+        f,
+        [text("/**"), prefix_align(&TRADITIONAL_MARKER, &body), hard_line_break(), text(" */")]
+    );
 }
 
 /// The comment's blocks, none when it has no content. An empty comment is
@@ -159,17 +215,23 @@ fn uses_single_line(document: Javadoc<'_>, unit: &Unit, options: JavadocOptions)
         && (options.line_wrapping_style == LineWrappingStyle::Greedy || line_starts.is_empty())
 }
 
-fn write_atoms<'ast>(
+/// Write `atoms`, with each line they wrap onto `hang` columns past the marker.
+fn write_atoms(
     atoms: Vec<String>,
     line_starts: &[usize],
-    break_prefix: &'ast str,
+    hang: usize,
     style: LineWrappingStyle,
-    f: &mut JavaFormatter<'_, 'ast>,
+    f: &mut JavaFormatter<'_, '_>,
 ) {
-    if style == LineWrappingStyle::Keep && !line_starts.is_empty() {
-        kept_lines_or_fill(atoms, line_starts, break_prefix, f);
+    if hang > 0 {
+        let columns = u8::try_from(hang).unwrap_or(u8::MAX);
+        let rest =
+            format_once(|f| write_atoms(atoms, line_starts, hang - columns as usize, style, f));
+        align(columns, &rest).fmt(f);
+    } else if style == LineWrappingStyle::Keep && !line_starts.is_empty() {
+        kept_lines_or_fill(atoms, line_starts, f);
     } else {
-        fill(atoms, break_prefix, f);
+        fill(atoms, f);
     }
 }
 
