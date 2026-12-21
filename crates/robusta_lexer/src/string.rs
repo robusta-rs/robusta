@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/777d2d1b5cb7845740dd734bf85f420bc5c3e3a5/crates/oxc_parser/src/lexer/string.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/6a556d448e3cf937a0c334cb1f20d6a1d8b047a1/crates/oxc_parser/src/lexer/string.rs
 use std::borrow::Cow;
 
 use robusta_syntax::{
@@ -8,7 +8,7 @@ use robusta_syntax::{
 
 use crate::{
     Lexer, TokenKind, diagnostics,
-    search::{SafeByteMatchTable, safe_byte_match_table},
+    search::{SafeByteMatchTable, matches_any, prefix_len, safe_byte_match_table},
     span32, unicode,
 };
 
@@ -241,7 +241,10 @@ impl Lexer<'_> {
             return self.scan_text_block(start, content_start);
         }
         self.pos += 1; // opening quote
-        let mut next_byte = self.byte_search(&STRING_END_TABLE);
+        let remaining = &self.src[self.pos..];
+        let len = prefix_len(remaining, |b| !matches_any(b, *b"\"\\\n\r"));
+        self.pos += len;
+        let mut next_byte = remaining.get(len).copied();
         loop {
             match next_byte {
                 Some(b'"') => {

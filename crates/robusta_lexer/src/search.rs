@@ -1,6 +1,7 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/777d2d1b5cb7845740dd734bf85f420bc5c3e3a5/crates/oxc_parser/src/lexer/search.rs
-//! Searching source for combinations of byte values.
+// Adapted from https://github.com/oxc-project/oxc/blob/6a556d448e3cf937a0c334cb1f20d6a1d8b047a1/crates/oxc_parser/src/lexer/search.rs
+//! Search source text for combinations of byte values.
 //!
+//! * `prefix_len` counts consecutive matching bytes, checking a chunk at a time.
 //! * `SafeByteMatchTable` is a lookup table type for byte values.
 //! * The `safe_byte_match_table!` macro creates those tables at compile time.
 //! * [`Lexer::byte_search`] searches the rest of the source for the first byte
@@ -10,6 +11,34 @@ use crate::Lexer;
 
 /// Batch size for searching
 const SEARCH_BATCH_SIZE: usize = 16;
+
+/// Count consecutive bytes at the start of a slice that satisfy a predicate.
+#[expect(clippy::inline_always)]
+#[inline(always)]
+pub fn prefix_len(bytes: &[u8], matches: impl Fn(u8) -> bool) -> usize {
+    let mut rest = bytes;
+    if cfg!(any(target_feature = "sse2", target_feature = "neon", target_feature = "simd128")) {
+        while let Some((chunk, tail)) = rest.split_first_chunk::<16>() {
+            let mut mask = 0u16;
+            for (i, &byte) in chunk.iter().enumerate() {
+                mask |= u16::from(matches(byte)) << i;
+            }
+            if mask != u16::MAX {
+                return bytes.len() - rest.len() + mask.trailing_ones() as usize;
+            }
+            rest = tail;
+        }
+        std::hint::cold_path();
+    }
+    bytes.len() - rest.len() + rest.iter().take_while(|&&b| matches(b)).count()
+}
+
+/// Check whether a byte matches any of four delimiters.
+#[expect(clippy::needless_bitwise_bool, reason = "Short-circuiting prevents vectorization")]
+#[inline]
+pub const fn matches_any(byte: u8, [a, b, c, d]: [u8; 4]) -> bool {
+    (byte == a) | (byte == b) | (byte == c) | (byte == d)
+}
 
 /// Safe byte matcher lookup table.
 ///
