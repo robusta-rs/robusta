@@ -40,6 +40,66 @@ impl<'a> Parser<'a> {
         if self.kind() == kind { Ok(self.bump()) } else { Err(self.expected_error(what)) }
     }
 
+    /// Expect the delimiter that closes `opening_span`, labeling the opener when it is missing.
+    #[inline]
+    pub(crate) fn expect_closing(
+        &mut self,
+        kind: TokenKind,
+        what: &'static str,
+        opening_span: Span,
+    ) -> Result<Token> {
+        if self.kind() == kind {
+            Ok(self.bump())
+        } else {
+            Err(diagnostics::expected_closing(what, self.cur().span, opening_span))
+        }
+    }
+
+    /// Expect the delimiter that closes a delimited list, naming `separator` too when it is legal
+    /// and labeling the opener. At EOF, name the closer alone.
+    #[inline]
+    pub(crate) fn expect_list_closing(
+        &mut self,
+        kind: TokenKind,
+        separator: Option<&'static str>,
+        what: &'static str,
+        opening_span: Span,
+    ) -> Result<Token> {
+        if self.kind() == kind {
+            return Ok(self.bump());
+        }
+        let span = self.cur().span;
+        Err(match separator {
+            _ if self.kind() == TokenKind::Eof => diagnostics::expected(what, span),
+            Some(separator) => {
+                diagnostics::expected_closing_or_separator(separator, what, span, opening_span)
+            }
+            None => diagnostics::expected_closing(what, span, opening_span),
+        })
+    }
+
+    /// Parse comma-separated items up to `close`, which may follow the opener directly, and consume
+    /// the closer. Return the items and the closer span.
+    pub(crate) fn delimited_list<T>(
+        &mut self,
+        close: TokenKind,
+        what: &'static str,
+        opening_span: Span,
+        mut parse_item: impl FnMut(&mut Self) -> Result<T>,
+    ) -> Result<(Vec<'a, T>, Span)> {
+        let mut items = Vec::new_in(self);
+        if self.kind() != close {
+            loop {
+                items.push(parse_item(self)?);
+                if self.eat(TokenKind::Comma).is_none() {
+                    break;
+                }
+            }
+        }
+        let end = self.expect_list_closing(close, Some("`,`"), what, opening_span)?.span;
+        Ok((items, end))
+    }
+
     /// Consume an identifier, including contextual keywords (JLS §3.9).
     #[inline]
     pub(crate) fn expect_identifier(&mut self, what: &'static str) -> Result<Token> {

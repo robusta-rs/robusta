@@ -54,9 +54,10 @@ impl<'a> Parser<'a> {
         let at = self.expect(TokenKind::At, "`@`")?.span;
         let name = self.type_name()?;
         let mut span = at.cover(name.span());
-        let args = if self.eat(TokenKind::LParen).is_some() {
+        let args = if let Some(open) = self.eat(TokenKind::LParen) {
             let mut args = Vec::new_in(self);
-            if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::Assign {
+            let pairs = self.kind().is_identifier() && self.nth_kind(1) == TokenKind::Assign;
+            if pairs {
                 loop {
                     args.push(AnnotationArgument::Pair(self.element_value_pair()?));
                     if self.eat(TokenKind::Comma).is_none() {
@@ -66,7 +67,12 @@ impl<'a> Parser<'a> {
             } else if self.kind() != TokenKind::RParen {
                 args.push(AnnotationArgument::from(self.element_value()?));
             }
-            let close = self.expect(TokenKind::RParen, "`)` after the annotation arguments")?;
+            let close = self.expect_list_closing(
+                TokenKind::RParen,
+                pairs.then_some("`,`"),
+                "`)` after the annotation arguments",
+                open.span,
+            )?;
             span = span.cover(close.span);
             Some(args)
         } else {
@@ -101,14 +107,23 @@ impl<'a> Parser<'a> {
         let start = self.expect(TokenKind::LBrace, "`{` to open the element value array")?.span;
         let mut values = Vec::new_in(self);
         let mut trailing_comma = self.eat(TokenKind::Comma).is_some();
+        let mut missing_comma = false;
         while !trailing_comma && self.kind() != TokenKind::RBrace {
             values.push(self.element_value()?);
             if self.eat(TokenKind::Comma).is_none() {
+                missing_comma = true;
                 break;
             }
             trailing_comma = self.kind() == TokenKind::RBrace;
         }
-        let end = self.expect(TokenKind::RBrace, "`}` to close the element value array")?.span;
+        let end = self
+            .expect_list_closing(
+                TokenKind::RBrace,
+                missing_comma.then_some("`,`"),
+                "`}` to close the element value array",
+                start,
+            )?
+            .span;
         Ok(ElementValueArrayInitializer::boxed(start.cover(end), values, trailing_comma, self))
     }
 }

@@ -82,7 +82,7 @@ impl<'a> Parser<'a> {
         let module_span = self.bump().span;
         let start = annotations.first().map(|a| a.span).or(open).unwrap_or(module_span);
         let name = self.name()?;
-        self.expect(TokenKind::LBrace, "`{` to open the module body")?;
+        let open_brace = self.expect(TokenKind::LBrace, "`{` to open the module body")?.span;
         let mut directives = Vec::new_in(self);
         while !matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
             match self.module_directive() {
@@ -94,7 +94,9 @@ impl<'a> Parser<'a> {
                 Err(error) => return Err(error),
             }
         }
-        let close = self.expect(TokenKind::RBrace, "`}` to close the module body")?.span;
+        let close = self
+            .expect_closing(TokenKind::RBrace, "`}` to close the module body", open_brace)?
+            .span;
         Ok(ModuleDeclaration::new(
             start.cover(close),
             annotations,

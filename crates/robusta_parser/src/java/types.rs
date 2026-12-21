@@ -130,18 +130,15 @@ impl<'a> Parser<'a> {
         allow_diamond: bool,
     ) -> Result<Option<Box<'a, TypeArguments<'a>>>> {
         let Some(open) = self.eat(TokenKind::Lt) else { return Ok(None) };
-        let mut args = Vec::new_in(self);
-        if self.kind() != TokenKind::Gt {
-            loop {
-                args.push(self.type_argument()?);
-                if self.eat(TokenKind::Comma).is_none() {
-                    break;
-                }
-            }
-        } else if !allow_diamond {
+        if self.kind() == TokenKind::Gt && !allow_diamond {
             return Err(diagnostics::message("expected a type argument", self.cur().span));
         }
-        let close = self.expect(TokenKind::Gt, "`>` to close the type argument list")?.span;
+        let (args, close) = self.delimited_list(
+            TokenKind::Gt,
+            "`>` to close the type argument list",
+            open.span,
+            Self::type_argument,
+        )?;
         Ok(Some(TypeArguments::boxed(open.span.cover(close), args, self)))
     }
 
@@ -150,14 +147,12 @@ impl<'a> Parser<'a> {
         if self.kind() == TokenKind::Gt {
             return Err(diagnostics::message("expected a type parameter", self.cur().span));
         }
-        let mut params = Vec::new_in(self);
-        loop {
-            params.push(self.type_parameter()?);
-            if self.eat(TokenKind::Comma).is_none() {
-                break;
-            }
-        }
-        let close = self.expect(TokenKind::Gt, "`>` to close the type parameter list")?.span;
+        let (params, close) = self.delimited_list(
+            TokenKind::Gt,
+            "`>` to close the type parameter list",
+            open.span,
+            Self::type_parameter,
+        )?;
         Ok(Some(TypeParameters::boxed(open.span.cover(close), params, self)))
     }
 
