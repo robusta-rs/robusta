@@ -185,7 +185,7 @@ just maven-test    # Maven plugin unit and functional suites
 
 - Rapidly evolving project - APIs may change
 - Performance is critical for all changes
-- Maintain Java language compatibility through Java 25
+- Maintain Java language compatibility through Java 27
 - Fixes never raise the source language level
 
 ---

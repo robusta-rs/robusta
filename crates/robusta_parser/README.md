@@ -1,14 +1,14 @@
 # Robusta Parser
 
-Java parser for finalized syntax through Java 25, producing a typed AST with source spans.
+Java parser for finalized syntax through Java 27, producing a typed AST with source spans.
 
 ## Overview
 
-This crate provides a parser for Java that produces a complete Abstract Syntax Tree (AST). It supports finalized Java syntax through Java 25.
+This crate provides a parser for Java that produces a complete Abstract Syntax Tree (AST). It supports finalized Java syntax through Java 27.
 
 ## Key Features
 
-- **Complete language support**: Finalized Java syntax through Java 25
+- **Complete language support**: Finalized Java syntax through Java 27
 - **Compilation units**: Ordinary, compact, and modular forms
 - **Error recovery**: Recovers from some syntax errors; fatal errors return an empty compilation unit
 - **Comprehensive AST**: Typed nodes with byte-accurate source positions

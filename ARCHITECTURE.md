@@ -140,7 +140,7 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
 - **Purpose**: Java grammar, recursive-descent parsing, and recovery
 - **Key Features**:
   - Hand-written recursive descent parser
-  - Finalized Java syntax through Java 25
+  - Finalized Java syntax through Java 27
   - Contextual keywords resolved by position
   - `Clean`, `Recovered`, and `Fatal` outcomes
 - **Dependencies**: `robusta_lexer`, `robusta_ast`, `robusta_allocator`, `robusta_diagnostics`, `robusta_span`, `robusta_syntax`
@@ -308,7 +308,7 @@ Source Text → Arena Allocator → AST Nodes → Visitors → Results
 
 ### Compatibility Requirements
 
-- **Java Syntax**: Finalized releases through Java 25; preview features excluded
+- **Java Syntax**: Finalized releases through Java 27; preview features excluded
 - **Clean Parse**: Recovered source is reported, never transformed
 - **Source Level**: Built-in fixes preserve the Java 8 floor
 - **Formatter Parity**: Byte-identical output from another formatter is not a goal

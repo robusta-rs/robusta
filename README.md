@@ -19,7 +19,7 @@ Thanks to the Oxc and google-java-format teams.
 
 For more information, check out our website at [robusta.rs](https://robusta.rs).
 
-<sub>\* Early development. The formatter covers the finalized Java grammar through Java 25, excluding preview features. Interfaces may still change.</sub>
+<sub>\* Early development. The formatter covers the finalized Java grammar through Java 27, excluding preview features. Interfaces may still change.</sub>
 
 ## 🔧 Lint or Format a Codebase
 
