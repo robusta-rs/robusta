@@ -16,11 +16,15 @@
 //! A change to what gives a summary comes with a printer test of the IR shape it concerns,
 //! written by hand when the builders cannot write it (content that crosses an `Interned`).
 
+use crate::GroupId;
+
 use super::{
     FormatElement, LineMode, PrintMode,
-    tag::{Group, GroupMode, PROPAGATED, Tag},
+    tag::{DedentMode, Group, GroupMode, PROPAGATED, Tag},
 };
 
+/// A group in it that [nests layouts](Group::nests_layouts) decides its layout again when printed in a flat group.
+const NESTED_LAYOUTS: u32 = 1 << 1;
 /// Expansion is propagated into this group and all groups in it.
 const COMPUTED: u32 = 1 << 2;
 /// The fields below are valid.
@@ -37,7 +41,12 @@ const WIDTH_MAX: u32 = 0xFF;
 const LEN_SHIFT: u32 = 18;
 const LEN_MAX: u32 = (1 << 14) - 1;
 // The fields do not overlap and fit in the `u32` of a `Group`: `PROPAGATED` and flags (bits 0-9), width, length
-const _: () = assert!(PROPAGATED < COMPUTED && NESTED_IDS < 1 << 9 && 1 << 9 < 1 << WIDTH_SHIFT);
+const _: () = assert!(
+    PROPAGATED < NESTED_LAYOUTS
+        && NESTED_LAYOUTS < COMPUTED
+        && NESTED_IDS < 1 << 9
+        && 1 << 9 < 1 << WIDTH_SHIFT
+);
 const _: () = assert!(
     WIDTH_MAX >> 8 == 0 && WIDTH_SHIFT + 8 == LEN_SHIFT && LEN_MAX >> (32 - LEN_SHIFT) == 0
 );
@@ -48,6 +57,7 @@ const F_LEAD_LINE: u64 = LEAD_LINE as u64;
 const F_TRAIL_SPACE: u64 = TRAIL_SPACE as u64;
 const F_TRAIL_LINE: u64 = TRAIL_LINE as u64;
 const F_NESTED_IDS: u64 = NESTED_IDS as u64;
+const F_NESTED_LAYOUTS: u64 = NESTED_LAYOUTS as u64;
 
 /// What a run of elements does to the line when printed flat, in the bits of a `Group` (`PROPAGATED` is 0).
 /// `UNKNOWN` takes the place of `COMPUTED` while a run is being summarized,
@@ -67,6 +77,11 @@ impl Flat {
     #[inline]
     pub fn nested_ids(self) -> bool {
         self.0 & F_NESTED_IDS != 0
+    }
+
+    #[inline]
+    pub fn nested_layouts(self) -> bool {
+        self.0 & F_NESTED_LAYOUTS != 0
     }
 
     /// A `Space` before the first text: counts if the line is not empty.
@@ -129,7 +144,7 @@ impl Flat {
 
     #[inline]
     fn then(&mut self, next: Self) {
-        self.0 |= next.0 & (UNKNOWN | F_NESTED_IDS);
+        self.0 |= next.0 & (UNKNOWN | F_NESTED_IDS | F_NESTED_LAYOUTS);
         if next.0 & F_LEAD_SPACE != 0 {
             self.space();
         }
@@ -142,12 +157,16 @@ impl Flat {
         }
     }
 
-    /// [`Self::then`] for the content of `group`, which notes the group itself if it has an id.
+    /// [`Self::then`] for the content of `group`, which notes the group itself if it has an id
+    /// or nests layouts.
     #[inline]
     fn then_group(&mut self, group: &Group, inner: Self) {
         self.then(inner);
         if group.id().is_some() {
             self.0 |= F_NESTED_IDS;
+        }
+        if group.nests_layouts() {
+            self.0 |= F_NESTED_LAYOUTS;
         }
     }
 
@@ -160,7 +179,7 @@ impl Flat {
             .filter(|&len| len < LEN_MAX)
             .map_or(0, |len| len + 1);
         let flags = self.0 as u32;
-        let mut bits = COMPUTED | (len << LEN_SHIFT) | (flags & NESTED_IDS);
+        let mut bits = COMPUTED | (len << LEN_SHIFT) | (flags & (NESTED_IDS | NESTED_LAYOUTS));
         if self.0 & UNKNOWN == 0 && len != 0 && self.width() <= WIDTH_MAX {
             bits |= KNOWN
                 | (flags & (LEAD_SPACE | LEAD_LINE | TRAIL_SPACE | TRAIL_LINE))
@@ -173,8 +192,14 @@ impl Flat {
     #[inline]
     fn unpack(group: &Group) -> Self {
         let bits = group.bits();
-        let mut flat =
-            u64::from(bits & (LEAD_SPACE | LEAD_LINE | TRAIL_SPACE | TRAIL_LINE | NESTED_IDS));
+        let mut flat = u64::from(
+            bits & (LEAD_SPACE
+                | LEAD_LINE
+                | TRAIL_SPACE
+                | TRAIL_LINE
+                | NESTED_IDS
+                | NESTED_LAYOUTS),
+        );
         let width = u64::from((bits >> WIDTH_SHIFT) & WIDTH_MAX);
         if width > 0 {
             flat |= HAS_TEXT | (width << WIDTH_SHIFT);
@@ -205,16 +230,6 @@ impl Group {
             return None;
         }
         Some((Flat::unpack(self), len_of(bits)?))
-    }
-
-    /// The number of elements up to the end tag, if there is no group with an id in it.
-    #[inline]
-    pub(crate) fn len_without_nested_ids(&self) -> Option<usize> {
-        let bits = self.bits();
-        if bits & (COMPUTED | NESTED_IDS) != COMPUTED {
-            return None;
-        }
-        len_of(bits)
     }
 
     /// The number of elements up to the end tag, if computed and known.
@@ -252,6 +267,69 @@ pub fn without_summaries<R>(f: impl FnOnce() -> R) -> R {
 #[inline]
 fn len_of(bits: u32) -> Option<usize> {
     (bits >> LEN_SHIFT).checked_sub(1).map(|len| len as usize)
+}
+
+/// What a tag does in a group printed flat. The one place that decides it, for every tag:
+/// the analysis gives a group holding an `Unsupported` one no summary, and `Printer::print_flat` skips the `Neutral` ones.
+#[derive(Debug, Clone, Copy)]
+pub enum FlatTag<'a> {
+    StartGroup(&'a Group),
+    EndGroup,
+    /// Conditional content on the enclosing group's mode: printed when flat, or left out
+    StartConditional(PrintMode),
+    EndConditional,
+    /// Conditional content on another group's mode, or a line suffix: what it prints only the printer knows
+    StartOpaque,
+    EndLineSuffix,
+    /// The start of an `indent_if_group_breaks`: it indents only the lines inside it, but reads its group's mode
+    IndentIfGroupBreaks(GroupId),
+    /// Acts on line breaks only, or ends a scope above: nothing when flat
+    Neutral,
+    /// Outlasts the group
+    Unsupported,
+}
+
+impl Tag {
+    #[inline(always)]
+    pub fn flat(&self) -> FlatTag<'_> {
+        match self {
+            Tag::StartGroup(group) => FlatTag::StartGroup(group),
+            Tag::EndGroup => FlatTag::EndGroup,
+            Tag::StartConditionalContent(condition) => match condition.group_id {
+                None => FlatTag::StartConditional(condition.mode),
+                Some(_) => FlatTag::StartOpaque,
+            },
+            Tag::EndConditionalContent => FlatTag::EndConditional,
+            Tag::StartLineSuffix => FlatTag::StartOpaque,
+            Tag::EndLineSuffix => FlatTag::EndLineSuffix,
+            Tag::StartIndentIfGroupBreaks(id, _) => FlatTag::IndentIfGroupBreaks(*id),
+            // A level `dedent` with no indention to drop still restores the one an enclosing `dedent` dropped
+            // (`end_dedent`), for the lines after the group
+            Tag::StartDedent(DedentMode::Level) | Tag::EndDedent(DedentMode::Level) => {
+                FlatTag::Unsupported
+            }
+            // An `align_to_column` and an `indent_from_line` read the line, but only for the lines inside them
+            Tag::StartIndent
+            | Tag::EndIndent
+            | Tag::StartAlign(_)
+            | Tag::EndAlign
+            | Tag::StartAlignToColumn
+            | Tag::EndAlignToColumn
+            | Tag::StartIndentFromLine(_)
+            | Tag::EndIndentFromLine
+            | Tag::StartDedent(DedentMode::Root)
+            | Tag::EndDedent(DedentMode::Root)
+            | Tag::EndIndentIfGroupBreaks(_)
+            | Tag::StartFill
+            | Tag::EndFill
+            | Tag::StartEntry
+            | Tag::EndEntry
+            | Tag::StartLabelled(_)
+            | Tag::EndLabelled
+            | Tag::StartMarkAsRoot
+            | Tag::EndMarkAsRoot => FlatTag::Neutral,
+        }
+    }
 }
 
 /// Whether the content of a group of `len` elements, from `start` in `elements`, ends there.
@@ -305,8 +383,10 @@ enum Walk {
 /// - A group that does not expand is noted with a flat summary (its width and edges),
 ///   which lets a fits measurement skip it in O(1): that is where the time comes back, not in the analysis itself.
 /// - Content that is never printed, such as the variants not chosen and the content left out, is never analyzed.
-/// - A measurement notes the mode of every group with an id it walks into, and a conditional content before its group
-///   only printed because of such a note; a skip leaves the same notes as a walk (`FitsMeasurer::skip_flat_group`).
+/// - A measurement notes the mode of every group with an id it walks into, for the conditional content that reads it:
+///   a group with one in it is measured element by element, not skipped (`FitsMeasurer::skip_flat_group`).
+/// - A group that nests layouts decides its layout again when printed in a flat group:
+///   a group with one in it is printed element by element, not by `Printer::print_flat`.
 #[derive(Debug, Default)]
 pub struct Analyzer<'a> {
     frames: Vec<Frame<'a>>,
@@ -484,8 +564,8 @@ impl<'a> Analyzer<'a> {
                         flat.0 |= UNKNOWN;
                     }
                 }
-                FormatElement::Tag(tag) => match tag {
-                    Tag::StartGroup(group) => {
+                FormatElement::Tag(tag) => match tag.flat() {
+                    FlatTag::StartGroup(group) => {
                         let kind = match group.mode() {
                             GroupMode::Expand | GroupMode::Propagated => {
                                 if let Some(stop) = self.expands() {
@@ -511,7 +591,7 @@ impl<'a> Analyzer<'a> {
                         self.frames.push(Frame { kind, saved: flat, visit, start: i });
                         flat = Flat::EMPTY;
                     }
-                    Tag::EndGroup => {
+                    FlatTag::EndGroup => {
                         if let Some(&frame) = self.frames.last()
                             && matches!(
                                 frame.kind,
@@ -526,24 +606,16 @@ impl<'a> Analyzer<'a> {
                             }
                         }
                     }
-                    Tag::StartConditionalContent(_) | Tag::StartLineSuffix => {
-                        let kind = match tag {
-                            Tag::StartConditionalContent(condition)
-                                if condition.group_id.is_none() =>
-                            {
-                                if condition.mode == PrintMode::Flat {
-                                    FrameKind::IfFlat
-                                } else {
-                                    FrameKind::IfExpanded
-                                }
-                            }
-                            // A line suffix, or a condition on another group's mode
+                    start @ (FlatTag::StartConditional(_) | FlatTag::StartOpaque) => {
+                        let kind = match start {
+                            FlatTag::StartConditional(PrintMode::Flat) => FrameKind::IfFlat,
+                            FlatTag::StartConditional(PrintMode::Expanded) => FrameKind::IfExpanded,
                             _ => FrameKind::Opaque,
                         };
                         self.frames.push(Frame { kind, saved: flat, visit, start: 0 });
                         flat = Flat::EMPTY;
                     }
-                    Tag::EndConditionalContent | Tag::EndLineSuffix => {
+                    end @ (FlatTag::EndConditional | FlatTag::EndLineSuffix) => {
                         if let Some(&frame) = self.frames.last()
                             && matches!(
                                 frame.kind,
@@ -561,30 +633,13 @@ impl<'a> Analyzer<'a> {
                                     frame.saved.0 |= UNKNOWN;
                                 }
                             }
+                        } else if matches!(end, FlatTag::EndLineSuffix) {
+                            // It ends a line suffix outside: not printed as written when flat
+                            flat.0 |= UNKNOWN;
                         }
                     }
-                    // They act on line breaks only (or end a scope above), so not when flat.
-                    // Listed, not `_`: a new tag has to be decided here and in `FitsMeasurer::fits_element`
-                    Tag::StartIndent
-                    | Tag::EndIndent
-                    | Tag::StartAlign(_)
-                    | Tag::EndAlign
-                    | Tag::StartAlignToColumn
-                    | Tag::EndAlignToColumn
-                    | Tag::StartIndentFromLine(_)
-                    | Tag::EndIndentFromLine
-                    | Tag::StartDedent(_)
-                    | Tag::EndDedent(_)
-                    | Tag::StartIndentIfGroupBreaks(..)
-                    | Tag::EndIndentIfGroupBreaks(_)
-                    | Tag::StartFill
-                    | Tag::EndFill
-                    | Tag::StartEntry
-                    | Tag::EndEntry
-                    | Tag::StartLabelled(_)
-                    | Tag::EndLabelled
-                    | Tag::StartMarkAsRoot
-                    | Tag::EndMarkAsRoot => {}
+                    FlatTag::Unsupported => flat.0 |= UNKNOWN,
+                    FlatTag::Neutral | FlatTag::IndentIfGroupBreaks(_) => {}
                 },
             }
         }

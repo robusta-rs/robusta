@@ -1,4 +1,4 @@
-// Directory adapted from https://github.com/oxc-project/oxc/tree/62ac508ee3273d2f51390f5ae1016b0092bd6f72/crates/oxc_formatter_core/src/format_element
+// Directory adapted from https://github.com/oxc-project/oxc/tree/6cc48444cad34c63e4d5b3d7dc659c46fbde7280/crates/oxc_formatter_core/src/format_element
 
 pub mod debug;
 pub mod document;
