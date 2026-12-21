@@ -128,9 +128,8 @@ final class FunctionalTestSupport {
             .resolve(pluginVersion());
         try (Stream<Path> files = Files.list(module)) {
             Path jar = files
-                .filter(file ->
-                    file
-                        .getFileName()
+                .filter(
+                    file -> file.getFileName()
                         .toString()
                         .endsWith("-" + platform.triple() + ".jar")
                 )
@@ -173,10 +172,9 @@ final class FunctionalTestSupport {
 
     static Path newTestKitDirectory(String name) throws IOException {
         String configuredRoot = System.getProperty(TEST_KIT_ROOT_PROPERTY);
-        Path root =
-            configuredRoot == null
-                ? Path.of(System.getProperty("java.io.tmpdir"))
-                : Path.of(configuredRoot);
+        Path root = configuredRoot == null
+            ? Path.of(System.getProperty("java.io.tmpdir"))
+            : Path.of(configuredRoot);
         Files.createDirectories(root);
         return Files.createTempDirectory(root, "robusta-" + name + "-");
     }

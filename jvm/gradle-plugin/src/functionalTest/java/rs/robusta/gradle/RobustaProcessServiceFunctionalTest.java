@@ -98,9 +98,7 @@ class RobustaProcessServiceFunctionalTest {
             """,
             java.nio.file.StandardOpenOption.APPEND
         );
-        Files.writeString(
-            project.resolve("other/build.gradle"),
-            """
+        Files.writeString(project.resolve("other/build.gradle"), """
             abstract class ReleaseNative extends DefaultTask {
                 @Internal abstract DirectoryProperty getActivityDirectory()
 
@@ -120,8 +118,7 @@ class RobustaProcessServiceFunctionalTest {
             tasks.register("releaseNative", ReleaseNative) {
                 activityDirectory.set(rootProject.layout.projectDirectory.dir("activity"))
             }
-            """
-        );
+            """);
         String[] arguments = {
             ":alpha:robustaFormatFix",
             ":beta:robustaConfig",
@@ -146,25 +143,19 @@ class RobustaProcessServiceFunctionalTest {
 
     private Path project() throws Exception {
         Path project = Files.createDirectories(temporaryDirectory.resolve("project"));
-        Files.writeString(
-            project.resolve("settings.gradle.kts"),
-            """
+        Files.writeString(project.resolve("settings.gradle.kts"), """
             plugins { id("rs.robusta") }
             rootProject.name = "process-service"
             include("alpha", "beta", "other")
-            """
-        );
+            """);
         Files.createDirectory(project.resolve("activity"));
         for (String name : List.of("alpha", "beta", "other")) {
             Path child = Files.createDirectory(project.resolve(name));
-            Files.writeString(
-                child.resolve("build.gradle"),
-                """
+            Files.writeString(child.resolve("build.gradle"), """
                 tasks.withType(rs.robusta.gradle.AbstractRobustaTask).configureEach {
                     arguments.add("--activity=" + rootProject.file("activity").absolutePath)
                 }
-                """
-            );
+                """);
         }
         return project;
     }

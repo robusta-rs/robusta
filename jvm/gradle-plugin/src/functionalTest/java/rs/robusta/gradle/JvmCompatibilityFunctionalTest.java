@@ -33,8 +33,7 @@ class JvmCompatibilityFunctionalTest {
     // The consumer build reports the JVM that loaded the plugin, so a daemon that ignored the
     // requested Java home fails the case instead of passing it on the JVM running the tests.
     private static final String REPORTED_JVM = "robusta-consumer-jvm=";
-    private static final String BUILD_SCRIPT =
-        "plugins { id(\"rs.robusta\") }\n"
+    private static final String BUILD_SCRIPT = "plugins { id(\"rs.robusta\") }\n"
         + "println(\""
         + REPORTED_JVM
         + "\" + System.getProperty(\"java.specification.version\"))\n";
@@ -50,9 +49,8 @@ class JvmCompatibilityFunctionalTest {
         FakeRobusta.writeBehavior(project, record, 0);
         writeDaemonJavaHome(project, javaHome);
 
-        BuildResult result = runner(project, "robustaCheck")
-            .withGradleVersion(gradleVersion)
-            .build();
+        BuildResult result =
+            runner(project, "robustaCheck").withGradleVersion(gradleVersion).build();
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":robustaCheck").getOutcome());
         assertEquals(List.of("arg[0]=check"), recordedArguments(record));
@@ -75,14 +73,13 @@ class JvmCompatibilityFunctionalTest {
     }
 
     private static Stream<Arguments> targets() {
-        List<Arguments> configured = Arrays.stream(
-            System.getProperty(TARGETS_PROPERTY, "").split(",")
-        )
-            .map(String::trim)
-            .filter(target -> !target.isEmpty())
-            .map(target -> target.split("\\|", 3))
-            .map(fields -> Arguments.of(fields[0], fields[1], fields[2]))
-            .toList();
+        List<Arguments> configured =
+            Arrays.stream(System.getProperty(TARGETS_PROPERTY, "").split(","))
+                .map(String::trim)
+                .filter(target -> !target.isEmpty())
+                .map(target -> target.split("\\|", 3))
+                .map(fields -> Arguments.of(fields[0], fields[1], fields[2]))
+                .toList();
         if (!configured.isEmpty()) {
             return configured.stream();
         }
@@ -96,8 +93,7 @@ class JvmCompatibilityFunctionalTest {
     }
 
     private static List<String> recordedArguments(Path record) throws IOException {
-        return Files.readAllLines(record, StandardCharsets.UTF_8)
-            .stream()
+        return Files.readAllLines(record, StandardCharsets.UTF_8).stream()
             .filter(line -> line.startsWith("arg["))
             .toList();
     }

@@ -52,12 +52,8 @@ class RobustaBinaryFunctionalTest {
 
         byte[] verified = Files.readAllBytes(extracted);
         Files.writeString(extracted, "corrupted cache", StandardCharsets.UTF_8);
-        BuildResult corruptedCache = runner(
-            project,
-            initScript,
-            testKitDirectory,
-            arguments(true)
-        ).build();
+        BuildResult corruptedCache =
+            runner(project, initScript, testKitDirectory, arguments(true)).build();
         assertTrue(corruptedCache.getOutput().contains("fake robusta stdout"));
         assertTrue(corruptedCache.getOutput().contains("Configuration cache entry reused"));
         assertArrayEquals(verified, Files.readAllBytes(extracted));
@@ -69,12 +65,8 @@ class RobustaBinaryFunctionalTest {
         Path testKitDirectory = newTestKitDirectory("corrupt");
         Path initScript = fakeRepository(testKitDirectory, false);
 
-        BuildResult failure = runner(
-            project,
-            initScript,
-            testKitDirectory,
-            arguments(false)
-        ).buildAndFail();
+        BuildResult failure =
+            runner(project, initScript, testKitDirectory, arguments(false)).buildAndFail();
 
         assertTrue(failure.getOutput().contains("Robusta checksum mismatch"), failure.getOutput());
         assertTrue(failure.getOutput().contains("expected " + "0".repeat(64)));
@@ -90,12 +82,8 @@ class RobustaBinaryFunctionalTest {
             Files.createDirectories(testKitDirectory.resolve("binary/empty"))
         );
 
-        BuildResult failure = runner(
-            project,
-            initScript,
-            testKitDirectory,
-            arguments(false)
-        ).buildAndFail();
+        BuildResult failure =
+            runner(project, initScript, testKitDirectory, arguments(false)).buildAndFail();
 
         assertTrue(
             failure
@@ -116,23 +104,23 @@ class RobustaBinaryFunctionalTest {
         Files.writeString(
             project.resolve("settings.gradle.kts"),
             """
-                buildscript {
-                    repositories {
-                        maven { url = uri("%s") }
-                    }
+            buildscript {
+                repositories {
+                    maven { url = uri("%s") }
                 }
+            }
 
-                plugins {
-                    id("rs.robusta")
-                }
+            plugins {
+                id("rs.robusta")
+            }
 
-                dependencyResolutionManagement {
-                    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-                }
+            dependencyResolutionManagement {
+                repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            }
 
-                rootProject.name = "settings"
-                include("app")
-                """
+            rootProject.name = "settings"
+            include("app")
+            """
                 .formatted(kotlinString(repository)),
             StandardCharsets.UTF_8
         );
@@ -153,23 +141,19 @@ class RobustaBinaryFunctionalTest {
         Path project = createMultiProject(
             "subproject-repositories",
             """
-                plugins {
-                    id("rs.robusta") apply false
-                }
-                """,
+            plugins {
+                id("rs.robusta") apply false
+            }
+            """,
             otherRepository(testKitDirectory)
                 + """
 
-                apply(plugin = "rs.robusta")
-                """
+                    apply(plugin = "rs.robusta")
+                    """
         );
 
-        BuildResult result = runner(
-            project,
-            initScript,
-            testKitDirectory,
-            ":app:robustaVersion"
-        ).build();
+        BuildResult result =
+            runner(project, initScript, testKitDirectory, ":app:robustaVersion").build();
 
         assertTrue(result.getOutput().contains("fake robusta stdout"), result.getOutput());
     }
@@ -182,18 +166,14 @@ class RobustaBinaryFunctionalTest {
             "root-repositories",
             otherRepository(testKitDirectory),
             """
-                plugins {
-                    id("rs.robusta")
-                }
-                """
+            plugins {
+                id("rs.robusta")
+            }
+            """
         );
 
-        BuildResult result = runner(
-            project,
-            initScript,
-            testKitDirectory,
-            ":app:robustaVersion"
-        ).build();
+        BuildResult result =
+            runner(project, initScript, testKitDirectory, ":app:robustaVersion").build();
 
         assertTrue(result.getOutput().contains("fake robusta stdout"), result.getOutput());
     }
@@ -206,11 +186,11 @@ class RobustaBinaryFunctionalTest {
         Path initScript = fakeRepository(testKitDirectory, true);
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            Future<BuildResult> first = executor.submit(() ->
-                runner(firstProject, initScript, testKitDirectory, arguments(false)).build()
+            Future<BuildResult> first = executor.submit(
+                () -> runner(firstProject, initScript, testKitDirectory, arguments(false)).build()
             );
-            Future<BuildResult> second = executor.submit(() ->
-                runner(secondProject, initScript, testKitDirectory, arguments(false)).build()
+            Future<BuildResult> second = executor.submit(
+                () -> runner(secondProject, initScript, testKitDirectory, arguments(false)).build()
             );
 
             assertTrue(first.get(2, TimeUnit.MINUTES).getOutput().contains("fake robusta stdout"));
@@ -256,12 +236,12 @@ class RobustaBinaryFunctionalTest {
     private static String otherRepository(Path testKitDirectory) throws IOException {
         Path repository = Files.createDirectories(testKitDirectory.resolve("other"));
         return """
-                buildscript {
-                    repositories {
-                        maven { url = uri("%s") }
-                    }
+            buildscript {
+                repositories {
+                    maven { url = uri("%s") }
                 }
-                """
+            }
+            """
             .formatted(kotlinString(repository));
     }
 

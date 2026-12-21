@@ -130,12 +130,10 @@ public abstract class AbstractRobustaTask extends DefaultTask {
         ByteArrayOutputStream document = new ByteArrayOutputStream();
         // Gradle logs captured standard output at QUIET and standard error at ERROR.
         try (
-            Utf8LineOutputStream output = new Utf8LineOutputStream(line ->
-                logger.log(LogLevel.QUIET, line)
-            );
-            Utf8LineOutputStream error = new Utf8LineOutputStream(line ->
-                logger.log(LogLevel.ERROR, line)
-            )
+            Utf8LineOutputStream output =
+                new Utf8LineOutputStream(line -> logger.log(LogLevel.QUIET, line));
+            Utf8LineOutputStream error =
+                new Utf8LineOutputStream(line -> logger.log(LogLevel.ERROR, line))
         ) {
             ExecResult result = getExecOperations().exec(spec -> {
                 spec.setExecutable(executable.getAbsolutePath());

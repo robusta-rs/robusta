@@ -101,26 +101,26 @@ final class FunctionalTestSupport {
 
     static String minimalPom(String artifactId) {
         return """
-                <?xml version="1.0" encoding="UTF-8"?>
-                <project xmlns="http://maven.apache.org/POM/4.0.0">
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>rs.robusta.functionaltest</groupId>
-                  <artifactId>%s</artifactId>
-                  <version>1.0.0</version>
-                  <packaging>jar</packaging>
-                  <properties>
-                    <maven.compiler.source>17</maven.compiler.source>
-                    <maven.compiler.target>17</maven.compiler.target>
-                    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-                  </properties>
-                  <pluginRepositories>
-                    <pluginRepository>
-                      <id>robusta-functional-test</id>
-                      <url>%s</url>
-                    </pluginRepository>
-                  </pluginRepositories>
-                </project>
-                """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>rs.robusta.functionaltest</groupId>
+              <artifactId>%s</artifactId>
+              <version>1.0.0</version>
+              <packaging>jar</packaging>
+              <properties>
+                <maven.compiler.source>17</maven.compiler.source>
+                <maven.compiler.target>17</maven.compiler.target>
+                <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+              </properties>
+              <pluginRepositories>
+                <pluginRepository>
+                  <id>robusta-functional-test</id>
+                  <url>%s</url>
+                </pluginRepository>
+              </pluginRepositories>
+            </project>
+            """
             .formatted(artifactId, pluginRepositoryUrl());
     }
 
@@ -233,9 +233,9 @@ final class FunctionalTestSupport {
     static String separateRealmDependencies(Path localRepository) throws IOException {
         installArtifact(localRepository, "realm-marker", "jar", Map.of());
         return """
-                <dependencies><dependency><groupId>rs.robusta.functionaltest</groupId>
-                <artifactId>realm-marker</artifactId><version>1.0.0</version></dependency></dependencies>
-                """;
+            <dependencies><dependency><groupId>rs.robusta.functionaltest</groupId>
+            <artifactId>realm-marker</artifactId><version>1.0.0</version></dependency></dependencies>
+            """;
     }
 
     /**
@@ -250,15 +250,15 @@ final class FunctionalTestSupport {
             mojoClass = input.readAllBytes();
         }
         String descriptor = """
-                <plugin><groupId>rs.robusta.functionaltest</groupId>
-                <artifactId>native-release-maven-plugin</artifactId><version>1.0.0</version>
-                <goalPrefix>native-release</goalPrefix><mojos><mojo><goal>release</goal>
-                <description>Releases a waiting native fake.</description><implementation>%s</implementation>
-                <instantiationStrategy>per-lookup</instantiationStrategy><threadSafe>true</threadSafe>
-                <parameters><parameter><name>activity</name><type>java.io.File</type><required>true</required>
-                <description>The directory the fakes log their activity to.</description>
-                </parameter></parameters></mojo></mojos></plugin>
-                """
+            <plugin><groupId>rs.robusta.functionaltest</groupId>
+            <artifactId>native-release-maven-plugin</artifactId><version>1.0.0</version>
+            <goalPrefix>native-release</goalPrefix><mojos><mojo><goal>release</goal>
+            <description>Releases a waiting native fake.</description><implementation>%s</implementation>
+            <instantiationStrategy>per-lookup</instantiationStrategy><threadSafe>true</threadSafe>
+            <parameters><parameter><name>activity</name><type>java.io.File</type><required>true</required>
+            <description>The directory the fakes log their activity to.</description>
+            </parameter></parameters></mojo></mojos></plugin>
+            """
             .formatted(NativeReleaseMojo.class.getName());
         installArtifact(
             localRepository,
@@ -272,13 +272,13 @@ final class FunctionalTestSupport {
             )
         );
         return """
-                <plugin><groupId>rs.robusta.functionaltest</groupId>
-                <artifactId>native-release-maven-plugin</artifactId><version>1.0.0</version>
-                <configuration><activity>%s</activity></configuration>
-                <executions><execution><phase>validate</phase><goals><goal>release</goal></goals>
-                </execution></executions>
-                </plugin>
-                """
+            <plugin><groupId>rs.robusta.functionaltest</groupId>
+            <artifactId>native-release-maven-plugin</artifactId><version>1.0.0</version>
+            <configuration><activity>%s</activity></configuration>
+            <executions><execution><phase>validate</phase><goals><goal>release</goal></goals>
+            </execution></executions>
+            </plugin>
+            """
             .formatted(activity.toAbsolutePath());
     }
 
@@ -297,9 +297,9 @@ final class FunctionalTestSupport {
         Files.writeString(
             directory.resolve(artifactId + "-1.0.0.pom"),
             """
-                <project><modelVersion>4.0.0</modelVersion><groupId>rs.robusta.functionaltest</groupId>
-                <artifactId>%s</artifactId><version>1.0.0</version><packaging>%s</packaging></project>
-                """
+            <project><modelVersion>4.0.0</modelVersion><groupId>rs.robusta.functionaltest</groupId>
+            <artifactId>%s</artifactId><version>1.0.0</version><packaging>%s</packaging></project>
+            """
                 .formatted(artifactId, packaging)
         );
         try (
@@ -351,10 +351,8 @@ final class FunctionalTestSupport {
                     stdin.write(input.getBytes(StandardCharsets.UTF_8));
                 }
             }
-            String output = new String(
-                process.getInputStream().readAllBytes(),
-                StandardCharsets.UTF_8
-            );
+            String output =
+                new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
             int exitCode = process.waitFor();
             return new Result(exitCode, output, errors == null ? "" : Files.readString(errors));
         } finally {

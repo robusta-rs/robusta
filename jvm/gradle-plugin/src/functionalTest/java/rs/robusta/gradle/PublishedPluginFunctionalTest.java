@@ -39,22 +39,22 @@ class PublishedPluginFunctionalTest {
         Files.writeString(
             project.resolve("settings.gradle.kts"),
             """
-                pluginManagement {
-                    repositories {
-                        maven { url = uri("%s") }
-                    }
+            pluginManagement {
+                repositories {
+                    maven { url = uri("%s") }
                 }
+            }
 
-                plugins {
-                    id("rs.robusta") version "%s"
-                }
+            plugins {
+                id("rs.robusta") version "%s"
+            }
 
-                dependencyResolutionManagement {
-                    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-                }
+            dependencyResolutionManagement {
+                repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+            }
 
-                rootProject.name = "published-consumer"
-                """
+            rootProject.name = "published-consumer"
+            """
                 .formatted(repository.toUri(), version),
             StandardCharsets.UTF_8
         );
@@ -83,19 +83,19 @@ class PublishedPluginFunctionalTest {
             temporaryDirectory,
             "legacy",
             """
-                buildscript {
-                    repositories {
-                        maven { url = uri("%s") }
-                    }
-                    dependencies {
-                        classpath("rs.robusta:robusta-gradle-plugin:%s")
-                    }
+            buildscript {
+                repositories {
+                    maven { url = uri("%s") }
                 }
+                dependencies {
+                    classpath("rs.robusta:robusta-gradle-plugin:%s")
+                }
+            }
 
-                subprojects {
-                    apply(plugin = "rs.robusta")
-                }
-                """
+            subprojects {
+                apply(plugin = "rs.robusta")
+            }
+            """
                 .formatted(repository.toUri(), version)
         );
         Files.writeString(
@@ -105,11 +105,8 @@ class PublishedPluginFunctionalTest {
         );
         Files.createDirectories(project.resolve("app"));
 
-        BuildResult result = runner(
-            project,
-            newTestKitDirectory("legacy"),
-            ":app:robustaVersion"
-        ).build();
+        BuildResult result =
+            runner(project, newTestKitDirectory("legacy"), ":app:robustaVersion").build();
         assertTrue(result.getOutput().contains("Version: " + version), result.getOutput());
     }
 
@@ -121,24 +118,24 @@ class PublishedPluginFunctionalTest {
             temporaryDirectory,
             "project-plugin",
             """
-                plugins {
-                    id("rs.robusta") version "%s" apply false
-                }
-                """
+            plugins {
+                id("rs.robusta") version "%s" apply false
+            }
+            """
                 .formatted(version)
         );
         Files.writeString(
             project.resolve("settings.gradle.kts"),
             """
-                pluginManagement {
-                    repositories {
-                        maven { url = uri("%s") }
-                    }
+            pluginManagement {
+                repositories {
+                    maven { url = uri("%s") }
                 }
+            }
 
-                rootProject.name = "project-plugin-consumer"
-                include("app")
-                """
+            rootProject.name = "project-plugin-consumer"
+            include("app")
+            """
                 .formatted(repository.toUri()),
             StandardCharsets.UTF_8
         );
@@ -149,18 +146,14 @@ class PublishedPluginFunctionalTest {
             StandardCharsets.UTF_8
         );
 
-        BuildResult result = runner(
-            project,
-            newTestKitDirectory("project-plugin"),
-            ":app:robustaVersion"
-        ).build();
+        BuildResult result =
+            runner(project, newTestKitDirectory("project-plugin"), ":app:robustaVersion").build();
         assertTrue(result.getOutput().contains("Version: " + version), result.getOutput());
     }
 
     private static void verifyPublication(Path repository, String version) throws Exception {
-        Path implementation = repository
-            .resolve("rs/robusta/robusta-gradle-plugin")
-            .resolve(version);
+        Path implementation =
+            repository.resolve("rs/robusta/robusta-gradle-plugin").resolve(version);
         String implementationName = "robusta-gradle-plugin-" + version;
         for (String extension :
                 List.of(".jar", "-sources.jar", "-javadoc.jar", ".module", ".pom")) {
@@ -191,24 +184,20 @@ class PublishedPluginFunctionalTest {
         assertPomValue(markerPom, "/project/dependencies/dependency/version", version);
 
         try (
-            ZipFile sources = new ZipFile(
-                implementation.resolve(implementationName + "-sources.jar").toFile()
-            )
+            ZipFile sources =
+                new ZipFile(implementation.resolve(implementationName + "-sources.jar").toFile())
         ) {
-            List<String> entries = sources
-                .stream()
+            List<String> entries = sources.stream()
                 .map(entry -> entry.getName())
                 .toList();
             assertTrue(entries.contains("rs/robusta/gradle/RobustaPlugin.java"));
         }
         try (
-            ZipFile plugin = new ZipFile(
-                implementation.resolve(implementationName + ".jar").toFile()
-            )
+            ZipFile plugin =
+                new ZipFile(implementation.resolve(implementationName + ".jar").toFile())
         ) {
             assertFalse(
-                plugin
-                    .stream()
+                plugin.stream()
                     .map(entry -> entry.getName().substring(entry.getName().lastIndexOf('/') + 1))
                     .anyMatch(name -> name.startsWith("robusta-"))
             );
@@ -225,8 +214,7 @@ class PublishedPluginFunctionalTest {
                     binary.resolve(binaryName + "-" + platform.triple() + ".jar").toFile()
                 )
             ) {
-                List<String> binaries = jar
-                    .stream()
+                List<String> binaries = jar.stream()
                     .map(entry -> entry.getName())
                     .filter(name -> name.startsWith("robusta-"))
                     .sorted()

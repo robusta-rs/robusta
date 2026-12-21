@@ -26,21 +26,20 @@ class MultiModuleFunctionalTest {
         Path wrapper = wrapper();
         Path record = temporaryDirectory.resolve("calls.txt");
         writeBehavior(temporaryDirectory, record, 0);
-        for (String goal :
-                List.of(
-                    "check",
-                    "check-diff",
-                    "check-fix",
-                    "format",
-                    "format-diff",
-                    "format-fix",
-                    "lint",
-                    "lint-diff",
-                    "lint-fix",
-                    "config",
-                    "init",
-                    "version"
-                )) {
+        for (String goal : List.of(
+            "check",
+            "check-diff",
+            "check-fix",
+            "format",
+            "format-diff",
+            "format-fix",
+            "lint",
+            "lint-diff",
+            "lint-fix",
+            "config",
+            "init",
+            "version"
+        )) {
             Files.deleteIfExists(record);
             run(root, wrapper, goalCoordinate(goal));
             assertEquals(List.of(root.toRealPath().toString()), workingDirectories(record), goal);
@@ -263,15 +262,12 @@ class MultiModuleFunctionalTest {
         Path leaf = project(root.resolve("leaf with spaces"));
         String text = Files.readString(root.resolve("pom.xml"))
             .replace("<packaging>jar</packaging>", "<packaging>pom</packaging>")
-            .replace(
-                "</project>",
-                """
-                    <profiles><profile><id>include-leaf</id>
-                    <activation><activeByDefault>true</activeByDefault></activation>
-                    <modules><module>unused/../leaf with spaces</module></modules>
-                    </profile></profiles></project>
-                    """
-            );
+            .replace("</project>", """
+                <profiles><profile><id>include-leaf</id>
+                <activation><activeByDefault>true</activeByDefault></activation>
+                <modules><module>unused/../leaf with spaces</module></modules>
+                </profile></profiles></project>
+                """);
         Files.createDirectory(root.resolve("unused"));
         Files.writeString(root.resolve("pom.xml"), text);
         Path record = temporaryDirectory.resolve("calls.txt");
@@ -330,14 +326,11 @@ class MultiModuleFunctionalTest {
         Path pom = root.resolve("pom.xml");
         Files.writeString(
             pom,
-            Files.readString(pom).replace(
-                "</project>",
-                """
-                    <dependencies><dependency><groupId>rs.robusta.functionaltest</groupId>
-                    <artifactId>app</artifactId><version>1.0.0</version><type>pom</type>
-                    </dependency></dependencies></project>
-                    """
-            )
+            Files.readString(pom).replace("</project>", """
+                <dependencies><dependency><groupId>rs.robusta.functionaltest</groupId>
+                <artifactId>app</artifactId><version>1.0.0</version><type>pom</type>
+                </dependency></dependencies></project>
+                """)
         );
         Path wrapper = wrapper();
         Path record = temporaryDirectory.resolve("calls.txt");
@@ -665,17 +658,16 @@ class MultiModuleFunctionalTest {
 
     private void declarePlugin(Path directory, String declaration) throws Exception {
         String plugin = """
-                <build><plugins><plugin><groupId>rs.robusta</groupId><artifactId>robusta-maven-plugin</artifactId>
-                <version>%s</version>%s</plugin></plugins></build></project>
-                """
+            <build><plugins><plugin><groupId>rs.robusta</groupId><artifactId>robusta-maven-plugin</artifactId>
+            <version>%s</version>%s</plugin></plugins></build></project>
+            """
             .formatted(pluginVersion(), declaration);
         Path pom = directory.resolve("pom.xml");
         Files.writeString(pom, Files.readString(pom).replace("</project>", plugin));
     }
 
     private void inherit(Path directory, String rootPom, String extra) throws Exception {
-        String parent =
-            "<parent><groupId>rs.robusta.functionaltest</groupId>"
+        String parent = "<parent><groupId>rs.robusta.functionaltest</groupId>"
             + "<artifactId>root</artifactId><version>1.0.0</version>"
             + "<relativePath>"
             + rootPom
@@ -693,12 +685,8 @@ class MultiModuleFunctionalTest {
     }
 
     private Result run(Path project, Path wrapper, String... arguments) throws Exception {
-        Result result = runFakeMaven(
-            project,
-            temporaryDirectory.resolve("local-repo"),
-            wrapper,
-            arguments
-        );
+        Result result =
+            runFakeMaven(project, temporaryDirectory.resolve("local-repo"), wrapper, arguments);
         assertEquals(0, result.exitCode(), result.output());
         return result;
     }
@@ -714,12 +702,8 @@ class MultiModuleFunctionalTest {
     }
 
     private Result runReal(Path project, Path wrapper, String... arguments) throws Exception {
-        Result result = runMaven(
-            project,
-            temporaryDirectory.resolve("local-repo"),
-            wrapper,
-            arguments
-        );
+        Result result =
+            runMaven(project, temporaryDirectory.resolve("local-repo"), wrapper, arguments);
         assertEquals(0, result.exitCode(), result.output());
         return result;
     }

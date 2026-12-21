@@ -119,9 +119,8 @@ final class RobustaReactor {
         }
         Xpp3Dom args = null;
         if (plugin != null) {
-            PluginExecution pluginExecution = plugin
-                .getExecutionsAsMap()
-                .get(execution.getExecutionId());
+            PluginExecution pluginExecution =
+                plugin.getExecutionsAsMap().get(execution.getExecutionId());
             Xpp3Dom configuration = (Xpp3Dom) (pluginExecution != null
                 ? pluginExecution.getConfiguration()
                 : plugin.getConfiguration());

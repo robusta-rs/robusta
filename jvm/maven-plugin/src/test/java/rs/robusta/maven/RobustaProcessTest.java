@@ -34,8 +34,9 @@ class RobustaProcessTest {
     @Test
     void releasesTheSlotWhenStartingFails() throws Exception {
         ReentrantLock lock = new ReentrantLock();
-        assertThrows(IOException.class, () ->
-            RobustaProcess.run(
+        assertThrows(
+            IOException.class,
+            () -> RobustaProcess.run(
                 new ProcessBuilder(temporaryDirectory.resolve("missing-executable").toString()),
                 lock
             )
@@ -74,19 +75,15 @@ class RobustaProcessTest {
         ReentrantLock lock = new ReentrantLock();
         AtomicReference<Throwable> firstFailure = new AtomicReference<>();
         AtomicReference<Throwable> secondFailure = new AtomicReference<>();
-        Thread first = worker(
-            builder("--activity=" + activity, "--await-release"),
-            lock,
-            firstFailure
-        );
+        Thread first =
+            worker(builder("--activity=" + activity, "--await-release"), lock, firstFailure);
         Thread second = null;
         ProcessHandle child = null;
         try {
             first.start();
             await(() -> Files.exists(activity.resolve("waiting")));
-            long pid = Long.parseLong(
-                Files.readAllLines(activity.resolve("events")).get(0).split(" ")[1]
-            );
+            long pid =
+                Long.parseLong(Files.readAllLines(activity.resolve("events")).get(0).split(" ")[1]);
             child = ProcessHandle.of(pid).orElseThrow();
             ProcessHandle runningChild = child;
             Path marker = temporaryDirectory.resolve("next-process");
@@ -145,9 +142,8 @@ class RobustaProcessTest {
     }
 
     private ProcessBuilder builder(String... arguments) throws Exception {
-        List<String> command = new ArrayList<>(
-            List.of(System.getProperty("robusta.fake.executable"))
-        );
+        List<String> command =
+            new ArrayList<>(List.of(System.getProperty("robusta.fake.executable")));
         command.addAll(List.of(arguments));
         // The fake reads a behavior file from its working directory or any ancestor.
         return new ProcessBuilder(command).directory(temporaryDirectory.toFile()).inheritIO();

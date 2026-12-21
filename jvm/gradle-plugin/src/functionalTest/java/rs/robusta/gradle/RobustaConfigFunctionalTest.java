@@ -83,10 +83,8 @@ class RobustaConfigFunctionalTest {
     void fixedConfigTasksPreserveSharedExitCodeMapping() throws Exception {
         Path verificationProject = createSingleProject("verification-exit");
         FakeRobusta.writeBehavior(verificationProject, null, 1);
-        BuildResult verificationFailure = runner(
-            verificationProject,
-            "robustaConfig"
-        ).buildAndFail();
+        BuildResult verificationFailure =
+            runner(verificationProject, "robustaConfig").buildAndFail();
         assertTrue(
             verificationFailure
                 .getOutput()
@@ -168,11 +166,8 @@ class RobustaConfigFunctionalTest {
         assertTrue(app.getOutput().contains("line-width: 88"));
         assertTrue(app.getOutput().contains("Configuration cache entry stored"));
 
-        BuildResult reusedApp = realRunner(
-            project,
-            ":app:robustaConfig",
-            CONFIGURATION_CACHE
-        ).build();
+        BuildResult reusedApp =
+            realRunner(project, ":app:robustaConfig", CONFIGURATION_CACHE).build();
         assertEquals(TaskOutcome.SUCCESS, reusedApp.task(":app:robustaConfig").getOutcome());
         assertTrue(reusedApp.getOutput().contains("Reusing configuration cache"));
         assertTrue(reusedApp.getOutput().contains("Configuration cache entry reused"));
@@ -195,11 +190,8 @@ class RobustaConfigFunctionalTest {
         assertFalse(Files.exists(plainConfig));
         String rootBytes = Files.readString(rootConfig, StandardCharsets.UTF_8);
 
-        BuildResult refusal = realRunner(
-            project,
-            ":robustaInit",
-            CONFIGURATION_CACHE
-        ).buildAndFail();
+        BuildResult refusal =
+            realRunner(project, ":robustaInit", CONFIGURATION_CACHE).buildAndFail();
         assertEquals(TaskOutcome.FAILED, refusal.task(":robustaInit").getOutcome());
         assertTrue(refusal.getOutput().contains("robusta.yaml already exists"));
         assertFalse(refusal.getOutput().contains("--force"));

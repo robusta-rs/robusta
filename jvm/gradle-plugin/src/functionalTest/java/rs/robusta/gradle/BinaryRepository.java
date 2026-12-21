@@ -31,14 +31,14 @@ final class BinaryRepository {
         Files.writeString(
             module.resolve(baseName + ".pom"),
             """
-                <project xmlns="http://maven.apache.org/POM/4.0.0">
-                  <modelVersion>4.0.0</modelVersion>
-                  <groupId>%s</groupId>
-                  <artifactId>%s</artifactId>
-                  <version>%s</version>
-                  <packaging>pom</packaging>
-                </project>
-                """
+            <project xmlns="http://maven.apache.org/POM/4.0.0">
+              <modelVersion>4.0.0</modelVersion>
+              <groupId>%s</groupId>
+              <artifactId>%s</artifactId>
+              <version>%s</version>
+              <packaging>pom</packaging>
+            </project>
+            """
                 .formatted(RobustaBinary.GROUP, RobustaBinary.ARTIFACT, version),
             StandardCharsets.UTF_8
         );
@@ -63,10 +63,10 @@ final class BinaryRepository {
         return Files.writeString(
             directory.resolve("robusta-binary-repository.gradle"),
             """
-                beforeSettings { settings ->
-                    settings.pluginManagement.repositories.maven { url = '%s' }
-                }
-                """
+            beforeSettings { settings ->
+                settings.pluginManagement.repositories.maven { url = '%s' }
+            }
+            """
                 .formatted(url),
             StandardCharsets.UTF_8
         );

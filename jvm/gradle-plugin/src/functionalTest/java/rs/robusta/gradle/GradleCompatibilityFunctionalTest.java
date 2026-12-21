@@ -43,18 +43,10 @@ class GradleCompatibilityFunctionalTest {
         assertEquals(List.of("arg[0]=format", "arg[1]=--fix"), recordedArguments(record));
 
         truncate(record);
-        BuildResult stored = runner(
-            project,
-            gradleVersion,
-            "robustaCheck",
-            "--configuration-cache"
-        ).build();
-        BuildResult reused = runner(
-            project,
-            gradleVersion,
-            "robustaCheck",
-            "--configuration-cache"
-        ).build();
+        BuildResult stored =
+            runner(project, gradleVersion, "robustaCheck", "--configuration-cache").build();
+        BuildResult reused =
+            runner(project, gradleVersion, "robustaCheck", "--configuration-cache").build();
 
         assertTrue(stored.getOutput().contains("Configuration cache entry stored"));
         assertTrue(reused.getOutput().contains("Reusing configuration cache"));
@@ -75,8 +67,7 @@ class GradleCompatibilityFunctionalTest {
     }
 
     private static List<String> recordedArguments(Path record) throws IOException {
-        return Files.readAllLines(record, StandardCharsets.UTF_8)
-            .stream()
+        return Files.readAllLines(record, StandardCharsets.UTF_8).stream()
             .filter(line -> line.startsWith("arg["))
             .toList();
     }

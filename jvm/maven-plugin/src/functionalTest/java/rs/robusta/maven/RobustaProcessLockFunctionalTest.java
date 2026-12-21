@@ -110,12 +110,12 @@ class RobustaProcessLockFunctionalTest {
     private String robusta(String goal, String args, String dependencies) {
         String activityArg = "--activity=\"" + activity.toString().replace('\\', '/') + "\"";
         return """
-                <plugin>
-                  <groupId>rs.robusta</groupId><artifactId>robusta-maven-plugin</artifactId><version>%s</version>
-                  %s<configuration><args>%s %s</args></configuration>
-                  <executions><execution><phase>validate</phase><goals><goal>%s</goal></goals></execution></executions>
-                </plugin>
-                """
+            <plugin>
+              <groupId>rs.robusta</groupId><artifactId>robusta-maven-plugin</artifactId><version>%s</version>
+              %s<configuration><args>%s %s</args></configuration>
+              <executions><execution><phase>validate</phase><goals><goal>%s</goal></goals></execution></executions>
+            </plugin>
+            """
             .formatted(pluginVersion(), dependencies, activityArg, args, goal);
     }
 

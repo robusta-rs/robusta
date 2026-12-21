@@ -33,10 +33,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GoalSurfaceFunctionalTest {
     private static final Pattern MOJO = Pattern.compile("<mojo>(.*?)</mojo>", Pattern.DOTALL);
     private static final Pattern GOAL = Pattern.compile("<goal>([^<]+)</goal>");
-    private static final Pattern DESCRIPTION = Pattern.compile(
-        "<description>(.*?)</description>",
-        Pattern.DOTALL
-    );
+    private static final Pattern DESCRIPTION =
+        Pattern.compile("<description>(.*?)</description>", Pattern.DOTALL);
     private static final Pattern GOAL_PREFIX = Pattern.compile("<goalPrefix>([^<]+)</goalPrefix>");
 
     @Test
@@ -81,8 +79,8 @@ class GoalSurfaceFunctionalTest {
 
     @Test
     void noGoalRequiresDependencyResolution() throws Exception {
-        publishedMojos().forEach((goal, block) ->
-            assertFalse(
+        publishedMojos().forEach(
+            (goal, block) -> assertFalse(
                 block.contains("<requiresDependencyResolution>"),
                 "goal " + goal + " requires dependency resolution"
             )
@@ -118,9 +116,8 @@ class GoalSurfaceFunctionalTest {
         assertTrue(Files.isRegularFile(jar), "published plugin jar is missing: " + jar);
         try (
             JarFile jarFile = new JarFile(jar.toFile());
-            InputStream input = jarFile.getInputStream(
-                jarFile.getEntry("META-INF/maven/plugin.xml")
-            )
+            InputStream input =
+                jarFile.getInputStream(jarFile.getEntry("META-INF/maven/plugin.xml"))
         ) {
             return new String(input.readAllBytes(), StandardCharsets.UTF_8);
         }
