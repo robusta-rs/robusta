@@ -520,6 +520,6 @@ fn groups_first_argument<'a>(
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
     args.len() == 2
-        && arguments_grouped_layout(args, f)
+        && arguments_grouped_layout(args, 0..args.len(), f)
             .is_some_and(GroupedCallArgumentLayout::is_grouped_first)
 }

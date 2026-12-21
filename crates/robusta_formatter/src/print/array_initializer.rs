@@ -11,9 +11,7 @@ use crate::print::FormatWrite;
 use crate::print::array_element_list::{
     ArrayElementList, ArrayLayout, can_concisely_print_array_list, write_filled,
 };
-use crate::utils::list_rows::{
-    RowEntry, expression_kind, list_row_width, write_filled_row, write_rows,
-};
+use crate::utils::list_rows::{RowEntry, list_row_width, write_filled_row, write_rows};
 use crate::utils::member_chain::write_moved_in_brackets;
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayInitializer<'a>> {
@@ -24,12 +22,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayInitializer<'a>> {
             elements.iter().map(|element| element.as_expression()),
             f,
         );
-        // An element that is not an expression is a nested array initializer.
-        let rows = list_row_width(
-            &self.elements,
-            |element| element.as_expression().map(expression_kind),
-            f,
-        );
+        let rows = list_row_width(&self.elements, f);
         FormatArrayInitializer::new(&elements, numbers, rows).fmt(f);
     }
 }

@@ -1,4 +1,4 @@
-use std::mem::discriminant;
+use std::ops::Range;
 
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
@@ -13,7 +13,7 @@ use crate::print::call_like_expression::arguments::{
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
 use crate::utils::assignment_like::AssignmentLike;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::list_rows::{expression_kind, list_row_width};
+use crate::utils::list_rows::list_row_width;
 use crate::utils::statement_body::{
     comment_ends_line_before_opener, format_after_comments_before_opener_with_indent, format_callee,
 };
@@ -356,9 +356,10 @@ impl<'a> Argument<'a> for AnnotationArgument<'a> {
     /// array creation's initializer does.
     fn grouped_layout(
         arguments: &AstNode<'_, 'a, Vec<'a, Self>>,
+        range: Range<usize>,
         f: &JavaFormatter<'_, 'a>,
     ) -> Option<GroupedCallArgumentLayout> {
-        let [value] = &arguments[..] else {
+        let [value] = &arguments[range] else {
             return None;
         };
         let can_group = match value {
@@ -392,15 +393,6 @@ impl<'a> Argument<'a> for AnnotationArgument<'a> {
     ) -> Option<usize> {
         None
     }
-
-    /// A pair groups as little as an assignment.
-    fn pair_grouped_layout(
-        _first: &AstNode<'_, 'a, Self>,
-        _second: &AstNode<'_, 'a, Self>,
-        _f: &JavaFormatter<'_, 'a>,
-    ) -> Option<GroupedCallArgumentLayout> {
-        None
-    }
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ElementValuePair<'a>> {
@@ -417,11 +409,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ElementValueArrayInitializer<'a>> {
             values.iter().map(|value| value.as_expression()),
             f,
         );
-        let rows = list_row_width(
-            &self.values,
-            |value| value.as_expression().map(expression_kind).ok_or(discriminant(value)),
-            f,
-        );
+        let rows = list_row_width(&self.values, f);
         FormatArrayInitializer::new(&values, numbers, rows).fmt(f);
     }
 }

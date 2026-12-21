@@ -1,10 +1,8 @@
 //! The rows the source lays a list out in, read by column as
 //! google-java-format reads them, and the lines a list kept in rows prints.
 
-use std::mem::{Discriminant, discriminant};
-
 use robusta_allocator::Vec;
-use robusta_ast::{Comment, Expression};
+use robusta_ast::Comment;
 use robusta_formatter_core::{FormatElement, text_width};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::identifier::is_horizontal_whitespace_char;
@@ -18,17 +16,11 @@ use crate::utils::format_node_without_trailing_comments::format_content_without_
 /// How many items each row holds where the source lays `items` out in rows,
 /// each starting at the first item's column, with an item further right
 /// continuing the row above it. Every row holds the same number of items, two
-/// or more, except that the last of three or more rows can hold fewer. The
-/// first items are all of one `kind`, and each later place has a kind that
-/// more than half of the rows hold there.
+/// or more, except that the last of three or more rows can hold fewer.
 ///
 /// At an indent width of 0 a row's wrapped lines would read as rows of their
 /// own, so no list has rows.
-pub fn list_row_width<T: GetSpan, K: Copy + PartialEq>(
-    items: &[T],
-    kind: impl Fn(&T) -> K,
-    f: &JavaFormatter<'_, '_>,
-) -> Option<usize> {
+pub fn list_row_width<T: GetSpan>(items: &[T], f: &JavaFormatter<'_, '_>) -> Option<usize> {
     let indent_width = f.options().indent_width;
     if indent_width.value() == 0 {
         return None;
@@ -61,37 +53,7 @@ pub fn list_row_width<T: GetSpan, K: Copy + PartialEq>(
     if width < 2 || last_row > width || (rows == 2 && last_row < width) {
         return None;
     }
-
-    let first_kind = kind(first);
-    if items.iter().step_by(width).any(|item| kind(item) != first_kind) {
-        return None;
-    }
-    (1..width)
-        .all(|place| has_majority(items[place..].iter().step_by(width).map(&kind), rows))
-        .then_some(width)
-}
-
-/// An expression's kind, as [`list_row_width`] compares it: a unary
-/// expression reads as its operand, so `-1` is of the same kind as `1`.
-pub fn expression_kind<'a>(expression: &Expression<'a>) -> Discriminant<Expression<'a>> {
-    match expression {
-        Expression::Unary(unary) => expression_kind(&unary.operand),
-        expression => discriminant(expression),
-    }
-}
-
-/// Whether one of `kinds` makes up more than half of `rows`.
-fn has_majority<K: Copy + PartialEq>(kinds: impl Iterator<Item = K> + Clone, rows: usize) -> bool {
-    // The Boyer-Moore vote finds the only kind that can.
-    let mut candidate = None;
-    let mut count = 0usize;
-    for kind in kinds.clone() {
-        if count == 0 {
-            candidate = Some(kind);
-        }
-        count = if candidate == Some(kind) { count + 1 } else { count - 1 };
-    }
-    candidate.is_some_and(|candidate| kinds.filter(|&kind| kind == candidate).count() * 2 > rows)
+    Some(width)
 }
 
 /// An element of a list kept in rows, formatted once, so that each layout
