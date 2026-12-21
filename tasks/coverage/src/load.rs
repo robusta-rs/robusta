@@ -4,6 +4,7 @@ use std::{
 };
 
 use rayon::prelude::*;
+use robusta_tasks_common::walk_error;
 use walkdir::WalkDir;
 
 use crate::{Corpus, SourceFile, TestData, workspace_root};
@@ -104,13 +105,6 @@ fn corpus_name(root: &Path) -> String {
 
 fn is_java(path: &Path) -> bool {
     path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("java"))
-}
-
-fn walk_error(error: &walkdir::Error) -> io::Error {
-    let message = error
-        .path()
-        .map_or_else(|| error.to_string(), |path| format!("{}: {error}", path.display()));
-    io::Error::other(message)
 }
 
 #[cfg(test)]

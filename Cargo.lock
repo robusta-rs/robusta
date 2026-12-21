@@ -648,7 +648,7 @@ dependencies = [
  "memchr",
  "regex-automata",
  "same-file",
- "walkdir",
+ "walkdir 2.5.1",
  "winapi-util",
 ]
 
@@ -714,9 +714,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.186"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "68ab91017fe16c622486840e4c83c9a37afeff978bd239b5293d61ece587de66"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libm"
@@ -1227,10 +1227,11 @@ dependencies = [
  "robusta_linter",
  "robusta_parser",
  "robusta_semantic",
+ "robusta_tasks_common",
  "serde",
  "serde_json",
  "tempfile",
- "walkdir",
+ "walkdir 3.1.1",
 ]
 
 [[package]]
@@ -1243,9 +1244,10 @@ dependencies = [
  "robusta_diagnostics",
  "robusta_formatter",
  "robusta_parser",
+ "robusta_tasks_common",
  "similar 3.3.0",
  "tempfile",
- "walkdir",
+ "walkdir 3.1.1",
 ]
 
 [[package]]
@@ -1445,6 +1447,9 @@ dependencies = [
 [[package]]
 name = "robusta_tasks_common"
 version = "0.0.0"
+dependencies = [
+ "walkdir 3.1.1",
+]
 
 [[package]]
 name = "robusta_track_memory_allocations"
@@ -1815,6 +1820,18 @@ checksum = "b42e295b7452c4604982280d8586001fcad9b8b201cac67bca9771e7a7475403"
 dependencies = [
  "same-file",
  "winapi-util",
+]
+
+[[package]]
+name = "walkdir"
+version = "3.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d99cfc326f8bdfc7d9b8db9c2f02873a493eb56853f75a568893b4a9eaa843c2"
+dependencies = [
+ "cc",
+ "libc",
+ "same-file",
+ "windows-sys",
 ]
 
 [[package]]

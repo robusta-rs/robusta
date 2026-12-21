@@ -6,6 +6,7 @@ use std::{
 };
 
 use robusta_linter::{FixKind, RuleId};
+use robusta_tasks_common::walk_error;
 use serde::Deserialize;
 use walkdir::WalkDir;
 
@@ -283,7 +284,7 @@ fn fix_file(
 fn java_files(directory: &Path) -> io::Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     for entry in WalkDir::new(directory).sort_by_file_name() {
-        let entry = entry?;
+        let entry = entry.map_err(|error| walk_error(&error))?;
         let path = entry.path();
         if !entry.file_type().is_dir()
             && path.extension().is_some_and(|extension| extension == "java")

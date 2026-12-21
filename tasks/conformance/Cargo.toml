@@ -23,6 +23,7 @@ robusta_diagnostics = { workspace = true }
 robusta_linter = { workspace = true }
 robusta_parser = { workspace = true }
 robusta_semantic = { workspace = true }
+robusta_tasks_common = { workspace = true }
 
 cow-utils = { workspace = true }
 pico-args = { workspace = true }
