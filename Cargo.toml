@@ -189,7 +189,7 @@ rust-lapper = "2.0.0" # Interval tree
 saphyr = "0.4.0" # YAML parser
 schemars = { package = "oxc-schemars", version = "0.9.1" } # JSON schema generation
 self_cell = "1.2.2" # Self-referential structs
-serde-saphyr = { version = "2.0.0", default-features = false, features = ["deserialize", "serialize"] } # YAML serialization
+serde-saphyr = { version = "3.0.0", default-features = false, features = ["deserialize", "serialize"] } # YAML serialization
 simdutf8 = { version = "0.1.5", features = ["aarch64_neon"] } # SIMD UTF-8 validation
 similar = "3.1.1" # Text diffing
 smallvec = { version = "1.15.2", features = ["union"] } # Stack-allocated vectors
@@ -197,7 +197,7 @@ tempfile = "3.27.0" # Temporary files
 textwrap = "0.16.2" # Text wrapping
 unicode-general-category = "1.1.0" # Unicode general categories
 unicode-width = "0.2" # Unicode display width
-walkdir = "2.5.0" # Directory traversal
+walkdir = "3.0.0" # Directory traversal
 
 [patch.crates-io]
 # This patch has the fix for a panic on a list item that ends in unclosed code, see wooorm/markdown-rs#267
