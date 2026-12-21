@@ -177,7 +177,8 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
 - **Purpose**: Java formatting and trivia policy
 - **Key Features**:
   - Java syntax, comment, and import policy
-  - Generated per-node printing, with each node's comments found by source position
+  - Generated per-node printing
+  - Shared leading and trailing comment printing, placed by source position
   - Shared vertical and fill list layout
   - One element stream for all output
 - **Dependencies**: `robusta_formatter_core`, `robusta_parser`, `robusta_ast`, `robusta_ast_visit`, `robusta_javadoc`, `robusta_lexer`, `robusta_diagnostics`, `robusta_allocator`, `robusta_span`, `robusta_syntax`
@@ -189,7 +190,7 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
   - Rules configured once per resolved config
   - Dispatch bucketed by AST node kind
   - Non-overlapping span replacements
-  - Two-axis fix classification
+  - Safe and unsafe fixes, with unsafe fixes written and previewed only under `--unsafe-fixes`
 - **Dependencies**: `robusta_semantic`, `robusta_ast`, `robusta_config`, `robusta_diagnostics`, `robusta_macros`, `robusta_allocator`, `robusta_span`, `robusta_syntax`
 
 ### Application Layer
@@ -323,34 +324,44 @@ Source Text → Arena Allocator → AST Nodes → Visitors → Results
 - A file is the unit of work, matching what one arena holds
 - Allocating a node is a pointer bump, not a system allocator request
 - Nodes land next to each other in memory
-- The whole arena is reset for the next file when the file is done
+- When the file is done, its arena returns to the run's pool, which resets it as a unit for the next file
+
+**Trade-offs**:
+
+- ✅ No per-node allocation, reference counting, or drop glue
+- ❌ The tree and everything that borrows from it carry the arena's lifetime
+- ❌ Arena-allocated types cannot need `Drop`, and results that outlive the file are copied into owned values
+- ❌ A reset keeps the arena's largest chunk, so each pooled arena holds memory sized by the largest file it has processed
 
 ### Hand-written Parser
 
 **Decision**: Implement recursive descent over a pre-tokenized stream instead of a parser generator
 **Rationale**:
 
-- Grammar ambiguities are resolved by position
-- Contextual words keep parsing as identifiers
-- Recovery behavior is explicit at each site
+- The whole file is tokenized first, so lookahead and backtracking are index moves over a flat token buffer
+- Contextual keywords such as `record`, `sealed`, and `yield` are tokens that still count as identifiers; the parser decides their role from the tokens around them
+- Each grammar site states its own recovery: a malformed item is reported and skipped to the next separator or boundary, so a file with errors still yields a `Recovered` tree, or `Fatal` when no valid compilation unit can be parsed
 
-### Comments Outside the Tree
+**Trade-offs**:
 
-**Decision**: Keep comments on the `CompilationUnit` root rather than in AST nodes
+- ✅ Each diagnostic and recovery is written for its grammar site
+- ❌ The file's token and comment buffers are held for the whole parse
+- ❌ The lexer has no grammar context, so the parser rebuilds `>>`, `>>>`, and their assignments from adjacent `>` and `>=` tokens
+- ❌ More manual implementation work
+
+### Visitor Pattern
+
+**Decision**: Use the visitor pattern with traversal generated from the AST definitions
 **Rationale**:
 
-- An AST holds only what is semantically relevant
-- Visitor traversal is not burdened with trivia
-- Each node's generated printer prints the comments before and after it, found by source position
-- Blank lines are restored by counting line terminators between spans
+- `tasks/ast_tools` generates a typed `visit_*` method for every `#[ast(visit)]` type, each defaulting to a `walk_*` function that visits the node's children in source order
+- A visitor overrides only the node types it handles
+- Node entry and exit, and scope entry and exit at `#[scope]` markers, come from the same generated walk for every visitor
 
-### Two-Axis Fix Classification
+**Trade-offs**:
 
-**Decision**: Classify a fix by action and risk instead of a single tier
-**Rationale**:
-
-- A command names the kinds it permits, not a tier including everything beneath it
-- Action and risk vary independently in practice
+- ✅ Type-safe traversal without hand-written walks
+- ❌ The generated code is committed: an AST change needs `just ast`, and CI fails when the generated files are out of date
 
 ## Future Considerations
 
