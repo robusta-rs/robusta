@@ -51,15 +51,11 @@ class RobustaPluginTest {
         assertFalse(project.getPluginManager().hasPlugin("java"));
         assertFalse(project.getPluginManager().hasPlugin("base"));
         assertFalse(
-            Arrays.stream(AbstractRobustaTask.class.getMethods()).anyMatch(method ->
-                method.getName().equals("getExecutable")
-            )
+            Arrays.stream(AbstractRobustaTask.class.getMethods())
+                .anyMatch(method -> method.getName().equals("getExecutable"))
         );
 
-        Set<String> robustaTasks = project
-            .getTasks()
-            .getNames()
-            .stream()
+        Set<String> robustaTasks = project.getTasks().getNames().stream()
             .filter(name -> name.startsWith("robusta"))
             .collect(Collectors.toSet());
         assertEquals(EXPECTED_FIXED_COMMANDS.keySet(), robustaTasks);
@@ -67,9 +63,8 @@ class RobustaPluginTest {
         assertFalse(robustaTasks.stream().anyMatch(name -> name.startsWith("robustaRoot")));
 
         for (String taskName : EXPECTED_FIXED_COMMANDS.keySet()) {
-            RobustaFixedCommandTask task = (RobustaFixedCommandTask) project
-                .getTasks()
-                .getByName(taskName);
+            RobustaFixedCommandTask task =
+                (RobustaFixedCommandTask) project.getTasks().getByName(taskName);
             assertTrue(task.getArguments().get().isEmpty());
             assertEquals(
                 projectDirectory.getCanonicalFile(),
@@ -89,8 +84,9 @@ class RobustaPluginTest {
             task.setCommandLineArguments("--option=\"two words\" 'single quoted'");
             assertEquals(parsed, task.getArguments().get(), taskName);
 
-            InvalidUserDataException failure = assertThrows(InvalidUserDataException.class, () ->
-                task.setCommandLineArguments("--unsafe-fixes 'unterminated")
+            InvalidUserDataException failure = assertThrows(
+                InvalidUserDataException.class,
+                () -> task.setCommandLineArguments("--unsafe-fixes 'unterminated")
             );
             assertEquals("Cannot parse --args: unmatched ' quote", failure.getMessage());
             assertEquals(parsed, task.getArguments().get(), taskName);
@@ -147,10 +143,7 @@ class RobustaPluginTest {
     }
 
     private static Set<String> dependencyNames(Task task) {
-        return task
-            .getTaskDependencies()
-            .getDependencies(task)
-            .stream()
+        return task.getTaskDependencies().getDependencies(task).stream()
             .map(Task::getName)
             .collect(Collectors.toSet());
     }

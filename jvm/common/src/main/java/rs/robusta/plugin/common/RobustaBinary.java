@@ -96,11 +96,8 @@ public final class RobustaBinary {
             Files.createDirectories(destination.getParent());
             Path lockPath = destination.resolveSibling(destination.getFileName() + ".lock");
             try (
-                FileChannel channel = FileChannel.open(
-                    lockPath,
-                    StandardOpenOption.CREATE,
-                    StandardOpenOption.WRITE
-                );
+                FileChannel channel =
+                    FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                 FileLock ignored = lock(channel)
             ) {
                 if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
@@ -154,10 +151,8 @@ public final class RobustaBinary {
             String actual;
             try (
                 InputStream input = openEntry(archive, jar, binaryEntry);
-                OutputStream output = Files.newOutputStream(
-                    temporary,
-                    StandardOpenOption.TRUNCATE_EXISTING
-                )
+                OutputStream output =
+                    Files.newOutputStream(temporary, StandardOpenOption.TRUNCATE_EXISTING)
             ) {
                 MessageDigest digest = sha256();
                 byte[] buffer = new byte[16 * 1024];

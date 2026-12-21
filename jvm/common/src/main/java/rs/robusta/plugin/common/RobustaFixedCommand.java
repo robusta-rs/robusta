@@ -82,7 +82,7 @@ public enum RobustaFixedCommand {
         "init"
     ),
     /** Print the CLI version. */
-    VERSION("robustaVersion", "version", "Prints the Robusta CLI version.", "--version"),;
+    VERSION("robustaVersion", "version", "Prints the Robusta CLI version.", "--version");
 
     private final String gradleTaskName;
     private final String mavenGoalName;
@@ -98,9 +98,8 @@ public enum RobustaFixedCommand {
         this.gradleTaskName = gradleTaskName;
         this.mavenGoalName = mavenGoalName;
         this.description = description;
-        this.arguments = Collections.unmodifiableList(
-            new ArrayList<String>(Arrays.asList(arguments))
-        );
+        this.arguments =
+            Collections.unmodifiableList(new ArrayList<String>(Arrays.asList(arguments)));
     }
 
     /**

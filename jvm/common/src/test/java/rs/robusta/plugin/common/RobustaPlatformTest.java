@@ -20,8 +20,9 @@ class RobustaPlatformTest {
 
     @Test
     void unsupportedPlatformNamesDetectionAndEndsAtTheSupportedSet() {
-        RobustaPluginException failure = assertThrows(RobustaPluginException.class, () ->
-            RobustaPlatform.detect("Plan 9", "mips64")
+        RobustaPluginException failure = assertThrows(
+            RobustaPluginException.class,
+            () -> RobustaPlatform.detect("Plan 9", "mips64")
         );
 
         assertTrue(failure.getMessage().contains("os.name='Plan 9', os.arch='mips64'"));
@@ -32,8 +33,9 @@ class RobustaPlatformTest {
 
     @Test
     void rejectsArchitecturesWithoutReleaseArtifacts() {
-        assertThrows(RobustaPluginException.class, () ->
-            RobustaPlatform.detect("Windows 11", "arm64")
+        assertThrows(
+            RobustaPluginException.class,
+            () -> RobustaPlatform.detect("Windows 11", "arm64")
         );
         assertThrows(RobustaPluginException.class, () -> RobustaPlatform.detect("Linux", "armv7l"));
     }

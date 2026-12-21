@@ -45,8 +45,10 @@ public final class RobustaPlugin implements Plugin<Object> {
         Provider<RobustaSourceRuns> sourceRuns = project
             .getGradle()
             .getSharedServices()
-            .registerIfAbsent("robustaSourceRuns", RobustaSourceRuns.class, spec ->
-                spec.getMaxParallelUsages().set(1)
+            .registerIfAbsent(
+                "robustaSourceRuns",
+                RobustaSourceRuns.class,
+                spec -> spec.getMaxParallelUsages().set(1)
             );
         project
             .getTasks()
@@ -65,17 +67,16 @@ public final class RobustaPlugin implements Plugin<Object> {
                 .register(command.gradleTaskName(), RobustaFixedCommandTask.class, task -> {
                     task.setGroup("robusta");
                     task.setDescription(command.description());
-                    task.getWorkingDirectory().convention(
-                        project.getLayout().getProjectDirectory()
-                    );
+                    task.getWorkingDirectory()
+                        .convention(project.getLayout().getProjectDirectory());
                     if (command.readsSources()) {
-                        task.getWorkingDirectory().convention(
-                            project.getRootProject().getLayout().getProjectDirectory()
-                        );
+                        task.getWorkingDirectory()
+                            .convention(project.getRootProject().getLayout().getProjectDirectory());
                         task.getSourceDirectory().set(project.getLayout().getProjectDirectory());
                         task.getSourceRuns().set(sourceRuns);
-                        task.mustRunAfter((Callable<List<String>>) () ->
-                            enclosingTasks(project, task));
+                        task.mustRunAfter(
+                            (Callable<List<String>>) () -> enclosingTasks(project, task)
+                        );
                     } else {
                         directoryTasks.add(task);
                     }

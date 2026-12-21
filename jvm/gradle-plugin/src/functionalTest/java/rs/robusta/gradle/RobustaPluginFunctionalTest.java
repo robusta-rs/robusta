@@ -58,12 +58,12 @@ class RobustaPluginFunctionalTest {
         Files.writeString(
             project.resolve("build.gradle.kts"),
             """
-                plugins { id("rs.robusta") }
+            plugins { id("rs.robusta") }
 
-                tasks.named<rs.robusta.gradle.RobustaFixedCommandTask>("robustaVersion") {
-                    arguments.set(listOf("--record=%s", "configured value"))
-                }
-                """
+            tasks.named<rs.robusta.gradle.RobustaFixedCommandTask>("robustaVersion") {
+                arguments.set(listOf("--record=%s", "configured value"))
+            }
+            """
                 .formatted(kotlinString(record)),
             StandardCharsets.UTF_8
         );
@@ -85,22 +85,16 @@ class RobustaPluginFunctionalTest {
     void mapsVerificationAndOperationalExitCodes() throws Exception {
         Path project = createPluginProject(temporaryDirectory, "exit-codes");
 
-        BuildResult verificationFailure = runner(
-            project,
-            "robustaVersion",
-            "--args=--exit=1"
-        ).buildAndFail();
+        BuildResult verificationFailure =
+            runner(project, "robustaVersion", "--args=--exit=1").buildAndFail();
         assertTrue(
             verificationFailure
                 .getOutput()
                 .contains("Robusta reported problems in the analyzed source (exit code 1).")
         );
 
-        BuildResult operationalFailure = runner(
-            project,
-            "robustaVersion",
-            "--args=--exit=2"
-        ).buildAndFail();
+        BuildResult operationalFailure =
+            runner(project, "robustaVersion", "--args=--exit=2").buildAndFail();
         assertTrue(
             operationalFailure.getOutput().contains("Robusta failed with operational exit code 2.")
         );
@@ -123,27 +117,18 @@ class RobustaPluginFunctionalTest {
     void runsTheRealBundledRobustaCliWhenSupplied() throws IOException {
         Path project = createPluginProject(temporaryDirectory, "real-bundled-robusta");
 
-        BuildResult version = realRunner(
-            project,
-            "robustaVersion",
-            "--configuration-cache"
-        ).build();
+        BuildResult version =
+            realRunner(project, "robustaVersion", "--configuration-cache").build();
         assertTrue(version.getOutput().contains("Version: "));
         assertTrue(version.getOutput().contains("Configuration cache entry stored"));
 
-        BuildResult reusedVersion = realRunner(
-            project,
-            "robustaVersion",
-            "--configuration-cache"
-        ).build();
+        BuildResult reusedVersion =
+            realRunner(project, "robustaVersion", "--configuration-cache").build();
         assertTrue(reusedVersion.getOutput().contains("Version: "));
         assertTrue(reusedVersion.getOutput().contains("Configuration cache entry reused"));
 
-        BuildResult rules = realRunner(
-            project,
-            "robustaLint",
-            "--args=--rules --reporter default"
-        ).build();
+        BuildResult rules =
+            realRunner(project, "robustaLint", "--args=--rules --reporter default").build();
         assertTrue(rules.getOutput().contains("modifier-order"));
     }
 }

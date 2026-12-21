@@ -53,8 +53,9 @@ class RobustaFixedCommandTest {
 
     @Test
     void argumentsCannotBeMutatedThroughTheSharedTable() {
-        assertThrows(UnsupportedOperationException.class, () ->
-            RobustaFixedCommand.CHECK.arguments().add("--fix")
+        assertThrows(
+            UnsupportedOperationException.class,
+            () -> RobustaFixedCommand.CHECK.arguments().add("--fix")
         );
     }
 
@@ -81,8 +82,9 @@ class RobustaFixedCommandTest {
         for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
             command.requireVerifying(List.of("--", "--fix"), RobustaFixedCommand::mavenGoalName);
             if (verifying.contains(command)) {
-                RobustaPluginException failure = assertThrows(RobustaPluginException.class, () ->
-                    command.requireVerifying(fix, RobustaFixedCommand::mavenGoalName)
+                RobustaPluginException failure = assertThrows(
+                    RobustaPluginException.class,
+                    () -> command.requireVerifying(fix, RobustaFixedCommand::mavenGoalName)
                 );
                 assertEquals(
                     "--fix cannot be used with "
@@ -104,8 +106,9 @@ class RobustaFixedCommandTest {
             RobustaFixedCommand.INIT,
             RobustaFixedCommand.forGradleTaskName("robustaInit")
         );
-        assertThrows(IllegalArgumentException.class, () ->
-            RobustaFixedCommand.forGradleTaskName("robustaInitialise")
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> RobustaFixedCommand.forGradleTaskName("robustaInitialise")
         );
     }
 }

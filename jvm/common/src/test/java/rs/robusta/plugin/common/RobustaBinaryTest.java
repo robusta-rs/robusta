@@ -22,8 +22,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RobustaBinaryTest {
     private static final RobustaPlatform PLATFORM = RobustaPlatform.LINUX_X86_64;
-    private static final byte[] BINARY = "#!/bin/sh\necho robusta\n"
-        .getBytes(StandardCharsets.US_ASCII);
+    private static final byte[] BINARY =
+        "#!/bin/sh\necho robusta\n".getBytes(StandardCharsets.US_ASCII);
 
     @TempDir Path directory;
 
@@ -64,8 +64,9 @@ class RobustaBinaryTest {
         Path jar = writeJar("0".repeat(64));
         Path cacheRoot = directory.resolve("cache");
 
-        RobustaPluginException failure = assertThrows(RobustaPluginException.class, () ->
-            RobustaBinary.obtain(jar, PLATFORM, cacheRoot, "1.0.0")
+        RobustaPluginException failure = assertThrows(
+            RobustaPluginException.class,
+            () -> RobustaBinary.obtain(jar, PLATFORM, cacheRoot, "1.0.0")
         );
 
         assertTrue(
@@ -83,8 +84,9 @@ class RobustaBinaryTest {
     void reportsAJarWithoutThePlatformsBinary() throws Exception {
         Path jar = writeJar(FakeRobusta.sha256(BINARY));
 
-        RobustaPluginException failure = assertThrows(RobustaPluginException.class, () ->
-            RobustaBinary.obtain(
+        RobustaPluginException failure = assertThrows(
+            RobustaPluginException.class,
+            () -> RobustaBinary.obtain(
                 jar,
                 RobustaPlatform.MACOS_AARCH64,
                 directory.resolve("cache"),
@@ -105,15 +107,11 @@ class RobustaBinaryTest {
         Path destination = RobustaBinary.destination(cacheRoot, "1.0.0", PLATFORM);
         Files.createDirectories(destination.getParent());
         Path lock = destination.resolveSibling(destination.getFileName() + ".lock");
-        FutureTask<Path> extraction = new FutureTask<>(() ->
-            RobustaBinary.obtain(jar, PLATFORM, cacheRoot, "1.0.0")
-        );
+        FutureTask<Path> extraction =
+            new FutureTask<>(() -> RobustaBinary.obtain(jar, PLATFORM, cacheRoot, "1.0.0"));
         try (
-            FileChannel channel = FileChannel.open(
-                lock,
-                StandardOpenOption.CREATE,
-                StandardOpenOption.WRITE
-            );
+            FileChannel channel =
+                FileChannel.open(lock, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
             FileLock ignored = channel.lock()
         ) {
             new Thread(extraction).start();
@@ -127,8 +125,9 @@ class RobustaBinaryTest {
     void rejectsAVersionThatIsNotASafeCachePathSegment() throws Exception {
         Path jar = writeJar(FakeRobusta.sha256(BINARY));
 
-        RobustaPluginException failure = assertThrows(RobustaPluginException.class, () ->
-            RobustaBinary.obtain(jar, PLATFORM, directory.resolve("cache"), "../escape")
+        RobustaPluginException failure = assertThrows(
+            RobustaPluginException.class,
+            () -> RobustaBinary.obtain(jar, PLATFORM, directory.resolve("cache"), "../escape")
         );
 
         assertEquals(

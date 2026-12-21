@@ -51,9 +51,8 @@ public abstract class RobustaFixedCommandTask extends AbstractRobustaTask {
         }
 
         List<String> arguments = new ArrayList<>(command.arguments());
-        RobustaSourceRuns.Run sourceRun = getSourceDirectory().isPresent()
-            ? new RobustaSourceRuns.Run(this)
-            : null;
+        RobustaSourceRuns.Run sourceRun =
+            getSourceDirectory().isPresent() ? new RobustaSourceRuns.Run(this) : null;
         if (sourceRun != null) {
             try {
                 SourceDirectories.requireInside(
