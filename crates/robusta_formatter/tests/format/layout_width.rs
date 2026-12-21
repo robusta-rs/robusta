@@ -150,11 +150,24 @@ void main() {}
 }
 
 #[test]
-fn array_initializer_rows_read_signs_as_their_operands_and_can_end_short() {
+fn array_initializer_rows_hold_items_of_any_kind_and_can_end_short() {
     let source = "int[] signs = {
     1, -2, 3,
     -4, 5, 6,
     7,
+};
+
+Object[] firstKinds = {
+    a, 1,
+    b(), 2,
+    c, 3,
+};
+
+Object[] laterKinds = {
+    a, 1,
+    b, 2,
+    c, d,
+    e, f,
 };
 
 void main() {}
@@ -164,6 +177,19 @@ void main() {}
       1, -2, 3,
       -4, 5, 6,
       7,
+    };
+
+    Object[] firstKinds = {
+      a, 1,
+      b(), 2,
+      c, 3,
+    };
+
+    Object[] laterKinds = {
+      a, 1,
+      b, 2,
+      c, d,
+      e, f,
     };
 
     void main() {}
@@ -191,9 +217,8 @@ void main() {}
 #[test]
 fn array_initializers_without_rows_break_as_lists() {
     // Each list fails one step: its first element does not start a line, an
-    // element starts left of the first, its rows hold one element, its two
-    // rows differ in length, its first elements differ in kind, or no kind
-    // fills its second place in more than half of the rows.
+    // element starts left of the first, its rows hold one element, or its two
+    // rows differ in length.
     let source = "class C {
   int[] sameLine = {1, 0,
                     0, 1};
@@ -209,17 +234,6 @@ fn array_initializers_without_rows_break_as_lists() {
       1, 0, 0,
       0, 1,
   };
-  Object[] firstKinds = {
-      a, 1,
-      b(), 2,
-      c, 3,
-  };
-  Object[] laterKinds = {
-      a, 1,
-      b, 2,
-      c, d,
-      e, f,
-  };
 }";
     let options = Options { line_width: line_width(50), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @"
@@ -228,8 +242,6 @@ fn array_initializers_without_rows_break_as_lists() {
       int[] leftOfFirst = {0, 5, -1, 0};
       Object[] single = {first, second};
       int[] twoRows = {1, 0, 0, 0, 1};
-      Object[] firstKinds = {a, 1, b(), 2, c, 3};
-      Object[] laterKinds = {a, 1, b, 2, c, d, e, f};
     }
     ");
 }
@@ -330,6 +342,11 @@ fn argument_lists_keep_the_rows_of_their_source() {
       -1, 0, 0,
        0, 1, 0);
 
+  Map<String, Object> order = Map.of(
+      "name", name,
+      "age", 3,
+      "city", city());
+
   Map<String, String> env = Map.of(
       "COLLECTOR_OTLP_ENABLED", "true",
 
@@ -350,6 +367,12 @@ fn argument_lists_keep_the_rows_of_their_source() {
 
       light.lookAt(0, 5, 0, -1, 0, 0, 0, 1, 0);
 
+      Map<String, Object> order = Map.of(
+        "name", name,
+        "age", 3,
+        "city", city()
+      );
+
       Map<String, String> env = Map.of(
         "COLLECTOR_OTLP_ENABLED", "true",
 
@@ -369,9 +392,10 @@ fn argument_lists_keep_the_rows_of_their_source() {
 }
 
 #[test]
-fn argument_lists_keep_only_rows_of_two() {
-    // Rows of three, a short last row, and an annotation's pairs, which are
-    // not arguments, join as before.
+fn argument_lists_keep_rows_of_any_length() {
+    // Rows of three, a short last row, and a row of three that does not fit,
+    // which fills its lines. An annotation's pairs are not arguments and keep
+    // no rows.
     let source = r#"@Mapping(
     source = "a", target = "b",
     method = "c", order = "d")
@@ -387,17 +411,38 @@ class C {
     Map.of(
         "a", 1,
         "b", 2);
+    columns(
+        "aVeryLongColumnNameThatTakesRoom", "aLongerType", "notNull",
+        "id", "int", "key");
   }
 }"#;
-    assert_snapshot!(fmt(source), @r#"
-    @Mapping(source = "a", target = "b", method = "c", order = "d")
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    @Mapping(
+      source = "a",
+      target = "b",
+      method = "c",
+      order = "d"
+    )
     class C {
       void f() {
-        transform(1, 0, 0, 0, 1, 0);
-        Map.of("a", 1, "b", 2, "c");
+        transform(
+          1, 0, 0,
+          0, 1, 0
+        );
+        Map.of(
+          "a", 1,
+          "b", 2,
+          "c"
+        );
         Map.of(
           "a", 1,
           "b", 2
+        );
+        columns(
+          "aVeryLongColumnNameThatTakesRoom",
+            "aLongerType", "notNull",
+          "id", "int", "key"
         );
       }
     }
@@ -422,12 +467,12 @@ fn no_argument_list_keeps_rows_at_an_indent_width_of_0() {
 
 #[test]
 fn argument_rows_break_inside_a_grouped_argument_as_a_list_does() {
-    // As a list of its two arguments: a block lambda, an anonymous class, or
-    // an array that does not fit on a line of its own breaks inside, first or
-    // last; a lambda whose parameters would break, or an array that fits on a
-    // line of its own, takes the row's next line; a lambda's expression body
-    // starts below its `->` where that fits; and a blank line inside a row
-    // stays.
+    // As a list of its arguments: a block lambda, an anonymous class, or an
+    // array that does not fit on a line of its own breaks inside, first or
+    // last, in a row of two or three or a short last row; a lambda whose
+    // parameters would break, or an array that fits on a line of its own,
+    // takes the row's next line; a lambda's expression body starts below its
+    // `->` where that fits; and a blank line inside a row stays.
     let source = r#"class C {
   void f() {
     first(
@@ -470,6 +515,14 @@ fn argument_rows_break_inside_a_grouped_argument_as_a_list_does() {
               run();
             },
         "b", e -> {});
+    three(
+        "start", 1, event -> {
+          log(event);
+        },
+        "stop", 2, event -> stop(event),
+        event -> {
+          run(event);
+        });
   }
 }"#;
     let options = Options { line_width: line_width(50), ..Options::default() };
@@ -533,6 +586,15 @@ fn argument_rows_break_inside_a_grouped_argument_as_a_list_does() {
               run();
             },
           "b", e -> {}
+        );
+        three(
+          "start", 1, event -> {
+            log(event);
+          },
+          "stop", 2, event -> stop(event),
+          event -> {
+            run(event);
+          }
         );
       }
     }

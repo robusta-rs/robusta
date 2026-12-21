@@ -21,9 +21,7 @@ use crate::print::lambda_expression::{
 use crate::print::text_block::is_array_like_text_block;
 use crate::source_text::line_breaks;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::list_rows::{
-    RowEntry, Rows, expression_kind, list_row_width, write_filled_row, write_rows,
-};
+use crate::utils::list_rows::{RowEntry, Rows, list_row_width, write_filled_row, write_rows};
 use crate::utils::member_chain::write_moved_in_brackets;
 use crate::utils::small_expression::is_small_expression;
 
@@ -33,9 +31,11 @@ pub trait Argument<'a>: AstNodeListElement + Sized {
     /// Whether the arguments compose functions, which puts each on its own line.
     fn is_function_composition(arguments: &[Self]) -> bool;
 
-    /// The argument that can break while the others stay on the `(` line.
+    /// The argument of those in `range` that can break while the others stay
+    /// on their line.
     fn grouped_layout(
         arguments: &AstNode<'_, 'a, Vec<'a, Self>>,
+        range: Range<usize>,
         f: &JavaFormatter<'_, 'a>,
     ) -> Option<GroupedCallArgumentLayout>;
 
@@ -53,14 +53,6 @@ pub trait Argument<'a>: AstNodeListElement + Sized {
         arguments: &AstNode<'_, 'a, Vec<'a, Self>>,
         f: &JavaFormatter<'_, 'a>,
     ) -> Option<usize>;
-
-    /// The argument of `first` and `second` that can break while the other
-    /// stays on their line, chosen as for a list of the two.
-    fn pair_grouped_layout(
-        first: &AstNode<'_, 'a, Self>,
-        second: &AstNode<'_, 'a, Self>,
-        f: &JavaFormatter<'_, 'a>,
-    ) -> Option<GroupedCallArgumentLayout>;
 }
 
 impl<'a> Argument<'a> for Expression<'a> {
@@ -70,9 +62,10 @@ impl<'a> Argument<'a> for Expression<'a> {
 
     fn grouped_layout(
         arguments: &AstNode<'_, 'a, Vec<'a, Self>>,
+        range: Range<usize>,
         f: &JavaFormatter<'_, 'a>,
     ) -> Option<GroupedCallArgumentLayout> {
-        arguments_grouped_layout(arguments, f)
+        arguments_grouped_layout(arguments, range, f)
     }
 
     fn as_lambda<'p>(
@@ -91,27 +84,11 @@ impl<'a> Argument<'a> for Expression<'a> {
         }
     }
 
-    /// Only rows of two, as a map's keys and values, and all of one length.
     fn row_width(
         arguments: &AstNode<'_, 'a, Vec<'a, Self>>,
         f: &JavaFormatter<'_, 'a>,
     ) -> Option<usize> {
-        list_row_width(arguments, expression_kind, f)
-            .filter(|&width| width == 2 && arguments.len().is_multiple_of(width))
-    }
-
-    fn pair_grouped_layout(
-        first: &AstNode<'_, 'a, Self>,
-        second: &AstNode<'_, 'a, Self>,
-        f: &JavaFormatter<'_, 'a>,
-    ) -> Option<GroupedCallArgumentLayout> {
-        if can_group_expression_argument(second, f) {
-            return should_group_last_argument_impl(2, Some(first), second, f)
-                .then_some(GroupedCallArgumentLayout::GroupedLastArgument);
-        }
-
-        should_group_first_argument(first, second, f)
-            .then_some(GroupedCallArgumentLayout::GroupedFirstArgument)
+        list_row_width(arguments, f)
     }
 }
 
@@ -143,7 +120,7 @@ pub fn format_arguments<'p, 'a, T: Argument<'a>>(
         format_all_args_broken_out(arguments, true, f);
     } else if !f.comments().opening_bracket_line_comment(first.span().start).is_empty() {
         format_all_args_broken_out(arguments, false, f);
-    } else if let Some(group_layout) = T::grouped_layout(arguments, f) {
+    } else if let Some(group_layout) = T::grouped_layout(arguments, 0..arguments.len(), f) {
         write_grouped_arguments(arguments, group_layout, f);
     } else {
         format_all_args_broken_out(arguments, false, f);
@@ -286,17 +263,28 @@ fn format_all_elements_broken_out<'p, 'a, T>(
     write_moved_in_brackets(node.parent().span(), &arguments, f);
 }
 
+/// The argument of those in `range` of `args` that can break while the others
+/// stay on their line.
 pub fn arguments_grouped_layout<'a>(
     args: &AstNode<'_, 'a, Vec<'a, Expression<'a>>>,
+    range: Range<usize>,
     f: &JavaFormatter<'_, 'a>,
 ) -> Option<GroupedCallArgumentLayout> {
     // For exactly 2 arguments, we need to check both grouping strategies.
     // To avoid redundant `can_group_expression_argument` calls, we handle this case specially.
-    if let (2, Some(first), Some(second)) = (args.len(), args.get(0), args.get(1)) {
-        Expression::pair_grouped_layout(&first, &second, f)
+    if let (2, Some(first), Some(second)) =
+        (range.len(), args.get(range.start), args.get(range.start + 1))
+    {
+        if can_group_expression_argument(&second, f) {
+            return should_group_last_argument_impl(2, Some(&first), &second, f)
+                .then_some(GroupedCallArgumentLayout::GroupedLastArgument);
+        }
+
+        should_group_first_argument(&first, &second, f)
+            .then_some(GroupedCallArgumentLayout::GroupedFirstArgument)
     } else {
         // For other cases (not exactly 2 arguments), only check last argument grouping
-        should_group_last_argument(args, f)
+        should_group_last_argument(args, range, f)
             .then_some(GroupedCallArgumentLayout::GroupedLastArgument)
     }
 }
@@ -443,16 +431,17 @@ fn grouped_kind(expression: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> Optio
     }
 }
 
-/// Checks if the last argument should be grouped.
+/// Checks if the last argument in `range` should be grouped.
 fn should_group_last_argument<'a>(
     args: &AstNode<'_, 'a, Vec<'a, Expression<'a>>>,
+    range: Range<usize>,
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
-    let last = args.get(args.len() - 1).expect("argument");
-    let penultimate = args.len().checked_sub(2).map(|index| &args[index]);
+    let last = args.get(range.end - 1).expect("argument");
+    let penultimate = (range.len() > 1).then(|| &args[range.end - 2]);
 
     can_group_expression_argument(&last, f)
-        && should_group_last_argument_impl(args.len(), penultimate, &last, f)
+        && should_group_last_argument_impl(range.len(), penultimate, &last, f)
 }
 
 /// Checks if `argument` benefits from grouping in call arguments.
@@ -531,15 +520,15 @@ fn write_argument_rows<'p, 'a, T: Argument<'a>>(
     let rows = Rows { count, width, end };
     let arguments = format_once(|f| {
         format_opening_bracket("(", first_start).fmt(f);
-        let mut grouped_rows = std::vec::Vec::with_capacity(count / width);
+        let mut grouped_rows = std::vec::Vec::with_capacity(count.div_ceil(width));
         let mut entries = std::vec::Vec::with_capacity(count);
         for start in (0..count).step_by(width) {
+            let row = start..count.min(start + width);
             // Chosen before the row prints, as a list's grouped argument is,
             // so that the comments before it count.
-            let second = node.get(start + 1).expect("a row of two");
-            let grouped = T::pair_grouped_layout(&node.get(start).expect("argument"), &second, f)
-                .map(|layout| GroupedArguments::new(node, start..start + width, layout, f));
-            for index in start..start + width {
+            let grouped = T::grouped_layout(node, row.clone(), f)
+                .map(|layout| GroupedArguments::new(node, row.clone(), layout, f));
+            for index in row {
                 let argument = node.get(index).expect("argument");
                 let content = format_with(|f| match &grouped {
                     Some(grouped) if index == grouped.grouped_index() => {
