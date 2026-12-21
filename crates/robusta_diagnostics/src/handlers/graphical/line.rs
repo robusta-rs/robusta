@@ -25,7 +25,7 @@ use super::{
     span::FancySpan,
     text::{code_point_width, is_invisible},
 };
-use crate::source_impls::SpanContents;
+use crate::source_impls::{LineBreaks, SpanContents};
 
 #[derive(Debug)]
 pub(super) struct Line<'a> {
@@ -180,7 +180,7 @@ impl GraphicalReportHandler {
             //
             // This doesn't necessarily correspond to a specific byte-offset,
             // since a span extending past the end of the line could contain:
-            //  - an actual \n character (1 byte)
+            //  - an actual \n or \r character (1 byte)
             //  - a CRLF (2 bytes)
             //  - EOF (0 bytes)
             text_width + 1
@@ -202,25 +202,20 @@ impl GraphicalReportHandler {
             context_data.line_count().saturating_sub(context_data.line()).max(1).min(bytes.len());
         let mut lines = SmallVec::with_capacity(capacity);
         let mut start = 0;
-        for newline in memchr::memchr_iter(b'\n', bytes) {
-            let end = newline + 1;
-            let text_end =
-                if newline > start && bytes[newline - 1] == b'\r' { newline - 1 } else { newline };
+        // Java ends a line at a lone carriage return too (JLS 3.4).
+        for line_break in LineBreaks::new(bytes) {
+            let end = line_break.next_line_start();
             line += 1;
             lines.push(Line {
                 number: line,
                 offset: base + start,
                 length: end - start,
-                text: &context[start..text_end],
+                text: &context[start..line_break.start],
             });
             start = end;
         }
         if start < bytes.len() {
-            // Preserve the historical line number for a payload ending in a
-            // lone carriage return, which is rendered as visible text.
-            if bytes.last() != Some(&b'\r') {
-                line += 1;
-            }
+            line += 1;
             lines.push(Line {
                 number: line,
                 offset: base + start,
@@ -276,8 +271,18 @@ mod tests {
             ("a\n", &[(5, BASE, 2, "a")]),
             ("\n", &[(5, BASE, 1, "")]),
             ("a\r\nb", &[(5, BASE, 3, "a"), (6, BASE + 3, 1, "b")]),
-            ("a\rb", &[(5, BASE, 3, "a\rb")]),
-            ("a\r", &[(4, BASE, 2, "a\r")]),
+            ("a\rb", &[(5, BASE, 2, "a"), (6, BASE + 2, 1, "b")]),
+            ("a\r", &[(5, BASE, 2, "a")]),
+            ("\r\n\r", &[(5, BASE, 2, ""), (6, BASE + 2, 1, "")]),
+            (
+                "a\rb\r\nc\nd",
+                &[
+                    (5, BASE, 2, "a"),
+                    (6, BASE + 2, 3, "b"),
+                    (7, BASE + 5, 2, "c"),
+                    (8, BASE + 7, 1, "d"),
+                ],
+            ),
             ("é\n火", &[(5, BASE, 3, "é"), (6, BASE + 3, 3, "火")]),
         ];
         for &(text, expected) in cases {
