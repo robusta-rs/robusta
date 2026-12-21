@@ -612,6 +612,7 @@ impl<'a> Printer<'a> {
                 // A group that holds one of these has no summary (`Analyzer::walk`)
                 FormatElement::Line(
                     LineMode::Hard
+                    | LineMode::HardWithoutExpand
                     | LineMode::Empty
                     | LineMode::ExactLineBreaks(_)
                     | LineMode::Literal,
@@ -1656,7 +1657,10 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                         return Ok(Fits::No);
                     }
                     match line_mode {
-                        LineMode::Hard | LineMode::Empty | LineMode::ExactLineBreaks(_)
+                        LineMode::Hard
+                        | LineMode::HardWithoutExpand
+                        | LineMode::Empty
+                        | LineMode::ExactLineBreaks(_)
                             if args.fits_all_lines() =>
                         {
                             // The measurement goes on past the line it ends, so check that line here
@@ -4361,18 +4365,21 @@ Group 1 breaks"
         .to_string()
     }
 
+    /// Whether or not its line break expands the groups around it.
     #[test]
     fn fits_all_lines_group_prints_flat_only_when_every_line_fits() {
         let allocator = Allocator::default();
-        let print = |last_line| {
-            print_fits_all_lines(
-                &allocator,
-                &format_args!(token("short"), hard_line_break(), token(last_line)),
-            )
-        };
+        for line in [hard_line_break(), hard_line_break().without_expand_parent()] {
+            let print = |last_line| {
+                print_fits_all_lines(
+                    &allocator,
+                    &format_args!(token("short"), line, token(last_line)),
+                )
+            };
 
-        assert_eq!(print("fits"), "short\nfits");
-        assert_eq!(print("much too long"), "broken");
+            assert_eq!(print("fits"), "short\nfits");
+            assert_eq!(print("much too long"), "broken");
+        }
     }
 
     #[test]
@@ -4469,6 +4476,29 @@ Group 1 breaks"
         assert_eq!(print(GroupMode::Flat), "a b c");
         assert_eq!(print(GroupMode::Expand), "a\nb\nc");
         assert_eq!(print(GroupMode::ExpandAlone), "a b\nc");
+    }
+
+    #[test]
+    fn hard_line_without_expand_parent_breaks_but_does_not_propagate() {
+        // Prettier's `hardlineWithoutBreakParent`: always prints a line break,
+        // yet the enclosing group still measures flat and its soft lines stay flat.
+        let allocator = Allocator::default();
+        let content = test_format_with(|f| {
+            write!(
+                f,
+                [group(&format_args!(
+                    token("a"),
+                    soft_line_break_or_space(),
+                    token("b"),
+                    hard_line_break().without_expand_parent(),
+                    token("c"),
+                ))]
+            );
+        });
+
+        let printed = format_simple(&allocator, &content);
+
+        assert_eq!(printed.as_code(), "a b\nc");
     }
 
     /// A group that expands alone prints expanded in a flat group, which is measured to its first line break.

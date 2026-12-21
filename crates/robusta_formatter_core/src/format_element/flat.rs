@@ -504,11 +504,9 @@ impl<'a> Analyzer<'a> {
                 FormatElement::Line(mode) => match mode {
                     LineMode::Soft => {}
                     LineMode::SoftOrSpace => flat.line(),
-                    LineMode::Hard
-                    | LineMode::Empty
-                    | LineMode::ExactLineBreaks(_)
-                    | LineMode::Literal => {
-                        if !self.in_group_fitting_all_lines()
+                    _ => {
+                        if mode.propagates_expand()
+                            && !self.in_group_fitting_all_lines()
                             && let Some(stop) = self.expands()
                         {
                             return stop;
