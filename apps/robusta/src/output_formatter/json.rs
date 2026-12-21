@@ -92,7 +92,7 @@ pub(super) fn render(reports: &[&FileReport], checks_formatting: bool) -> String
 mod tests {
     use super::super::test_support::{DEMO_RULE, finding, report_with};
     use super::*;
-    use robusta_diagnostics::Severity;
+    use robusta_diagnostics::{DiagnosticService, Severity};
 
     #[test]
     fn omits_formatting_for_lint_and_reports_it_for_check() {
@@ -156,13 +156,13 @@ mod tests {
 
     #[test]
     fn clean_files_are_excluded_from_the_document() {
-        let clean = report_with("src/Clean.java", Some(true), Vec::new());
-        insta::assert_snapshot!(super::super::render(
-            super::super::BufferedFormat::Json,
-            &[clean],
-            true,
-            false,
-        ), @r#"
+        let reporter =
+            super::super::BufferedReporter::new(super::super::BufferedFormat::Json, true, false);
+        let mut service = DiagnosticService::new(Box::new(reporter));
+        service.report(report_with("src/Clean.java", Some(true), Vec::new()));
+        let (_, document) = service.finish();
+
+        insta::assert_snapshot!(document.expect("the json document"), @r#"
         {
           "files": [],
           "summary": {

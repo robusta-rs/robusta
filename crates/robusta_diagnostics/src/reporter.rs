@@ -1,4 +1,7 @@
-//! Diagnostic findings and the [`Reporter`] lifecycle.
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_diagnostics/src/reporter.rs
+
+//! [Reporters](DiagnosticReporter) for rendering diagnostics, and the
+//! per-file [`FileReport`] they render.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -12,27 +15,53 @@ use crate::{
     SourceRange,
 };
 
-/// Streaming reporters emit from [`report`](Self::report), buffering reporters
-/// from [`finish`](Self::finish).
-pub trait Reporter {
-    /// Returns text to emit now, or `None` when buffering the report.
-    fn report(&mut self, report: FileReport) -> Option<String>;
+/// Reporters render diagnostics to some format.
+///
+/// Reporters get used by [`DiagnosticService`](crate::DiagnosticService) when
+/// it receives a file's diagnostics.
+pub trait DiagnosticReporter {
+    /// Lifecycle hook that gets called when no more diagnostics will be reported.
+    ///
+    /// Some reporters store all diagnostics in memory, then render them all at once.
+    fn finish(&mut self, result: &DiagnosticResult) -> Option<String>;
 
-    /// Returns the buffered document, a run-level line, or `None`.
-    fn finish(&mut self, summary: DiagnosticSummary) -> Option<String>;
+    /// Render one file's diagnostics. Returns [`None`] when there is nothing to
+    /// write now, such as when the reporter stores them for [`finish`](Self::finish).
+    fn render_errors(&mut self, report: FileReport) -> Option<String>;
 }
 
-/// Diagnostic totals counted before output filtering.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct DiagnosticSummary {
-    pub warnings: usize,
-    pub errors: usize,
+/// [`DiagnosticResult`] will be submitted to the reporter when the
+/// [`DiagnosticService`](crate::DiagnosticService) is finished receiving all files.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DiagnosticResult {
+    /// Total number of warnings received
+    warnings_count: usize,
+
+    /// Total number of errors received
+    errors_count: usize,
+
+    /// Whether the warnings exceeded `--max-warnings`
+    max_warnings_exceeded: bool,
 }
 
-impl DiagnosticSummary {
-    pub fn merge(&mut self, other: Self) {
-        self.warnings += other.warnings;
-        self.errors += other.errors;
+impl DiagnosticResult {
+    pub fn new(warnings_count: usize, errors_count: usize, max_warnings_exceeded: bool) -> Self {
+        Self { warnings_count, errors_count, max_warnings_exceeded }
+    }
+
+    /// Get the number of warning-level diagnostics received.
+    pub fn warnings_count(&self) -> usize {
+        self.warnings_count
+    }
+
+    /// Get the number of error-level diagnostics received.
+    pub fn errors_count(&self) -> usize {
+        self.errors_count
+    }
+
+    /// Whether the warnings exceeded `--max-warnings`.
+    pub fn max_warnings_exceeded(&self) -> bool {
+        self.max_warnings_exceeded
     }
 }
 
@@ -174,11 +203,18 @@ impl Diagnostic for Finding {
 /// Everything a reporter needs to know about one processed file.
 #[derive(Debug)]
 pub struct FileReport {
-    /// Shared source named with the display path, already normalized to forward slashes.
-    source: Arc<NamedSource<String>>,
+    /// The display path, already normalized to forward slashes.
+    path: String,
     /// `Some(false)` means would reformat. `None` means unchecked.
     formatted: Option<bool>,
     findings: Vec<Finding>,
+    /// In a preview whose fixes change the file, the severities of the
+    /// original's diagnostics, which the run counts in place of the findings
+    /// the fixes leave.
+    found: Option<Vec<Severity>>,
+    /// Whether the tool could not process the file, which reports on standard
+    /// error rather than in the run's report.
+    failure: bool,
 }
 
 impl FileReport {
@@ -189,26 +225,49 @@ impl FileReport {
         formatted: Option<bool>,
         mut findings: Vec<Finding>,
     ) -> Self {
-        let source =
-            Arc::new(NamedSource::new(display_path.to_string_lossy().into_owned(), source.into()));
-        for finding in &mut findings {
-            finding.source = Some(Arc::clone(&source));
+        let path = display_path.to_string_lossy().into_owned();
+        if !findings.is_empty() {
+            let source = Arc::new(NamedSource::new(path.clone(), source.into()));
+            for finding in &mut findings {
+                finding.source = Some(Arc::clone(&source));
+            }
         }
-        FileReport { source, formatted, findings }
+        FileReport { path, formatted, findings, found: None, failure: false }
+    }
+
+    /// Count `found`, the severities of the original's diagnostics, in place
+    /// of the findings a preview's fixes leave.
+    #[must_use]
+    pub fn with_found(mut self, found: Vec<Severity>) -> Self {
+        self.found = Some(found);
+        self
+    }
+
+    /// Mark the report as a failure to read, write, or transform the file.
+    #[must_use]
+    pub fn with_failure(mut self) -> Self {
+        self.failure = true;
+        self
     }
 
     /// The file's verbatim display path.
     pub fn path(&self) -> &str {
-        NamedSource::name(&self.source)
-    }
-
-    /// The source shared by every finding in this report.
-    pub fn source(&self) -> &dyn SourceCode {
-        &*self.source
+        &self.path
     }
 
     pub fn findings(&self) -> &[Finding] {
         &self.findings
+    }
+
+    /// The severities the run counts for this file.
+    pub fn counted(&self) -> impl Iterator<Item = Severity> + '_ {
+        let findings = self.found.is_none().then(|| self.findings.iter().map(Finding::severity));
+        self.found.iter().flatten().copied().chain(findings.into_iter().flatten())
+    }
+
+    /// Keep only the findings `keep` accepts.
+    pub fn retain_findings(&mut self, keep: impl FnMut(&Finding) -> bool) {
+        self.findings.retain(keep);
     }
 
     /// Whether the file is formatted, or `None` when unchecked.
@@ -219,6 +278,11 @@ impl FileReport {
     /// Whether the file would be reformatted by the checked-in policy.
     pub fn would_reformat(&self) -> bool {
         self.formatted == Some(false)
+    }
+
+    /// Whether the tool could not process the file.
+    pub fn is_failure(&self) -> bool {
+        self.failure
     }
 
     /// Whether the file has a finding or would be reformatted.

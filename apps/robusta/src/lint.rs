@@ -5,14 +5,15 @@ use std::time::Instant;
 
 use robusta_allocator::{Allocator, AllocatorPool};
 use robusta_diagnostics::{
-    DiagnosticSummary, FileReport, Output, Reporter, RobustaDiagnostic, Severity,
+    DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, Output, RobustaDiagnostic,
+    Severity,
 };
 use robusta_formatter::Options;
 use robusta_linter::{FixKind, LintDiagnostic, LintOptions, Linter, RuleTimingStore, apply_fixes};
 use robusta_semantic::SemanticBuilder;
 
 use crate::baseline::{self, Baseline};
-use crate::output_formatter::{DiagnosticFilter, ExecutionSummary, ReportFormat, ReportStream};
+use crate::output_formatter::{ExecutionSummary, ReportFormat, ReportStream};
 use crate::parallel::{Buffer, Sink};
 use crate::result::CliRunResult;
 use crate::run::{FormatExecution, format_source, verify_formatted_source};
@@ -68,28 +69,13 @@ impl FileFailure {
         }
     }
 
-    fn summary(&self) -> DiagnosticSummary {
+    fn report(&self, display_path: &Path) -> FileReport {
         match self {
-            Self::Rejected { errors, .. } => output_formatter::summarize_failure(errors),
-            Self::Tool { .. } => DiagnosticSummary { warnings: 0, errors: 1 },
-        }
-    }
-
-    /// The failure's report and the totals it adds to the run.
-    fn report(
-        &self,
-        display_path: &Path,
-        filter: DiagnosticFilter,
-    ) -> (FileReport, DiagnosticSummary) {
-        let report = match self {
             Self::Rejected { source, errors } => {
-                output_formatter::rejected_source_report(display_path, source, errors, filter)
+                output_formatter::rejected_source_report(display_path, source, errors)
             }
-            Self::Tool { message } => {
-                output_formatter::tool_failure_report(display_path, message, filter)
-            }
-        };
-        (report, self.summary())
+            Self::Tool { message } => output_formatter::tool_failure_report(display_path, message),
+        }
     }
 }
 
@@ -263,30 +249,26 @@ fn stdin_conflict(
     Some(flag.to_owned())
 }
 
-fn diagnostic_filter(options: &command::WarningOptions) -> DiagnosticFilter {
-    DiagnosticFilter::new(options.quiet, options.silent)
-}
-
 /// The outcome of completed lint totals, whose failures all exit with `1`.
 fn finish_diagnostics(
     out: &mut Output,
-    summary: DiagnosticSummary,
+    result: &DiagnosticResult,
     options: &command::WarningOptions,
     other_work_remains: bool,
 ) -> CliRunResult {
-    if options.max_warnings.is_some_and(|maximum| summary.warnings > maximum) {
+    if result.max_warnings_exceeded() {
         if !options.silent {
             out.stderr_line(&format!(
                 "Exceeded maximum number of warnings. Found {}.",
-                summary.warnings
+                result.warnings_count()
             ));
         }
         CliRunResult::MaxWarningsExceeded
-    } else if summary.errors > 0 {
+    } else if result.errors_count() > 0 {
         CliRunResult::FindingsReported
     } else if other_work_remains {
         CliRunResult::UnappliedWorkRemains
-    } else if options.deny_warnings && summary.warnings > 0 {
+    } else if options.deny_warnings && result.warnings_count() > 0 {
         CliRunResult::WarningsDenied
     } else {
         CliRunResult::RunSucceeded
@@ -294,10 +276,11 @@ fn finish_diagnostics(
 }
 
 struct FileOutcome {
+    /// The file's diagnostics and formatting state, before `--quiet` and
+    /// `--silent` filter them.
     report: Option<FileReport>,
-    diagnostics: DiagnosticSummary,
     work_remains: bool,
-    /// A processing failure, already reported and counted in `diagnostics`.
+    /// A processing failure, which `report` reports.
     fault: Option<Fault>,
     /// What an analyzed file contributes to the verdict on the baseline.
     baseline: Option<baseline::FileRecord>,
@@ -319,45 +302,54 @@ struct FileRun<'run> {
 }
 
 impl FileRun<'_> {
-    fn filter(&self) -> DiagnosticFilter {
-        diagnostic_filter(self.warning_options)
-    }
-
-    /// Render the report now, or return it for the buffered reporter.
-    fn route(
-        &self,
-        out: &mut impl Sink,
-        report: FileReport,
-        stream: ReportStream,
-    ) -> Option<FileReport> {
-        if self.reporter != ReportFormat::Default {
-            return Some(report);
+    /// The reporter the run's diagnostic service renders through.
+    fn diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        match self.reporter.buffered() {
+            None => Box::new(output_formatter::DefaultReporter::new(
+                self.report_stream.style(&self.color),
+                ReportStream::Stderr.style(&self.color),
+            )),
+            Some(format) => Box::new(output_formatter::BufferedReporter::new(
+                format,
+                self.execution.checks_formatting(),
+                self.report_stream.color(&self.color),
+            )),
         }
-        let style = stream.style(&self.color);
-        if let Some(rendered) = output_formatter::DefaultReporter::new(style).report(report) {
-            stream.write(out, &rendered);
-        }
-        None
     }
 }
 
-/// The run's totals as file outcomes arrive.
+/// The run's diagnostics and totals as file outcomes arrive.
 struct RunReport {
-    diagnostics: DiagnosticSummary,
+    service: DiagnosticService,
+    report_stream: ReportStream,
     work_remains: bool,
     fault: Option<Fault>,
-    buffered: Option<output_formatter::BufferedReporter>,
     baseline_records: Vec<baseline::FileRecord>,
 }
 
 impl RunReport {
+    /// Write one file's output: its rendered diagnostics, on standard error
+    /// for a file the tool could not process, and what processing it wrote.
     fn absorb(&mut self, out: &mut Output, buffer: &Buffer, outcome: FileOutcome) {
-        buffer.write_to(out);
-        self.diagnostics.merge(outcome.diagnostics);
-        self.work_remains |= outcome.work_remains;
-        if let (Some(reporter), Some(report)) = (&mut self.buffered, outcome.report) {
-            reporter.report(report);
+        let stream = match &outcome.report {
+            Some(report) if report.is_failure() => ReportStream::Stderr,
+            _ => self.report_stream,
+        };
+        let rendered = outcome.report.and_then(|report| self.service.report(report));
+        let rendered = rendered.as_deref().unwrap_or_default();
+        // Standard output, written first, carries the diagnostics before the
+        // file's other output, and standard error after it.
+        match stream {
+            ReportStream::Stdout => {
+                out.report(rendered, "");
+                buffer.write_to(out);
+            }
+            ReportStream::Stderr => {
+                buffer.write_to(out);
+                out.report("", rendered);
+            }
         }
+        self.work_remains |= outcome.work_remains;
         if let Some(file_fault) = outcome.fault {
             self.fault = Some(self.fault.map_or(file_fault, |first| first.merge(file_fault)));
         }
@@ -521,63 +513,44 @@ impl CliRunner {
             color,
             allocator_pool: AllocatorPool::new(thread_count),
         };
-        let results = parallel::map_files(&files, |file| {
-            let mut buffer = Buffer::default();
-            let outcome = process_one(&mut buffer, file, &run);
-            (buffer, outcome)
-        });
-
+        let service = DiagnosticService::new(run.diagnostic_reporter())
+            .with_quiet(warning_options.quiet)
+            .with_silent(warning_options.silent)
+            .with_max_warnings(warning_options.max_warnings);
         let mut totals = RunReport {
-            diagnostics: DiagnosticSummary::default(),
+            service,
+            report_stream,
             work_remains: false,
             fault: None,
-            buffered: reporter.buffered().map(|format| {
-                let color = report_stream.color(&run.color);
-                output_formatter::BufferedReporter::new(
-                    format,
-                    execution.checks_formatting(),
-                    color,
-                )
-            }),
             baseline_records: Vec::new(),
         };
-        for (buffer, outcome) in results {
-            totals.absorb(out, &buffer, outcome);
-        }
+        parallel::for_each_file(
+            &files,
+            |file| {
+                let mut buffer = Buffer::default();
+                let outcome = process_one(&mut buffer, file, &run);
+                (buffer, outcome)
+            },
+            |(buffer, outcome)| totals.absorb(out, &buffer, outcome),
+        );
         if let Some(baseline) = &baseline {
             settle_baseline(out, baseline, &mut scope, &run, &mut totals);
         }
         out.flush();
+        let RunReport { mut service, work_remains, fault, .. } = totals;
+        let (diagnostics, finished) = service.finish();
         if files.is_empty() {
             report_no_files(out);
-            return completed_result(
-                out,
-                totals.diagnostics,
-                warning_options,
-                totals.work_remains,
-                totals.fault,
-            );
+            return completed_result(out, &diagnostics, warning_options, work_remains, fault);
         }
-        let RunReport { diagnostics, work_remains, fault, buffered: mut buffered_reporter, .. } =
-            totals;
-        if !warning_options.silent
-            && let Some(reporter) = &mut buffered_reporter
-            && let Some(document) = reporter.finish(diagnostics)
-        {
-            report_stream.write(out, &document);
+        // Totals first, then any `--max-warnings` line, then the execution summary.
+        if let Some(finished) = finished {
+            report_stream.write(out, &finished);
         }
         if reporter != ReportFormat::Default || warning_options.silent {
-            return completed_result(out, diagnostics, warning_options, work_remains, fault);
+            return completed_result(out, &diagnostics, warning_options, work_remains, fault);
         }
-
-        // Totals first, then any `--max-warnings` line, then the execution summary.
-        if let Some(totals) =
-            output_formatter::DefaultReporter::new(report_stream.style(&run.color))
-                .finish(diagnostics)
-        {
-            report_stream.write(out, &totals);
-        }
-        let result = completed_result(out, diagnostics, warning_options, work_remains, fault);
+        let result = completed_result(out, &diagnostics, warning_options, work_remains, fault);
         let summary = ExecutionSummary {
             elapsed: started.elapsed(),
             files: files.len(),
@@ -607,25 +580,10 @@ fn settle_baseline(
     };
 
     for stale in settlement.stale.chunk_by(|left, right| left.key == right.key) {
-        let mut buffer = Buffer::default();
-        let summary = DiagnosticSummary { warnings: 0, errors: stale.len() };
-        let report = (!run.warning_options.silent)
-            .then(|| {
-                output_formatter::stale_allowance_report(
-                    Path::new(&stale[0].key),
-                    stale,
-                    run.filter(),
-                )
-            })
-            .and_then(|report| run.route(&mut buffer, report, run.report_stream));
-        let outcome = FileOutcome {
-            report,
-            diagnostics: summary,
-            work_remains: false,
-            fault: None,
-            baseline: None,
-        };
-        totals.absorb(out, &buffer, outcome);
+        let report = output_formatter::stale_allowance_report(Path::new(&stale[0].key), stale);
+        let outcome =
+            FileOutcome { report: Some(report), work_remains: false, fault: None, baseline: None };
+        totals.absorb(out, &Buffer::default(), outcome);
     }
     let silent = run.warning_options.silent;
     if settlement.exceeded > 0 && !silent {
@@ -658,7 +616,7 @@ fn settle_baseline(
 /// any `--max-warnings` line first.
 fn completed_result(
     out: &mut Output,
-    diagnostics: DiagnosticSummary,
+    diagnostics: &DiagnosticResult,
     options: &command::WarningOptions,
     other_work_remains: bool,
     fault: Option<Fault>,
@@ -717,28 +675,15 @@ fn failed_outcome(
     failure: &FileFailure,
     run: &FileRun<'_>,
 ) -> FileOutcome {
-    let fault = Some(failure.fault());
-    if run.warning_options.silent {
-        let diagnostics = failure.summary();
-        return FileOutcome {
-            report: None,
-            diagnostics,
-            work_remains: false,
-            fault,
-            baseline: None,
-        };
+    if let FileFailure::Tool { message } = failure
+        && !run.warning_options.silent
+        && run.reporter != ReportFormat::Default
+        && run.report_stream == ReportStream::Stdout
+    {
+        out.stderr(&format!("Error: {message}\n"));
     }
-    let (report, diagnostics) = failure.report(&file.display_path, run.filter());
-    let stream = if let FileFailure::Tool { message } = failure {
-        if run.reporter != ReportFormat::Default && run.report_stream == ReportStream::Stdout {
-            out.stderr(&format!("Error: {message}\n"));
-        }
-        ReportStream::Stderr
-    } else {
-        run.report_stream
-    };
-    let report = run.route(out, report, stream);
-    FileOutcome { report, diagnostics, work_remains: false, fault, baseline: None }
+    let report = Some(failure.report(&file.display_path));
+    FileOutcome { report, work_remains: false, fault: Some(failure.fault()), baseline: None }
 }
 
 fn processed_outcome(
@@ -766,34 +711,19 @@ fn processed_outcome(
         }
     });
 
-    let diagnostics =
-        output_formatter::summarize(processed.found.as_ref().unwrap_or(&processed.diagnostics));
-    if run.reporter == ReportFormat::Default
-        && let Some(report) = output_formatter::file_report(
-            &file.display_path,
-            processed.diagnostic_source(),
-            &processed.diagnostics,
-            None,
-            run.filter(),
-        )
-    {
-        run.route(out, report, run.report_stream);
-    }
     report_source_change(out, file, run, &processed, changed);
 
     let formats = file.format_options().is_some();
-    let report = run.reporter.buffered().and_then(|_| {
-        let formatted = formats.then_some(execution.is_write() || !processed.unformatted);
-        output_formatter::file_report(
-            &file.display_path,
-            processed.diagnostic_source(),
-            &processed.diagnostics,
-            formatted,
-            run.filter(),
-        )
-    });
+    let formatted = formats.then_some(execution.is_write() || !processed.unformatted);
+    let report = output_formatter::file_report(
+        &file.display_path,
+        processed.diagnostic_source(),
+        &processed.diagnostics,
+        processed.found.as_deref(),
+        formatted,
+    );
     let work_remains = processed.unformatted && !execution.is_write();
-    Ok(FileOutcome { report, diagnostics, work_remains, fault: None, baseline })
+    Ok(FileOutcome { report, work_remains, fault: None, baseline })
 }
 
 fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile, FileFailure> {

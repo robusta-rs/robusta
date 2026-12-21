@@ -3,9 +3,10 @@
 //! Diagnostics, source positions, and report output.
 //!
 //! [`RobustaDiagnostic`] supplies severity, messages, source labels, help,
-//! notes, and a page link to the graphical renderer. [`Reporter`] supports
-//! streaming and buffered reports. [`Output`] writes stdout and stderr.
-//! Concrete report formats live in the CLI.
+//! notes, and a page link to the graphical renderer. [`DiagnosticService`]
+//! counts a run's diagnostics and renders them through a
+//! [`DiagnosticReporter`]. [`Output`] writes stdout and stderr. Concrete
+//! report formats live in the CLI.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -18,13 +19,15 @@ mod named_source;
 mod output;
 mod protocol;
 mod reporter;
+mod service;
 mod source_impls;
 
 pub use handlers::{GraphicalReportHandler, GraphicalTheme};
 pub use named_source::NamedSource;
 pub use output::Output;
 pub use protocol::{Diagnostic, Severity, SourceCode};
-pub use reporter::{DiagnosticSummary, FileReport, Finding, Reporter, RuleInfo};
+pub use reporter::{DiagnosticReporter, DiagnosticResult, FileReport, Finding, RuleInfo};
+pub use service::DiagnosticService;
 
 /// A source-backed diagnostic, ready to render.
 pub type Error = Box<dyn Diagnostic + Send + Sync>;
