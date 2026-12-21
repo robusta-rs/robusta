@@ -1,16 +1,21 @@
 package rs.robusta.gradle;
 
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Properties;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
@@ -74,29 +79,37 @@ class RobustaBinaryFunctionalTest {
     }
 
     @Test
-    void failsWhenThePluginRepositoriesLackTheRunningPlatformsJar() throws Exception {
-        Path project = createPluginProject(temporaryDirectory, "missing");
+    void failsNamingTheBinaryWhenOnlyThePluginRepositoriesHoldIt() throws Exception {
         Path testKitDirectory = newTestKitDirectory("missing");
-        Path initScript = BinaryRepository.initScript(
-            testKitDirectory.resolve("binary"),
-            Files.createDirectories(testKitDirectory.resolve("binary/empty"))
+        Path repository = BinaryRepository.createFake(testKitDirectory.resolve("repository"), true);
+        Path project = createPluginProject(temporaryDirectory, "missing");
+        Files.writeString(
+            project.resolve("settings.gradle.kts"),
+            """
+            pluginManagement {
+                repositories {
+                    maven { url = uri("%s") }
+                }
+            }
+
+            rootProject.name = "missing"
+            """
+                .formatted(kotlinString(repository)),
+            StandardCharsets.UTF_8
         );
 
         BuildResult failure =
-            runner(project, initScript, testKitDirectory, arguments(false)).buildAndFail();
+            pluginRunner(project, testKitDirectory, arguments(false)).buildAndFail();
 
         assertTrue(
-            failure
-                .getOutput()
-                .contains("Could not find rs.robusta:robusta-binary:" + pluginVersion()),
+            failure.getOutput().contains("rs.robusta:robusta-binary:" + pluginVersion()),
             failure.getOutput()
         );
         assertTrue(Files.notExists(extracted(testKitDirectory)));
     }
 
     @Test
-    void resolvesFromTheSettingsPluginRepositoriesWhenProjectRepositoriesAreRefused()
-            throws Exception {
+    void resolvesFromTheSettingsRepositoriesWhenProjectRepositoriesAreRefused() throws Exception {
         Path testKitDirectory = newTestKitDirectory("settings");
         Path repository = BinaryRepository.createFake(testKitDirectory.resolve("repository"), true);
         Path project = createProject(temporaryDirectory, "settings", "");
@@ -104,18 +117,15 @@ class RobustaBinaryFunctionalTest {
         Files.writeString(
             project.resolve("settings.gradle.kts"),
             """
-            buildscript {
-                repositories {
-                    maven { url = uri("%s") }
-                }
-            }
-
             plugins {
                 id("rs.robusta")
             }
 
             dependencyResolutionManagement {
                 repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+                repositories {
+                    maven { url = uri("%s") }
+                }
             }
 
             rootProject.name = "settings"
@@ -125,55 +135,42 @@ class RobustaBinaryFunctionalTest {
             StandardCharsets.UTF_8
         );
 
-        BuildResult stored = settingsRunner(project, testKitDirectory).build();
+        BuildResult stored = pluginRunner(project, testKitDirectory, settingsArguments()).build();
         assertTrue(stored.getOutput().contains("fake robusta stdout"), stored.getOutput());
         assertTrue(stored.getOutput().contains("Configuration cache entry stored"));
 
-        BuildResult reused = settingsRunner(project, testKitDirectory).build();
+        BuildResult reused = pluginRunner(project, testKitDirectory, settingsArguments()).build();
         assertTrue(reused.getOutput().contains("fake robusta stdout"), reused.getOutput());
         assertTrue(reused.getOutput().contains("Configuration cache entry reused"));
     }
 
+    // TestKit's injected classpath would supply the plugin itself, so this build runs without it.
     @Test
-    void resolvesFromTheRootPluginRepositoriesWhenASubprojectListsItsOwn() throws Exception {
-        Path testKitDirectory = newTestKitDirectory("subproject-repositories");
+    void resolvesFromTheProjectRepositoriesWhenBuildSrcSuppliesThePlugin() throws Exception {
+        Path testKitDirectory = newTestKitDirectory("build-src");
         Path initScript = fakeRepository(testKitDirectory, true);
-        Path project = createMultiProject(
-            "subproject-repositories",
+        Path project = createPluginProject(temporaryDirectory, "build-src");
+        Files.createDirectories(project.resolve("buildSrc"));
+        Files.writeString(
+            project.resolve("buildSrc/build.gradle.kts"),
             """
             plugins {
-                id("rs.robusta") apply false
+                java
             }
-            """,
-            otherRepository(testKitDirectory)
-                + """
 
-                    apply(plugin = "rs.robusta")
-                    """
-        );
-
-        BuildResult result =
-            runner(project, initScript, testKitDirectory, ":app:robustaVersion").build();
-
-        assertTrue(result.getOutput().contains("fake robusta stdout"), result.getOutput());
-    }
-
-    @Test
-    void resolvesFromTheSubprojectPluginRepositoriesWhenTheRootListsItsOwn() throws Exception {
-        Path testKitDirectory = newTestKitDirectory("root-repositories");
-        Path initScript = fakeRepository(testKitDirectory, true);
-        Path project = createMultiProject(
-            "root-repositories",
-            otherRepository(testKitDirectory),
-            """
-            plugins {
-                id("rs.robusta")
+            dependencies {
+                implementation(files(%s))
             }
             """
+                .formatted(pluginClasspath()),
+            StandardCharsets.UTF_8
         );
 
-        BuildResult result =
-            runner(project, initScript, testKitDirectory, ":app:robustaVersion").build();
+        BuildResult result = GradleRunner.create()
+            .withProjectDir(project.toFile())
+            .withTestKitDir(testKitDirectory.toFile())
+            .withArguments("--init-script", initScript.toString(), "robustaVersion")
+            .build();
 
         assertTrue(result.getOutput().contains("fake robusta stdout"), result.getOutput());
     }
@@ -215,36 +212,6 @@ class RobustaBinaryFunctionalTest {
         );
     }
 
-    private Path createMultiProject(String name, String rootScript, String appScript)
-            throws IOException {
-        Path project = createProject(temporaryDirectory, name, rootScript);
-        Files.writeString(
-            project.resolve("settings.gradle.kts"),
-            "rootProject.name = \"" + name + "\"\ninclude(\"app\")\n",
-            StandardCharsets.UTF_8
-        );
-        Files.createDirectories(project.resolve("app"));
-        Files.writeString(
-            project.resolve("app/build.gradle.kts"),
-            appScript,
-            StandardCharsets.UTF_8
-        );
-        return project;
-    }
-
-    /** A {@code buildscript} block listing a repository that holds no binary jar. */
-    private static String otherRepository(Path testKitDirectory) throws IOException {
-        Path repository = Files.createDirectories(testKitDirectory.resolve("other"));
-        return """
-            buildscript {
-                repositories {
-                    maven { url = uri("%s") }
-                }
-            }
-            """
-            .formatted(kotlinString(repository));
-    }
-
     private static Path extracted(Path testKitDirectory) {
         RobustaPlatform platform = BinaryRepository.hostPlatform();
         return testKitDirectory
@@ -263,12 +230,38 @@ class RobustaBinaryFunctionalTest {
         return FunctionalTestSupport.runner(project, initScript, testKitDirectory, arguments);
     }
 
-    private static GradleRunner settingsRunner(Path project, Path testKitDirectory) {
+    /** Runs the plugin TestKit injects, with only the repositories the build declares. */
+    private static GradleRunner pluginRunner(
+        Path project,
+        Path testKitDirectory,
+        String... arguments
+    ) {
         return GradleRunner.create()
             .withProjectDir(project.toFile())
             .withPluginClasspath()
             .withTestKitDir(testKitDirectory.toFile())
-            .withArguments(":app:robustaVersion", "--configuration-cache");
+            .withArguments(arguments);
+    }
+
+    /** The plugin's classpath as TestKit injects it, as Kotlin string arguments. */
+    private static String pluginClasspath() throws IOException {
+        Properties metadata = new Properties();
+        try (
+            InputStream input = RobustaBinaryFunctionalTest.class.getResourceAsStream(
+                "/plugin-under-test-metadata.properties"
+            )
+        ) {
+            metadata.load(input);
+        }
+        return Arrays.stream(
+                metadata.getProperty("implementation-classpath").split(File.pathSeparator)
+            )
+            .map(path -> "\"" + kotlinString(Path.of(path)) + "\"")
+            .collect(Collectors.joining(", "));
+    }
+
+    private static String[] settingsArguments() {
+        return new String[] {":app:robustaVersion", "--configuration-cache"};
     }
 
     private static String[] arguments(boolean configurationCache) {

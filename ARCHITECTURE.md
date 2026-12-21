@@ -209,7 +209,7 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
 
 - **Purpose**: Java 8 Gradle adapter that resolves, extracts, and invokes the native executable
 - **Key Features**:
-  - The running platform's executable, resolved from the plugin repositories
+  - The running platform's executable, resolved from the project's repositories
   - Configuration-cache compatible tasks
 - **Dependencies**: `jvm/common`
 
