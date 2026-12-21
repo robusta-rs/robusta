@@ -1,8 +1,7 @@
 //! Diagnostic-level rendering: everything except the source snippets.
 //!
-//! [`render_report`](GraphicalReportHandler::render_report) renders one
-//! diagnostic; [`render_reports`](GraphicalReportHandler::render_reports)
-//! renders a source-sharing batch with one line index. Both render the title, hand off to
+//! [`render_report`](GraphicalReportHandler::render_report) is the entry point.
+//! It renders the title, hands off to
 //! [`render_snippets`](GraphicalReportHandler::render_snippets), then renders
 //! the help/note footer. Each block of prose is wrapped to the terminal width
 //! using the shared [`wrap_options`](GraphicalReportHandler::wrap_options)
@@ -16,10 +15,7 @@ use super::{
     handler::{GraphicalReportHandler, LinkStyle},
     text::escape_controls,
 };
-use crate::{
-    Diagnostic, Severity, SourceCode, handlers::theme::DiagnosticColorize,
-    source_impls::SpanScanner,
-};
+use crate::{Diagnostic, Severity, handlers::theme::DiagnosticColorize, source_impls::SpanScanner};
 
 struct TitleBuffer(SmallVec<[u8; 128]>);
 
@@ -58,7 +54,7 @@ impl GraphicalReportHandler {
         self.render_report_with_scanner(f, diagnostic, scanner.as_mut(), source_name)
     }
 
-    /// Render [`Diagnostic`]s in order against one source, reusing its line index.
+    /// Render [`Diagnostic`]s in order, reusing line indexes for shared sources.
     ///
     /// # Errors
     ///
@@ -66,13 +62,19 @@ impl GraphicalReportHandler {
     pub fn render_reports<'a>(
         &self,
         f: &mut impl fmt::Write,
-        source: &dyn SourceCode,
         diagnostics: impl IntoIterator<Item = &'a dyn Diagnostic>,
     ) -> fmt::Result {
-        let mut scanner = SpanScanner::new(source.data(), 1, 1);
-        let source_name = source.name();
+        let mut scanner: Option<SpanScanner<'a>> = None;
         for diagnostic in diagnostics {
-            self.render_report_with_scanner(f, diagnostic, Some(&mut scanner), source_name)?;
+            let source = diagnostic.source_code();
+            match source {
+                Some(source)
+                    if scanner.as_ref().is_some_and(|scanner| scanner.is_for(source.data())) => {}
+                Some(source) => scanner = Some(SpanScanner::new(source.data(), 1, 1)),
+                None => scanner = None,
+            }
+            let source_name = source.and_then(|source| source.name());
+            self.render_report_with_scanner(f, diagnostic, scanner.as_mut(), source_name)?;
         }
         Ok(())
     }
@@ -292,7 +294,9 @@ impl GraphicalReportHandler {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{GraphicalTheme, NamedSource, RobustaDiagnostic, primary_labeled_span};
+    use crate::{
+        Error, GraphicalTheme, NamedSource, RobustaDiagnostic, SourceCode, primary_labeled_span,
+    };
     use robusta_span::Span;
 
     #[test]
@@ -400,23 +404,30 @@ mod tests {
 
     #[test]
     fn batch_render_matches_individual_reports() {
-        let name = String::from("Example.java");
-        let text = String::from("class Example {\n    int first;\n    int second;\n}\n");
-        let source = NamedSource::new(name.as_str(), text.as_str());
-        let diagnostics = [
-            RobustaDiagnostic::warning("later", Span::new(41, 47)),
-            RobustaDiagnostic::error("multi-label", Span::new(6, 13)).with_labels([
-                primary_labeled_span(Span::new(6, 13), "type name"),
-                primary_labeled_span(Span::new(24, 29), "first field"),
-            ]),
+        let source = NamedSource::new(
+            "Example.java",
+            "class Example {\n    int first;\n    int second;\n}\n",
+        );
+        let other_source = NamedSource::new("Other.java", "class Other {}\n");
+        let diagnostics: Vec<Error> = vec![
+            RobustaDiagnostic::warning("later", Span::new(41, 47)).with_source_code(source.clone()),
+            RobustaDiagnostic::error("multi-label", Span::new(6, 13))
+                .with_labels([
+                    primary_labeled_span(Span::new(6, 13), "type name"),
+                    primary_labeled_span(Span::new(24, 29), "first field"),
+                ])
+                .with_source_code(source.clone()),
             RobustaDiagnostic::warning("earlier", Span::new(24, 29))
-                .with_help("Review this field."),
+                .with_help("Review this field.")
+                .with_source_code(source),
+            RobustaDiagnostic::warning("different source", Span::new(6, 11))
+                .with_source_code(other_source),
+            Box::new(RobustaDiagnostic::error("without source", Span::new(0, 5))),
         ];
         let handler = GraphicalReportHandler::new_themed(GraphicalTheme::none());
 
         let mut expected = String::new();
         for diagnostic in &diagnostics {
-            let diagnostic = diagnostic.clone().with_source_code(&source);
             handler.render_report(&mut expected, diagnostic.as_ref()).unwrap();
         }
 
@@ -424,8 +435,7 @@ mod tests {
         handler
             .render_reports(
                 &mut actual,
-                &source,
-                diagnostics.iter().map(|diagnostic| diagnostic as &dyn Diagnostic),
+                diagnostics.iter().map(|diagnostic| diagnostic.as_ref() as &dyn Diagnostic),
             )
             .unwrap();
 

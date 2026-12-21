@@ -9,9 +9,7 @@ use std::{
 
 use rayon::prelude::*;
 use robusta_allocator::Allocator;
-use robusta_diagnostics::{
-    Diagnostic, GraphicalReportHandler, GraphicalTheme, NamedSource, RobustaDiagnostic,
-};
+use robusta_diagnostics::{GraphicalReportHandler, GraphicalTheme, NamedSource, RobustaDiagnostic};
 use robusta_formatter::Options;
 use robusta_parser::ParseStatus;
 
@@ -107,15 +105,15 @@ pub fn run_formatter_corpus(files: &[SourceFile]) -> (Vec<CoverageResult>, Vec<L
 // ================================
 
 fn render_errors(path: &Path, source: &str, errors: &[RobustaDiagnostic]) -> String {
+    let handler = GraphicalReportHandler::new().with_theme(GraphicalTheme::none());
     let mut output = String::new();
-    GraphicalReportHandler::new()
-        .with_theme(GraphicalTheme::none())
-        .render_reports(
-            &mut output,
-            &NamedSource::new(display_path(path), source),
-            errors.iter().map(|error| error as &dyn Diagnostic),
-        )
-        .expect("rendering diagnostics to a string cannot fail");
+    let named_source = NamedSource::new(display_path(path), source);
+    for error in errors {
+        let error = error.clone().with_source_code(&named_source);
+        handler
+            .render_report(&mut output, error.as_ref())
+            .expect("rendering diagnostics to a string cannot fail");
+    }
     output
 }
 

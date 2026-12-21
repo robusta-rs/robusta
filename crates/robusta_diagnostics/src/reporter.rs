@@ -3,6 +3,7 @@
 use std::borrow::Cow;
 use std::fmt;
 use std::path::Path;
+use std::sync::Arc;
 
 use robusta_span::{LabeledSpan, Span};
 
@@ -48,6 +49,8 @@ pub struct Finding {
     rule: RuleInfo,
     diagnostic: RobustaDiagnostic,
     range: SourceRange,
+    /// The source of the [`FileReport`] that holds this finding.
+    source: Option<Arc<NamedSource<String>>>,
 }
 
 impl Finding {
@@ -62,6 +65,7 @@ impl Finding {
             rule,
             diagnostic: RobustaDiagnostic::warning(message, span).with_severity(severity),
             range,
+            source: None,
         }
     }
 
@@ -71,7 +75,7 @@ impl Finding {
         diagnostic: RobustaDiagnostic,
         range: SourceRange,
     ) -> Self {
-        Self { rule, diagnostic, range }
+        Self { rule, diagnostic, range, source: None }
     }
 
     /// Construct a finding without a source position or label.
@@ -92,6 +96,7 @@ impl Finding {
                 url: None,
             },
             range: SourceRange::point(SourcePosition { line: 0, column: 0 }),
+            source: None,
         }
     }
 
@@ -160,37 +165,46 @@ impl Diagnostic for Finding {
     fn code(&self) -> Option<Cow<'_, str>> {
         (!self.rule.id.is_empty()).then_some(Cow::Borrowed(self.rule.id))
     }
+
+    fn source_code(&self) -> Option<&dyn SourceCode> {
+        self.source.as_deref().map(|source| source as &dyn SourceCode)
+    }
 }
 
 /// Everything a reporter needs to know about one processed file.
 #[derive(Debug)]
 pub struct FileReport {
     /// Shared source named with the display path, already normalized to forward slashes.
-    source: NamedSource<String>,
+    source: Arc<NamedSource<String>>,
     /// `Some(false)` means would reformat. `None` means unchecked.
     formatted: Option<bool>,
     findings: Vec<Finding>,
 }
 
 impl FileReport {
+    /// Attach the source and display path to each of the file's findings.
     pub fn new(
         display_path: &Path,
         source: impl Into<String>,
         formatted: Option<bool>,
-        findings: Vec<Finding>,
+        mut findings: Vec<Finding>,
     ) -> Self {
-        let source = NamedSource::new(display_path.to_string_lossy().into_owned(), source.into());
+        let source =
+            Arc::new(NamedSource::new(display_path.to_string_lossy().into_owned(), source.into()));
+        for finding in &mut findings {
+            finding.source = Some(Arc::clone(&source));
+        }
         FileReport { source, formatted, findings }
     }
 
     /// The file's verbatim display path.
     pub fn path(&self) -> &str {
-        self.source.name()
+        NamedSource::name(&self.source)
     }
 
     /// The source shared by every finding in this report.
     pub fn source(&self) -> &dyn SourceCode {
-        &self.source
+        &*self.source
     }
 
     pub fn findings(&self) -> &[Finding] {

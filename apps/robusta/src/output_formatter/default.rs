@@ -123,7 +123,6 @@ impl Reporter for DefaultReporter {
         self.handler
             .render_reports(
                 &mut rendered,
-                report.source(),
                 report.findings().iter().map(|finding| finding as &dyn Diagnostic),
             )
             .expect("rendering diagnostics to a string cannot fail");
