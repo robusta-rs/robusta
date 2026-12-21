@@ -40,6 +40,7 @@ fn render(diagnostic: &dyn Diagnostic) -> String {
     let mut output = String::new();
     let _ = GraphicalReportHandler::new_themed(GraphicalTheme::none())
         .with_width(80)
+        .with_links(false)
         .render_report(&mut output, diagnostic);
     output
 }
@@ -326,8 +327,8 @@ impl<'source> SourceLocator<'source> {
 #[cfg(test)]
 mod tests {
     use super::{
-        RobustaDiagnostic, SourceLocator, SourcePosition, SourceRange, labeled_span,
-        primary_labeled_span,
+        Finding, RobustaDiagnostic, RuleInfo, SourceLocator, SourcePosition, SourceRange,
+        labeled_span, primary_labeled_span, render,
     };
     use robusta_span::Span;
 
@@ -436,5 +437,19 @@ mod tests {
    `----
 ";
         assert_eq!(rendered, expected);
+    }
+
+    #[test]
+    fn render_writes_a_linked_code_as_text() {
+        let rule = RuleInfo { id: "no-empty", summary: None };
+        let diagnostic = RobustaDiagnostic::error("empty block", Span::new(0, 2))
+            .with_url("https://robusta.rs/docs/rules/no-empty");
+        let finding = Finding::from_diagnostic(
+            rule,
+            diagnostic,
+            SourceRange::point(SourcePosition { line: 1, column: 1 }),
+        );
+
+        assert_eq!(render(&finding), "\n  x no-empty: empty block\n");
     }
 }
