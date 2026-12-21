@@ -1,7 +1,7 @@
 use std::{fmt::Write, path::Path};
 
 use robusta_diagnostics::{
-    Diagnostic, DiagnosticSummary, FileReport, GraphicalReportHandler, Reporter,
+    Diagnostic, DiagnosticReporter, DiagnosticResult, FileReport, GraphicalReportHandler,
 };
 use robusta_linter::{RuleId, table::RuleTable};
 use robusta_syntax::line_terminator::{is_line_terminator, split_lines_with_endings};
@@ -17,15 +17,18 @@ const ANSI_RESET: &str = "\x1b[0m";
 
 /// The streaming graphical reporter for human-readable diagnostics.
 ///
-/// It renders each file's findings through the graphical report handler the
-/// moment the file is processed, and owns the unified-diff renderer every
+/// It renders each file's findings through the graphical report handler as
+/// the file's output is written, and owns the unified-diff renderer every
 /// `--diff` preview uses.
 /// The diff is the one piece of human output the shared finding model cannot
 /// express (it needs the before/after source, not a finding), so it stays a
-/// reporter-owned renderer rather than flowing through [`Reporter::report`].
+/// reporter-owned renderer rather than flowing through
+/// [`DiagnosticReporter::render_errors`].
 #[derive(Debug)]
 pub struct DefaultReporter {
     handler: GraphicalReportHandler,
+    /// Renders a file the tool could not process, which goes to standard error.
+    failure_handler: GraphicalReportHandler,
 }
 
 impl DefaultReporter {
@@ -42,9 +45,12 @@ impl DefaultReporter {
         output
     }
 
-    pub fn new(style: &StreamStyle) -> Self {
-        let theme = style.theme.clone();
-        Self { handler: GraphicalReportHandler::new().with_theme(theme).with_links(style.links) }
+    /// A reporter styled for the report's stream and for standard error.
+    pub fn new(report: &StreamStyle, failure: &StreamStyle) -> Self {
+        let handler = |style: &StreamStyle| {
+            GraphicalReportHandler::new().with_theme(style.theme.clone()).with_links(style.links)
+        };
+        Self { handler: handler(report), failure_handler: handler(failure) }
     }
 
     /// Render the concise default verification message for one formatting
@@ -107,32 +113,34 @@ impl DefaultReporter {
     }
 }
 
-impl Reporter for DefaultReporter {
-    fn report(&mut self, report: FileReport) -> Option<String> {
-        if report.findings().is_empty() {
-            return None;
-        }
-        let mut rendered = String::new();
-        self.handler
-            .render_reports(
-                &mut rendered,
-                report.findings().iter().map(|finding| finding as &dyn Diagnostic),
-            )
-            .expect("rendering diagnostics to a string cannot fail");
-        Some(rendered)
-    }
-
+impl DiagnosticReporter for DefaultReporter {
     /// Findings are already on the stream, so all that remains is the totals
     /// line. It is emitted even for a clean run; the blank line separates it
     /// from the last rendered finding.
-    fn finish(&mut self, summary: DiagnosticSummary) -> Option<String> {
-        let DiagnosticSummary { warnings, errors } = summary;
+    fn finish(&mut self, result: &DiagnosticResult) -> Option<String> {
+        let warnings = result.warnings_count();
+        let errors = result.errors_count();
         let separator = if warnings + errors > 0 { "\n" } else { "" };
         Some(format!(
             "{separator}Found {warnings} warning{} and {errors} error{}.\n",
             plural(warnings),
             plural(errors)
         ))
+    }
+
+    fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        if report.findings().is_empty() {
+            return None;
+        }
+        let handler = if report.is_failure() { &self.failure_handler } else { &self.handler };
+        let mut rendered = String::new();
+        handler
+            .render_reports(
+                &mut rendered,
+                report.findings().iter().map(|finding| finding as &dyn Diagnostic),
+            )
+            .expect("rendering diagnostics to a string cannot fail");
+        Some(rendered)
     }
 }
 
@@ -177,8 +185,8 @@ mod diagnostic_tests {
     use std::path::Path;
 
     use robusta_diagnostics::{
-        DiagnosticSummary, FileReport, Finding, GraphicalTheme, Reporter, RobustaDiagnostic,
-        RuleInfo, Severity, SourceLocator, labeled_span, primary_labeled_span,
+        DiagnosticReporter, DiagnosticResult, FileReport, Finding, GraphicalTheme,
+        RobustaDiagnostic, RuleInfo, Severity, SourceLocator, labeled_span, primary_labeled_span,
     };
     use robusta_span::Span;
 
@@ -205,22 +213,24 @@ mod diagnostic_tests {
             SourceLocator::new(source).range(span),
         );
         let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
-        DefaultReporter::new(&plain()).report(report).expect("report should render")
+        DefaultReporter::new(&plain(), &plain())
+            .render_errors(report)
+            .expect("report should render")
     }
 
     #[test]
     fn totals_pluralize_each_count_and_lead_with_a_blank_line_only_after_findings() {
-        let mut reporter = DefaultReporter::new(&plain());
+        let mut reporter = DefaultReporter::new(&plain(), &plain());
         assert_eq!(
-            reporter.finish(DiagnosticSummary::default()).as_deref(),
+            reporter.finish(&DiagnosticResult::default()).as_deref(),
             Some("Found 0 warnings and 0 errors.\n")
         );
         assert_eq!(
-            reporter.finish(DiagnosticSummary { warnings: 1, errors: 1 }).as_deref(),
+            reporter.finish(&DiagnosticResult::new(1, 1, false)).as_deref(),
             Some("\nFound 1 warning and 1 error.\n")
         );
         assert_eq!(
-            reporter.finish(DiagnosticSummary { warnings: 6, errors: 4 }).as_deref(),
+            reporter.finish(&DiagnosticResult::new(6, 4, false)).as_deref(),
             Some("\nFound 6 warnings and 4 errors.\n")
         );
     }
@@ -296,7 +306,9 @@ mod diagnostic_tests {
             SourceLocator::new(source).range(static_span),
         );
         let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
-        let rendered = DefaultReporter::new(&plain()).report(report).expect("report should render");
+        let rendered = DefaultReporter::new(&plain(), &plain())
+            .render_errors(report)
+            .expect("report should render");
 
         insta::assert_snapshot!(rendered, @r###"
 
@@ -312,6 +324,23 @@ mod diagnostic_tests {
         "###);
     }
 
+    /// A file the tool could not process goes to standard error, so it takes
+    /// that stream's style while findings take the report's.
+    #[test]
+    fn styles_a_failure_for_standard_error() {
+        let unicode =
+            StreamStyle { color: false, theme: GraphicalTheme::unicode_nocolor(), links: false };
+        let mut reporter = DefaultReporter::new(&unicode, &plain());
+        let finding = || Finding::without_position(RULE, Severity::Error, "denied");
+        let report = || FileReport::new(Path::new("A.java"), "", None, vec![finding()]);
+
+        let failure = reporter.render_errors(report().with_failure()).expect("failure renders");
+        let finding = reporter.render_errors(report()).expect("finding renders");
+
+        assert_eq!(failure, "\n  x demo: denied\n");
+        assert_eq!(finding, "\n  × demo: denied\n");
+    }
+
     #[test]
     fn links_the_rule_code_on_a_terminal() {
         let source = "class Example { long value = 10l; }\n";
@@ -324,8 +353,9 @@ mod diagnostic_tests {
             let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
             let style =
                 StreamStyle { color: false, theme: GraphicalTheme::unicode_nocolor(), links };
-            let rendered =
-                DefaultReporter::new(&style).report(report).expect("report should render");
+            let rendered = DefaultReporter::new(&style, &plain())
+                .render_errors(report)
+                .expect("report should render");
             rendered.lines().nth(1).expect("report should have a title").to_owned()
         };
 

@@ -3,8 +3,8 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use robusta_diagnostics::{
-    DiagnosticSummary, FileReport, Finding, Reporter, RobustaDiagnostic, RuleInfo, Severity,
-    SourceLocator, SourcePosition, SourceRange,
+    DiagnosticReporter, DiagnosticResult, FileReport, Finding, RobustaDiagnostic, RuleInfo,
+    Severity, SourceLocator, SourcePosition, SourceRange,
 };
 use robusta_linter::{LintDiagnostic, RuleId, RuleTimingRecord, rules};
 use rustc_hash::FxHashSet;
@@ -155,18 +155,16 @@ impl BufferedReporter {
     }
 }
 
-impl Reporter for BufferedReporter {
-    fn report(&mut self, report: FileReport) -> Option<String> {
-        if report.is_reportable() {
-            self.reports.push(report);
-        }
-        None
+impl DiagnosticReporter for BufferedReporter {
+    /// Every buffered format carries its own totals inside its document, so the
+    /// run's result is not part of the bytes a consumer parses.
+    fn finish(&mut self, _result: &DiagnosticResult) -> Option<String> {
+        Some(render(self.format, &self.reports, self.checks_formatting, self.color))
     }
 
-    /// Every buffered format carries its own totals inside its document, so the
-    /// run summary is not part of the bytes a consumer parses.
-    fn finish(&mut self, _summary: DiagnosticSummary) -> Option<String> {
-        Some(render(self.format, &self.reports, self.checks_formatting, self.color))
+    fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        self.reports.push(report);
+        None
     }
 }
 
@@ -183,8 +181,7 @@ fn render(
     checks_formatting: bool,
     color: bool,
 ) -> String {
-    let reported: Vec<&FileReport> =
-        reports.iter().filter(|report| report.is_reportable()).collect();
+    let reported: Vec<&FileReport> = reports.iter().collect();
     match format {
         BufferedFormat::Json => json::render(&reported, checks_formatting),
         BufferedFormat::Checkstyle => checkstyle::render(&reported),
@@ -243,35 +240,6 @@ impl ReportStream {
     pub const fn color(self, policy: &ColorPolicy) -> bool {
         self.style(policy).color
     }
-}
-
-/// Count one file's lint findings into the run's totals.
-pub fn summarize(diagnostics: &[LintDiagnostic]) -> DiagnosticSummary {
-    count(diagnostics.iter().map(|diagnostic| diagnostic.diagnostic().severity))
-}
-
-/// Count the diagnostics behind a file that could not be processed. A parse
-/// error joins the totals like a rule result, which is what lets the closing
-/// counts describe a run that failed.
-pub fn summarize_failure(diagnostics: &[RobustaDiagnostic]) -> DiagnosticSummary {
-    count(diagnostics.iter().map(|diagnostic| diagnostic.severity))
-}
-
-/// Total diagnostics by severity. Counting happens before output filtering, so
-/// `--quiet` and `--silent` never change what the run reports or how it exits.
-///
-/// Advice joins neither total: the closing line names errors and warnings, and
-/// the exit status is decided by those two alone. Advice is still reported.
-fn count(severities: impl Iterator<Item = Severity>) -> DiagnosticSummary {
-    let mut summary = DiagnosticSummary::default();
-    for severity in severities {
-        match severity {
-            Severity::Error => summary.errors += 1,
-            Severity::Warning => summary.warnings += 1,
-            Severity::Advice => {}
-        }
-    }
-    summary
 }
 
 /// What a finished run did, rendered as the human reporter's closing line.
@@ -392,24 +360,6 @@ fn format_elapsed(elapsed: Duration) -> String {
     }
 }
 
-/// Which lint findings should reach a reporter. Counting happens before this
-/// filter is applied.
-#[derive(Debug, Clone, Copy)]
-pub struct DiagnosticFilter {
-    quiet: bool,
-    silent: bool,
-}
-
-impl DiagnosticFilter {
-    pub const fn new(quiet: bool, silent: bool) -> Self {
-        Self { quiet, silent }
-    }
-
-    fn allows(self, severity: Severity) -> bool {
-        !(self.silent || self.quiet && severity == Severity::Warning)
-    }
-}
-
 /// The report output selected by `--reporter`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReportFormat {
@@ -508,40 +458,51 @@ fn offered_formats() -> String {
 /// Build a report from a display path, resolved diagnostics, and, for a
 /// formatting-bearing scope, whether the file is already formatted.
 ///
-/// A clean file never crosses the reporter boundary. Besides matching the
-/// reporter's observable contract, deciding that before constructing the
-/// source-backed report avoids scanning and copying source that no renderer
-/// can use. For the same reason, a file that only needs formatting reports its
-/// path and status without its source.
+/// `found`, in a preview whose fixes change the file, holds the original's
+/// diagnostics, which the run counts in place of the `diagnostics` the fixes
+/// leave.
+///
+/// A file with nothing to count or report never crosses the reporter
+/// boundary, and a file that only needs formatting reports its path and status
+/// without its source: deciding that before constructing the source-backed
+/// report avoids scanning and copying source that no renderer can use.
 pub fn file_report(
     display_path: &Path,
     source: &str,
     diagnostics: &[LintDiagnostic],
+    found: Option<&[LintDiagnostic]>,
     formatted: Option<bool>,
-    filter: DiagnosticFilter,
 ) -> Option<FileReport> {
-    let has_findings =
-        diagnostics.iter().any(|diagnostic| filter.allows(diagnostic.diagnostic().severity));
-    if !has_findings {
-        return (formatted == Some(false))
-            .then(|| FileReport::new(display_path, "", formatted, Vec::new()));
+    let found = found.map(|found| {
+        found.iter().map(|diagnostic| diagnostic.diagnostic().severity).collect::<Vec<_>>()
+    });
+    let counts_findings = found.as_ref().is_some_and(|found| !found.is_empty());
+    if diagnostics.is_empty() && !counts_findings && formatted != Some(false) {
+        return None;
     }
 
-    let locator = SourceLocator::new(source);
-    let findings = diagnostics
-        .iter()
-        .filter(|diagnostic| filter.allows(diagnostic.diagnostic().severity))
-        .map(|diagnostic| {
-            let inner = diagnostic.diagnostic();
-            let rule = RuleInfo {
-                id: diagnostic.rule_id().as_str(),
-                summary: rules::find_builtin_rule(diagnostic.rule_id())
-                    .map(|rule| rule.meta().summary),
-            };
-            Finding::from_diagnostic(rule, inner.clone(), locator.range(diagnostic.span()))
-        })
-        .collect();
-    Some(FileReport::new(display_path, source, formatted, findings))
+    let report = if diagnostics.is_empty() {
+        FileReport::new(display_path, "", formatted, Vec::new())
+    } else {
+        let locator = SourceLocator::new(source);
+        let findings = diagnostics
+            .iter()
+            .map(|diagnostic| {
+                let inner = diagnostic.diagnostic();
+                let rule = RuleInfo {
+                    id: diagnostic.rule_id().as_str(),
+                    summary: rules::find_builtin_rule(diagnostic.rule_id())
+                        .map(|rule| rule.meta().summary),
+                };
+                Finding::from_diagnostic(rule, inner.clone(), locator.range(diagnostic.span()))
+            })
+            .collect();
+        FileReport::new(display_path, source, formatted, findings)
+    };
+    Some(match found {
+        Some(found) => report.with_found(found),
+        None => report,
+    })
 }
 
 /// Build a report for source that parsing or semantic analysis rejected.
@@ -555,12 +516,10 @@ pub fn rejected_source_report(
     display_path: &Path,
     source: &str,
     errors: &[RobustaDiagnostic],
-    filter: DiagnosticFilter,
 ) -> FileReport {
     let locator = SourceLocator::new(source);
     let findings = errors
         .iter()
-        .filter(|error| filter.allows(error.severity))
         .map(|error| {
             Finding::from_diagnostic(NO_RULE, error.clone(), locator.range(error.primary_span()))
         })
@@ -574,17 +533,9 @@ pub fn rejected_source_report(
 /// unavailable, so the finding carries no position and the report no excerpt.
 /// The path travels in the message as well as in the report, because the human
 /// reporter has no source excerpt to head with it.
-pub fn tool_failure_report(
-    display_path: &Path,
-    message: &str,
-    filter: DiagnosticFilter,
-) -> FileReport {
-    let findings = filter
-        .allows(Severity::Error)
-        .then(|| Finding::without_position(NO_RULE, Severity::Error, message))
-        .into_iter()
-        .collect();
-    FileReport::new(display_path, "", None, findings)
+pub fn tool_failure_report(display_path: &Path, message: &str) -> FileReport {
+    let finding = Finding::without_position(NO_RULE, Severity::Error, message);
+    FileReport::new(display_path, "", None, vec![finding]).with_failure()
 }
 
 /// Build a report for baseline allowances one file no longer needs.
@@ -592,14 +543,9 @@ pub fn tool_failure_report(
 /// An allowance belongs to a file and a rule rather than to a place in the
 /// file, so like a tool failure each finding carries no position and names the
 /// path in its message.
-pub fn stale_allowance_report(
-    display_path: &Path,
-    stale: &[baseline::Stale],
-    filter: DiagnosticFilter,
-) -> FileReport {
+pub fn stale_allowance_report(display_path: &Path, stale: &[baseline::Stale]) -> FileReport {
     let findings = stale
         .iter()
-        .filter(|_| filter.allows(Severity::Error))
         .map(|stale| {
             let rule = RuleInfo {
                 id: stale.rule,
@@ -615,6 +561,7 @@ pub fn stale_allowance_report(
 #[cfg(test)]
 mod tests {
     use robusta_allocator::Allocator;
+    use robusta_diagnostics::Diagnostic;
     use robusta_linter::{Linter, RuleConfiguration, RuleId};
     use robusta_semantic::SemanticBuilder;
     use robusta_span::Span;
@@ -740,36 +687,29 @@ mod tests {
         assert_eq!(format_elapsed(Duration::from_millis(1250)), "1.2s");
     }
 
-    /// A parse error is positioned and counted like a rule finding, but carries
-    /// no rule identity and leaves formatting state unknown.
+    /// A parse error is positioned like a rule finding, but carries no rule
+    /// identity and leaves formatting state unknown.
     #[test]
     fn a_parse_failure_reports_positioned_ruleless_findings() {
         let source = "class Broken {\n    int ;\n}\n";
         let errors = vec![RobustaDiagnostic::error("expected a member name", Span::new(24, 24))];
 
-        let report = rejected_source_report(
-            Path::new("Broken.java"),
-            source,
-            &errors,
-            DiagnosticFilter::new(false, false),
-        );
+        let report = rejected_source_report(Path::new("Broken.java"), source, &errors);
 
         assert_eq!(report.formatted(), None);
         assert!(report.is_reportable());
+        assert!(!report.is_failure());
         let [finding] = report.findings() else { panic!("one error, one finding") };
         assert_eq!(finding.rule_id(), "");
         assert!(finding.has_position());
         assert_eq!(finding.range().start, position(2, 10));
-        assert_eq!(summarize_failure(&errors), DiagnosticSummary { warnings: 0, errors: 1 });
+        assert!(report.counted().eq([Severity::Error]));
     }
 
-    /// Advice is reported but is not a problem the closing line counts, and so
-    /// cannot move the exit status either.
+    /// Advice is reported under a label of its own, though neither run total
+    /// counts it.
     #[test]
-    fn advice_joins_neither_run_total() {
-        let severities = [Severity::Advice, Severity::Warning, Severity::Advice, Severity::Error];
-
-        assert_eq!(count(severities.into_iter()), DiagnosticSummary { warnings: 1, errors: 1 });
+    fn advice_has_its_own_label() {
         assert_eq!(severity_label(Severity::Advice), "advice");
     }
 
@@ -777,12 +717,10 @@ mod tests {
     /// and no excerpt to point into.
     #[test]
     fn a_tool_failure_reports_one_positionless_finding() {
-        let report = tool_failure_report(
-            Path::new("Locked.java"),
-            "Locked.java: Permission denied",
-            DiagnosticFilter::new(false, false),
-        );
+        let report =
+            tool_failure_report(Path::new("Locked.java"), "Locked.java: Permission denied");
 
+        assert!(report.is_failure());
         let [finding] = report.findings() else { panic!("a tool failure is one finding") };
         assert_eq!(finding.rule_id(), "");
         assert_eq!(finding.severity(), Severity::Error);
@@ -790,80 +728,49 @@ mod tests {
         assert!(finding.message().starts_with("Locked.java: "));
     }
 
-    /// `--silent` withholds a failure from the output exactly as it withholds a
-    /// rule finding. The totals are counted before this point, so the run still
-    /// reports and exits on what it found.
-    #[test]
-    fn silent_withholds_a_failure_from_every_report() {
-        let silent = DiagnosticFilter::new(false, true);
-        let errors = vec![RobustaDiagnostic::error("expected a member name", Span::empty(0))];
-
-        let parse = rejected_source_report(Path::new("Broken.java"), "class {}", &errors, silent);
-        let tool = tool_failure_report(Path::new("Locked.java"), "denied", silent);
-
-        assert!(parse.findings().is_empty());
-        assert!(!parse.is_reportable());
-        assert!(tool.findings().is_empty());
-        assert!(!tool.is_reportable());
-    }
-
-    /// The run loop may submit exceptional reports after filtering removed
-    /// their findings. The buffered boundary must not retain their source.
-    #[test]
-    fn buffered_reporter_discards_unreportable_reports_on_submission() {
-        let mut reporter = BufferedReporter::new(BufferedFormat::Json, false, false);
-        reporter.report(FileReport::new(Path::new("Clean.java"), "class Clean {}", None, vec![]));
-
-        assert!(reporter.reports.is_empty());
-    }
-
     #[test]
     fn clean_file_does_not_build_a_source_backed_report() {
-        let report = file_report(
-            Path::new("Clean.java"),
-            "class Clean {}",
-            &[],
-            None,
-            DiagnosticFilter::new(false, false),
-        );
+        let report = file_report(Path::new("Clean.java"), "class Clean {}", &[], None, None);
 
         assert!(report.is_none());
     }
 
     /// A buffered report outlives its file until the run's document is
-    /// rendered, so a formatting change keeps no copy of the source, whether
-    /// the file had no diagnostics or `--quiet` withheld them all.
+    /// rendered, so a formatting change without diagnostics keeps no copy of
+    /// the source. A finding holds the source it points into.
     #[test]
-    fn a_formatting_change_without_findings_keeps_no_source() {
+    fn only_findings_keep_the_source() {
         let source = "class A { long value = 10l; }";
         let warnings = lint_warnings(source);
         assert_eq!(warnings.len(), 1);
 
-        for (diagnostics, filter) in [
-            (&[][..], DiagnosticFilter::new(false, false)),
-            (&warnings[..], DiagnosticFilter::new(true, false)),
-        ] {
-            let report = file_report(Path::new("A.java"), source, diagnostics, Some(false), filter)
-                .expect("a formatting change is reportable");
+        let report = file_report(Path::new("A.java"), source, &[], None, Some(false))
+            .expect("a formatting change is reportable");
+        assert_eq!(report.path(), "A.java");
+        assert!(report.would_reformat());
+        assert!(report.findings().is_empty());
 
-            assert_eq!(report.path(), "A.java");
-            assert!(report.would_reformat());
-            assert!(report.findings().is_empty());
-            assert_eq!(report.source().data(), b"");
-        }
-
-        let report = file_report(
-            Path::new("A.java"),
-            source,
-            &warnings,
-            Some(false),
-            DiagnosticFilter::new(false, false),
-        )
-        .expect("a finding is reportable");
-
+        let report = file_report(Path::new("A.java"), source, &warnings, None, Some(false))
+            .expect("a finding is reportable");
         let [finding] = report.findings() else { panic!("one warning, one finding") };
         assert_eq!(finding.range().start, position(1, 26));
-        assert_eq!(report.source().data(), source.as_bytes());
+        let finding_source = finding.source_code().expect("a finding carries its source");
+        assert_eq!(finding_source.data(), source.as_bytes());
+    }
+
+    /// A preview whose fixes leave nothing still reports the file, so the run
+    /// counts what the original held.
+    #[test]
+    fn a_preview_counts_what_the_original_found() {
+        let source = "class A { long value = 10l; }";
+        let warnings = lint_warnings(source);
+
+        let report = file_report(Path::new("A.java"), source, &[], Some(&warnings), None)
+            .expect("the original's findings are counted");
+
+        assert!(report.findings().is_empty());
+        assert!(report.counted().eq([Severity::Warning]));
+        assert!(file_report(Path::new("A.java"), source, &[], Some(&[]), None).is_none());
     }
 
     fn lint_warnings(source: &str) -> Vec<LintDiagnostic> {
