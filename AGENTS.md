@@ -172,14 +172,14 @@ just maven-test    # Maven plugin unit and functional suites
 
 ### Where to Add Tests
 
-| Crate                | Location                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------ |
-| Parser               | `tasks/coverage/misc/pass/` or `fail/`; see the crate's `AGENTS.md`                        |
-| Semantic             | `crates/robusta_semantic/tests/integration/`                                               |
-| Linter               | Inline in rule files; fix fixtures in `tasks/conformance/`; see the crate's `AGENTS.md`    |
-| Formatter            | Inline snapshots, or `tests/fixtures/java/`; see `crates/robusta_formatter_core/AGENTS.md` |
-| CLI                  | `apps/robusta/tests/cli/`                                                                  |
-| Gradle/Maven plugins | `src/test` and `src/functionalTest`                                                        |
+| Crate                | Location                                                                                |
+| -------------------- | --------------------------------------------------------------------------------------- |
+| Parser               | `tasks/coverage/misc/pass/` or `fail/`; see the crate's `AGENTS.md`                     |
+| Semantic             | `crates/robusta_semantic/tests/integration/`                                            |
+| Linter               | Inline in rule files; fix fixtures in `tasks/conformance/`; see the crate's `AGENTS.md` |
+| Formatter            | Inline snapshots, or `tests/fixtures/java/`; see the crate's `AGENTS.md`                |
+| CLI                  | `apps/robusta/tests/cli/`                                                               |
+| Gradle/Maven plugins | `src/test` and `src/functionalTest`                                                     |
 
 ## Notes
 
