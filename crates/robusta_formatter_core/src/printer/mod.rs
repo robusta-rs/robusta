@@ -1,4 +1,4 @@
-// Directory adapted from https://github.com/oxc-project/oxc/tree/6cc48444cad34c63e4d5b3d7dc659c46fbde7280/crates/oxc_formatter_core/src/printer
+// Directory adapted from https://github.com/oxc-project/oxc/tree/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_formatter_core/src/printer
 
 mod call_stack;
 pub mod error;
@@ -7,7 +7,7 @@ mod options;
 mod queue;
 mod stack;
 
-use std::num::{NonZeroU8, NonZeroU16};
+use std::num::NonZeroU8;
 
 pub use options::*;
 use robusta_data_structures::code_buffer::{self, CodeBuffer};
@@ -107,7 +107,8 @@ impl<'a> Printer<'a> {
     ) -> PrintResult<Printed> {
         let mut stack = PrintCallStack::new(PrintElementArgs::new());
         let mut queue: PrintQueue<'a> = PrintQueue::new(document);
-        let mut indent_stack = PrintIndentStack::new(Indention::Level(indent));
+        let mut indent_stack =
+            PrintIndentStack::new(Indention { level: indent, ..Indention::default() });
 
         while let Some(element) = queue.pop() {
             self.print_element(&mut stack, &mut indent_stack, &mut queue, element)?;
@@ -313,7 +314,7 @@ impl<'a> Printer<'a> {
             }
 
             FormatElement::Tag(StartIndent) => {
-                indent_stack.indent();
+                indent_stack.indent(self.options.indent_style());
                 stack.push(TagKind::Indent, args);
             }
 
@@ -334,7 +335,7 @@ impl<'a> Printer<'a> {
                 indent_stack.push(self.state.line_indent.align_to_column(
                     self.state.line_width,
                     self.state.pending_space,
-                    self.options.indent_width().value() as usize,
+                    &self.options,
                 ));
                 stack.push(TagKind::AlignToColumn, args);
             }
@@ -343,8 +344,8 @@ impl<'a> Printer<'a> {
                 indent_stack.push(self.state.line_indent.indent_from_line(
                     self.state.line_width,
                     self.state.pending_space,
-                    self.options.indent_width().value() as usize,
                     *levels,
+                    &self.options,
                 ));
                 stack.push(TagKind::IndentFromLine, args);
             }
@@ -379,7 +380,7 @@ impl<'a> Printer<'a> {
                 if indented {
                     match align {
                         Some(count) => indent_stack.align(*count),
-                        None => indent_stack.indent(),
+                        None => indent_stack.indent(self.options.indent_style()),
                     }
                 }
 
@@ -992,19 +993,14 @@ impl<'a> Printer<'a> {
         if indention.is_empty() {
             return;
         }
-
-        let level = indention.level() as usize;
-        self.state.buffer.print_indent(level);
-        self.state.line_width += level * self.options.indent_width().value() as usize;
-
-        let align_count = indention.align() as usize;
-        for _ in 0..align_count {
+        self.state.line_width += indention.width(self.options.indent_width().value() as usize);
+        self.state.buffer.print_indent(indention.level as usize);
+        for _ in 0..indention.align {
             // SAFETY: `' '` is an valid ASCII character
             unsafe {
                 self.state.buffer.print_byte_unchecked(b' ');
             }
         }
-        self.state.line_width += align_count;
     }
 
     /// Prints an element that needs nothing but the print mode:
@@ -1221,78 +1217,53 @@ impl GroupModes {
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Debug)]
-enum Indention {
-    /// Indent the content by `count` levels by using the indention sequence specified by the printer options.
-    Level(u16),
-
-    /// Indent the content by n-`level`s using the indention sequence specified by the printer options and `align` spaces.
-    Align { level: u16, align: NonZeroU16 },
+/// The indention of a line: `level` indent levels, then `align` spaces.
+#[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
+struct Indention {
+    /// Indent levels.
+    level: u16,
+    /// Align spaces after the levels; an `align_to_column` can reach past a `u8`.
+    align: u16,
+    /// How many `align` tags contributed to `align`
+    /// (each becomes one tab in tab mode, see [Self::flush_align]).
+    align_count: u8,
 }
 
 impl Indention {
+    #[inline]
     const fn is_empty(self) -> bool {
-        matches!(self, Indention::Level(0))
+        self.level == 0 && self.align == 0
     }
 
-    /// Creates a new indention level with a zero-indent.
-    const fn new() -> Self {
-        Indention::Level(0)
-    }
-
-    /// Returns the indention level
-    fn level(self) -> u16 {
-        match self {
-            Indention::Level(count) => count,
-            Indention::Align { level: indent, .. } => indent,
+    /// In tab mode every `align` tag so far becomes one indent level
+    /// (Prettier's `makeAlign`: aligns before an indent are flushed to tabs).
+    /// Spaces from `align_to_column` count no tag and stay.
+    fn flush_align(self, indent_style: IndentStyle) -> Self {
+        if self.align_count > 0 && indent_style.is_tab() {
+            Self { level: self.level + u16::from(self.align_count), align: 0, align_count: 0 }
+        } else {
+            self
         }
     }
 
-    /// Returns the number of trailing align spaces or 0 if none
-    fn align(self) -> u16 {
-        match self {
-            Indention::Level(_) => 0,
-            Indention::Align { align, .. } => align.into(),
-        }
-    }
-
-    /// The number of columns the indention takes, counting an indent level as `indent_width`.
-    fn width(self, indent_width: usize) -> usize {
-        self.level() as usize * indent_width + self.align() as usize
-    }
-
-    /// Increments the level by one and keeps the alignment, which prints as spaces in tab mode too.
-    fn increment_level(self) -> Self {
-        self.increment_levels(1)
-    }
-
-    fn increment_levels(self, levels: u16) -> Self {
-        match self {
-            Indention::Level(count) => Indention::Level(count + levels),
-            Indention::Align { level, align } => Indention::Align { level: level + levels, align },
-        }
+    /// Increments the level by one.
+    fn increment_level(self, indent_style: IndentStyle) -> Self {
+        let flushed = self.flush_align(indent_style);
+        Self { level: flushed.level + 1, ..flushed }
     }
 
     /// Adds an `align` of `count` spaces to the current indention.
-    ///
-    /// If the current value is [`Indention::Align`], this preserves the level and adds `count` to
-    /// the trailing alignment.
     fn set_align(self, count: NonZeroU8) -> Self {
-        match self {
-            Indention::Level(indent_count) => {
-                Indention::Align { level: indent_count, align: count.into() }
-            }
-
-            Indention::Align { level: indent, align } => {
-                Indention::Align { level: indent, align: align.saturating_add(count.get().into()) }
-            }
+        Self {
+            align: self.align.saturating_add(count.get().into()),
+            align_count: self.align_count.saturating_add(1),
+            ..self
         }
     }
-}
 
-impl Default for Indention {
-    fn default() -> Self {
-        Indention::new()
+    /// Columns this indention occupies, counting an indent level as `indent_width`.
+    fn width(self, indent_width: usize) -> usize {
+        self.level as usize * indent_width + self.align as usize
     }
 }
 
@@ -1312,15 +1283,13 @@ impl LineIndention {
         self,
         line_width: usize,
         pending_space: bool,
-        indent_width: usize,
+        options: &PrinterOptions,
     ) -> Indention {
-        let level = self.indention.level();
+        let indent_width = options.indent_width().value() as usize;
+        let level = self.indention.level;
         let column = line_width + self.pending.width(indent_width) + usize::from(pending_space);
         let spaces = column - usize::from(level) * indent_width;
-        match NonZeroU16::new(u16::try_from(spaces).unwrap_or(u16::MAX)) {
-            Some(align) => Indention::Align { level, align },
-            None => Indention::Level(level),
-        }
+        Indention { level, align: u16::try_from(spaces).unwrap_or(u16::MAX), align_count: 0 }
     }
 
     /// Indent past the line's indention, or align at the column reached when nothing precedes it.
@@ -1328,13 +1297,14 @@ impl LineIndention {
         self,
         line_width: usize,
         pending_space: bool,
-        indent_width: usize,
         levels: u8,
+        options: &PrinterOptions,
     ) -> Indention {
         if line_width == 0 {
-            self.align_to_column(line_width, pending_space, indent_width)
+            self.align_to_column(line_width, pending_space, options)
         } else {
-            self.indention.increment_levels(levels.into())
+            let indent_style = options.indent_style();
+            (0..levels).fold(self.indention, |indention, _| indention.increment_level(indent_style))
         }
     }
 }
@@ -1808,7 +1778,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             FormatElement::Interned(content) => self.queue.extend_back(content),
 
             FormatElement::Tag(StartIndent) => {
-                self.indent_stack.indent();
+                self.indent_stack.indent(self.options().indent_style());
                 self.stack.push(TagKind::Indent, args);
             }
 
@@ -1829,7 +1799,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.indent_stack.push(self.state.line_indent.align_to_column(
                     self.state.line_width,
                     self.state.pending_space || self.state.pending_line_space,
-                    self.options().indent_width().value() as usize,
+                    self.options(),
                 ));
                 self.stack.push(TagKind::AlignToColumn, args);
             }
@@ -1838,8 +1808,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.indent_stack.push(self.state.line_indent.indent_from_line(
                     self.state.line_width,
                     self.state.pending_space || self.state.pending_line_space,
-                    self.options().indent_width().value() as usize,
                     *levels,
+                    self.options(),
                 ));
                 self.stack.push(TagKind::IndentFromLine, args);
             }
@@ -1985,7 +1955,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 if indented {
                     match align {
                         Some(count) => self.indent_stack.align(*count),
-                        None => self.indent_stack.indent(),
+                        None => self.indent_stack.indent(self.options().indent_style()),
                     }
                 }
                 self.stack.push(TagKind::IndentIfGroupBreaks, args.with_indented(indented));
@@ -2886,14 +2856,23 @@ two lines`,
     }
 
     #[test]
-    fn tab_style_keeps_alignment_as_spaces_inside_an_indent() {
+    fn align_before_an_indent_becomes_a_tab_under_tabs() {
         let allocator = Allocator::default();
-        let options = PrinterOptions {
-            indent_style: IndentStyle::Tab,
-            indent_width: 4.try_into().unwrap(),
-            ..PrinterOptions::default()
-        };
+        let inner = test_format_with(|f| {
+            write!(f, [token("a"), indent(&format_args!(hard_line_break(), token("b")))]);
+        });
+        let options =
+            PrinterOptions { indent_style: IndentStyle::Tab, ..PrinterOptions::default() };
 
+        // Each `align` before an `indent` becomes a tab
+        let result = format_simple_with_options(
+            &allocator,
+            &format_args!(align(2, &inner), hard_line_break(), align(2, &align(2, &inner))),
+            options.clone(),
+        );
+        assert_eq!("a\n\t\tb\na\n\t\t\tb", result.as_code());
+
+        // A trailing `align` stays spaces
         let result = format_simple_with_options(
             &allocator,
             &indent(&format_args!(
@@ -2909,10 +2888,22 @@ two lines`,
                     )
                 )
             )),
+            options.clone(),
+        );
+        assert_eq!("\ta\n\t        ? {\n\t\t\tb\n\t        }", result.as_code());
+
+        // An `align_to_column` is no `align` tag: its column stays spaces
+        let result = format_simple_with_options(
+            &allocator,
+            &indent(&format_args!(
+                hard_line_break(),
+                token("x;"),
+                space(),
+                align_to_column(&format_args!(token("{"), block_indent(&token("b")), token("}")))
+            )),
             options,
         );
-
-        assert_eq!("\ta\n\t        ? {\n\t\t        b\n\t        }", result.as_code());
+        assert_eq!("\tx; {\n\t\t   b\n\t   }", result.as_code());
     }
 
     #[test]

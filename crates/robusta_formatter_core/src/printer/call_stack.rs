@@ -1,6 +1,6 @@
 use std::{fmt::Debug, num::NonZeroU8};
 
-use crate::{InvalidDocumentError, PrintError, PrintMode, PrintResult, TagKind};
+use crate::{IndentStyle, InvalidDocumentError, PrintError, PrintMode, PrintResult, TagKind};
 
 use super::{
     Indention,
@@ -287,8 +287,8 @@ pub(super) trait IndentStack {
     fn reset_indent(&mut self) {
         self.push(self.root());
     }
-    fn indent(&mut self) {
-        self.push(self.indention().increment_level());
+    fn indent(&mut self, indent_style: IndentStyle) {
+        self.push(self.indention().increment_level(indent_style));
     }
     fn align(&mut self, count: NonZeroU8) {
         self.push(self.indention().set_align(count));
