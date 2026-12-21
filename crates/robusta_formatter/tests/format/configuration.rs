@@ -935,6 +935,26 @@ fn tab_style_nests_blocks_one_tab_deeper_than_wrapped_lines() {
 }
 
 #[test]
+fn tab_style_turns_an_alignment_before_a_block_into_a_tab() {
+    let options = Options { indent_style: IndentStyle::Tab, ..Options::default() };
+
+    // The nested alternate's test is aligned under its `: `; the lambda body
+    // indents from there, so that alignment becomes a tab. The closing line
+    // keeps it as spaces.
+    assert_eq!(
+        format_stable_with_options(
+            "class A { Object x = first ? second : run(() -> { doSomethingRatherLong(); \
+             doSomethingElse(); }) ? third : fourth; }",
+            &options,
+        ),
+        "class A {\n\tObject x = first\n\t\t? second\n\t\t: run(() -> {\n\
+         \t\t\t\t\tdoSomethingRatherLong();\n\
+         \t\t\t\t\tdoSomethingElse();\n\
+         \t\t\t  })\n\t\t\t? third\n\t\t\t: fourth;\n}\n"
+    );
+}
+
+#[test]
 fn zero_indent_width_formats_flush_left_and_counts_tabs_as_zero_columns() {
     let source = "class A { void m() { if (ready) { call(alpha, beta); } } }";
     let spaces =
