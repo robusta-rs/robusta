@@ -327,7 +327,8 @@ fn format_type_clauses<'ast>(
                         write!(
                             f,
                             [
-                                if_group_breaks(&hard_line_break()).with_group_id(Some(heritage)),
+                                if_group_breaks(&hard_line_break().without_expand_parent())
+                                    .with_group_id(Some(heritage)),
                                 if_group_fits_on_line(&soft_line_break_or_space())
                                     .with_group_id(Some(heritage))
                             ]
