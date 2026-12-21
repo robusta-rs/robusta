@@ -1,6 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/3db9f297b8aeaf6e7eccff1ba82c348d4c49af7a/crates/oxc_parser/src/lib.rs
 
-//! Recursive-descent parser for Java 25 syntax.
+//! Recursive-descent parser for Java 27 syntax.
 //!
 //! Consumes [`robusta_lexer`] tokens into an arena-allocated [`robusta_ast`] tree.
 //! Syntax errors recover at declaration, member, statement, and selected-list
