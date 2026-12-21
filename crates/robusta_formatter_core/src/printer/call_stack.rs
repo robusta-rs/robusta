@@ -32,6 +32,9 @@ pub(super) struct PrintElementArgs {
     mode: PrintMode,
     fits_all_lines: bool,
     fits_last_line: bool,
+    /// Set by an `indent_if_group_breaks` on its own frame: whether its start tag indented,
+    /// so that its end tag undoes exactly that (its group can change mode in between)
+    indented: bool,
 }
 
 impl PrintElementArgs {
@@ -69,11 +72,25 @@ impl PrintElementArgs {
         self.fits_last_line |= fits_last_line;
         self
     }
+
+    pub(super) fn indented(self) -> bool {
+        self.indented
+    }
+
+    pub(super) fn with_indented(mut self, indented: bool) -> Self {
+        self.indented = indented;
+        self
+    }
 }
 
 impl Default for PrintElementArgs {
     fn default() -> Self {
-        Self { mode: PrintMode::Expanded, fits_all_lines: false, fits_last_line: false }
+        Self {
+            mode: PrintMode::Expanded,
+            fits_all_lines: false,
+            fits_last_line: false,
+            indented: false,
+        }
     }
 }
 
