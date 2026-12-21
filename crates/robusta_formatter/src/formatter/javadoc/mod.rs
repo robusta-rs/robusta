@@ -257,25 +257,33 @@ fn tag_subject(section: &TagSection) -> Option<&str> {
 /// capitalize or punctuate description paragraphs.
 fn arrange_blocks(blocks: Vec<Block>, kind: JavadocKind, options: JavadocOptions) -> Vec<Block> {
     let mut arranged: Vec<Block> = Vec::with_capacity(blocks.len() + 1);
-    let mut previous_tag: Option<String> = None;
+    let mut previous_tag: Option<(String, bool)> = None;
     for block in blocks {
         let tag = match &block {
-            Block::Flow(flow) => flow.tag_name().map(str::to_string),
+            Block::Flow(flow) => {
+                flow.tag_name().map(|name| (name.to_string(), flow.ends_in_list_or_code()))
+            }
             Block::Blank | Block::PreservedLine(_) => None,
         };
         if let Some(tag) = tag {
             // Drop the blank lines before the tag, also around the empty `<p>`s
             // that end the previous description, which layout places itself.
             let mut index = arranged.len();
+            let mut written_blank = false;
             while index > 0 && is_empty_paragraph_or_blank(&arranged[index - 1]) {
                 index -= 1;
                 if matches!(arranged[index], Block::Blank) {
                     arranged.remove(index);
+                    written_blank = true;
                 }
             }
             let separate = match &previous_tag {
                 None => !arranged.is_empty(),
-                Some(previous) => separates_tags(options.separate_tag_groups, previous, &tag),
+                // A blank line written after a Markdown list or code block stays.
+                Some((previous, ends_in_list_or_code)) => {
+                    (written_blank && *ends_in_list_or_code)
+                        || separates_tags(options.separate_tag_groups, previous, &tag.0)
+                }
             };
             if separate {
                 arranged.push(Block::Blank);

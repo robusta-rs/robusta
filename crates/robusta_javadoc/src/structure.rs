@@ -24,6 +24,7 @@ pub struct Flow {
     /// Indices of the atoms that began a source line, after the first.
     line_starts: Vec<usize>,
     opens_tag: bool,
+    ends_in_list_or_code: bool,
     html_start: Option<HtmlBlock>,
     html_end: Option<HtmlBlock>,
     starts_verbatim: bool,
@@ -40,6 +41,7 @@ impl Flow {
             atoms: Vec::new(),
             line_starts: Vec::new(),
             opens_tag: false,
+            ends_in_list_or_code: false,
             html_start: None,
             html_end: None,
             starts_verbatim: false,
@@ -74,6 +76,12 @@ impl Flow {
     pub fn tag_name(&self) -> Option<&str> {
         let atom = self.atoms.first().filter(|_| self.opens_tag)?;
         atom[1..].split(|ch: char| ch.is_whitespace() || ch == '{').next()
+    }
+
+    /// Whether the description of the Markdown block tag this flow opens ends in a list or a
+    /// code block.
+    pub fn ends_in_list_or_code(&self) -> bool {
+        self.ends_in_list_or_code
     }
 
     /// The block-level HTML tag that starts this flow.
@@ -377,14 +385,14 @@ fn markdown_blocks(content: &str, mut markdown: Option<MarkdownParse>, tags: &[T
         } else if reflowable {
             if block_tag_start(content, line_start, line_end, &[]).is_some() {
                 trim_trailing_whitespace(&mut builder.blocks, section_end);
-                builder.begin_tag();
+                builder.begin_markdown_tag(markdown.as_ref());
             }
             section_end = None;
             builder.append_normal(line);
             builder.physical_space();
         } else if index > 0 && line_start <= section.start {
             // A block tag opens its flow even where its paragraph keeps its lines as written.
-            builder.begin_tag();
+            builder.begin_markdown_tag(markdown.as_ref());
             builder.append_verbatim(&content[section.start..line_end]);
             builder.flush();
             section_end = Some(builder.blocks.len() - 1);
@@ -438,6 +446,7 @@ struct MarkdownParse {
     literal_ranges: Vec<Range<usize>>,
     /// The lines holding each code block's text.
     code: Vec<Range<usize>>,
+    ends_in_list_or_code: bool,
 }
 
 impl MarkdownParse {
@@ -472,7 +481,8 @@ fn parse_markdown(content: &str) -> Option<MarkdownParse> {
         collect_markdown_literal_ranges(node, &mut literal_ranges, &mut code)?;
     }
     let code = code.iter().filter_map(|range| code_text(content, range)).collect();
-    Some(MarkdownParse { ranges, literal_ranges, code })
+    let ends_in_list_or_code = matches!(root.children.last(), Some(Node::List(_) | Node::Code(_)));
+    Some(MarkdownParse { ranges, literal_ranges, code, ends_in_list_or_code })
 }
 
 /// Where the text of the top-level Markdown `node`, followed by the block `next`, starts to
@@ -587,6 +597,13 @@ impl Builder {
         let mut flow = Flow::new(FlowKind::BlockTag, self.document_kind);
         flow.opens_tag = true;
         self.current = Some(flow);
+    }
+
+    /// Open the block tag whose section of a Markdown comment parses to `markdown`.
+    fn begin_markdown_tag(&mut self, markdown: Option<&MarkdownParse>) {
+        self.begin_tag();
+        self.ensure_flow().ends_in_list_or_code =
+            markdown.is_some_and(|markdown| markdown.ends_in_list_or_code);
     }
 
     fn ensure_flow(&mut self) -> &mut Flow {
