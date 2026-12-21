@@ -130,6 +130,7 @@ fn parse_config_file(source: &str, path: Option<&Path>) -> Result<ConfigFile, Co
         source,
         serde_saphyr::options! {
             strict_booleans: true,
+            lowercase_radix_prefixes_only: true,
             merge_keys: serde_saphyr::MergeKeyPolicy::AsOrdinary,
             ignore_binary_tag_for_string: true,
         },
@@ -457,8 +458,9 @@ format:
             let error = parse_options(&format!("{key}:\n  line-width: 120\n"))
                 .expect_err("unknown root keys should fail");
 
-            let expected =
-                format!("unknown field `{key}`, expected one of format, ignore-patterns, lint");
+            let expected = format!(
+                "unknown field `{key}`, expected one of `format`, `ignore-patterns`, `lint`"
+            );
             assert!(error.to_string().contains(&expected), "{error}");
         }
     }
@@ -560,7 +562,7 @@ lint:
             let config = format!("lint:\n  options:\n    deny-warnings: {value}\n");
             assert!(parse_config(&config).is_err(), "{config}");
         }
-        for value in ["-1", "1.5", "\"10\"", "true", "[]", "{}"] {
+        for value in ["-1", "1.5", "\"10\"", "0X10", "true", "[]", "{}"] {
             let config = format!("lint:\n  options:\n    max-warnings: {value}\n");
             assert!(parse_config(&config).is_err(), "{config}");
         }
