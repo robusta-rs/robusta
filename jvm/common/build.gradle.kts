@@ -13,6 +13,6 @@ sourceSets.main {
 // nothing but the JDK — a dependency here would become an unpublished
 // transitive dependency of both plugins.
 dependencies {
-    testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
+    testImplementation("org.junit.jupiter:junit-jupiter:5.14.5")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
