@@ -1,13 +1,12 @@
 use std::ops::Deref;
 
 use robusta_allocator::Vec as ArenaVec;
-use rustc_hash::FxHashMap;
 
 use crate::{PrintResult, Printed, Printer, PrinterOptions};
 
 use super::{
-    FormatElement, FormatElements, Interned,
-    tag::{self, LabelId, Tag, TagKind},
+    FormatElement, FormatElements,
+    tag::{LabelId, Tag, TagKind},
 };
 
 /// A formatted document.
@@ -27,16 +26,14 @@ impl<'a> Document<'a> {
         self.elements
     }
 
-    /// Finalizes and prints the document: propagates group expansion once
-    /// (`Self::propagate_expand`) and hands the elements to the `Printer`.
+    /// Prints the document: hands the elements to the `Printer`,
+    /// which propagates group expansion itself, one group at a time as it reaches it (`format_element/flat.rs`).
     ///
-    /// The single home of the finalize-once-then-print sequence:
-    /// `Formatted::print` delegates here.
+    /// The single home of the print sequence: `Formatted::print` delegates here.
     ///
     /// # Errors
     /// Returns `PrintError` if the document contains invalid structure.
     pub fn print(self, source_size_hint: usize, options: PrinterOptions) -> PrintResult<Printed> {
-        self.propagate_expand();
         Printer::with_capacity(source_size_hint, options).print(self.elements())
     }
 
@@ -50,101 +47,7 @@ impl<'a> Document<'a> {
         options: PrinterOptions,
         indent: u16,
     ) -> PrintResult<Printed> {
-        self.propagate_expand();
         Printer::with_capacity(source_size_hint, options).print_with_indent(self.elements(), indent)
-    }
-}
-
-impl Document<'_> {
-    /// Sets the group's [`mode`](tag::Group::mode) to [`Propagated`](tag::GroupMode::Propagated)
-    /// if the group contains any of:
-    /// * a group whose mode is [`Propagated`](tag::GroupMode::Propagated) or
-    ///   [`Expand`](tag::GroupMode::Expand).
-    /// * a non-soft [line break](FormatElement::Line) whose [`LineMode::will_break()`](super::LineMode::will_break) is true.
-    /// * a multiline [FormatElement::Text] whose `TextWidth` is not marked `without_expand_parent`.
-    /// * a [FormatElement::ExpandParent]
-    ///
-    /// [`BestFitting`] elements act as expand boundaries, meaning that the fact that a
-    /// [`BestFitting`]'s content expands is not propagated past the [`BestFitting`] element.
-    ///
-    /// [`BestFitting`]: FormatElement::BestFitting
-    pub(crate) fn propagate_expand(&self) {
-        #[derive(Debug)]
-        enum Enclosing<'a> {
-            Group(&'a tag::Group),
-            BestFitting,
-        }
-
-        fn expand_parent(enclosing: &[Enclosing]) {
-            if let Some(Enclosing::Group(group)) = enclosing.last() {
-                group.propagate_expand();
-            }
-        }
-
-        fn propagate_expands<'a>(
-            elements: &'a [FormatElement<'a>],
-            enclosing: &mut Vec<Enclosing<'a>>,
-            checked_interned: &mut FxHashMap<&'a Interned<'a>, bool>,
-        ) -> bool {
-            let mut expands = false;
-            for element in elements {
-                let element_expands = match element {
-                    FormatElement::Tag(Tag::StartGroup(group)) => {
-                        enclosing.push(Enclosing::Group(group));
-                        false
-                    }
-                    FormatElement::Tag(Tag::EndGroup) => match enclosing.pop() {
-                        Some(Enclosing::Group(group)) => group.mode().expands_parent(),
-                        _ => false,
-                    },
-                    FormatElement::Interned(interned) => {
-                        if let Some(interned_expands) = checked_interned.get(interned) {
-                            *interned_expands
-                        } else {
-                            let interned_expands =
-                                propagate_expands(interned, enclosing, checked_interned);
-                            checked_interned.insert(interned, interned_expands);
-                            interned_expands
-                        }
-                    }
-                    FormatElement::BestFitting(best_fitting) => {
-                        enclosing.push(Enclosing::BestFitting);
-
-                        for variant in best_fitting.variants() {
-                            propagate_expands(variant, enclosing, checked_interned);
-                        }
-
-                        enclosing.pop();
-                        // Not `expands = false`: an interned list caches whether it expands, so
-                        // resetting it here would hide an earlier expanding sibling from every
-                        // later reference to the same interned list.
-                        false
-                    }
-                    // `FormatElement::Token` cannot contain line breaks
-                    FormatElement::Text { text: _, width } => width.propagates_expand(),
-                    FormatElement::ExpandParent => true,
-                    FormatElement::Line(mode) => {
-                        mode.will_break()
-                            && !matches!(
-                                enclosing.last(),
-                                Some(Enclosing::Group(group)) if group.fits_all_lines()
-                            )
-                    }
-                    _ => false,
-                };
-
-                if element_expands {
-                    expands = true;
-                    expand_parent(enclosing);
-                }
-            }
-
-            expands
-        }
-
-        let mut enclosing: Vec<Enclosing> = Vec::new();
-        let mut interned = FxHashMap::default();
-        propagate_expands(self, &mut enclosing, &mut interned);
     }
 }
 

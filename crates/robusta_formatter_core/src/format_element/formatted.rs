@@ -20,23 +20,10 @@ impl<'a, C> Formatted<'a, C> {
     pub fn document(&self) -> &Document<'a> {
         &self.document
     }
-
-    /// Consumes `self` and returns the finalized document: group expansion is
-    /// propagated across the whole IR.
-    ///
-    /// Finalization must run once on the final document; [`Self::print`] /
-    /// [`Self::print_with_indent`] finalize themselves, so this is only for
-    /// consumers that bypass them.
-    pub fn into_final_document(self) -> Document<'a> {
-        self.document.propagate_expand();
-        self.document
-    }
 }
 
 impl<C: FormatContext> Formatted<'_, C> {
     /// Prints the formatted document to a string.
-    ///
-    /// Finalizes the document first (see [`Self::into_final_document`]).
     ///
     /// # Errors
     /// Returns `PrintError` if the document contains invalid structure.
@@ -47,8 +34,6 @@ impl<C: FormatContext> Formatted<'_, C> {
     }
 
     /// Prints the formatted document to a string, starting at the given indentation level.
-    ///
-    /// Finalizes the document first (see [`Self::into_final_document`]).
     ///
     /// # Errors
     /// Returns `PrintError` if the document contains invalid structure.

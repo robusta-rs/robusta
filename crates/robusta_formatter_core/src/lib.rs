@@ -47,8 +47,7 @@ pub use write::formatter::Formatter;
 pub use write::state::FormatState;
 
 // `Printer` stays crate-internal: `Document::print` / `print_with_indent` are the
-// only print entries, which is what makes print-without-finalize unrepresentable
-// outside core.
+// only print entries outside core.
 pub(crate) use context::options::CoreFormatOptions;
 pub(crate) use context::simple::SimpleFormatContext;
 pub(crate) use printer::Printer;

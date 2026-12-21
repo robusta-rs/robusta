@@ -213,52 +213,104 @@ impl GroupMode {
     }
 }
 
-#[derive(Debug, Clone, Eq, PartialEq, Default)]
+/// The bit of a [`Group`]'s `bits` that is set when the printer propagates
+/// expansion into a group written with a flat mode: its mode is then
+/// [`GroupMode::Propagated`].
+pub(super) const PROPAGATED: u32 = 1;
+
+const FITS_ALL_LINES: u8 = 1 << 0;
+const FITS_LAST_LINE: u8 = 1 << 1;
+const TRIES_LAYOUTS: u8 = 1 << 2;
+const NESTS_LAYOUTS: u8 = 1 << 3;
+const FIRST_OPERAND: u8 = 1 << 4;
+
+#[derive(Default)]
 pub struct Group {
     id: Option<GroupId>,
-    mode: Cell<GroupMode>,
-    fits_all_lines: bool,
-    fits_last_line: bool,
-    tries_layouts: bool,
-    nests_layouts: bool,
-    first_operand: bool,
+    /// The mode the group is written with.
+    mode: GroupMode,
+    /// The flags its `with_` methods set, one bit each.
+    flags: u8,
+    /// [`PROPAGATED`] and what the printer notes about the group (`format_element/flat.rs`).
+    bits: Cell<u32>,
+}
+
+/// Keeps the mode only, not the rest of the printer's notes: they describe the content after this start tag,
+/// which a clone written into rewritten IR does not share.
+/// (A mode the analysis propagated stays, as it did when a pre-print walk propagated it.)
+impl Clone for Group {
+    fn clone(&self) -> Self {
+        Self {
+            id: self.id,
+            mode: self.mode,
+            flags: self.flags,
+            bits: Cell::new(self.bits.get() & PROPAGATED),
+        }
+    }
+}
+
+/// By id, mode and flags: the printer's notes are a cache.
+impl PartialEq for Group {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.mode() == other.mode() && self.flags == other.flags
+    }
+}
+
+impl Eq for Group {}
+
+#[expect(
+    clippy::missing_fields_in_debug,
+    reason = "the printer's notes are a cache, as for `PartialEq`"
+)]
+impl std::fmt::Debug for Group {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Group")
+            .field("id", &self.id)
+            .field("mode", &Cell::new(self.mode()))
+            .field("fits_all_lines", &self.fits_all_lines())
+            .field("fits_last_line", &self.fits_last_line())
+            .field("tries_layouts", &self.tries_layouts())
+            .field("nests_layouts", &self.nests_layouts())
+            .field("first_operand", &self.first_operand())
+            .finish()
+    }
 }
 
 impl Group {
     pub fn new() -> Self {
-        Self {
-            id: None,
-            mode: Cell::new(GroupMode::Flat),
-            fits_all_lines: false,
-            fits_last_line: false,
-            tries_layouts: false,
-            nests_layouts: false,
-            first_operand: false,
+        Self { id: None, mode: GroupMode::Flat, flags: 0, bits: Cell::new(0) }
+    }
+
+    #[must_use]
+    fn with_flag(mut self, flag: u8, value: bool) -> Self {
+        if value {
+            self.flags |= flag;
+        } else {
+            self.flags &= !flag;
         }
+        self
     }
 
     /// Print the group flat only when every line of its flat content fits,
     /// rather than only the first. Its own hard line breaks do not expand it.
     #[must_use]
-    pub fn with_fits_all_lines(mut self, fits_all_lines: bool) -> Self {
-        self.fits_all_lines = fits_all_lines;
-        self
+    pub fn with_fits_all_lines(self, fits_all_lines: bool) -> Self {
+        self.with_flag(FITS_ALL_LINES, fits_all_lines)
     }
 
     pub fn fits_all_lines(&self) -> bool {
-        self.fits_all_lines
+        self.flags & FITS_ALL_LINES != 0
     }
 
     /// Measured expanded, the group fits only when its last line fits too.
     /// The lines between its first and last are not measured.
     #[must_use]
-    pub fn with_fits_last_line(mut self, fits_last_line: bool) -> Self {
-        self.fits_last_line = fits_last_line;
-        self
+    pub fn with_fits_last_line(self, fits_last_line: bool) -> Self {
+        self.with_flag(FITS_LAST_LINE, fits_last_line)
     }
 
     pub fn fits_last_line(&self) -> bool {
-        self.fits_last_line
+        self.flags & FITS_LAST_LINE != 0
     }
 
     /// The group holds the line breaks before the content of the
@@ -274,13 +326,12 @@ impl Group {
     ///
     /// Otherwise the group breaks.
     #[must_use]
-    pub fn with_tries_layouts(mut self, tries_layouts: bool) -> Self {
-        self.tries_layouts = tries_layouts;
-        self
+    pub fn with_tries_layouts(self, tries_layouts: bool) -> Self {
+        self.with_flag(TRIES_LAYOUTS, tries_layouts)
     }
 
     pub fn tries_layouts(&self) -> bool {
-        self.tries_layouts
+        self.flags & TRIES_LAYOUTS != 0
     }
 
     /// The group [tries layouts](Self::with_tries_layouts) for the first group
@@ -292,25 +343,23 @@ impl Group {
     /// this group is flat when the content's first line, with its first
     /// operands broken, fits after it, and otherwise breaks.
     #[must_use]
-    pub fn with_nests_layouts(mut self, nests_layouts: bool) -> Self {
-        self.nests_layouts = nests_layouts;
-        self
+    pub fn with_nests_layouts(self, nests_layouts: bool) -> Self {
+        self.with_flag(NESTS_LAYOUTS, nests_layouts)
     }
 
     pub fn nests_layouts(&self) -> bool {
-        self.nests_layouts
+        self.flags & NESTS_LAYOUTS != 0
     }
 
     /// Measured flat in the layouts that keep a content's first operands on
     /// one line; see [`Self::with_tries_layouts`].
     #[must_use]
-    pub fn with_first_operand(mut self, first_operand: bool) -> Self {
-        self.first_operand = first_operand;
-        self
+    pub fn with_first_operand(self, first_operand: bool) -> Self {
+        self.with_flag(FIRST_OPERAND, first_operand)
     }
 
     pub fn first_operand(&self) -> bool {
-        self.first_operand
+        self.flags & FIRST_OPERAND != 0
     }
 
     #[must_use]
@@ -321,18 +370,24 @@ impl Group {
 
     #[must_use]
     pub fn with_mode(mut self, mode: GroupMode) -> Self {
-        self.mode = Cell::new(mode);
+        self.mode = mode;
+        self.bits = Cell::new(0);
         self
     }
 
+    #[inline]
     pub fn mode(&self) -> GroupMode {
-        self.mode.get()
+        if self.bits.get() & PROPAGATED == 0 { self.mode } else { GroupMode::Propagated }
     }
 
-    pub fn propagate_expand(&self) {
-        if self.mode.get().is_flat() {
-            self.mode.set(GroupMode::Propagated);
-        }
+    #[inline]
+    pub(crate) fn bits(&self) -> u32 {
+        self.bits.get()
+    }
+
+    #[inline]
+    pub(crate) fn set_bits(&self, bits: u32) {
+        self.bits.set(bits);
     }
 
     pub fn id(&self) -> Option<GroupId> {

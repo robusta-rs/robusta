@@ -236,12 +236,10 @@ fn formatted_prints_the_document_through_the_context_options() {
     assert_eq!(printed.as_code(), "class A {}");
 }
 
-/// `Formatted::print` must finalize the document (propagate group expansion)
-/// before printing, not just print the raw IR: a hard line inside a group
-/// forces that group's own soft line to break too, even though the printer
-/// never performs this propagation itself.
+/// `Formatted::print` expands a group that holds a hard line: the hard line
+/// breaks the group's own soft line too.
 #[test]
-fn formatted_print_expands_the_enclosing_group_before_printing() {
+fn formatted_print_expands_the_group_around_a_hard_line() {
     let allocator = &Allocator::new();
     let mut state = state(allocator);
     let mut f = Formatter::new(&mut state);

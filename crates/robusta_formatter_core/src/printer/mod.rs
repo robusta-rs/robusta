@@ -1,4 +1,4 @@
-// Directory adapted from https://github.com/oxc-project/oxc/tree/1a7d2f8b0519e82429aa223142eb27314603df3a/crates/oxc_formatter_core/src/printer
+// Directory adapted from https://github.com/oxc-project/oxc/tree/62ac508ee3273d2f51390f5ae1016b0092bd6f72/crates/oxc_formatter_core/src/printer
 
 mod call_stack;
 pub mod error;
@@ -16,7 +16,11 @@ use unicode_width::UnicodeWidthChar;
 use crate::{
     ActualStart, BestFittingElement, Condition, DedentMode, FormatElement, GroupId, GroupMode,
     IndentStyle, InvalidDocumentError, LineMode, PrintError, PrintMode, Tag, TagKind,
-    format_element::{TextWidth, tag},
+    format_element::{
+        TextWidth,
+        flat::{Analyzer, Flat, ends_group_at},
+        tag,
+    },
 };
 
 use self::call_stack::{
@@ -206,7 +210,7 @@ impl<'a> Printer<'a> {
             }
 
             FormatElement::ExpandParent => {
-                // Handled in `Document::propagate_expands()
+                // Handled by the group analysis (`format_element/flat.rs`)
             }
 
             FormatElement::LineIndent => {
@@ -228,6 +232,9 @@ impl<'a> Printer<'a> {
             }
 
             FormatElement::Tag(StartGroup(group)) => {
+                if !group.is_computed() {
+                    self.state.analyzer.analyze_group(group, queue.current(), queue.rest());
+                }
                 let group_mode = if group.mode().is_flat() {
                     match args.mode() {
                         PrintMode::Flat
@@ -252,14 +259,7 @@ impl<'a> Printer<'a> {
 
                             // Measure to see if the group fits up on a single line. If that's the case,
                             // print the group in "flat" mode, otherwise continue in expanded mode
-                            stack.push(
-                                TagKind::Group,
-                                args.with_print_mode(PrintMode::Flat)
-                                    .with_fits_all_lines(group.fits_all_lines()),
-                            );
-                            let fits =
-                                self.fits(queue, stack, indent_stack, group.mode().is_fallback())?;
-                            stack.pop(TagKind::Group)?;
+                            let fits = self.fits_with(queue, stack, indent_stack, group)?;
 
                             if fits {
                                 PrintMode::Flat
@@ -410,11 +410,38 @@ impl<'a> Printer<'a> {
         queue: &PrintQueue<'a>,
         stack: &PrintCallStack,
         indent_stack: &PrintIndentStack,
-        allow_fallback_breaks: bool,
     ) -> PrintResult<bool> {
         let mut measure = FitsMeasurer::new(queue, stack, indent_stack, self);
-        measure.allow_fallback_breaks = allow_fallback_breaks;
         let result = measure.fits(&mut AllPredicate);
+        measure.finish();
+        result
+    }
+
+    /// Whether `group`, whose content the queue starts with, fits flat:
+    /// its content is skipped by its flat summary where it has one.
+    fn fits_with(
+        &mut self,
+        queue: &PrintQueue<'a>,
+        stack: &PrintCallStack,
+        indent_stack: &PrintIndentStack,
+        group: &tag::Group,
+    ) -> PrintResult<bool> {
+        let flat_group = flat_in_place(group, queue.current());
+        let mut measure = FitsMeasurer::new(queue, stack, indent_stack, self);
+        measure.allow_fallback_breaks = group.mode().is_fallback();
+        let skipped = flat_group.and_then(|(flat, len)| measure.skip_flat_group(flat, len));
+        let result = match skipped {
+            Some(Fits::No) => Ok(false),
+            Some(_) => measure.fits(&mut AllPredicate),
+            None => {
+                // Not skipped: measured element by element, in the group
+                let args = measure.stack.top().with_print_mode(PrintMode::Flat);
+                measure
+                    .stack
+                    .push(TagKind::Group, args.with_fits_all_lines(group.fits_all_lines()));
+                measure.fits(&mut AllPredicate)
+            }
+        };
         measure.finish();
         result
     }
@@ -564,7 +591,7 @@ impl<'a> Printer<'a> {
 
                 queue.extend_back(content);
                 stack.push(TagKind::Entry, entry_args);
-                let variant_fits = self.fits(queue, stack, indent_stack, false)?;
+                let variant_fits = self.fits(queue, stack, indent_stack)?;
                 stack.pop(TagKind::Entry)?;
 
                 // Remove the content slice because printing needs the variant WITH the start entry
@@ -992,6 +1019,77 @@ enum FillPairLayout {
     ItemMaybeFlat,
 }
 
+/// The flat summary of `group`, if `current` holds its content up to its end tag.
+///
+/// A summary's length counts the group's content in the slice it was written in.
+/// The queue only ever holds that slice from right after the start tag on (or a shorter prefix of it),
+/// or the one-element slices of a flushed line suffix, so finding the end tag `len` elements on is enough:
+/// in a prefix the end tag is there or out of reach, and a one-element slice only passes for an empty group.
+#[inline]
+fn flat_in_place(group: &tag::Group, current: &[FormatElement]) -> Option<(Flat, usize)> {
+    group.flat().filter(|&(_, len)| ends_group_at(current, 0, len))
+}
+
+/// Notes the groups with an id in `elements` as flat, as a measurement in flat mode does when it walks them:
+/// `elements` is the content of a group with a flat summary.
+fn note_flat_group_ids(group_modes: &mut GroupModes, elements: &[FormatElement]) {
+    let mut i = 0;
+    while let Some(element) = elements.get(i) {
+        i += 1;
+        match element {
+            FormatElement::Tag(Tag::StartGroup(group)) => {
+                if let Some(id) = group.id() {
+                    group_modes.insert_print_mode(id, PrintMode::Flat);
+                }
+                if let Some(len) = group.len_without_nested_ids()
+                    && ends_group_at(elements, i, len)
+                {
+                    i += len + 1;
+                }
+            }
+            // Left out when flat
+            FormatElement::Tag(Tag::StartConditionalContent(condition))
+                if condition.mode == PrintMode::Expanded =>
+            {
+                i = end_of_left_out(elements, i);
+            }
+            FormatElement::Interned(content) => note_flat_group_ids(group_modes, content),
+            FormatElement::BestFitting(best_fitting) => {
+                note_flat_group_ids(group_modes, best_fitting.most_flat());
+            }
+            // Elements listed, not `_`: a new element that holds content has to be walked here.
+            // A new tag is decided in `Analyzer::walk`, which lists every tag
+            FormatElement::Space
+            | FormatElement::Line(_)
+            | FormatElement::ExpandParent
+            | FormatElement::LineIndent
+            | FormatElement::Token { .. }
+            | FormatElement::Text { .. }
+            | FormatElement::LineSuffixBoundary
+            | FormatElement::Tag(_) => {}
+        }
+    }
+}
+
+/// The index after the end of the conditional content whose start tag is right before `start`.
+/// A conditional content in a group with a flat summary ends in its slice, as builders write it.
+fn end_of_left_out(elements: &[FormatElement], start: usize) -> usize {
+    let mut depth = 1usize;
+    let mut i = start;
+    while depth > 0
+        && let Some(element) = elements.get(i)
+    {
+        i += 1;
+        match element {
+            FormatElement::Tag(Tag::StartConditionalContent(_)) => depth += 1,
+            FormatElement::Tag(Tag::EndConditionalContent) => depth -= 1,
+            _ => {}
+        }
+    }
+    debug_assert_eq!(depth, 0, "a conditional content does not end in its slice");
+    i
+}
+
 /// Printer state that is global to all elements.
 /// Stores the result of the print operation (buffer and mappings) and at what
 /// position the printer currently is.
@@ -1015,6 +1113,7 @@ struct PrinterState<'a> {
     has_empty_line: bool,
     line_suffixes: LineSuffixes<'a>,
     group_modes: GroupModes,
+    analyzer: Analyzer<'a>,
     // Re-used queue to measure if a group fits. Optimisation to avoid re-allocating a new
     // vec everytime a group gets measured
     fits_stack: Vec<StackFrame>,
@@ -1683,6 +1782,15 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             }
 
             FormatElement::Tag(StartGroup(group)) => {
+                // Measured expanded, a group's mode still decides a layout's measurement and a fallback's mode
+                if !group.is_computed() {
+                    self.printer.state.analyzer.analyze_group(
+                        group,
+                        self.queue.current(),
+                        self.queue.rest(),
+                    );
+                }
+
                 if let Some(nested) = self.unmet_nested_group(group) {
                     nested.group = group.id();
                     let nested = *nested;
@@ -1745,6 +1853,20 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     }
                 };
 
+                if let Some(id) = group.id() {
+                    self.group_modes_mut().insert_print_mode(id, group_mode);
+                }
+
+                // A layout measurement walks each group: it measures the content of the group trying
+                // layouts in the layout's mode, and looks for the group nested in it
+                if group_mode.is_flat()
+                    && self.layout.is_none()
+                    && let Some((flat, len)) = flat_in_place(group, self.queue.current())
+                    && let Some(fits) = self.skip_flat_group(flat, len)
+                {
+                    return Ok(fits);
+                }
+
                 self.stack.push(
                     TagKind::Group,
                     args.with_print_mode(group_mode)
@@ -1753,10 +1875,6 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 );
                 if self.group_break_ahead {
                     self.break_ahead_depth += 1;
-                }
-
-                if let Some(id) = group.id() {
-                    self.group_modes_mut().insert_print_mode(id, group_mode);
                 }
             }
 
@@ -1919,6 +2037,54 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         }
 
         Ok(Fits::Maybe)
+    }
+
+    /// Measures the content of a group printed flat, which the queue starts with, by its flat summary,
+    /// and skips it up to and including its end tag.
+    ///
+    /// A measurement notes the mode of every group with an id it walks into, for the conditional content
+    /// that refers to it. Skipping leaves the same notes as walking:
+    /// - a group that fits was walked to its end: all the groups in it are noted as flat
+    /// - a group that does not fit was walked up to the text that overflows:
+    ///   `None`, nothing is skipped and the caller measures it element by element
+    fn skip_flat_group(&mut self, flat: Flat, len: usize) -> Option<Fits> {
+        let saved = (
+            self.state.line_indent,
+            self.state.pending_space,
+            self.state.pending_line_space,
+            self.state.line_width,
+        );
+
+        if flat.lead_space() && self.state.line_width > 0 {
+            self.state.pending_space = true;
+        }
+        if flat.lead_line() {
+            self.state.pending_line_space = true;
+        }
+        let mut fits = Fits::Maybe;
+        if flat.width() > 0 {
+            // Its texts as one
+            fits = self.fits_text(Text::Text { text: "", width: TextWidth::single(flat.width()) });
+            if fits == Fits::Maybe {
+                self.state.pending_space = flat.trail_space();
+                self.state.pending_line_space = flat.trail_line();
+            }
+        }
+
+        if flat.nested_ids() {
+            if fits == Fits::No {
+                (
+                    self.state.line_indent,
+                    self.state.pending_space,
+                    self.state.pending_line_space,
+                    self.state.line_width,
+                ) = saved;
+                return None;
+            }
+            note_flat_group_ids(&mut self.printer.state.group_modes, &self.queue.current()[..len]);
+        }
+        self.queue.skip(len + 1);
+        Some(fits)
     }
 
     /// The layout of the nested group when `group` is it: the first group
@@ -2111,6 +2277,11 @@ mod tests {
             soft_line_break_or_space, space, text, token,
         },
         format_args,
+        format_element::{
+            Interned, PrintMode,
+            flat::without_summaries,
+            tag::{Condition, Group, Tag},
+        },
         printer::PrintWidth,
         write,
     };
@@ -2134,6 +2305,16 @@ mod tests {
         )
     }
 
+    /// A print width of 8, for the tests that need a narrow line.
+    fn narrow_options() -> PrinterOptions {
+        PrinterOptions {
+            print_width: PrintWidth::new(8),
+            indent_style: IndentStyle::Space,
+            indent_width: 2.try_into().unwrap(),
+            line_ending: LineEnding::Lf,
+        }
+    }
+
     fn format_simple_with_options<'a, F>(
         allocator: &'a Allocator,
         root: &F,
@@ -2148,7 +2329,23 @@ mod tests {
         root.fmt(&mut buffer);
 
         let elements = buffer.into_vec();
-        Document::new(elements).print(0, options).expect("Document to be valid")
+        print_both_ways(&Document::new(elements), options)
+    }
+
+    /// Prints `document`, and checks the fast path of a group with a flat summary (the fits skip):
+    /// printed again element by element, the output is the same.
+    fn print_both_ways(document: &Document<'_>, options: PrinterOptions) -> Printed {
+        let printed = Printer::with_capacity(0, options.clone())
+            .print(document)
+            .expect("Document to be valid");
+        let walked = without_summaries(|| Printer::with_capacity(0, options).print(document))
+            .expect("Document to be valid without flat summaries");
+        assert_eq!(
+            printed.as_code(),
+            walked.as_code(),
+            "printed differently by the flat summaries"
+        );
+        printed
     }
 
     #[test]
@@ -3083,13 +3280,12 @@ two lines`,
 
         let document = Document::new(formatter.into_vec());
 
-        let printed = Printer::new(
+        let printed = print_both_ways(
+            &document,
             PrinterOptions::default()
                 .with_indent_style(IndentStyle::Tab)
                 .with_print_width(PrintWidth::new(10)),
-        )
-        .print(document.elements())
-        .unwrap();
+        );
 
         assert_eq!(printed.as_code(), "1, 2, 3,\n723493294,\n[5],\n[\n\t123456789\n]");
     }
@@ -3347,6 +3543,280 @@ two lines`,
         );
     }
 
+    /// A conditional content that precedes its group only prints because the measurement of
+    /// the enclosing group walked into that group and noted its mode.
+    /// Skipping a group by its flat summary must leave the same notes.
+    #[test]
+    fn forward_group_reference_reads_the_mode_noted_by_a_measurement() {
+        let allocator = Allocator::default();
+        let content = test_format_with(|f| {
+            let id = f.state().group_id("later");
+            write!(
+                f,
+                [group(&format_args!(
+                    if_group_breaks(&token("breaks ")).with_group_id(Some(id)),
+                    if_group_fits_on_line(&token("fits ")).with_group_id(Some(id)),
+                    // Skipped as a whole: the group with the id is nested in it
+                    group(&format_args!(
+                        token("a"),
+                        group(&token("b")).with_group_id(Some(id)),
+                        token("c")
+                    )),
+                    soft_line_break_or_space(),
+                    token(
+                        "this text does not fit on the rest of the line, so the outer group breaks, .........."
+                    )
+                ))]
+            );
+        });
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(80), ..PrinterOptions::default() };
+        let printed = format_simple_with_options(&allocator, &content, options);
+
+        assert_eq!(
+            printed.as_code(),
+            "fits abc\nthis text does not fit on the rest of the line, so the outer group breaks, .........."
+        );
+    }
+
+    /// A conditional content left out when flat that ends in an interned slice:
+    /// the group around it has no flat summary, whose skip of that content scans one slice
+    /// (it would miss the group `g` after it, and the condition on `g` after the group).
+    /// The same nested in a conditional content left out when flat, which drops what it holds.
+    #[test]
+    fn conditional_content_ending_in_interned_content_has_no_flat_summary() {
+        let print = |nested: bool| {
+            let allocator = Allocator::default();
+            let content = test_format_with(|f| {
+                let id = f.state().group_id("g");
+                let expanded = || {
+                    FormatElement::Tag(Tag::StartConditionalContent(Condition::new(
+                        PrintMode::Expanded,
+                    )))
+                };
+                let end = || FormatElement::Tag(Tag::EndConditionalContent);
+                let tail = Interned::new(ArenaVec::from_iter_in(
+                    [FormatElement::token("X"), end()],
+                    &f.allocator(),
+                ));
+                f.write_element(FormatElement::Tag(Tag::StartGroup(Group::new())));
+                f.write_element(FormatElement::token("a"));
+                if nested {
+                    f.write_element(expanded());
+                }
+                f.write_element(expanded());
+                f.write_element(FormatElement::Interned(tail));
+                if nested {
+                    f.write_element(FormatElement::token("Y"));
+                    f.write_element(end());
+                }
+                write!(f, [group(&token("b")).with_group_id(Some(id))]);
+                f.write_element(FormatElement::Tag(Tag::EndGroup));
+                write!(f, [if_group_fits_on_line(&token("12345678")).with_group_id(Some(id))]);
+            });
+            format_simple_with_options(&allocator, &content, narrow_options()).into_code()
+        };
+
+        assert_eq!(print(false), "aXb");
+        assert_eq!(print(true), "aXYb");
+    }
+
+    /// A printed group cloned into rewritten IR leaves the printer's notes behind:
+    /// they describe the content it was printed with.
+    #[test]
+    fn cloned_group_is_analyzed_again() {
+        let allocator = Allocator::default();
+        let mut state = FormatState::new(SimpleFormatContext::default(), &allocator);
+        let mut buffer = Formatter::new(&mut state);
+        write!(buffer, [group(&format_args!(token("a"), soft_line_break_or_space(), token("b")))]);
+        let elements = buffer.into_vec();
+        let printed = Printer::with_capacity(0, narrow_options()).print(&elements).unwrap();
+        assert_eq!(printed.as_code(), "a b");
+
+        let rewritten = ArenaVec::from_iter_in(
+            elements.iter().enumerate().map(|(index, element)| {
+                if index == 1 { FormatElement::token("12345678") } else { element.clone() }
+            }),
+            &&allocator,
+        );
+        let printed = Printer::with_capacity(0, narrow_options()).print(&rewritten).unwrap();
+
+        assert_eq!(printed.as_code(), "12345678\nb");
+    }
+
+    /// `a b c d` in a group, with `b c` in a group written in `mode` that holds
+    /// a hard line break between `b` and `c`, or that a hard line break follows.
+    fn print_forced_break(mode: GroupMode, inside: bool) -> String {
+        let allocator = Allocator::default();
+        let root = test_format_with(|f| {
+            let line = test_format_with(|f| {
+                if inside {
+                    write!(f, [hard_line_break()]);
+                } else {
+                    write!(f, [soft_line_break_or_space()]);
+                }
+            });
+            let content = test_format_with(|f| write!(f, [token("b"), line, token("c")]));
+            let inner = group(&content);
+            let inner = match mode {
+                GroupMode::MeasureFlat => inner.measure_flat(),
+                GroupMode::LastResort => inner.last_resort(),
+                GroupMode::FlatLines => inner.breaks_into_flat_lines(),
+                GroupMode::Expand => inner.should_expand(true),
+                GroupMode::ExpandAlone => inner.expand_alone(),
+                GroupMode::Flat | GroupMode::Propagated => inner,
+            };
+            let after = test_format_with(|f| {
+                if inside {
+                    write!(f, [soft_line_break_or_space()]);
+                } else {
+                    write!(f, [hard_line_break()]);
+                }
+            });
+            write!(
+                f,
+                [group(&format_args!(
+                    token("a"),
+                    soft_line_break_or_space(),
+                    inner,
+                    after,
+                    token("d")
+                ))]
+            );
+        });
+        format_simple(&allocator, &root).into_code()
+    }
+
+    #[test]
+    fn a_forced_line_break_expands_the_groups_around_it_up_to_one_that_expands_alone() {
+        for mode in
+            [GroupMode::Flat, GroupMode::MeasureFlat, GroupMode::LastResort, GroupMode::FlatLines]
+        {
+            assert_eq!(print_forced_break(mode, true), "a\nb\nc\nd", "{mode:?}");
+            assert_eq!(print_forced_break(mode, false), "a\nb c\nd", "{mode:?}");
+        }
+        assert_eq!(print_forced_break(GroupMode::Expand, true), "a\nb\nc\nd");
+        assert_eq!(print_forced_break(GroupMode::Expand, false), "a\nb\nc\nd");
+        // The group around it stays flat, and so does the group after the line
+        assert_eq!(print_forced_break(GroupMode::ExpandAlone, true), "a b\nc d");
+        assert_eq!(print_forced_break(GroupMode::ExpandAlone, false), "a\nb\nc\nd");
+    }
+
+    /// A group that fits all lines and a normal group hold the same interned content, `a`, a hard line, `b`.
+    /// The hard line expands the normal group, and not the one that fits all lines,
+    /// whichever group the printer reaches first.
+    #[test]
+    fn a_hard_line_in_shared_content_expands_only_the_groups_it_breaks() {
+        let print = |all_lines_first: bool| {
+            let allocator = Allocator::default();
+            let root = test_format_with(|f| {
+                let shared = f
+                    .intern(&format_args!(token("a"), hard_line_break(), token("b")))
+                    .expect("not empty");
+                let shared = test_format_with(|f| f.write_element(shared.clone()));
+                let content = test_format_with(|f| {
+                    write!(f, [token("x"), soft_line_break_or_space(), shared]);
+                });
+                let normal = group(&content);
+                let all_lines = group(&content).fits_all_lines(true);
+                if all_lines_first {
+                    write!(f, [all_lines, hard_line_break(), normal]);
+                } else {
+                    write!(f, [normal, hard_line_break(), all_lines]);
+                }
+            });
+            format_simple(&allocator, &root).into_code()
+        };
+
+        assert_eq!(print(false), "x\na\nb\nx a\nb");
+        assert_eq!(print(true), "x a\nb\nx\na\nb");
+    }
+
+    /// The groups after a printed group, measured with it in an expanded group
+    /// the printer has not analyzed, are analyzed by the measurement: a fallback group
+    /// whose hard line expands it is measured to its first line break.
+    #[test]
+    fn a_measurement_analyzes_the_groups_it_reaches_ahead_of_the_printer() {
+        let allocator = Allocator::default();
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(10), ..PrinterOptions::default() };
+        let root = test_format_with(|f| {
+            let fallback = test_format_with(|f| {
+                write!(
+                    f,
+                    [
+                        token("bb"),
+                        soft_line_break(),
+                        token("cccccccccc"),
+                        hard_line_break(),
+                        token("d")
+                    ]
+                );
+            });
+            write!(
+                f,
+                [group(&format_args!(
+                    group(&format_args!(token("x"), soft_line_break_or_space(), token("y"))),
+                    group(&fallback).measure_flat()
+                ))
+                .should_expand(true)]
+            );
+        });
+        let printed = format_simple_with_options(&allocator, &root, options);
+
+        assert_eq!(printed.as_code(), "x ybb\ncccccccccc\nd");
+    }
+
+    /// `x = f(aaaa) && b;` with the content after the `=` in a fallback group, and
+    /// `x = (pp) -> f(aaaa) && bbbbbbbbbb;` with the lambda in a first operand: a layout measurement
+    /// walks into these groups, measured flat, to the content it measures in the layout's mode
+    /// and to the nested group, rather than skip them by their flat summaries.
+    #[test]
+    fn a_layout_measurement_walks_the_flat_groups_around_its_content() {
+        use crate::builders::indent_if_group_breaks;
+
+        let print = |width| {
+            let content = test_format_with(|f| {
+                let id = f.state().group_id("operator_line");
+                let line = test_format_with(|f| write!(f, [indent(&soft_line_break_or_space())]));
+                let code = test_format_with(|f| {
+                    write!(f, [indent_if_group_breaks(&operands("&& b"), id)]);
+                });
+                write!(
+                    f,
+                    [
+                        token("x ="),
+                        group(&line).with_group_id(Some(id)).tries_layouts(),
+                        group(&code).measure_flat(),
+                        token(";")
+                    ]
+                );
+            });
+            let content = test_format_with(|f| write!(f, [group(&content)]));
+            let options =
+                PrinterOptions { print_width: PrintWidth::new(width), ..PrinterOptions::default() };
+            format_simple_with_options(&Allocator::default(), &content, options).into_code()
+        };
+        let print_nested = |width| {
+            let lambda = test_format_with(|f| {
+                let id = f.state().group_id("arrow_line");
+                write!(f, [group(&parenthesized("(", "pp")).first_operand(), token(" ->")]);
+                write_after_operator(f, id, &operands("&& bbbbbbbbbb"), false);
+            });
+            let lambda = test_format_with(|f| write!(f, [group(&lambda).first_operand()]));
+            print_assignment(&Allocator::default(), width, &lambda, true)
+        };
+
+        assert_eq!(print(17), "x = f(aaaa) && b;");
+        assert_eq!(print(16), "x =\n  f(aaaa) && b;");
+        assert_eq!(print(14), "x = f(aaaa)\n&& b;");
+        assert_eq!(print(10), "x =\n  f(aaaa)\n  && b;");
+        assert_eq!(print(8), "x = f(\n  aaaa\n)\n&& b;");
+        for width in [34, 32, 24, 19, 17, 11] {
+            assert_eq!(print_nested(width), print_nested_layouts(width), "width {width}");
+        }
+    }
+
     #[test]
     fn out_of_order_group_ids() {
         let allocator = Allocator::default();
@@ -3560,6 +4030,30 @@ Group 1 breaks"
         assert_eq!(print(GroupMode::ExpandAlone), "a b\nc");
     }
 
+    /// A group that expands alone prints expanded in a flat group, which is measured to its first line break.
+    #[test]
+    fn a_group_around_one_that_expands_alone_is_measured_to_its_line_break() {
+        let allocator = Allocator::default();
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(10), ..PrinterOptions::default() };
+        let root = test_format_with(|f| {
+            let content = test_format_with(|f| {
+                write!(f, [token("b"), soft_line_break_or_space(), token("cccccccccc")]);
+            });
+            write!(
+                f,
+                [group(&format_args!(
+                    token("a"),
+                    soft_line_break_or_space(),
+                    group(&content).expand_alone()
+                ))]
+            );
+        });
+        let printed = format_simple_with_options(&allocator, &root, options);
+
+        assert_eq!(printed.as_code(), "a b\ncccccccccc");
+    }
+
     /// Prints `content` in an expanded `fits_last_line` group followed by `rest`,
     /// or `expanded` when that does not fit in 10 columns.
     fn print_fits_last_line<'a>(
@@ -3601,6 +4095,27 @@ Group 1 breaks"
         assert_eq!(print("body", ", fits"), "{\n  body\n}, fits");
         assert_eq!(print("a body too long", ", fits"), "{\n  a body too long\n}, fits");
         assert_eq!(print("body", ", too long"), "expanded");
+    }
+
+    /// Its end checks the line with a `Space` it ends with, which the end of a fill entry does not,
+    /// so it has no flat summary to be skipped by.
+    #[test]
+    fn fits_last_line_group_ending_a_fill_item_counts_its_trailing_space() {
+        let allocator = Allocator::default();
+        let root = test_format_with(|f| {
+            let item = test_format_with(|f| {
+                write!(f, [token("a"), soft_line_break_or_space(), token("b"), space()]);
+            });
+            f.fill()
+                .entry(&soft_line_break_or_space(), &group(&item).fits_last_line(true))
+                .entry(&soft_line_break_or_space(), &token("c"))
+                .finish();
+        });
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(3), ..PrinterOptions::default() };
+        let printed = format_simple_with_options(&allocator, &root, options);
+
+        assert_eq!(printed.as_code(), "a\nb\nc");
     }
 
     #[test]

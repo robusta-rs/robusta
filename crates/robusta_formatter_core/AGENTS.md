@@ -11,18 +11,20 @@ The crate knows nothing about Java. Syntax, comment placement, and trivia decisi
 Formatting happens in two stages:
 
 1. `robusta_formatter` walks the AST and writes `FormatElement`s through a `Formatter`, using the `builders` and the `write!`, `format_args!`, and `best_fitting!` macros
-2. `Document::print` finalizes the document once, propagating group expansion (`Document::propagate_expand`), then hands the elements and `PrinterOptions` to the printer, which chooses line breaks, indentation, and group modes
+2. `Document::print` hands the elements and `PrinterOptions` to the printer, which chooses line breaks, indentation, and group modes
 
-`Document::print`, `Document::print_with_indent`, and the `Formatted` methods that call them are the only ways to print. The `Printer` is private to the crate, so no document is printed without being finalized.
+`Document::print`, `Document::print_with_indent`, and the `Formatted` methods that call them are the only ways to print. The `Printer` is private to the crate.
 
 The meaning of each element lives in the rustdocs of [`src/write/builders.rs`](src/write/builders.rs) and [`src/write/macros.rs`](src/write/macros.rs): the line modes (`soft_line_break`, `soft_line_break_or_space`, `hard_line_break`, `empty_line`, `literal_line_break`), the tags (`group`, `indent`, `align`, `fill`, conditional content), and `best_fitting!`.
 
 An indentation tag acts on the line breaks inside it, not on its content: a line takes the indentation in force at the break that starts it. Put a break inside the `indent` or `align` whose indentation the next line should have.
 
-Expansion is settled before printing. `Document::propagate_expand` expands each group holding content that must break, which its rustdoc lists, and each group around that one:
+The printer settles a group's expansion when it first reaches the group (`format_element/flat.rs`). It expands each group holding an expanded group, a forced line break, a multiline `Text`, or `expand_parent`, and each group around that one:
 
 - `text(..).without_expand_parent()` prints a multiline `Text` without expanding the groups around it
 - A `best_fitting!` element is a boundary: an expanded variant does not expand the groups around it
+- `group(..).expand_alone()` is a boundary too: it prints expanded without expanding the groups around it
+- A `fits_all_lines` group is not expanded by its own forced line breaks
 
 A `Text` is measured when it is written, and the printer fits it by its display width up to the first line break (`text_width`): characters count by `unicode-width`, and a tab counts as the indent width. A `token` is ASCII without tabs or line breaks, so its width is its length.
 
@@ -54,7 +56,7 @@ Pick by what you're building:
   - `best_fitting_variant` already stages a `best_fitting!` variant this way
 - A sequence of known length: build it exactly sized, for example with `robusta_allocator::Vec::from_iter_in`
 
-Interning does not share content with every walk over the IR. `Formatter::intern` returns a single element as it is, without an `Interned` wrapper, and `Document::propagate_expand` remembers its answer per `Interned` only. A single element, such as an inner `best_fitting!`, written into both variants of a `best_fitting!` is walked once per variant, twice as often for each level of nesting. Prefer one group with conditional content to copying children into variants.
+Interning does not share content with every walk over the IR. `Formatter::intern` returns a single element as it is, without an `Interned` wrapper, and the printer's group analysis (`format_element/flat.rs`) remembers its answer per group only. A single element, such as an inner `best_fitting!`, written into both variants of a `best_fitting!` is walked once per variant, twice as often for each level of nesting. Prefer one group with conditional content to copying children into variants.
 
 ### Generic context design
 

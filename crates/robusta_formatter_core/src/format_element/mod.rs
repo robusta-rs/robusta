@@ -1,7 +1,8 @@
-// Directory adapted from https://github.com/oxc-project/oxc/tree/050d1328112e3546635fe7352b726995fa2524ef/crates/oxc_formatter_core/src/format_element
+// Directory adapted from https://github.com/oxc-project/oxc/tree/62ac508ee3273d2f51390f5ae1016b0092bd6f72/crates/oxc_formatter_core/src/format_element
 
 pub mod debug;
 pub mod document;
+pub(crate) mod flat;
 pub mod formatted;
 pub mod group_id;
 pub mod tag;
@@ -369,7 +370,7 @@ impl TextWidth {
 
     /// Bit mask for the "multiline but does not expand enclosing groups" flag.
     /// Equivalent to Prettier's `literallineWithoutBreakParent`: the newlines still
-    /// print literally, but `Document::propagate_expand` / `will_break` ignore them.
+    /// print literally, but the printer's group analysis and `will_break` ignore them.
     const NO_EXPAND_MASK: u8 = 1 << 1;
 
     /// The maximum width value, larger widths saturate to it
