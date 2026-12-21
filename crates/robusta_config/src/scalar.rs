@@ -1,6 +1,8 @@
 use serde::{Deserialize, Deserializer};
 
-/// Preserve scalar types even when the deserializer coerces quoted values.
+/// Read `T` from the value as written, so a value of another type fails with
+/// serde's `invalid type` error, which names the value found and the type
+/// expected.
 ///
 /// # Errors
 ///

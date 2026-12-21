@@ -14,7 +14,7 @@ fn import_sections_reject_unknown_kinds() {
     assert_eq!(output.status.code(), Some(2), "{message}");
     assert_eq!(output.stdout.len(), 0);
     assert!(message.contains("unknown variant `normal`"), "{message}");
-    assert!(message.contains("expected one of static, module, type"), "{message}");
+    assert!(message.contains("expected one of `static`, `module`, `type`"), "{message}");
 }
 
 #[test]
