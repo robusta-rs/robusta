@@ -181,12 +181,13 @@ impl SymbolKind {
 
     /// Whether a declaration of this kind may not share its name with an
     /// earlier one of `other` in scope: both are local variables or
-    /// parameters, both are fields, or both declare or singly import a class
-    /// or interface (JLS 6.4, 7.5.1, 8.3).
+    /// parameters, both are fields, both declare or singly import a class or
+    /// interface (JLS 6.4, 7.5.1, 8.3), or both are type parameters.
     pub(crate) const fn conflicts_with(self, other: Self) -> bool {
         (self.is_local_or_parameter() && other.is_local_or_parameter())
             || (self.is_field() && other.is_field())
             || (self.is_type_name() && other.is_type_name())
+            || matches!((self, other), (Self::TypeParameter, Self::TypeParameter))
     }
 
     /// A local variable, or a method, constructor, lambda, or exception
