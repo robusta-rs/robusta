@@ -15,12 +15,13 @@ use unicode_width::UnicodeWidthChar;
 
 use crate::{
     ActualStart, BestFittingElement, Condition, DedentMode, FormatElement, GroupId, GroupMode,
-    IndentStyle, InvalidDocumentError, LineMode, PrintError, PrintMode, Tag, TagKind,
+    IndentStyle, IndentWidth, InvalidDocumentError, LineMode, PrintError, PrintMode, Tag, TagKind,
     format_element::{
         TextWidth,
         flat::{Analyzer, Flat, FlatTag, ends_group_at},
         tag,
     },
+    text_width,
 };
 
 use self::call_stack::{
@@ -132,9 +133,9 @@ impl<'a> Printer<'a> {
         use Tag::{
             EndAlign, EndAlignToColumn, EndConditionalContent, EndDedent, EndEntry, EndFill,
             EndGroup, EndIndent, EndIndentFromLine, EndIndentIfGroupBreaks, EndLineSuffix,
-            EndMarkAsRoot, StartAlign, StartAlignToColumn, StartConditionalContent, StartDedent,
-            StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
-            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot,
+            EndMarkAsRoot, EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent,
+            StartDedent, StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
+            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot, StartPrefix,
         };
 
         let args = stack.top();
@@ -170,12 +171,12 @@ impl<'a> Printer<'a> {
                     // A blank line is left behind from the start of a line always,
                     // mid-line only when a break remains after the line-ending one.
                     let leaves_blank = count > 1 || self.state.line_width == 0;
+                    let indention = indent_stack.indention();
                     for _ in 0..count {
-                        self.print_char('\n');
+                        self.print_line_break(indention);
                     }
                     self.state.has_empty_line = leaves_blank;
                     self.state.pending_space = false;
-                    self.state.line_indent = LineIndention::new(indent_stack.indention());
                     return Ok(());
                 }
 
@@ -195,19 +196,20 @@ impl<'a> Printer<'a> {
                 //
                 // No end-of-line trimming happens here: pending space and indent never
                 // materialize at a line end, and keeping text trimmed is its emitter's job.
+                let indention = indent_stack.indention();
                 if self.state.line_width > 0 {
-                    self.print_char('\n');
+                    self.print_line_break(indention);
                     self.state.has_empty_line = false;
                 }
 
                 // Print a second line break if this is an empty line
                 if line_mode == &LineMode::Empty && !self.state.has_empty_line {
-                    self.print_char('\n');
+                    self.print_line_break(indention);
                     self.state.has_empty_line = true;
                 }
 
                 self.state.pending_space = false;
-                self.state.line_indent = LineIndention::new(indent_stack.indention());
+                self.state.line_indent = LineIndention::new(indention);
             }
 
             FormatElement::ExpandParent => {
@@ -335,7 +337,7 @@ impl<'a> Printer<'a> {
                 indent_stack.push(self.state.line_indent.align_to_column(
                     self.state.line_width,
                     self.state.pending_space,
-                    &self.options,
+                    self,
                 ));
                 stack.push(TagKind::AlignToColumn, args);
             }
@@ -345,9 +347,18 @@ impl<'a> Printer<'a> {
                     self.state.line_width,
                     self.state.pending_space,
                     *levels,
-                    &self.options,
+                    self,
                 ));
                 stack.push(TagKind::IndentFromLine, args);
+            }
+
+            FormatElement::Tag(StartPrefix(prefix)) => {
+                indent_stack.prefix(
+                    *prefix,
+                    &mut self.state.prefix_nodes,
+                    self.options.indent_style(),
+                );
+                stack.push(TagKind::Prefix, args);
             }
 
             FormatElement::Tag(StartMarkAsRoot) => {
@@ -406,7 +417,8 @@ impl<'a> Printer<'a> {
                 }
             }
             FormatElement::Tag(
-                tag @ (EndIndent | EndAlign | EndAlignToColumn | EndIndentFromLine | EndLineSuffix),
+                tag @ (EndIndent | EndAlign | EndAlignToColumn | EndIndentFromLine | EndPrefix
+                | EndLineSuffix),
             ) => {
                 stack.pop(tag.kind())?;
                 indent_stack.pop();
@@ -993,7 +1005,30 @@ impl<'a> Printer<'a> {
         if indention.is_empty() {
             return;
         }
-        self.state.line_width += indention.width(self.options.indent_width().value() as usize);
+        self.state.line_width +=
+            indention.width(&self.state.prefix_nodes, self.options.indent_width());
+        if indention.prefix.is_some() {
+            self.emit_prefix_chain(indention, false);
+        }
+        self.emit_level_and_align(indention);
+    }
+
+    /// Writes `indention`'s prefix chain up to and including its last prefix
+    /// (`trim_last`: without the last prefix's trailing whitespace).
+    /// Width is the caller's business.
+    fn emit_prefix_chain(&mut self, indention: Indention, trim_last: bool) {
+        let node =
+            PrefixNode::get(&self.state.prefix_nodes, indention.prefix.expect("has a prefix"));
+        if node.before.prefix.is_some() {
+            self.emit_prefix_chain(node.before, false);
+        }
+        self.emit_level_and_align(node.before);
+        let prefix = node.prefix.text();
+        self.state.buffer.print_str(if trim_last { prefix.trim_end() } else { prefix });
+    }
+
+    #[inline]
+    fn emit_level_and_align(&mut self, indention: Indention) {
         self.state.buffer.print_indent(indention.level as usize);
         for _ in 0..indention.align {
             // SAFETY: `' '` is an valid ASCII character
@@ -1001,6 +1036,21 @@ impl<'a> Printer<'a> {
                 self.state.buffer.print_byte_unchecked(b' ');
             }
         }
+    }
+
+    /// Ends the current line; `next` becomes the pending indention of the new one.
+    ///
+    /// Ending an empty line inside `prefix_align` still prints its prefixes, the last one trimmed:
+    /// Prettier writes the whole indention at every newline and trims trailing whitespace at the next,
+    /// so a blank line in a Javadoc comment is ` *`.
+    /// The levels and aligns after the last prefix are that whitespace.
+    #[inline]
+    fn print_line_break(&mut self, next: Indention) {
+        if self.state.line_width == 0 && self.state.line_indent.pending.prefix.is_some() {
+            self.emit_prefix_chain(self.state.line_indent.pending, true);
+        }
+        self.print_char('\n');
+        self.state.line_indent = LineIndention::new(next);
     }
 
     /// Prints an element that needs nothing but the print mode:
@@ -1177,6 +1227,8 @@ struct PrinterState<'a> {
     fits_stack_tem_indent: Vec<Indention>,
     fits_root_indent_stack: Vec<Indention>,
     fits_queue: Vec<&'a [FormatElement<'a>]>,
+    /// Every `prefix_align` entered so far (see [Indention]).
+    prefix_nodes: Vec<PrefixNode>,
 }
 
 impl PrinterState<'_> {
@@ -1217,30 +1269,60 @@ impl GroupModes {
     }
 }
 
-/// The indention of a line: `level` indent levels, then `align` spaces.
+/// The indention of a line: `level` indent levels, then `align` spaces,
+/// and before them (when `prefix` is set) the chain of `prefix_align` strings in effect,
+/// each preceded by the indention it was added to.
+///
+/// `Copy`, so the stacks and the pending indent copy it freely;
+/// a prefix chain is one index into [PrinterState::prefix_nodes], created by the `StartPrefix` tag only.
 #[derive(Copy, Clone, Eq, PartialEq, Debug, Default)]
 struct Indention {
-    /// Indent levels.
+    /// Indent levels after the last prefix (all of them when there is none).
     level: u16,
     /// Align spaces after the levels; an `align_to_column` can reach past a `u8`.
     align: u16,
     /// How many `align` tags contributed to `align`
     /// (each becomes one tab in tab mode, see [Self::flush_align]).
     align_count: u8,
+    /// The innermost `prefix_align` in effect.
+    prefix: Option<PrefixId>,
+}
+
+/// Index + 1 into [PrinterState::prefix_nodes].
+type PrefixId = std::num::NonZeroU32;
+
+/// One `prefix_align` in effect.
+#[derive(Copy, Clone, Debug)]
+struct PrefixNode {
+    /// What prints before the prefix: the indention the prefix was added to (its own chain included).
+    before: Indention,
+    prefix: tag::Prefix,
+}
+
+impl PrefixNode {
+    #[inline]
+    fn get(nodes: &[PrefixNode], id: PrefixId) -> Self {
+        nodes[id.get() as usize - 1]
+    }
 }
 
 impl Indention {
     #[inline]
     const fn is_empty(self) -> bool {
-        self.level == 0 && self.align == 0
+        self.level == 0 && self.align == 0 && self.prefix.is_none()
     }
 
     /// In tab mode every `align` tag so far becomes one indent level
-    /// (Prettier's `makeAlign`: aligns before an indent are flushed to tabs).
+    /// (Prettier's `makeAlign`: aligns before an indent or a string align are flushed to tabs).
     /// Spaces from `align_to_column` count no tag and stay.
     fn flush_align(self, indent_style: IndentStyle) -> Self {
         if self.align_count > 0 && indent_style.is_tab() {
-            Self { level: self.level + u16::from(self.align_count), align: 0, align_count: 0 }
+            Self {
+                level: self.level + u16::from(self.align_count),
+                align: 0,
+                align_count: 0,
+                ..self
+            }
         } else {
             self
         }
@@ -1261,9 +1343,36 @@ impl Indention {
         }
     }
 
-    /// Columns this indention occupies, counting an indent level as `indent_width`.
-    fn width(self, indent_width: usize) -> usize {
-        self.level as usize * indent_width + self.align as usize
+    /// Appends `prefix`: the current indention becomes what prints before it (`nodes` records that),
+    /// and the new indention starts empty after it.
+    fn set_prefix(
+        self,
+        prefix: tag::Prefix,
+        nodes: &mut Vec<PrefixNode>,
+        indent_style: IndentStyle,
+    ) -> Self {
+        nodes.push(PrefixNode { before: self.flush_align(indent_style), prefix });
+        let id = PrefixId::new(u32::try_from(nodes.len()).expect("prefix count fits u32"))
+            .expect("nodes.len() > 0 after push");
+        Self { prefix: Some(id), ..Self::default() }
+    }
+
+    /// Columns this indention occupies.
+    #[inline]
+    fn width(self, nodes: &[PrefixNode], indent_width: IndentWidth) -> usize {
+        let own = self.level as usize * indent_width.value() as usize + self.align as usize;
+        match self.prefix {
+            None => own,
+            Some(id) => own + Self::chain_width(nodes, id, indent_width),
+        }
+    }
+
+    // PERF: Out of line so that `width` stays small enough to be inlined.
+    #[inline(never)]
+    fn chain_width(nodes: &[PrefixNode], id: PrefixId, indent_width: IndentWidth) -> usize {
+        let node = PrefixNode::get(nodes, id);
+        node.before.width(nodes, indent_width)
+            + text_width(node.prefix.text(), indent_width) as usize
     }
 }
 
@@ -1279,17 +1388,20 @@ impl LineIndention {
         Self { pending, indention: pending }
     }
 
+    /// `printer` holds the prefixes and the indent width the column is measured with.
     fn align_to_column(
         self,
         line_width: usize,
         pending_space: bool,
-        options: &PrinterOptions,
+        printer: &Printer,
     ) -> Indention {
-        let indent_width = options.indent_width().value() as usize;
-        let level = self.indention.level;
-        let column = line_width + self.pending.width(indent_width) + usize::from(pending_space);
-        let spaces = column - usize::from(level) * indent_width;
-        Indention { level, align: u16::try_from(spaces).unwrap_or(u16::MAX), align_count: 0 }
+        let (nodes, indent_width) = (&printer.state.prefix_nodes, printer.options.indent_width());
+        let column =
+            line_width + self.pending.width(nodes, indent_width) + usize::from(pending_space);
+        // The line's prefixes and levels stay, the rest of the column is spaces
+        let start = Indention { align: 0, align_count: 0, ..self.indention };
+        let spaces = column - start.width(nodes, indent_width);
+        Indention { align: u16::try_from(spaces).unwrap_or(u16::MAX), ..start }
     }
 
     /// Indent past the line's indention, or align at the column reached when nothing precedes it.
@@ -1298,12 +1410,12 @@ impl LineIndention {
         line_width: usize,
         pending_space: bool,
         levels: u8,
-        options: &PrinterOptions,
+        printer: &Printer,
     ) -> Indention {
         if line_width == 0 {
-            self.align_to_column(line_width, pending_space, options)
+            self.align_to_column(line_width, pending_space, printer)
         } else {
-            let indent_style = options.indent_style();
+            let indent_style = printer.options.indent_style();
             (0..levels).fold(self.indention, |indention, _| indention.increment_level(indent_style))
         }
     }
@@ -1339,6 +1451,8 @@ struct FitsMeasurer<'a, 'print> {
     /// Whether the groups inside the group of `group_break_ahead` are measured
     /// flat, for a group that [breaks into flat lines](GroupMode::FlatLines).
     flat_groups_ahead: bool,
+    /// The printer's prefix count before the measurement, which drops the prefixes it enters.
+    prefix_nodes_len: usize,
 }
 
 /// The layouts of a group that [tries layouts](crate::format_element::tag::Group::with_tries_layouts),
@@ -1443,6 +1557,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         };
 
         let fill_separator_mode = printer.state.fill_separator_mode;
+        let prefix_nodes_len = printer.state.prefix_nodes.len();
 
         Self {
             state: fits_state,
@@ -1458,6 +1573,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             group_break_ahead: false,
             break_ahead_depth: 0,
             flat_groups_ahead: false,
+            prefix_nodes_len,
             printer,
         }
     }
@@ -1601,9 +1717,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         use Tag::{
             EndAlign, EndAlignToColumn, EndConditionalContent, EndDedent, EndEntry, EndFill,
             EndGroup, EndIndent, EndIndentFromLine, EndIndentIfGroupBreaks, EndLineSuffix,
-            EndMarkAsRoot, StartAlign, StartAlignToColumn, StartConditionalContent, StartDedent,
-            StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
-            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot,
+            EndMarkAsRoot, EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent,
+            StartDedent, StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
+            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot, StartPrefix,
         };
 
         let args = self.stack.top();
@@ -1755,8 +1871,10 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
 
             FormatElement::LineIndent => {
                 self.measure_pending_indention_and_space();
-                let indent_width = self.options().indent_width().value() as usize;
-                self.state.line_width += self.indent_stack.indention().width(indent_width);
+                self.state.line_width += self
+                    .indent_stack
+                    .indention()
+                    .width(&self.printer.state.prefix_nodes, self.options().indent_width());
                 if self.overflows() {
                     return Ok(Fits::No);
                 }
@@ -1799,7 +1917,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.indent_stack.push(self.state.line_indent.align_to_column(
                     self.state.line_width,
                     self.state.pending_space || self.state.pending_line_space,
-                    self.options(),
+                    self.printer,
                 ));
                 self.stack.push(TagKind::AlignToColumn, args);
             }
@@ -1809,9 +1927,18 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     self.state.line_width,
                     self.state.pending_space || self.state.pending_line_space,
                     *levels,
-                    self.options(),
+                    self.printer,
                 ));
                 self.stack.push(TagKind::IndentFromLine, args);
+            }
+
+            FormatElement::Tag(StartPrefix(prefix)) => {
+                self.indent_stack.prefix(
+                    *prefix,
+                    &mut self.printer.state.prefix_nodes,
+                    self.printer.options.indent_style(),
+                );
+                self.stack.push(TagKind::Prefix, args);
             }
 
             FormatElement::Tag(StartGroup(group)) => {
@@ -2042,7 +2169,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             // A skipped suffix hides its end, so `EndLineSuffix` closes a flushed
             // suffix whose content holds a group.
             FormatElement::Tag(
-                tag @ (EndIndent | EndAlign | EndAlignToColumn | EndIndentFromLine | EndLineSuffix),
+                tag @ (EndIndent | EndAlign | EndAlignToColumn | EndIndentFromLine | EndPrefix
+                | EndLineSuffix),
             ) => {
                 self.stack.pop(tag.kind())?;
                 self.indent_stack.pop();
@@ -2109,7 +2237,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
     /// Measures the pending indention and space, which printed content materializes.
     fn measure_pending_indention_and_space(&mut self) {
         let indent = std::mem::take(&mut self.state.line_indent.pending);
-        self.state.line_width += indent.width(self.options().indent_width().value() as usize);
+        self.state.line_width +=
+            indent.width(&self.printer.state.prefix_nodes, self.options().indent_width());
 
         if std::mem::take(&mut self.state.pending_space)
             | std::mem::take(&mut self.state.pending_line_space)
@@ -2183,6 +2312,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         self.printer.state.fits_stack_tem_indent = history_stack;
         root_indent_stack.clear();
         self.printer.state.fits_root_indent_stack = root_indent_stack;
+        // The prefixes the measurement entered are gone with its indent stack
+        self.printer.state.prefix_nodes.truncate(self.prefix_nodes_len);
     }
 
     fn options(&self) -> &PrinterOptions {
@@ -2281,13 +2412,14 @@ mod tests {
             dedent, dedent_to_root, empty_line, exact_line_breaks, expand_parent, group,
             hard_line_break, if_group_breaks, if_group_fits_on_line, indent, indent_from_line,
             indent_if_group_breaks, line_indent, line_suffix, literal_line_break, mark_as_root,
-            soft_block_indent, soft_line_break, soft_line_break_or_space, space, text, token,
+            prefix_align, soft_block_indent, soft_line_break, soft_line_break_or_space, space,
+            text, token,
         },
         format_args,
         format_element::{
             Interned, PrintMode,
             flat::{FlatTag, without_summaries},
-            tag::{Align, Condition, DedentMode, Group, LabelId, Tag},
+            tag::{Align, Condition, DedentMode, Group, LabelId, Prefix, Tag},
         },
         printer::PrintWidth,
         write,
@@ -2904,6 +3036,213 @@ two lines`,
             options,
         );
         assert_eq!("\tx; {\n\t\t   b\n\t   }", result.as_code());
+    }
+
+    #[test]
+    fn prefix_align_prints_the_prefix_on_every_new_line() {
+        let allocator = Allocator::default();
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(
+                token(" * "),
+                prefix_align(&" * ", &format_args!(token("a"), hard_line_break(), token("b"))),
+                hard_line_break(),
+                token("c")
+            ),
+        );
+        // No prefix leaks onto the line after the tag
+        assert_eq!(" * a\n * b\nc", formatted.as_code());
+
+        // A break ending the scope opens a prefixed line (a line's indention is its break's, see `indent`)
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(
+                token(" * "),
+                prefix_align(&" * ", &format_args!(token("a"), hard_line_break())),
+                token("b")
+            ),
+        );
+        assert_eq!(" * a\n * b", formatted.as_code());
+    }
+
+    #[test]
+    fn prefix_align_keeps_its_order_with_align_and_indent() {
+        let allocator = Allocator::default();
+        let inner = test_format_with(|f| write!(f, [token("a"), hard_line_break(), token("b")]));
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(
+                align(2, &prefix_align(&"> ", &inner)),
+                hard_line_break(),
+                prefix_align(&"> ", &align(2, &inner)),
+                hard_line_break(),
+                prefix_align(&"> ", &indent(&prefix_align(&"> ", &inner)))
+            ),
+        );
+        assert_eq!("a\n  > b\na\n>   b\na\n>   > b", formatted.as_code());
+    }
+
+    #[test]
+    fn prefix_align_nests_and_survives_suffix_mechanics() {
+        let allocator = Allocator::default();
+        let body = test_format_with(|f| {
+            write!(
+                f,
+                [
+                    token("a"),
+                    line_suffix(&token(" // c")),
+                    hard_line_break(),
+                    token("b"),
+                    hard_line_break(),
+                    token("e")
+                ]
+            );
+        });
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(
+                token("> > "),
+                prefix_align(&"> ", &prefix_align(&"> ", &body)),
+                hard_line_break(),
+                token("f")
+            ),
+        );
+        assert_eq!("> > a // c\n> > b\n> > e\nf", formatted.as_code());
+    }
+
+    #[test]
+    fn prefix_align_blank_lines_keep_a_trimmed_prefix() {
+        let allocator = Allocator::default();
+        let formatted = format_simple(
+            &allocator,
+            &format_args!(
+                token("/**"),
+                prefix_align(
+                    &" * ",
+                    &format_args!(
+                        hard_line_break(),
+                        token("a"),
+                        empty_line(),
+                        token("b"),
+                        exact_line_breaks(3),
+                        align(2, &format_args!(token("c"), empty_line(), token("d")))
+                    )
+                ),
+                hard_line_break(),
+                token(" */")
+            ),
+        );
+        // Levels and aligns after the last prefix are trailing whitespace, trimmed like Prettier does
+        assert_eq!("/**\n * a\n *\n * b\n *\n *\n * c\n *\n *   d\n */", formatted.as_code());
+    }
+
+    #[test]
+    fn prefix_align_narrows_the_line_for_groups() {
+        let allocator = Allocator::default();
+        let content = test_format_with(|f| {
+            write!(
+                f,
+                [
+                    group(&format_args!(
+                        token("aaaa"),
+                        soft_line_break_or_space(),
+                        token("bbbb"),
+                        soft_line_break_or_space(),
+                        token("cccc")
+                    )),
+                    hard_line_break(),
+                    token("x")
+                ]
+            );
+        });
+        let options = PrinterOptions {
+            print_width: PrintWidth::new(16),
+            indent_style: IndentStyle::Space,
+            indent_width: 2.try_into().unwrap(),
+            line_ending: LineEnding::Lf,
+        };
+        // 14 columns fit alone, not behind a 4-column prefix
+        let plain = format_simple_with_options(&allocator, &content, options.clone());
+        assert_eq!("aaaa bbbb cccc\nx", plain.as_code());
+        let prefixed = format_simple_with_options(
+            &allocator,
+            &format_args!(token("> > "), prefix_align(&"> > ", &content)),
+            options.clone(),
+        );
+        assert_eq!("> > aaaa\n> > bbbb\n> > cccc\n> > x", prefixed.as_code());
+
+        // A group that measures past its first line counts the prefix on every line
+        let lines = test_format_with(|f| {
+            write!(
+                f,
+                [group(&format_args!(
+                    if_group_fits_on_line(&format_args!(
+                        token("aaaa"),
+                        hard_line_break(),
+                        token("bbbbbbbbbbbbbb")
+                    )),
+                    if_group_breaks(&token("broken"))
+                ))
+                .fits_all_lines(true)]
+            );
+        });
+        let plain = format_simple_with_options(&allocator, &lines, options.clone());
+        assert_eq!("aaaa\nbbbbbbbbbbbbbb", plain.as_code());
+        let prefixed = format_simple_with_options(
+            &allocator,
+            &format_args!(token(" * "), prefix_align(&" * ", &lines)),
+            options.clone(),
+        );
+        assert_eq!(" * broken", prefixed.as_code());
+
+        // Also a prefix the measured group opens itself
+        let inside = test_format_with(|f| {
+            write!(
+                f,
+                [
+                    token(" * "),
+                    group(&format_args!(
+                        prefix_align(
+                            &" * ",
+                            &if_group_fits_on_line(&format_args!(
+                                token("aaaa"),
+                                hard_line_break(),
+                                token("bbbbbbbbbbbbbb")
+                            ))
+                        ),
+                        if_group_breaks(&token("broken"))
+                    ))
+                    .fits_all_lines(true)
+                ]
+            );
+        });
+        let prefixed = format_simple_with_options(&allocator, &inside, options);
+        assert_eq!(" * broken", prefixed.as_code());
+    }
+
+    #[test]
+    fn prefix_align_in_tab_mode_flushes_the_align_before_it_only() {
+        let allocator = Allocator::default();
+        let inner = test_format_with(|f| write!(f, [token("a"), hard_line_break(), token("b")]));
+        let formatted = format_simple_with_options(
+            &allocator,
+            &format_args!(
+                align(2, &prefix_align(&"> ", &align(2, &inner))),
+                hard_line_break(),
+                indent(&inner),
+                hard_line_break(),
+                token("x"),
+                align_to_column(&prefix_align(&"> ", &inner))
+            ),
+            PrinterOptions {
+                indent_style: IndentStyle::Tab,
+                line_ending: LineEnding::Lf,
+                ..PrinterOptions::default()
+            },
+        );
+        // Prettier's `makeAlign`: aligns before a string align become tabs, the trailing one stays spaces;
+        // a column stays spaces before a prefix
+        assert_eq!("a\n\t>   b\na\n\tb\nxa\n > b", formatted.as_code());
     }
 
     #[test]
@@ -4095,6 +4434,7 @@ two lines`,
                 "test"
             }
         }
+        static PREFIX: &str = " * ";
 
         let allocator = Allocator::default();
         let state = FormatState::new(SimpleFormatContext::default(), &allocator);
@@ -4118,6 +4458,9 @@ two lines`,
                 }
                 TagKind::IndentFromLine => {
                     vec![(Tag::StartIndentFromLine(1), vec![], Tag::EndIndentFromLine)]
+                }
+                TagKind::Prefix => {
+                    vec![(Tag::StartPrefix(Prefix::new(&PREFIX)), vec![], Tag::EndPrefix)]
                 }
                 // A level dedent nested in another drops nothing, and restores what the outer one dropped
                 TagKind::Dedent => vec![
@@ -4186,6 +4529,7 @@ two lines`,
             TagKind::Align,
             TagKind::AlignToColumn,
             TagKind::IndentFromLine,
+            TagKind::Prefix,
             TagKind::Dedent,
             TagKind::Group,
             TagKind::ConditionalContent,

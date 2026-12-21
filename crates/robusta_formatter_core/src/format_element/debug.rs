@@ -77,9 +77,9 @@ where
         use Tag::{
             EndAlign, EndAlignToColumn, EndConditionalContent, EndDedent, EndEntry, EndFill,
             EndGroup, EndIndent, EndIndentFromLine, EndIndentIfGroupBreaks, EndLineSuffix,
-            EndMarkAsRoot, StartAlign, StartAlignToColumn, StartConditionalContent, StartDedent,
-            StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
-            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot,
+            EndMarkAsRoot, EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent,
+            StartDedent, StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
+            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot, StartPrefix,
         };
 
         w!(f, [ContentArrayStart]);
@@ -437,6 +437,18 @@ where
                             w!(f, [token("mark_as_root(")]);
                         }
 
+                        StartPrefix(prefix) => {
+                            w!(
+                                f,
+                                [
+                                    token("prefix_align("),
+                                    text(f.allocator().alloc_str(&format!("{:?}", prefix.text()))),
+                                    token(","),
+                                    space(),
+                                ]
+                            );
+                        }
+
                         StartEntry => {
                             // handled after the match for all start tags
                         }
@@ -449,6 +461,7 @@ where
                         | EndAlign
                         | EndAlignToColumn
                         | EndIndentFromLine
+                        | EndPrefix
                         | EndIndent
                         | EndGroup
                         | EndLineSuffix

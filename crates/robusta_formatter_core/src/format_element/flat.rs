@@ -317,6 +317,8 @@ impl Tag {
             | Tag::EndAlignToColumn
             | Tag::StartIndentFromLine(_)
             | Tag::EndIndentFromLine
+            | Tag::StartPrefix(_)
+            | Tag::EndPrefix
             | Tag::StartDedent(DedentMode::Root)
             | Tag::EndDedent(DedentMode::Root)
             | Tag::EndIndentIfGroupBreaks(_)

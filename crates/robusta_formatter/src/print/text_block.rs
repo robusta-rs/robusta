@@ -80,15 +80,6 @@ pub fn format_text_block<'a>(
     indent_from_line(&content).with_levels(levels).fmt(f);
 }
 
-/// Writes `count` line breaks, each the end of a line or a blank line.
-fn write_line_breaks(count: usize, f: &mut JavaFormatter<'_, '_>) {
-    match count {
-        0 => {}
-        1 => hard_line_break().fmt(f),
-        _ => exact_line_breaks(count).fmt(f),
-    }
-}
-
 /// Whether `expression` is a text block.
 pub fn is_text_block(expression: &Expression<'_>) -> bool {
     matches!(expression, Expression::StringLiteral(literal) if literal.is_text_block())
