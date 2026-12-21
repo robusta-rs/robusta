@@ -1,23 +1,25 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/82c924496c2e1c79e05b29e40377f6b703a2cd6a/crates/oxc_diagnostics/src/protocol.rs
 
-//! The diagnostic protocol robusta's renderers read.
-
-use std::borrow::Cow;
-use std::error::Error;
+//! Core diagnostic protocol used by Robusta's renderers.
+use std::{borrow::Cow, error::Error};
 
 use robusta_span::LabeledSpan;
 
-/// Rich metadata a renderer turns into a human-friendly report.
+/// Rich metadata that renderers use to produce human-friendly error messages.
 pub trait Diagnostic: Error {
-    /// Identifier of the rule or producer behind this diagnostic, rendered in
-    /// the report title.
+    /// Unique diagnostic code that can be used to look up more information
+    /// about this `Diagnostic`. Ideally also globally unique, and documented
+    /// in the top-level crate's documentation for easy searching. Rust path
+    /// format (`foo::bar::baz`) is recommended, but more classic codes like
+    /// `E0123` or enums will work just fine.
     fn code(&self) -> Option<Cow<'_, str>> {
         None
     }
 
-    /// Diagnostic severity. Renderers use it to pick the title style and icon.
+    /// Diagnostic severity. Renderers may use this to change the display format
+    /// of this diagnostic.
     ///
-    /// `None` is treated as [`Severity::Error`].
+    /// If `None`, reporters should treat this as [`Severity::Error`].
     fn severity(&self) -> Option<Severity> {
         None
     }
@@ -27,34 +29,35 @@ pub trait Diagnostic: Error {
         None
     }
 
-    /// Supplementary context, separate from help text. Notes mirror rustc's
-    /// `= note:` lines and carry information rather than guidance.
+    /// Supplementary context for this `Diagnostic`, separate from help text.
+    /// Notes mirror rustc-style `= note:` lines and offer additional
+    /// information when guidance (help) is insufficient.
     fn note(&self) -> Option<Cow<'_, str>> {
         None
     }
 
-    /// Page that explains this diagnostic. The graphical renderer links the
-    /// [`code`](Diagnostic::code) to it.
+    /// URL to visit for a more detailed explanation/help about this
+    /// `Diagnostic`.
     fn url(&self) -> Option<Cow<'_, str>> {
         None
     }
 
-    /// Source code this diagnostic's [`labels`](Diagnostic::labels) point into.
+    /// Source code to apply this `Diagnostic`'s [`Diagnostic::labels`] to.
     fn source_code(&self) -> Option<&dyn SourceCode> {
         None
     }
 
-    /// Labels applied to this diagnostic's
-    /// [`source_code`](Diagnostic::source_code).
+    /// Labels to apply to this `Diagnostic`'s [`Diagnostic::source_code`]
     ///
-    /// The diagnostic retains ownership; a renderer only borrows them for the
-    /// duration of one report.
+    /// The diagnostic retains ownership of the labels; renderers only borrow
+    /// them for the duration of a report.
     fn labels(&self) -> &[LabeledSpan] {
         &[]
     }
 }
 
-/// [`Diagnostic`] severity, deciding how a diagnostic is displayed and counted.
+/// [`Diagnostic`] severity. Renderers use this to change the way diagnostics are
+/// displayed. Defaults to [`Severity::Error`].
 #[derive(Copy, Clone, Debug, Eq, Ord, PartialEq, PartialOrd, Default)]
 pub enum Severity {
     /// Advice for improving the reported code.
@@ -66,12 +69,12 @@ pub enum Severity {
     Error,
 }
 
-/// Contiguous source text a diagnostic renderer reads excerpts from.
+/// Contiguous source text used by diagnostic renderers.
 pub trait SourceCode: Send + Sync {
-    /// The complete source as bytes.
+    /// Returns the complete source as bytes.
     fn data(&self) -> &[u8];
 
-    /// The name of this source, if any.
+    /// Returns the name of this source code, if any.
     fn name(&self) -> Option<&str> {
         None
     }

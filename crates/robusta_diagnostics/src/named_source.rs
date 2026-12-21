@@ -4,7 +4,9 @@ use std::fmt;
 
 use crate::SourceCode;
 
-/// Names a [`SourceCode`] such as [`String`], or overrides its name.
+/// Utility struct for when you have a regular [`SourceCode`] type that doesn't
+/// implement `name`. For example [`String`]. Or if you want to override the
+/// `name` returned by the `SourceCode`.
 ///
 /// `N` is the type of the name, borrowed (e.g. `&str`) or owned (e.g. [`String`]).
 #[derive(Clone)]
@@ -23,7 +25,8 @@ impl<S: SourceCode, N: AsRef<str>> fmt::Debug for NamedSource<S, N> {
 }
 
 impl<S: SourceCode, N: AsRef<str>> NamedSource<S, N> {
-    /// Name a [`SourceCode`].
+    /// Create a new `NamedSource` using a regular [`SourceCode`] and giving it
+    /// a name.
     #[must_use]
     pub fn new(name: N, source: S) -> Self {
         Self { source, name }

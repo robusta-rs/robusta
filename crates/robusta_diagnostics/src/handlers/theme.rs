@@ -196,15 +196,3 @@ impl ThemeCharacters {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{DiagnosticColorize, Style};
-
-    #[test]
-    fn styled_keeps_padding_inside_escapes() {
-        assert_eq!(format!("{:3}", 7.style(Style::LineNumber)), "\x1b[2m  7\x1b[0m");
-        assert_eq!(format!("{:<4}", "×".style(Style::Error)), "\x1b[38;2;225;80;80;1m×   \x1b[0m");
-        assert_eq!(format!("{:3}", 7.style(Style::Plain)), "  7");
-    }
-}

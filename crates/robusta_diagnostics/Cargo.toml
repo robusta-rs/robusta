@@ -15,9 +15,6 @@ description.workspace = true
 [lints]
 workspace = true
 
-[lib]
-doctest = false
-
 [dependencies]
 robusta_span = { workspace = true }
 robusta_syntax = { workspace = true }
@@ -32,3 +29,6 @@ unicode-width = { workspace = true }
 
 [dev-dependencies]
 insta = { workspace = true }
+
+[lib]
+doctest = false
