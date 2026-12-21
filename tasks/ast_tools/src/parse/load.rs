@@ -3,8 +3,8 @@ use std::{fs, io, path::Path};
 use proc_macro2::TokenStream;
 use quote::ToTokens;
 use syn::{
-    Attribute, Ident, Item, ItemMacro, Meta, Token, Visibility, parse::ParseStream, parse_quote,
-    punctuated::Punctuated,
+    Attribute, Ident, Item, ItemMacro, ItemStruct, Meta, Token, Type, Visibility, braced,
+    parse::ParseStream, parse_quote, punctuated::Punctuated,
 };
 
 use crate::{invalid, schema::FileId};
@@ -39,11 +39,21 @@ pub fn parse_item(item: Item, file_id: FileId) -> io::Result<Option<Skeleton>> {
     }
 }
 
-/// Get the [`Skeleton`] of an index type whose macro holds an `#[ast]` attribute.
+/// Get the [`Skeleton`] of a type whose macro holds an `#[ast]` attribute.
 fn parse_macro(item: &ItemMacro, file_id: FileId) -> io::Result<Option<Skeleton>> {
-    if !item.mac.path.is_ident("define_nonmax_u32_index_type") {
-        return Ok(None);
-    }
+    let item = match item.mac.path.get_ident() {
+        Some(name) if name == "define_nonmax_u32_index_type" => parse_index_type_macro(item)?,
+        Some(name) if name == "bitflags" => {
+            let Some(item) = parse_bitflags_macro(item)? else { return Ok(None) };
+            item
+        }
+        _ => return Ok(None),
+    };
+    parse_item(Item::Struct(item), file_id)
+}
+
+/// Convert a `define_nonmax_u32_index_type!` macro to a tuple struct of `NonMaxU32`.
+fn parse_index_type_macro(item: &ItemMacro) -> io::Result<ItemStruct> {
     let (attrs, vis, ident) = item
         .mac
         .parse_body_with(|input: ParseStream<'_>| {
@@ -57,11 +67,69 @@ fn parse_macro(item: &ItemMacro, file_id: FileId) -> io::Result<Option<Skeleton>
             Ok((attrs, vis, ident))
         })
         .map_err(|error| invalid(format!("bad index type macro: {error}")))?;
-    let item = parse_quote! {
+    Ok(parse_quote! {
         #(#attrs)*
         #vis struct #ident (NonMaxU32);
-    };
-    parse_item(Item::Struct(item), file_id)
+    })
+}
+
+/// Convert a `bitflags!` macro which defines an AST type to a tuple struct of its storage type.
+///
+/// ```ignore
+/// bitflags! {
+///     #[ast]
+///     #[derive(Clone, Copy)]
+///     pub struct Foo: u8 {
+///         const A = 1 << 0;
+///         const B = 1 << 1;
+///     }
+/// }
+/// ```
+///
+/// is converted to:
+///
+/// ```ignore
+/// #[ast]
+/// #[derive(Clone, Copy)]
+/// pub struct Foo(u8);
+/// ```
+///
+/// Returns `None` if the type has no `#[ast]` attribute.
+fn parse_bitflags_macro(item: &ItemMacro) -> io::Result<Option<ItemStruct>> {
+    item.mac
+        .parse_body_with(|input: ParseStream<'_>| {
+            let attrs = input.call(Attribute::parse_outer)?;
+
+            // Skip types which aren't AST types, without parsing the rest of the macro.
+            // They can use syntax which is not supported below e.g. `impl Foo: u8 { ... }`.
+            if !attrs.iter().any(|attr| attr.path().is_ident("ast")) {
+                input.parse::<TokenStream>()?;
+                return Ok(None);
+            }
+
+            let vis = input.parse::<Visibility>()?;
+            input.parse::<Token![struct]>()?;
+            let ident = input.parse::<Ident>()?;
+            input.parse::<Token![:]>()?;
+            let ty = input.parse::<Type>()?;
+
+            // Skip the flags
+            let flags;
+            braced!(flags in input);
+            flags.parse::<TokenStream>()?;
+
+            if !input.is_empty() {
+                return Err(input.error(format!(
+                    "`bitflags!` macro defining an AST type cannot define other types: `{ident}`"
+                )));
+            }
+
+            Ok(Some(parse_quote! {
+                #(#attrs)*
+                #vis struct #ident (#ty);
+            }))
+        })
+        .map_err(|error| invalid(format!("bad bitflags macro: {error}")))
 }
 
 /// What an `#[ast]` attribute says about a type's skeleton.
