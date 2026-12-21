@@ -267,6 +267,15 @@ fn unterminated_string_literal() {
             assert_eq!(spellings(&source), [literal.as_str(), "\";"], "{source:?}");
         }
     }
+    // A line break on either side of a 16-byte chunk boundary in the first plain run.
+    for len in [0, 15, 16, 31, 32] {
+        for terminator in ["\r", "\n"] {
+            let literal = format!("\"{}", "x".repeat(len));
+            let source = format!("{literal}{terminator}x");
+            assert_eq!(messages(&source), ["unterminated string literal"], "{source:?}");
+            assert_eq!(spellings(&source), [literal.as_str(), "x"], "{source:?}");
+        }
+    }
     let source = "\"\\t\\n";
     assert_eq!(messages(source), ["unterminated string literal"]);
     assert_eq!(spellings(source), [source]);
@@ -297,6 +306,10 @@ fn string_literals_never_flagged() {
         format!(r#""{}""#, "a".repeat(40)),
         format!(r#""{}\"{}""#, "é".repeat(10), "b".repeat(20)),
         format!(r#""\t{}\n{}\"{}""#, "a".repeat(20), "b".repeat(16), "c".repeat(30)),
+        format!(r#""{}""#, "a".repeat(31)),
+        format!(r#""{}""#, "a".repeat(32)),
+        format!(r#""{}\t""#, "a".repeat(15)),
+        format!(r#""{}\t""#, "a".repeat(16)),
     ] {
         let source = format!("String s = {literal};");
         assert_eq!(messages(&source), NONE, "{source}");
