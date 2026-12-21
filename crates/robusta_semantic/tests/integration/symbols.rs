@@ -656,6 +656,28 @@ fn a_class_member_or_import_redeclared_in_its_scope_is_an_error() {
 }
 
 #[test]
+fn a_type_parameter_declared_twice_in_one_list_is_an_error() {
+    for (source, expected) in [
+        ("class A<T, T> {}", &["T"][..]),
+        ("class A { <U, U> void m() {} }", &["U"]),
+        ("class A { <V, W, V> A() {} }", &["V"]),
+        ("interface I<X, X> {}", &["X"]),
+        ("record R<T, T>() {}", &["T"]),
+        ("class A<T, T, T> {}", &["T", "T"]),
+        // A type parameter may shadow an enclosing method's or class's.
+        ("class A<T> { <T> void m() {} }", &[]),
+        ("class A<T> { <T> A() {} }", &[]),
+        ("class A<T> { class B<T> {} }", &[]),
+        ("class A { <T> void m() { class L<T> {} interface I<T> {} record R<T>() {} } }", &[]),
+        ("class A { <T> void m() { new Object() { <T> void n() {} }; } }", &[]),
+        ("class A { <T> void m() {} <T> void n() {} }", &[]),
+        ("class A<T> { int T; void T() {} }", &[]),
+    ] {
+        assert_eq!(redeclared_names_in(source), expected, "{source}");
+    }
+}
+
+#[test]
 fn a_pattern_variable_declared_twice_in_one_condition_is_an_error() {
     for (condition, expected) in [
         ("a instanceof String s || b instanceof Integer s", &["s"][..]),

@@ -285,21 +285,26 @@ impl<'a> SemanticBuilder<'a> {
     }
 
     /// The earlier same-name declaration in scope at `symbol`'s declaration
-    /// that conflicts with it. A member, top-level class, or import conflicts
-    /// only within its own class body or compilation unit; a local
-    /// declaration, as far as the nearest class body.
+    /// that conflicts with it. A member, top-level class, import, or type
+    /// parameter conflicts only within its own class body, compilation unit,
+    /// or type parameter list; a local declaration, as far as the nearest
+    /// class body.
     fn declaration_in_scope(&self, symbol: &Symbol<'a>) -> Option<SymbolId> {
-        // A method, a type parameter, or an import other than a single-type
-        // import conflicts with nothing here.
+        // A method or an import other than a single-type import conflicts
+        // with nothing here.
         if !symbol.kind.conflicts_with(symbol.kind) {
             return None;
         }
         let position = symbol.name_span.start;
-        let is_member = self.scoping.scope(symbol.scope_id).is_type;
+        // A type parameter list is the only one its scope declares, and a
+        // type parameter may shadow an enclosing method's or class's.
+        let own_scope_only =
+            self.scoping.scope(symbol.scope_id).is_type || symbol.kind == SymbolKind::TypeParameter;
         self.scoping
             .scope_ancestors(symbol.scope_id)
             .take_while(|&scope_id| {
-                scope_id == symbol.scope_id || !is_member && !self.scoping.scope(scope_id).is_type
+                scope_id == symbol.scope_id
+                    || !own_scope_only && !self.scoping.scope(scope_id).is_type
             })
             .find_map(|scope_id| {
                 self.scoping
