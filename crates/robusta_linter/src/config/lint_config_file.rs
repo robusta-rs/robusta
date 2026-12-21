@@ -1,4 +1,4 @@
-use robusta_config::{IgnorePatterns, deserialize_scalar};
+use robusta_config::{IgnorePatterns, deserialize_null_as_default, deserialize_scalar};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -11,18 +11,22 @@ use super::{LintCategories, LintOverride, LintRules};
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct LintConfigFile {
     /// Category severities: correctness defaults to `warn`, other categories to `allow`.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     pub categories: LintCategories,
     /// Built-in rule IDs mapped to `allow`, `warn`, or `deny`, or to
     /// `[severity, settings]`. Overrides the rule's category severity.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     pub rules: LintRules,
     /// Rule values for the Java files that match globs. When a file matches
     /// several overrides, the later one wins.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overrides: Option<Vec<LintOverride>>,
     /// Run-wide options, accepted only in the main configuration.
-    #[serde(default, skip_serializing_if = "OptionsConfig::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "OptionsConfig::is_empty",
+        deserialize_with = "deserialize_null_as_default"
+    )]
     pub options: OptionsConfig,
     /// Java files to skip when linting, besides those the top-level
     /// `ignore-patterns` skips.

@@ -188,10 +188,26 @@ fn yaml_null_values_follow_each_fields_omission_policy() {
             assert_eq!(reparsed.status.code(), Some(0), "{}", stderr(&reparsed));
             assert_eq!(stdout(&reparsed), stdout(&output));
         }
-        temp.write("robusta.yaml", &format!("lint:\n  options: {value}\n"));
-        let output = robusta_in_dir(&["config"], &temp.dir);
-        assert_eq!(output.status.code(), Some(0), "options: {value}: {}", stderr(&output));
-        assert_eq!(stdout(&output), stdout(&defaults), "options: {value}");
+        for key in ["categories", "rules", "options"] {
+            temp.write("robusta.yaml", &format!("lint:\n  {key}: {value}\n"));
+            let output = robusta_in_dir(&["config"], &temp.dir);
+            assert_eq!(output.status.code(), Some(0), "{key}: {value}: {}", stderr(&output));
+            assert_eq!(stdout(&output), stdout(&defaults), "{key}: {value}");
+        }
+        for (section, key) in [
+            ("format", "exclude-files"),
+            ("format", "options"),
+            ("lint", "exclude-files"),
+            ("lint", "rules"),
+        ] {
+            let overrides = format!("{section}:\n  overrides:\n    - files: [\"*.java\"]\n");
+            temp.write("robusta.yaml", &overrides);
+            let omitted = robusta_in_dir(&["config"], &temp.dir);
+            temp.write("robusta.yaml", &format!("{overrides}      {key}: {value}\n"));
+            let output = robusta_in_dir(&["config"], &temp.dir);
+            assert_eq!(output.status.code(), Some(0), "{key}: {value}: {}", stderr(&output));
+            assert_eq!(stdout(&output), stdout(&omitted), "{section} override {key}: {value}");
+        }
         for (section, key) in [("rules", "unused-import"), ("categories", "correctness")] {
             temp.write("robusta.yaml", &format!("lint:\n  {section}:\n    {key}: {value}\n"));
             let output = robusta_in_dir(&["config"], &temp.dir);

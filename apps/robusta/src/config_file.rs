@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use robusta_config::{GlobSet, IgnorePatterns};
+use robusta_config::{GlobSet, IgnorePatterns, deserialize_null_as_default};
 use robusta_linter::LintConfigFile;
 use schemars::JsonSchema;
 use serde::de::{
@@ -137,9 +137,13 @@ pub struct FormatOverrideConfig {
     /// Glob patterns for the files this override applies to.
     pub files: GlobSet,
     /// Glob patterns for the files this override leaves out.
-    #[serde(default, skip_serializing_if = "GlobSet::is_empty")]
+    #[serde(
+        default,
+        skip_serializing_if = "GlobSet::is_empty",
+        deserialize_with = "deserialize_null_as_default"
+    )]
     pub exclude_files: GlobSet,
     /// Format settings that replace the ones in effect, each named setting on its own.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_as_default")]
     pub options: FormatConfig,
 }
