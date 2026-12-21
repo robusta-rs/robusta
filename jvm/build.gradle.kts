@@ -12,7 +12,7 @@ import rs.robusta.gradle.RobustaFixedCommandTask
 // is put on the root classpath once.
 plugins {
     id("com.vanniktech.maven.publish") version "0.37.0" apply false
-    id("rs.robusta") version "0.1.0"
+    id("rs.robusta") version "0.2.0"
 }
 
 // Select the JVM configuration explicitly so nested fixture configs cannot override it.
