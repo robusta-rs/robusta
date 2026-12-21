@@ -10,7 +10,6 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
-import org.gradle.api.initialization.Settings;
 import org.gradle.api.provider.Provider;
 import rs.robusta.plugin.common.RobustaBinary;
 import rs.robusta.plugin.common.RobustaFixedCommand;
@@ -18,19 +17,9 @@ import rs.robusta.plugin.common.RobustaPlatform;
 import rs.robusta.plugin.common.RobustaPluginException;
 
 /** Thin Gradle adapter for the Robusta CLI executable. */
-public final class RobustaPlugin implements Plugin<Object> {
+public final class RobustaPlugin implements Plugin<Project> {
     @Override
-    public void apply(Object target) {
-        if (target instanceof Settings) {
-            ((Settings) target)
-                .getGradle()
-                .beforeProject(project -> project.getPluginManager().apply(RobustaPlugin.class));
-        } else {
-            applyToProject((Project) target);
-        }
-    }
-
-    private static void applyToProject(Project project) {
+    public void apply(Project project) {
         File cacheRoot = new File(project.getGradle().getGradleUserHomeDir(), "caches/robusta");
         String pluginVersion = pluginVersion();
         Configuration binaryJar = binaryJar(project, pluginVersion);

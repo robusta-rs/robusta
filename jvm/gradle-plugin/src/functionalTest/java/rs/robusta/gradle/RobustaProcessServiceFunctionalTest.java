@@ -16,6 +16,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.gradle.FunctionalTestSupport.PLUGIN_BUILD;
 import static rs.robusta.gradle.FunctionalTestSupport.runner;
 import static rs.robusta.plugin.common.FakeRobusta.assertSerialActivity;
 
@@ -144,14 +145,15 @@ class RobustaProcessServiceFunctionalTest {
     private Path project() throws Exception {
         Path project = Files.createDirectories(temporaryDirectory.resolve("project"));
         Files.writeString(project.resolve("settings.gradle.kts"), """
-            plugins { id("rs.robusta") }
             rootProject.name = "process-service"
             include("alpha", "beta", "other")
             """);
+        Files.writeString(project.resolve("build.gradle.kts"), PLUGIN_BUILD);
         Files.createDirectory(project.resolve("activity"));
         for (String name : List.of("alpha", "beta", "other")) {
             Path child = Files.createDirectory(project.resolve(name));
             Files.writeString(child.resolve("build.gradle"), """
+                plugins { id 'rs.robusta' }
                 tasks.withType(rs.robusta.gradle.AbstractRobustaTask).configureEach {
                     arguments.add("--activity=" + rootProject.file("activity").absolutePath)
                 }

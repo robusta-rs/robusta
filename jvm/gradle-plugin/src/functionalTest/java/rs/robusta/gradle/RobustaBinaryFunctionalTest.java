@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static rs.robusta.gradle.FunctionalTestSupport.createPluginProject;
-import static rs.robusta.gradle.FunctionalTestSupport.createProject;
 import static rs.robusta.gradle.FunctionalTestSupport.kotlinString;
 import static rs.robusta.gradle.FunctionalTestSupport.newTestKitDirectory;
 import static rs.robusta.gradle.FunctionalTestSupport.pluginVersion;
@@ -112,15 +111,10 @@ class RobustaBinaryFunctionalTest {
     void resolvesFromTheSettingsRepositoriesWhenProjectRepositoriesAreRefused() throws Exception {
         Path testKitDirectory = newTestKitDirectory("settings");
         Path repository = BinaryRepository.createFake(testKitDirectory.resolve("repository"), true);
-        Path project = createProject(temporaryDirectory, "settings", "");
-        Files.createDirectories(project.resolve("app"));
+        Path project = createPluginProject(temporaryDirectory, "settings");
         Files.writeString(
             project.resolve("settings.gradle.kts"),
             """
-            plugins {
-                id("rs.robusta")
-            }
-
             dependencyResolutionManagement {
                 repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
                 repositories {
@@ -129,17 +123,16 @@ class RobustaBinaryFunctionalTest {
             }
 
             rootProject.name = "settings"
-            include("app")
             """
                 .formatted(kotlinString(repository)),
             StandardCharsets.UTF_8
         );
 
-        BuildResult stored = pluginRunner(project, testKitDirectory, settingsArguments()).build();
+        BuildResult stored = pluginRunner(project, testKitDirectory, arguments(true)).build();
         assertTrue(stored.getOutput().contains("fake robusta stdout"), stored.getOutput());
         assertTrue(stored.getOutput().contains("Configuration cache entry stored"));
 
-        BuildResult reused = pluginRunner(project, testKitDirectory, settingsArguments()).build();
+        BuildResult reused = pluginRunner(project, testKitDirectory, arguments(true)).build();
         assertTrue(reused.getOutput().contains("fake robusta stdout"), reused.getOutput());
         assertTrue(reused.getOutput().contains("Configuration cache entry reused"));
     }
@@ -258,10 +251,6 @@ class RobustaBinaryFunctionalTest {
             )
             .map(path -> "\"" + kotlinString(Path.of(path)) + "\"")
             .collect(Collectors.joining(", "));
-    }
-
-    private static String[] settingsArguments() {
-        return new String[] {":app:robustaVersion", "--configuration-cache"};
     }
 
     private static String[] arguments(boolean configurationCache) {
