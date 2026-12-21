@@ -22,6 +22,7 @@ robusta_allocator = { workspace = true }
 robusta_diagnostics = { workspace = true }
 robusta_formatter = { workspace = true, features = ["check_idempotency", "detect_code_removal"] }
 robusta_parser = { workspace = true }
+robusta_tasks_common = { workspace = true }
 
 pico-args = { workspace = true }
 rayon = { workspace = true }

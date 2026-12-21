@@ -197,7 +197,7 @@ tempfile = "3.27.0" # Temporary files
 textwrap = "0.16.2" # Text wrapping
 unicode-general-category = "1.1.0" # Unicode general categories
 unicode-width = "0.2" # Unicode display width
-walkdir = "2.5.0" # Directory traversal
+walkdir = "3.0.0" # Directory traversal
 
 [patch.crates-io]
 # This patch has the fix for a panic on a list item that ends in unclosed code, see wooorm/markdown-rs#267
