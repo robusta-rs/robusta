@@ -15,7 +15,7 @@ use super::{
     handler::GraphicalReportHandler,
     line::Line,
     span::{FancySpan, LabelRenderMode},
-    text::escape_controls,
+    text::escape_invisible_prose,
 };
 use crate::handlers::theme::{DiagnosticColorize, Style, ThemeCharacters};
 
@@ -226,7 +226,7 @@ impl GraphicalReportHandler {
         render_mode: LabelRenderMode,
     ) -> fmt::Result {
         self.write_no_linum(f, context.line_number_width)?;
-        let label = escape_controls(label);
+        let label = escape_invisible_prose(label);
         self.render_highlight_gutter(
             f,
             context.max_gutter,
@@ -313,7 +313,7 @@ impl GraphicalReportHandler {
         style: Style,
         render_mode: LabelRenderMode,
     ) -> fmt::Result {
-        let label = escape_controls(label);
+        let label = escape_invisible_prose(label);
         match render_mode {
             LabelRenderMode::SingleLine => {
                 writeln!(f, "{} {}", self.theme.characters.hbar.style(style), label.style(style))?;

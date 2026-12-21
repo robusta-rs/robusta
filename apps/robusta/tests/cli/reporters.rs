@@ -304,18 +304,61 @@ fn default_reporter_displays_source_controls_without_terminal_effects() {
         assert_eq!(output.status.code(), Some(1));
         assert!(output.stderr.is_empty(), "{}", stderr(&output));
         let report = stdout_without_summary(&output);
-        assert!(report.contains("␛[2J␛]0;title␇␈␀␡<U+0085>"), "{report:?}");
+        assert!(
+            report.contains("<U+001B>[2J<U+001B>]0;title<U+0007><U+0008><U+0000><U+007F><U+0085>"),
+            "{report:?}"
+        );
         assert!(report.contains("imported name `Licst`"), "{report:?}");
-        assert!(report.contains("import java.util.Li␛cst;"), "{report:?}");
+        assert!(report.contains("import java.util.Li<U+001B>cst;"), "{report:?}");
         assert!(!report.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\u{1b}')));
         assert!(!report.contains("\u{1b}[2J") && !report.contains("\u{1b}]"));
         if color == "never" {
             assert!(!report.contains('\u{1b}'));
-            assert!(report.contains("^^^^^^"), "{report:?}");
+            assert!(report.contains("^^^^^^^^^^^^^"), "{report:?}");
         } else {
             assert!(report.contains("\u{1b}["));
         }
     }
+}
+
+#[test]
+fn default_reporter_writes_invisible_characters_as_code_points() {
+    let temp = TempProject::new();
+    temp.write("robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
+    temp.write(
+        "Totals.java",
+        "class Totals {\n    long count = 1L;\n    long count\u{200b} = 2L;\n    String bell = \"\u{7}\";\n}\n",
+    );
+    temp.write("Tabs.java", "class Tabs {\n\tlong n = 10l;\n}\n");
+
+    let output = robusta_in_dir(
+        &["lint", "--reporter", "default", "--color", "never", "Totals.java", "Tabs.java"],
+        &temp.dir,
+    );
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    insta::assert_snapshot!(stdout_without_summary(&output), @r#"
+
+     x Identifier `count` has already been declared
+      ,-[Totals.java:2:10]
+    1 | class Totals {
+    2 |     long count = 1L;
+      :          ^^|^^
+      :            `-- `count` has already been declared here
+    3 |     long count<U+200B> = 2L;
+      :          ^^^^^^|^^^^^^
+      :                `-- It can not be redeclared here
+    4 |     String bell = "<U+0007>";
+      `----
+
+     x uppercase-long-suffix: use uppercase `L` for the long literal suffix
+      ,-[Tabs.java:2:13]
+    1 | class Tabs {
+    2 |     long n = 10l;
+      :                ^
+    3 | }
+      `----
+     help: Replace the lowercase suffix with `L`.
+    "#);
 }
 
 #[test]
