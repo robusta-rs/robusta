@@ -120,11 +120,12 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, VariableD
                 write!(f, [",", format_separator, declarator]);
             }
         });
-        if matches!(name_break, NameBreak::Never) {
-            write!(f, [space(), indent(&all)]);
-        } else {
-            super::format_separated_name(name_start, false, &all, false, f);
-        }
+        // The list's break measures the line only up to the next break.
+        let name_break = match name_break {
+            NameBreak::IfNotFitsFlat => NameBreak::IfNotFits,
+            name_break => name_break,
+        };
+        super::format_separated_name(name_start, &all, name_break, false, f);
     }
 }
 

@@ -137,11 +137,11 @@ fn format_catch_parameter<'ast>(
 ) {
     let content = format_once(|f| {
         // The comments before the name lead the name.
-        let measure_flat = format_header_variable_type(&param.modifiers(), &param.ty(), f);
+        let name_break = format_header_variable_type(&param.modifiers(), &param.ty(), f);
         let name = format_once(|f| {
             format_content_without_comments_after(&param.name(), param.name.span.end, f);
         });
-        format_separated_name(param.name.span.start, true, &name, measure_flat, f);
+        format_separated_name(param.name.span.start, &name, name_break, true, f);
     });
     group(&content).fmt(f);
 }

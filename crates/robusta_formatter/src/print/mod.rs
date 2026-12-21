@@ -501,7 +501,7 @@ fn format_name_after_type_with_indent<'a>(
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     if comments_move_name(f.comments().comments_before(name_start)) {
-        format_separated_name(name_start, double, name, false, f);
+        format_separated_name(name_start, name, NameBreak::IfNotFits, double, f);
         return;
     }
     let measure_flat = match name_break {
@@ -639,17 +639,20 @@ fn comments_move_name<'c>(comments: impl IntoIterator<Item = &'c Comment>) -> bo
 /// [`wrapped_indent`] indents them. Comments that end the type's line keep
 /// their place, with the line break after them, while that line fits. When it
 /// does not, those with a block comment among them move past the break, before
-/// the name, as after an assignment's operator. The break is measured flat
-/// where `measure_flat` is set, as [`format_wrapped_continuation`] measures
-/// it. Returns the group whose break moves the name, or none where a comment
-/// before the name moves it.
+/// the name, as after an assignment's operator. Otherwise the name moves as
+/// `name_break` says. Returns the group whose break moves the name, or none
+/// where a comment before the name moves it or it never moves.
 fn format_separated_name<'a>(
     name_start: u32,
-    double: bool,
     name: &impl Format<'a, JavaFormatContext<'a>>,
-    measure_flat: bool,
+    name_break: NameBreak,
+    double: bool,
     f: &mut JavaFormatter<'_, 'a>,
 ) -> Option<GroupId> {
+    if matches!(name_break, NameBreak::Never) {
+        write!(f, [space(), wrapped_indent(double, name)]);
+        return None;
+    }
     let comments = f.comments();
     let first = comments.comments_before(name_start).first();
     let line_end = match first {
@@ -694,6 +697,7 @@ fn format_separated_name<'a>(
             let id = f.state().group_id("separated_name");
             let line = soft_line_break_or_space();
             let separator = group(&line).with_group_id(Some(id));
+            let measure_flat = matches!(name_break, NameBreak::IfNotFitsFlat);
             if measure_flat { separator.measure_flat() } else { separator }.fmt(f);
             name_group = Some(id);
         }
@@ -718,18 +722,16 @@ fn format_modifiers_and_type<'a>(
 }
 
 /// [`format_modifiers_and_type`] for a catch parameter or an enhanced `for`
-/// variable, on wrapped lines of the header's parentheses. Returns whether the
-/// name after them is measured flat.
+/// variable, on wrapped lines of the header's parentheses.
 fn format_header_variable_type<'a>(
     modifiers: &AstNode<'_, 'a, Vec<'a, Modifier<'a>>>,
     ty: &(impl Format<'a, JavaFormatContext<'a>> + GetSpan),
     f: &mut JavaFormatter<'_, 'a>,
-) -> bool {
-    let content = format_once(|f| {
-        format_modifiers_and_type(modifiers, ty, f);
-    });
+) -> NameBreak {
+    let mut name_break = NameBreak::IfNotFits;
+    let content = format_once(|f| name_break = format_modifiers_and_type(modifiers, ty, f));
     wrapped_indent(true, &content).fmt(f);
-    annotations_measure_name(modifiers, false)
+    name_break
 }
 
 // Adapted from https://github.com/oxc-project/oxc/blob/676b7e19e5216d51efe4b12a1bacf7a9aaf2164d/crates/oxc_formatter/src/print/mod.rs
@@ -1066,7 +1068,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
         FormatLeadingComments::Comments(statement_comments).fmt(f);
         let head = format_once(|f| {
             let iterable_span = node.iterable.span();
-            let measure_flat =
+            let name_break =
                 format_header_variable_type(&declaration.modifiers(), &declaration.ty(), f);
             let name = format_once(|f| {
                 let name = declarator.name();
@@ -1076,7 +1078,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                 }
             });
             let name_start = declarator.name.span.start;
-            let name_group = format_separated_name(name_start, true, &name, measure_flat, f);
+            let name_group = format_separated_name(name_start, &name, name_break, true, f);
             group(&format_once(|f| {
                 if !dimensions.is_empty() {
                     format_array_type_dimensions(f, declarator.name.span.end, &dimensions);
