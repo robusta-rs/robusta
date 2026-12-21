@@ -1,4 +1,4 @@
-use std::{fmt, str::FromStr};
+use std::fmt;
 
 // Language-agnostic format options shared by all formatter implementations.
 //
@@ -25,16 +25,6 @@ impl IndentStyle {
     /// Returns `true` if this is an [IndentStyle::Space].
     pub const fn is_space(self) -> bool {
         matches!(self, IndentStyle::Space)
-    }
-}
-
-impl fmt::Display for IndentStyle {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = match self {
-            IndentStyle::Tab => "Tab",
-            IndentStyle::Space => "Space",
-        };
-        f.write_str(s)
     }
 }
 
@@ -72,30 +62,6 @@ impl LineEnding {
     /// Returns `true` if this is a [LineEnding::Cr].
     pub const fn is_carriage_return(self) -> bool {
         matches!(self, LineEnding::Cr)
-    }
-}
-
-impl FromStr for LineEnding {
-    type Err = &'static str;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s {
-            "lf" => Ok(Self::Lf),
-            "crlf" => Ok(Self::Crlf),
-            "cr" => Ok(Self::Cr),
-            _ => Err("Value not supported for LineEnding"),
-        }
-    }
-}
-
-impl fmt::Display for LineEnding {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = match self {
-            LineEnding::Lf => "LF",
-            LineEnding::Crlf => "CRLF",
-            LineEnding::Cr => "CR",
-        };
-        f.write_str(s)
     }
 }
 
