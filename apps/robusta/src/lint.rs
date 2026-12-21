@@ -333,7 +333,7 @@ impl FileRun<'_> {
         if self.reporter != ReportFormat::Default {
             return Some(report);
         }
-        let style = stream.style(self.color);
+        let style = stream.style(&self.color);
         if let Some(rendered) = output_formatter::DefaultReporter::new(style).report(report) {
             stream.write(out, &rendered);
         }
@@ -532,7 +532,7 @@ impl CliRunner {
             work_remains: false,
             fault: None,
             buffered: reporter.buffered().map(|format| {
-                let color = report_stream.color(color);
+                let color = report_stream.color(&run.color);
                 output_formatter::BufferedReporter::new(
                     format,
                     execution.checks_formatting(),
@@ -572,7 +572,8 @@ impl CliRunner {
 
         // Totals first, then any `--max-warnings` line, then the execution summary.
         if let Some(totals) =
-            output_formatter::DefaultReporter::new(report_stream.style(color)).finish(diagnostics)
+            output_formatter::DefaultReporter::new(report_stream.style(&run.color))
+                .finish(diagnostics)
         {
             report_stream.write(out, &totals);
         }
@@ -888,7 +889,7 @@ fn report_source_change(
                 &file.display_path,
                 &processed.original,
                 &processed.candidate,
-                ReportStream::Stdout.color(run.color),
+                ReportStream::Stdout.color(&run.color),
             );
         }
         Some(PreviewOutput::ListDifferent) => {

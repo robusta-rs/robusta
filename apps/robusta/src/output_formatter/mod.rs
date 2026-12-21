@@ -26,7 +26,7 @@ mod stylish;
 mod unix;
 mod xml_utils;
 
-pub use self::color::{ColorChoice, ColorPolicy, ReportStyle, StreamStyle};
+pub use self::color::{ColorChoice, ColorPolicy, StreamStyle};
 pub use self::default::DefaultReporter;
 pub use self::json::get_all_rules_json;
 
@@ -233,14 +233,14 @@ impl ReportStream {
         }
     }
 
-    pub const fn style(self, policy: ColorPolicy) -> StreamStyle {
+    pub const fn style(self, policy: &ColorPolicy) -> &StreamStyle {
         match self {
             Self::Stdout => policy.stdout(),
             Self::Stderr => policy.stderr(),
         }
     }
 
-    pub const fn color(self, policy: ColorPolicy) -> bool {
+    pub const fn color(self, policy: &ColorPolicy) -> bool {
         self.style(policy).color
     }
 }

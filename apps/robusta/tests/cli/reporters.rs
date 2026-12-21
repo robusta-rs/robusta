@@ -427,7 +427,7 @@ fn default_reporter_wraps_a_title_only_past_its_width() {
 }
 
 #[test]
-fn ci_and_force_color_draw_the_default_report_in_color() {
+fn ci_and_force_color_draw_the_default_report_in_color_unless_no_color_is_set() {
     let temp = TempProject::new();
     temp.write("robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
     temp.write("Example.java", "class Example { long value = 10l; }\n");
@@ -468,6 +468,12 @@ fn ci_and_force_color_draw_the_default_report_in_color() {
      help: Replace the lowercase suffix with `L`.
     ");
     assert_eq!(lint("auto", &[("FORCE_COLOR", "0")]), lint("auto", &[]));
+
+    // `NO_COLOR` that is not empty leaves the color out even where it is forced.
+    for env in [("CI", "true"), ("FORCE_COLOR", "1")] {
+        assert_eq!(lint("auto", &[env, ("NO_COLOR", "1")]), never, "{env:?}");
+        assert_eq!(lint("auto", &[env, ("NO_COLOR", "")]), lint("auto", &[env]), "{env:?}");
+    }
 }
 
 #[test]
