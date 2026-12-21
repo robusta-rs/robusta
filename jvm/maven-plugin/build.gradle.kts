@@ -54,7 +54,7 @@ dependencies {
     // named here.
     compileOnly("org.apache.maven.resolver:maven-resolver-api:1.9.27")
     compileOnly("javax.inject:javax.inject:1")
-    compileOnly("org.apache.maven.plugin-tools:maven-plugin-annotations:3.15.2")
+    compileOnly("org.apache.maven.plugin-tools:maven-plugin-annotations:3.16.0")
 
     testImplementation("org.apache.maven:maven-plugin-api:3.9.16")
     testImplementation("org.junit.jupiter:junit-jupiter:5.13.4")
