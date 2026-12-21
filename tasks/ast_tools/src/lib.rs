@@ -302,6 +302,25 @@ mod tests {
     }
 
     #[test]
+    fn a_bitflags_type_is_known_through_the_ast_marker_inside_its_macro() {
+        let source = "
+            bitflags! { #[ast] #[derive(Clone, Copy)] pub struct Flags: u32 { const A = 1 << 0; } }
+            bitflags! { pub struct Other: u8 { const A = 1 << 0; } }
+            bitflags! { impl Other: u8 { const B = 1 << 1; } }
+            #[ast] pub struct Node { pub flags: Flags, pub kind: u8 }
+        ";
+        let mut schema = parse_sources(vec![syn::parse_file(source).unwrap()]).unwrap();
+        AssertLayoutsGenerator.prepare(&mut schema);
+        assert!(!schema.type_names.contains_key("Other"));
+
+        let flags = schema.type_by_name("Flags").as_struct().unwrap();
+        assert!(!flags.is_foreign);
+        assert_eq!(flags.fields[0].visibility, Visibility::Private);
+        assert_eq!((flags.layout.layout_64.size, flags.layout.layout_64.align), (4, 4));
+        assert_eq!((flags.layout.layout_32.size, flags.layout.layout_32.align), (4, 4));
+    }
+
+    #[test]
     fn a_marker_or_type_the_generator_does_not_know_is_an_error() {
         for (source, message) in [
             ("#[ast(unknown)] struct A;", "A: unknown #[ast] marker `unknown`"),
@@ -319,6 +338,10 @@ mod tests {
             ("#[ast] #[generate_derive(Unknown)] struct A;", "A: unknown derive trait `Unknown`"),
             ("#[ast] struct A { b: Unknown }", "A: unknown type `Unknown`"),
             ("#[ast] struct A(pub u8);", "A: a node has named fields"),
+            (
+                "bitflags! { #[ast] struct A: u8 {} struct B: u8 {} }",
+                "bad bitflags macro: `bitflags!` macro defining an AST type cannot define other types: `A`",
+            ),
             ("#[ast] struct A; #[ast] enum A { B = 0 }", "2 types with same name: A"),
             ("#[ast] enum A { B }", "A::B: all enum variants must have explicit discriminants"),
             ("#[ast] enum A { INHERIT }", "A: `INHERIT` must name an enum"),

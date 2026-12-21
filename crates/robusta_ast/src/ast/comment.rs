@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/crates/oxc_ast/src/ast/comment.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_ast/src/ast/comment.rs
 use bitflags::bitflags;
 use robusta_ast_macros::ast;
 use robusta_span::Span;
@@ -49,8 +49,9 @@ pub enum CommentContent {
 }
 
 bitflags! {
-    #[derive(Default, Debug, Clone, Copy, Eq, PartialEq)]
     /// State of newlines around a comment.
+    #[ast]
+    #[derive(Default, Debug, Clone, Copy, Eq, PartialEq)]
     pub struct CommentNewlines: u8 {
         /// Preceded by a newline
         const Leading = 1 << 0;
@@ -60,11 +61,6 @@ bitflags! {
         const None = 0;
     }
 }
-
-/// Dummy type to communicate the content of `CommentNewlines` to `robusta_ast_tools`.
-#[ast(foreign = CommentNewlines)]
-#[expect(dead_code)]
-struct CommentNewlinesAlias(u8);
 
 /// A source comment retained in the lexer's trivia side-table.
 #[ast]
