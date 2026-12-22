@@ -36,10 +36,8 @@ impl Default for RuleTable {
 }
 
 impl RuleTable {
-    #[cfg_attr(not(feature = "ruledocs"), expect(unused_variables))]
-    pub fn new(generator: Option<&mut schemars::SchemaGenerator>) -> Self {
-        #[cfg(feature = "ruledocs")]
-        let mut generator = generator;
+    #[cfg_attr(not(feature = "ruledocs"), expect(unused_variables, unused_mut))]
+    pub fn new(mut generator: Option<&mut schemars::SchemaGenerator>) -> Self {
         let mut rows = builtin_rules()
             .iter()
             .map(|rule| {
