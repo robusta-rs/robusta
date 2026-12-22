@@ -5,7 +5,7 @@ use serde::Serialize;
 
 use robusta_diagnostics::{FileReport, Info, Severity};
 
-use super::{file_infos, to_pretty_document};
+use super::to_pretty_document;
 use crate::walk;
 
 #[derive(Serialize)]
@@ -41,7 +41,7 @@ fn render_from_repository_root(
     for report in reports {
         // Resolve the path once per file, not per finding.
         let path = &repository_path(report.path(), repository_prefix);
-        findings.extend(file_infos(report).map(|info| gitlab_finding(path, info)));
+        findings.extend(report.infos().map(|info| gitlab_finding(path, info)));
     }
     to_pretty_document(&findings)
 }
@@ -122,6 +122,7 @@ fn gitlab_severity(severity: Severity) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use super::super::format_diagnostic;
     use super::super::test_support::{
         DEMO_RULE, RULELESS, UNDESCRIBED_RULE, finding, position, ranged_finding, report_with,
     };
@@ -135,8 +136,8 @@ mod tests {
     fn emits_code_quality_findings_with_stable_fingerprints() {
         let report = report_with(
             "src/C.java",
-            true,
             vec![
+                format_diagnostic(),
                 ranged_finding(
                     DEMO_RULE,
                     Severity::Warning,
@@ -152,8 +153,8 @@ mod tests {
           {
             "description": "file is not formatted; run `robusta format --fix`",
             "check_name": "format",
-            "fingerprint": "e67369a7a9c0da85",
-            "severity": "major",
+            "fingerprint": "772d82eb987cdf16",
+            "severity": "critical",
             "location": {
               "path": "src/C.java",
               "lines": {
@@ -196,7 +197,6 @@ mod tests {
     fn each_finding_on_a_line_has_its_own_fingerprint() {
         let report = report_with(
             "src/C.java",
-            false,
             vec![
                 finding(DEMO_RULE, Severity::Warning, "same message", 2, 5),
                 finding(DEMO_RULE, Severity::Warning, "same message", 2, 11),
@@ -222,24 +222,20 @@ mod tests {
 
     #[test]
     fn clean_report_is_an_empty_array() {
-        let report = report_with("src/Clean.java", false, Vec::new());
+        let report = report_with("src/Clean.java", Vec::new());
         assert_eq!(render_from_repository_root(&[&report], None), "[]\n");
     }
 
     #[test]
     fn paths_and_fingerprints_are_resolved_against_the_repository_root() {
-        let report = report_with(
-            "src/C.java",
-            false,
-            vec![finding(DEMO_RULE, Severity::Warning, "msg", 2, 5)],
-        );
+        let report =
+            report_with("src/C.java", vec![finding(DEMO_RULE, Severity::Warning, "msg", 2, 5)]);
         let rendered =
             render_from_repository_root(&[&report], Some(&PathBuf::from("modules").join("core")));
 
         assert!(rendered.contains(r#""path": "modules/core/src/C.java""#), "{rendered}");
         let resolved = report_with(
             "modules/core/src/C.java",
-            false,
             vec![finding(DEMO_RULE, Severity::Warning, "msg", 2, 5)],
         );
         assert_eq!(rendered, render_from_repository_root(&[&resolved], None));
@@ -248,7 +244,7 @@ mod tests {
     #[test]
     fn an_absolute_path_is_reported_as_it_stands() {
         let absolute = if cfg!(windows) { r"C:/repo/src/C.java" } else { "/repo/src/C.java" };
-        let report = report_with(absolute, true, Vec::new());
+        let report = report_with(absolute, vec![format_diagnostic()]);
         let rendered = render_from_repository_root(&[&report], Some(Path::new("modules/core")));
 
         assert!(rendered.contains(&format!(r#""path": "{absolute}""#)), "{rendered}");
@@ -289,7 +285,6 @@ mod tests {
     fn advice_maps_to_the_gitlab_minor_severity() {
         let report = report_with(
             "src/C.java",
-            false,
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
         let rendered = render_from_repository_root(&[&report], None);

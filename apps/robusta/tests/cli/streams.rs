@@ -303,7 +303,7 @@ fn stdin_without_a_fix_flag_reports_and_writes_no_document() {
         assert_eq!(output.status.code(), Some(1), "{command}: {}", stderr(&output));
         assert!(output.stderr.is_empty(), "{command}: {}", stderr(&output));
         let report = stdout_without_summary(&output);
-        assert_eq!(report.contains("would reformat: Example.java\n"), reformat, "{command}");
+        assert_eq!(report.contains("x format: file is not formatted"), reformat, "{command}");
         assert_eq!(report.contains("uppercase-long-suffix"), command != "format", "{command}");
         assert!(!report.contains("{\n    long value"), "{command}: {report}");
     }

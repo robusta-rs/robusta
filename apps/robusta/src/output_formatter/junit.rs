@@ -2,7 +2,6 @@ use std::fmt::Write as _;
 
 use robusta_diagnostics::{FileReport, Info, Severity};
 
-use super::file_infos;
 use super::xml_utils::escape as xml_escape;
 
 /// Render the JUnit XML document CI result consumers expect: one test suite per
@@ -22,7 +21,7 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
         let mut warnings = 0usize;
         let mut tests = 0usize;
 
-        for info in file_infos(report) {
+        for info in report.infos() {
             match info.severity {
                 Severity::Error => errors += 1,
                 // JUnit has no third outcome, so advice is counted with the
@@ -90,6 +89,7 @@ fn test_case(out: &mut String, info: &Info) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::format_diagnostic;
     use super::super::test_support::{DEMO_RULE, RULELESS, finding, report_with};
     use super::*;
 
@@ -97,21 +97,22 @@ mod tests {
     fn reports_one_suite_per_file_with_severity_split_counts_and_escaping() {
         let first = report_with(
             "src/First.java",
-            true,
-            vec![finding(DEMO_RULE, Severity::Error, "use <T> & 'quotes' \"here\"", 3, 7)],
+            vec![
+                format_diagnostic(),
+                finding(DEMO_RULE, Severity::Error, "use <T> & 'quotes' \"here\"", 3, 7),
+            ],
         );
         let second = report_with(
             "src/Second.java",
-            false,
             vec![finding(RULELESS, Severity::Warning, "bare finding", 2, 5)],
         );
 
-        insta::assert_snapshot!(render(&[&first, &second]), @r###"
+        insta::assert_snapshot!(render(&[&first, &second]), @r#"
         <?xml version="1.0" encoding="UTF-8"?>
-        <testsuites name="Robusta" tests="3" failures="2" errors="1">
-            <testsuite name="src/First.java" tests="2" disabled="0" errors="1" failures="1">
+        <testsuites name="Robusta" tests="3" failures="1" errors="2">
+            <testsuite name="src/First.java" tests="2" disabled="0" errors="2" failures="0">
                 <testcase name="format">
-                    <failure message="file is not formatted; run `robusta format --fix`">line 1, column 1, file is not formatted; run `robusta format --fix`</failure>
+                    <error message="file is not formatted; run `robusta format --fix`">line 1, column 1, file is not formatted; run `robusta format --fix`</error>
                 </testcase>
                 <testcase name="demo">
                     <error message="use &lt;T&gt; &amp; &apos;quotes&apos; &quot;here&quot;">line 3, column 7, use &lt;T&gt; &amp; &apos;quotes&apos; &quot;here&quot;</error>
@@ -123,14 +124,13 @@ mod tests {
                 </testcase>
             </testsuite>
         </testsuites>
-        "###);
+        "#);
     }
 
     #[test]
     fn advice_joins_failures_so_tests_matches_the_totals() {
         let report = report_with(
             "src/C.java",
-            false,
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
         let rendered = render(&[&report]);
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn a_clean_run_is_a_complete_empty_document() {
-        let clean = report_with("src/Clean.java", false, Vec::new());
+        let clean = report_with("src/Clean.java", Vec::new());
         insta::assert_snapshot!(render(&[&clean]), @r###"
         <?xml version="1.0" encoding="UTF-8"?>
         <testsuites name="Robusta" tests="0" failures="0" errors="0">

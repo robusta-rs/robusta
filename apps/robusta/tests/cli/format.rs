@@ -53,10 +53,7 @@ fn format_rewrites_a_crlf_file_to_lf_by_default() {
 
     let check = robusta_with_path(&["format"], &temp.file);
     assert_eq!(check.status.code(), Some(1), "{}", stderr(&check));
-    assert_eq!(
-        stdout_without_summary(&check),
-        format!("would reformat: {}\n", presentation_path(&temp.file))
-    );
+    assert!(stdout(&check).contains("x format: file is not formatted"), "{}", stdout(&check));
 
     let fix = robusta_with_path(&["format", "--fix"], &temp.file);
     assert_eq!(fix.status.code(), Some(0), "{}", stderr(&fix));
@@ -190,10 +187,14 @@ fn bare_format_verifies_without_rewriting_or_printing_source() {
     let output = robusta_with_path(&["format"], &temp.file);
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert_eq!(
-        stdout_without_summary(&output),
-        format!("would reformat: {}\n", presentation_path(&temp.file))
-    );
+    insta::assert_snapshot!(redact_dir(&stdout_without_summary(&output), &temp.dir), @"
+
+     x format: file is not formatted; run `robusta format --fix`
+      ,-[<temp>/Example.java:1:1]
+    1 | class  Example { int value ; }
+      : ^
+      `----
+    ");
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
 }
@@ -276,10 +277,7 @@ fn final_sub_is_accepted_and_removed_by_formatting() {
         let check = robusta_with_path(&["check"], &temp.file);
         assert_eq!(check.status.code(), Some(1), "{}", stderr(&check));
         assert!(check.stderr.is_empty(), "{}", stderr(&check));
-        assert_eq!(
-            stdout_without_summary(&check),
-            format!("would reformat: {}\n", presentation_path(&temp.file))
-        );
+        assert!(stdout(&check).contains("x format: file is not formatted"), "{}", stdout(&check));
 
         for command in ["format", "check"] {
             std::fs::write(&temp.file, &source).unwrap();

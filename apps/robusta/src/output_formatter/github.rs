@@ -78,6 +78,7 @@ fn github_escape_property(value: &str, out: &mut String) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::format_diagnostic;
     use super::super::test_support::{
         DEMO_RULE, RULELESS, finding, position, ranged_finding, report_with, unpositioned_finding,
     };
@@ -91,13 +92,15 @@ mod tests {
     fn emits_annotations_and_escapes_command_values() {
         let report = report_with(
             "src/A:B,C%.java",
-            true,
-            vec![finding(DEMO_RULE, Severity::Error, "use 100%\nthen stop\r", 3, 7)],
+            vec![
+                format_diagnostic(),
+                finding(DEMO_RULE, Severity::Error, "use 100%\nthen stop\r", 3, 7),
+            ],
         );
-        insta::assert_snapshot!(render(&[&report]), @r###"
-        ::warning file=src/A%3AB%2CC%25.java,line=1,endLine=1,col=1,endColumn=1,title=format::src/A:B,C%25.java:1:1: file is not formatted; run `robusta format --fix`
+        insta::assert_snapshot!(render(&[&report]), @"
+        ::error file=src/A%3AB%2CC%25.java,line=1,endLine=1,col=1,endColumn=1,title=format::src/A:B,C%25.java:1:1: file is not formatted; run `robusta format --fix`
         ::error file=src/A%3AB%2CC%25.java,line=3,endLine=3,col=7,endColumn=7,title=demo::src/A:B,C%25.java:3:7: use 100%25%0Athen stop%0D
-        "###);
+        ");
     }
 
     /// A finding that spans a region reports where it ends, which is what
@@ -106,7 +109,6 @@ mod tests {
     fn a_spanned_finding_reports_both_ends() {
         let report = report_with(
             "src/Spanned.java",
-            false,
             vec![ranged_finding(
                 DEMO_RULE,
                 Severity::Warning,
@@ -125,7 +127,6 @@ mod tests {
     fn a_ruleless_finding_falls_back_to_the_tool_name() {
         let report = report_with(
             "src/Locked.java",
-            false,
             vec![
                 finding(RULELESS, Severity::Error, "expected a member name", 4, 9),
                 unpositioned_finding(RULELESS, Severity::Error, "src/Locked.java: denied"),

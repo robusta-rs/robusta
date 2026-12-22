@@ -2,8 +2,6 @@ use std::fmt::Write as _;
 
 use robusta_diagnostics::{FileReport, Info, InfoPosition, Severity};
 
-use super::file_infos;
-
 const UNDERLINE: &str = "\x1b[4m";
 const DIM: &str = "\x1b[2m";
 const RED: &str = "\x1b[31m";
@@ -26,7 +24,7 @@ pub(super) fn render(reports: &[&FileReport], color: bool) -> String {
     for report in reports {
         // The block is laid out only after its widest position is known, so
         // this format resolves a whole file's items before writing any of them.
-        let mut entries: Vec<Info> = file_infos(report).collect();
+        let mut entries: Vec<Info> = report.infos().collect();
         if entries.is_empty() {
             continue;
         }
@@ -111,6 +109,7 @@ const fn plural(count: usize) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    use super::super::format_diagnostic;
     use super::super::test_support::{DEMO_RULE, RULELESS, finding, report_with};
     use super::*;
 
@@ -118,44 +117,43 @@ mod tests {
     fn aligns_each_file_block_and_closes_with_the_problem_count() {
         let first = report_with(
             "src/First.java",
-            true,
             vec![
+                format_diagnostic(),
                 finding(DEMO_RULE, Severity::Error, "use uppercase `L`", 10, 5),
                 finding(RULELESS, Severity::Warning, "bare finding", 2, 17),
             ],
         );
         let second = report_with(
             "src/Second.java",
-            false,
             vec![finding(DEMO_RULE, Severity::Warning, "modifiers are out of order", 3, 9)],
         );
 
-        insta::assert_snapshot!(render(&[&first, &second], false), @r###"
+        insta::assert_snapshot!(render(&[&first, &second], false), @"
 
         src/First.java
-          1:1   warning  file is not formatted; run `robusta format --fix`  format
+          1:1   error  file is not formatted; run `robusta format --fix`  format
           2:17  warning  bare finding
           10:5  error  use uppercase `L`  demo
 
         src/Second.java
           3:9  warning  modifiers are out of order  demo
 
-        ✖ 4 problems (1 error, 3 warnings)
-        "###);
+        ✖ 4 problems (2 errors, 2 warnings)
+        ");
     }
 
     #[test]
     fn a_single_warning_is_singular_and_uncounted_files_are_skipped() {
-        let clean = report_with("src/Clean.java", false, Vec::new());
-        let dirty = report_with("src/Dirty.java", true, Vec::new());
+        let clean = report_with("src/Clean.java", Vec::new());
+        let dirty = report_with("src/Dirty.java", vec![format_diagnostic()]);
 
-        insta::assert_snapshot!(render(&[&clean, &dirty], false), @r###"
+        insta::assert_snapshot!(render(&[&clean, &dirty], false), @"
 
         src/Dirty.java
-          1:1  warning  file is not formatted; run `robusta format --fix`  format
+          1:1  error  file is not formatted; run `robusta format --fix`  format
 
-        ✖ 1 problem (0 errors, 1 warning)
-        "###);
+        ✖ 1 problem (1 error, 0 warnings)
+        ");
         assert_eq!(render(&[&clean], false), "");
     }
 
@@ -163,7 +161,6 @@ mod tests {
     fn color_underlines_the_path_dims_the_position_and_matches_the_worst_severity() {
         let report = report_with(
             "src/C.java",
-            false,
             vec![
                 finding(DEMO_RULE, Severity::Warning, "a warning", 1, 1),
                 finding(DEMO_RULE, Severity::Error, "an error", 2, 1),
@@ -179,7 +176,6 @@ mod tests {
 
         let warnings_only = report_with(
             "src/C.java",
-            false,
             vec![finding(DEMO_RULE, Severity::Warning, "a warning", 1, 1)],
         );
         assert!(
@@ -192,7 +188,6 @@ mod tests {
     fn advice_is_listed_but_counts_toward_no_total() {
         let report = report_with(
             "src/C.java",
-            false,
             vec![
                 finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5),
                 finding(DEMO_RULE, Severity::Warning, "a warning", 3, 1),

@@ -1,7 +1,7 @@
 use robusta_diagnostics::{FileReport, Info};
 
+use super::severity_label;
 use super::xml_utils::escape as xml_escape;
-use super::{file_infos, severity_label};
 
 /// Render the Checkstyle XML document: one line, one `<file>` element per
 /// reported file, and `version="4.3"`. That version is the marker ESLint's
@@ -13,7 +13,7 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
     for report in reports {
         // A file with nothing to say gets no element, so the document never
         // carries an empty `<file>`.
-        if !report.is_reportable() {
+        if report.diagnostics().is_empty() {
             continue;
         }
         if !files.is_empty() {
@@ -22,7 +22,7 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
         files.push_str("<file name=\"");
         xml_escape(report.path(), &mut files);
         files.push_str("\">");
-        for info in file_infos(report) {
+        for info in report.infos() {
             checkstyle_error(&mut files, &info);
         }
         files.push_str("</file>");
@@ -49,18 +49,21 @@ fn checkstyle_error(out: &mut String, info: &Info) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::format_diagnostic;
     use super::super::test_support::{DEMO_RULE, finding, report_with};
     use super::*;
     use robusta_diagnostics::Severity;
 
     #[test]
-    fn synthesizes_a_formatting_error_and_escapes_text() {
+    fn emits_an_error_per_diagnostic_and_escapes_text() {
         let report = report_with(
             "src/C.java",
-            true,
-            vec![finding(DEMO_RULE, Severity::Error, "use <T> & \"quotes\"", 3, 7)],
+            vec![
+                format_diagnostic(),
+                finding(DEMO_RULE, Severity::Error, "use <T> & \"quotes\"", 3, 7),
+            ],
         );
-        insta::assert_snapshot!(render(&[&report]), @r###"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/C.java"><error line="1" column="1" severity="warning" message="file is not formatted; run `robusta format --fix`" source="format" /><error line="3" column="7" severity="error" message="use &lt;T&gt; &amp; &quot;quotes&quot;" source="demo" /></file></checkstyle>"###);
+        insta::assert_snapshot!(render(&[&report]), @r#"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/C.java"><error line="1" column="1" severity="error" message="file is not formatted; run `robusta format --fix`" source="format" /><error line="3" column="7" severity="error" message="use &lt;T&gt; &amp; &quot;quotes&quot;" source="demo" /></file></checkstyle>"#);
     }
 
     /// The whole document is one line, and only the `<file>` elements are
@@ -69,17 +72,16 @@ mod tests {
     fn one_space_separates_the_files_and_nothing_else() {
         let first = report_with(
             "src/First.java",
-            false,
             vec![finding(DEMO_RULE, Severity::Warning, "first", 2, 5)],
         );
-        let second = report_with("src/Second.java", true, Vec::new());
+        let second = report_with("src/Second.java", vec![format_diagnostic()]);
 
-        insta::assert_snapshot!(render(&[&first, &second]), @r###"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/First.java"><error line="2" column="5" severity="warning" message="first" source="demo" /></file> <file name="src/Second.java"><error line="1" column="1" severity="warning" message="file is not formatted; run `robusta format --fix`" source="format" /></file></checkstyle>"###);
+        insta::assert_snapshot!(render(&[&first, &second]), @r#"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/First.java"><error line="2" column="5" severity="warning" message="first" source="demo" /></file> <file name="src/Second.java"><error line="1" column="1" severity="error" message="file is not formatted; run `robusta format --fix`" source="format" /></file></checkstyle>"#);
     }
 
     #[test]
     fn a_clean_run_is_a_complete_empty_document() {
-        let clean = report_with("src/Clean.java", false, Vec::new());
+        let clean = report_with("src/Clean.java", Vec::new());
         insta::assert_snapshot!(
             render(&[&clean]),
             @r###"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"></checkstyle>"###

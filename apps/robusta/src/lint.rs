@@ -88,26 +88,12 @@ pub enum Execution {
 }
 
 impl Execution {
-    const fn checks_formatting(self) -> bool {
-        matches!(self, Self::Check(..) | Self::Format(_))
-    }
-
     const fn selection_features(self) -> walk::SelectionFeatures {
         match self {
             Self::Check(..) => walk::SelectionFeatures::CHECK,
             Self::Format(_) => walk::SelectionFeatures::FORMAT,
             Self::Lint(..) => walk::SelectionFeatures::LINT,
         }
-    }
-
-    /// Whether the run leaves source alone and shows no preview.
-    const fn is_verify(self) -> bool {
-        matches!(
-            self,
-            Self::Check(FixExecution::Verify, _)
-                | Self::Format(FormatExecution::Verify)
-                | Self::Lint(FixExecution::Verify, _)
-        )
     }
 
     const fn is_write(self) -> bool {
@@ -249,18 +235,15 @@ fn stdin_conflict(
     Some(flag.to_owned())
 }
 
-/// The outcome of completed lint totals, whose failures all exit with `1`.
+/// The outcome of completed totals, whose failures all exit with `1`.
 fn finish_diagnostics(
     result: &DiagnosticResult,
     options: &command::WarningOptions,
-    other_work_remains: bool,
 ) -> CliRunResult {
     if result.max_warnings_exceeded() {
         CliRunResult::MaxWarningsExceeded
     } else if result.errors_count() > 0 {
         CliRunResult::FindingsReported
-    } else if other_work_remains {
-        CliRunResult::UnappliedWorkRemains
     } else if options.deny_warnings && result.warnings_count() > 0 {
         CliRunResult::WarningsDenied
     } else {
@@ -269,10 +252,8 @@ fn finish_diagnostics(
 }
 
 struct FileOutcome {
-    /// The file's diagnostics and formatting state, before `--quiet` and
-    /// `--silent` filter them.
+    /// The file's diagnostics, before `--quiet` and `--silent` filter them.
     report: Option<FileReport>,
-    work_remains: bool,
     /// A processing failure, which `report` reports.
     fault: Option<Fault>,
     /// What an analyzed file contributes to the verdict on the baseline.
@@ -315,7 +296,6 @@ impl FileRun<'_> {
 struct RunReport {
     service: DiagnosticService,
     report_stream: ReportStream,
-    work_remains: bool,
     fault: Option<Fault>,
     baseline_records: Vec<baseline::FileRecord>,
 }
@@ -342,7 +322,6 @@ impl RunReport {
                 out.report("", rendered);
             }
         }
-        self.work_remains |= outcome.work_remains;
         if let Some(file_fault) = outcome.fault {
             self.fault = Some(self.fault.map_or(file_fault, |first| first.merge(file_fault)));
         }
@@ -507,13 +486,8 @@ impl CliRunner {
             .with_quiet(warning_options.quiet)
             .with_silent(warning_options.silent)
             .with_max_warnings(warning_options.max_warnings);
-        let mut totals = RunReport {
-            service,
-            report_stream,
-            work_remains: false,
-            fault: None,
-            baseline_records: Vec::new(),
-        };
+        let mut totals =
+            RunReport { service, report_stream, fault: None, baseline_records: Vec::new() };
         parallel::for_each_file(
             &files,
             |file| {
@@ -527,11 +501,11 @@ impl CliRunner {
             settle_baseline(out, baseline, &mut scope, &run, &mut totals);
         }
         out.flush();
-        let RunReport { mut service, work_remains, fault, .. } = totals;
+        let RunReport { mut service, fault, .. } = totals;
         let (diagnostics, finished) = service.finish();
         if files.is_empty() {
             report_no_files(out);
-            return completed_result(&diagnostics, warning_options, work_remains, fault);
+            return completed_result(&diagnostics, warning_options, fault);
         }
         let summary = ExecutionSummary {
             elapsed: started.elapsed(),
@@ -543,7 +517,7 @@ impl CliRunner {
         if let Some(end) = reporter.closing_output(finished, &summary) {
             report_stream.write(out, &end);
         }
-        completed_result(&diagnostics, warning_options, work_remains, fault)
+        completed_result(&diagnostics, warning_options, fault)
     }
 }
 
@@ -565,8 +539,7 @@ fn settle_baseline(
 
     for stale in settlement.stale.chunk_by(|left, right| left.key == right.key) {
         let report = output_formatter::stale_allowance_report(Path::new(&stale[0].key), stale);
-        let outcome =
-            FileOutcome { report: Some(report), work_remains: false, fault: None, baseline: None };
+        let outcome = FileOutcome { report: Some(report), fault: None, baseline: None };
         totals.absorb(out, &Buffer::default(), outcome);
     }
     let silent = run.warning_options.silent;
@@ -600,10 +573,9 @@ fn settle_baseline(
 fn completed_result(
     diagnostics: &DiagnosticResult,
     options: &command::WarningOptions,
-    other_work_remains: bool,
     fault: Option<Fault>,
 ) -> CliRunResult {
-    let completed = finish_diagnostics(diagnostics, options, other_work_remains);
+    let completed = finish_diagnostics(diagnostics, options);
     fault.map_or(completed, Fault::result)
 }
 
@@ -653,7 +625,7 @@ fn process_one(out: &mut impl Sink, file: &SelectedFile, run: &FileRun<'_>) -> F
 /// Report a processing failure.
 fn failed_outcome(file: &SelectedFile, failure: &FileFailure) -> FileOutcome {
     let report = Some(failure.report(&file.display_path));
-    FileOutcome { report, work_remains: false, fault: Some(failure.fault()), baseline: None }
+    FileOutcome { report, fault: Some(failure.fault()), baseline: None }
 }
 
 fn processed_outcome(
@@ -683,15 +655,34 @@ fn processed_outcome(
 
     report_source_change(out, file, run, &processed, changed);
 
-    let work_remains = processed.unformatted && !execution.is_write();
-    let report = output_formatter::file_report(
-        &file.display_path,
-        processed.diagnostic_source(),
-        &processed.diagnostics,
-        processed.found.as_deref(),
-        work_remains,
-    );
-    Ok(FileOutcome { report, work_remains, fault: None, baseline })
+    let report = processed_report(file, run, &processed);
+    Ok(FileOutcome { report, fault: None, baseline })
+}
+
+/// Report what processing left of a file's diagnostics.
+fn processed_report(
+    file: &SelectedFile,
+    run: &FileRun<'_>,
+    processed: &ProcessedFile,
+) -> Option<FileReport> {
+    let unformatted = processed.unformatted && !run.execution.is_write();
+    let format = unformatted.then(output_formatter::format_diagnostic);
+    let preview = run.execution.preview_output().is_some();
+    // A preview exits as the run without it would, so it counts the original's
+    // diagnostics while it reports those its fixes leave.
+    let found = preview.then(|| {
+        let found = processed.found.as_ref().unwrap_or(&processed.diagnostics);
+        let found = found.iter().map(LintDiagnostic::diagnostic);
+        format.iter().chain(found).map(|diagnostic| diagnostic.severity).collect()
+    });
+    // With the default reporter, the diff or path a preview writes stands for
+    // the `format` diagnostic.
+    let format = format.filter(|_| !preview || run.reporter != ReportFormat::Default);
+    let source = processed.diagnostic_source();
+    let format = format
+        .map(|format| run.reporter.wrap_format_diagnostic(&file.display_path, source, format));
+    let lint = processed.diagnostics.iter().map(LintDiagnostic::diagnostic).cloned().collect();
+    output_formatter::file_report(&file.display_path, source, format, lint, found)
 }
 
 fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile, FileFailure> {
@@ -710,7 +701,7 @@ fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile,
             original,
             candidate,
             diagnostics: Vec::new(),
-            diagnostic_source: DiagnosticSource::Candidate,
+            diagnostic_source: DiagnosticSource::Original,
             found: None,
         });
     };
@@ -750,8 +741,6 @@ fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile,
         (Some(options), Some(formatted)) => format_fixed_source(fixed, formatted, options, pass)?,
         _ => fixed,
     };
-    // A preview exits as the run without it would, so it counts the original's
-    // findings while it reports those its fixes leave.
     Ok(ProcessedFile {
         original,
         candidate: fixed.code,
@@ -771,14 +760,6 @@ fn report_source_change(
 ) {
     if !changed {
         return;
-    }
-    // A buffered report carries the formatting state itself.
-    if run.execution.is_verify()
-        && run.execution.checks_formatting()
-        && run.reporter == ReportFormat::Default
-        && !run.warning_options.silent
-    {
-        output_formatter::DefaultReporter::print_would_reformat(out, &file.display_path);
     }
     match run.execution.preview_output() {
         Some(PreviewOutput::Diff) => {

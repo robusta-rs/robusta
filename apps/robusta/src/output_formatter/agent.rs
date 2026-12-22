@@ -75,6 +75,7 @@ fn compact_message(message: &str, out: &mut String) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::format_diagnostic;
     use super::super::test_support::{
         DEMO_RULE, RULELESS, finding, finding_with_help, report_with, unpositioned_finding,
     };
@@ -84,7 +85,6 @@ mod tests {
     fn renders_severities_rules_positions_and_compacted_messages() {
         let first = report_with(
             "src/First.java",
-            false,
             vec![
                 finding_with_help(
                     DEMO_RULE,
@@ -99,7 +99,6 @@ mod tests {
         );
         let second = report_with(
             "src/Second.java",
-            false,
             vec![unpositioned_finding(RULELESS, Severity::Error, "configuration\nfailed")],
         );
 
@@ -112,13 +111,13 @@ mod tests {
 
     #[test]
     fn renders_formatting_only_findings_and_no_summary() {
-        let report = report_with("src/Dirty.java", true, Vec::new());
-        insta::assert_snapshot!(render(&[&report]), @"src/Dirty.java:1:1: warning format: file is not formatted; run `robusta format --fix`");
+        let report = report_with("src/Dirty.java", vec![format_diagnostic()]);
+        insta::assert_snapshot!(render(&[&report]), @"src/Dirty.java:1:1: error format: file is not formatted; run `robusta format --fix`");
     }
 
     #[test]
     fn clean_run_emits_nothing() {
-        let report = report_with("src/Clean.java", false, Vec::new());
+        let report = report_with("src/Clean.java", Vec::new());
         assert_eq!(render(&[&report]), "");
     }
 
@@ -126,7 +125,6 @@ mod tests {
     fn advice_renders_as_its_own_severity_word() {
         let report = report_with(
             "src/C.java",
-            false,
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
         insta::assert_snapshot!(render(&[&report]), @"src/C.java:2:5: advice demo: consider this");

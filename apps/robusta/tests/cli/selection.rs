@@ -325,7 +325,7 @@ fn check_walks_explicitly_requested_pruned_directory_root() {
     let expected = Path::new(".svn").join("Example.java");
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert!(stdout(&output).contains(&format!("would reformat: {}", presentation_path(&expected))));
+    assert!(stdout(&output).contains(&format!(",-[{}:1:1]", presentation_path(&expected))));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
 }
 
@@ -735,11 +735,7 @@ fn a_literal_backslash_stays_part_of_a_file_name() {
     assert_eq!(stdout(&listed), "src\\A.java\n", "{}", stderr(&listed));
 
     let verified = robusta_in_dir(&["format", r"src\A.java"], &temp.dir);
-    assert!(
-        stdout(&verified).starts_with("would reformat: src\\A.java\n"),
-        "{}",
-        stdout(&verified)
-    );
+    assert!(stdout(&verified).contains(",-[src\\A.java:1:1]\n"), "{}", stdout(&verified));
 
     let diff = robusta_in_dir(&["format", "--diff", r"src\A.java"], &temp.dir);
     assert!(stdout(&diff).starts_with("--- src\\A.java\n+++ src\\A.java\n"), "{}", stdout(&diff));
@@ -760,7 +756,7 @@ fn check_directory_skips_discovered_symlinked_directories() {
     let output = robusta_in_dir(&["check", "src"], &temp.dir);
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert!(stdout(&output).contains("would reformat: src/Example.java"));
+    assert!(stdout(&output).contains(",-[src/Example.java:1:1]"));
     assert!(!stdout(&output).contains("Linked.java"));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
 }
@@ -777,7 +773,7 @@ fn check_directory_includes_discovered_symlinked_java_files() {
     let output = robusta_in_dir(&["check", "src"], &temp.dir);
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert!(stdout(&output).contains("would reformat: src/Alias.java"));
+    assert!(stdout(&output).contains(",-[src/Alias.java:1:1]"));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
 }
 
@@ -813,7 +809,7 @@ fn check_follows_explicit_symlinked_directory_root() {
     let output = robusta_in_dir(&["check", "link"], &temp.dir);
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert!(stdout(&output).contains("would reformat: link/Example.java"));
+    assert!(stdout(&output).contains(",-[link/Example.java:1:1]"));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
 }
 
@@ -1040,7 +1036,7 @@ fn option_terminator_allows_dash_prefixed_file_names() {
 
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
-    assert!(stdout(&output).contains("would reformat: -Example.java"), "{}", stdout(&output));
+    assert!(stdout(&output).contains(",-[-Example.java:1:1]"), "{}", stdout(&output));
 }
 
 #[test]
@@ -1050,7 +1046,14 @@ fn format_deduplicates_overlapping_inputs() {
     let output = robusta_in_dir(&["format", "Example.java", "./Example.java", "."], &temp.dir);
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert_eq!(stdout_without_summary(&output), "would reformat: Example.java\n");
+    insta::assert_snapshot!(stdout_without_summary(&output), @"
+
+     x format: file is not formatted; run `robusta format --fix`
+      ,-[Example.java:1:1]
+    1 | class  Example { int value ; }
+      : ^
+      `----
+    ");
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
 }
 
@@ -1062,13 +1065,20 @@ fn check_reports_each_file_once_for_overlapping_inputs() {
     let human = robusta_in_dir(&["check", "Example.java", ".", "."], &temp.dir);
     assert_eq!(human.status.code(), Some(1), "{}", stderr(&human));
     assert!(human.stderr.is_empty(), "{}", stderr(&human));
-    insta::assert_snapshot!(stdout_without_summary(&human), @"would reformat: Example.java");
+    insta::assert_snapshot!(stdout_without_summary(&human), @"
+
+     x format: file is not formatted; run `robusta format --fix`
+      ,-[Example.java:1:1]
+    1 | class Example { int value ; }
+      : ^
+      `----
+    ");
 
     let machine = robusta_in_dir(&["check", "--reporter", "json", "Example.java", "."], &temp.dir);
     assert_eq!(machine.status.code(), Some(1), "{}", stderr(&machine));
     assert_eq!(machine.stderr.len(), 0);
     insta::assert_snapshot!(json_report(&stdout(&machine)), @r#"
-    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "warning","filename": "Example.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]}],
+    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "error","filename": "Example.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]}],
                   "number_of_files": 1,
                   "number_of_rules": 5,
                   "threads_count": <measured>,
@@ -1208,7 +1218,7 @@ lint:
 #[test]
 fn each_tool_processes_only_the_files_its_ignore_patterns_keep() {
     let temp = per_tool_ignore_project();
-    let unformatted = "1:1: file is not formatted; run `robusta format --fix` [Warning/format]";
+    let unformatted = "1:1: file is not formatted; run `robusta format --fix` [Error/format]";
     let lowercase =
         "1:17: use uppercase `L` for the long literal suffix [Error/uppercase-long-suffix]";
 

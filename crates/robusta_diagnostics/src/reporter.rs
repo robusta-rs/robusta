@@ -65,13 +65,10 @@ impl DiagnosticResult {
 pub struct FileReport {
     /// The display path, already normalized to forward slashes.
     path: String,
-    /// Whether the file would be reformatted by the checked-in policy.
-    would_reformat: bool,
     /// The file's diagnostics, each carrying the source its labels point into.
     diagnostics: Vec<Error>,
-    /// In a preview whose fixes change the file, the severities of the
-    /// original's diagnostics, which the run counts in place of the
-    /// diagnostics the fixes leave.
+    /// In a preview, the severities of the original's diagnostics, which the
+    /// run counts in place of the diagnostics the preview leaves.
     found: Option<Vec<Severity>>,
     /// Whether the tool could not process the file, which reports on standard
     /// error rather than in the run's report.
@@ -79,9 +76,9 @@ pub struct FileReport {
 }
 
 impl FileReport {
-    pub fn new(display_path: &Path, would_reformat: bool, diagnostics: Vec<Error>) -> Self {
+    pub fn new(display_path: &Path, diagnostics: Vec<Error>) -> Self {
         let path = display_path.to_string_lossy().into_owned();
-        FileReport { path, would_reformat, diagnostics, found: None, failure: false }
+        FileReport { path, diagnostics, found: None, failure: false }
     }
 
     /// Count `found`, the severities of the original's diagnostics, in place
@@ -128,19 +125,9 @@ impl FileReport {
         self.diagnostics.retain(keep);
     }
 
-    /// Whether the file would be reformatted by the checked-in policy.
-    pub fn would_reformat(&self) -> bool {
-        self.would_reformat
-    }
-
     /// Whether the tool could not process the file.
     pub fn is_failure(&self) -> bool {
         self.failure
-    }
-
-    /// Whether the file has a diagnostic or would be reformatted.
-    pub fn is_reportable(&self) -> bool {
-        !self.diagnostics.is_empty() || self.would_reformat()
     }
 }
 
@@ -347,7 +334,7 @@ mod test {
         let diagnostics = vec![diagnostic(13, 18), diagnostic(0, 5), other, diagnostic(20, 22)];
         let expected: Vec<_> = diagnostics.iter().map(Info::new).collect();
 
-        let report = FileReport::new(Path::new("A.java"), false, diagnostics);
+        let report = FileReport::new(Path::new("A.java"), diagnostics);
 
         let infos: Vec<_> = report.infos().collect();
         assert_eq!(format!("{infos:?}"), format!("{expected:?}"));

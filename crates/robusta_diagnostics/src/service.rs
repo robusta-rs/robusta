@@ -125,7 +125,7 @@ impl DiagnosticService {
             report
                 .retain_diagnostics(|diagnostic| diagnostic.severity() != Some(Severity::Warning));
         }
-        if !report.is_reportable() {
+        if report.diagnostics().is_empty() {
             return None;
         }
         self.reporter.render_errors(report)
@@ -180,7 +180,7 @@ mod tests {
                 RobustaDiagnostic::error(message, Span::empty(0)).with_severity(severity)
             })
             .collect();
-        FileReport::new(path, false, DiagnosticService::wrap_diagnostics(path, "", diagnostics))
+        FileReport::new(path, DiagnosticService::wrap_diagnostics(path, "", diagnostics))
     }
 
     fn service() -> (DiagnosticService, Arc<Mutex<Vec<Vec<String>>>>) {

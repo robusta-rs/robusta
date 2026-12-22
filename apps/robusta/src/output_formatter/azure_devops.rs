@@ -45,6 +45,7 @@ fn azure_devops_escape(value: &str, out: &mut String) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::format_diagnostic;
     use super::super::test_support::{DEMO_RULE, finding, report_with};
     use super::*;
     use robusta_diagnostics::Severity;
@@ -55,22 +56,22 @@ mod tests {
     fn emits_annotations_and_escapes_command_values() {
         let report = report_with(
             "src/A%;]\r\n雪.java",
-            true,
             vec![
+                format_diagnostic(),
                 finding(DEMO_RULE, Severity::Warning, "warning", 2, 5),
                 finding(AZURE_ESCAPE_RULE, Severity::Error, "use 100%;]\r\n然后 stop", 3, 7),
             ],
         );
-        insta::assert_snapshot!(render(&[&report]), @r###"
-        ##vso[task.logissue type=warning;sourcepath=src/A%AZP25%3B%5D%0D%0A雪.java;linenumber=1;columnnumber=1;code=format;]file is not formatted%3B run `robusta format --fix`
+        insta::assert_snapshot!(render(&[&report]), @"
+        ##vso[task.logissue type=error;sourcepath=src/A%AZP25%3B%5D%0D%0A雪.java;linenumber=1;columnnumber=1;code=format;]file is not formatted%3B run `robusta format --fix`
         ##vso[task.logissue type=warning;sourcepath=src/A%AZP25%3B%5D%0D%0A雪.java;linenumber=2;columnnumber=5;code=demo;]warning
         ##vso[task.logissue type=error;sourcepath=src/A%AZP25%3B%5D%0D%0A雪.java;linenumber=3;columnnumber=7;code=rule%AZP25%3B%5D%0D%0A规则;]use 100%AZP25%3B%5D%0D%0A然后 stop
-        "###);
+        ");
     }
 
     #[test]
     fn clean_report_is_empty() {
-        let report = report_with("src/Clean.java", false, Vec::new());
+        let report = report_with("src/Clean.java", Vec::new());
         assert_eq!(render(&[&report]), "");
     }
 }
