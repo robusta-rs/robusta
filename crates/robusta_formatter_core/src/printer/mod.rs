@@ -1014,11 +1014,18 @@ impl<'a> Printer<'a> {
     }
 
     /// Writes `indention`'s prefix chain up to and including its last prefix
-    /// (`trim_last`: without the last prefix's trailing whitespace).
+    /// (`trim_last`: up to its last visible one, without its trailing whitespace;
+    /// the space prefixes after it are trailing whitespace too).
     /// Width is the caller's business.
     fn emit_prefix_chain(&mut self, indention: Indention, trim_last: bool) {
         let node =
             PrefixNode::get(&self.state.prefix_nodes, indention.prefix.expect("has a prefix"));
+        if trim_last && node.prefix.is_spaces() {
+            if node.before.prefix.is_some() {
+                self.emit_prefix_chain(node.before, true);
+            }
+            return;
+        }
         if node.before.prefix.is_some() {
             self.emit_prefix_chain(node.before, false);
         }
@@ -1040,7 +1047,7 @@ impl<'a> Printer<'a> {
 
     /// Ends the current line; `next` becomes the pending indention of the new one.
     ///
-    /// Ending an empty line inside `prefix_align` still prints its prefixes, the last one trimmed:
+    /// Ending an empty line inside `prefix_align` still prints its prefixes, up to the last visible one trimmed:
     /// Prettier writes the whole indention at every newline and trims trailing whitespace at the next,
     /// so a blank line in a Javadoc comment is ` *`.
     /// The levels and aligns after the last prefix are that whitespace.
@@ -1279,14 +1286,17 @@ impl GroupModes {
 struct Indention {
     /// Indent levels after the last prefix (all of them when there is none).
     level: u16,
-    /// Align spaces after the levels; an `align_to_column` can reach past a `u8`.
-    align: u16,
+    /// Align spaces after the last prefix.
+    align: u8,
     /// How many `align` tags contributed to `align`
     /// (each becomes one tab in tab mode, see [Self::flush_align]).
     align_count: u8,
     /// The innermost `prefix_align` in effect.
     prefix: Option<PrefixId>,
 }
+
+// PERF: The stacks and the pending indent copy it on every indent tag and line break.
+const _: () = assert!(size_of::<Indention>() == 8, "`Indention` size exceeds 8 bytes");
 
 /// Index + 1 into [PrinterState::prefix_nodes].
 type PrefixId = std::num::NonZeroU32;
@@ -1314,9 +1324,8 @@ impl Indention {
 
     /// In tab mode every `align` tag so far becomes one indent level
     /// (Prettier's `makeAlign`: aligns before an indent or a string align are flushed to tabs).
-    /// Spaces from `align_to_column` count no tag and stay.
     fn flush_align(self, indent_style: IndentStyle) -> Self {
-        if self.align_count > 0 && indent_style.is_tab() {
+        if self.align > 0 && indent_style.is_tab() {
             Self {
                 level: self.level + u16::from(self.align_count),
                 align: 0,
@@ -1337,7 +1346,7 @@ impl Indention {
     /// Adds an `align` of `count` spaces to the current indention.
     fn set_align(self, count: NonZeroU8) -> Self {
         Self {
-            align: self.align.saturating_add(count.get().into()),
+            align: self.align.saturating_add(count.get()),
             align_count: self.align_count.saturating_add(1),
             ..self
         }
@@ -1388,20 +1397,24 @@ impl LineIndention {
         Self { pending, indention: pending }
     }
 
-    /// `printer` holds the prefixes and the indent width the column is measured with.
+    /// The line's prefixes and levels, then the rest of the column as [space prefixes](tag::Prefix::spaces),
+    /// which stay spaces under tabs.
+    /// `printer` holds the prefixes and the options the column is measured with.
     fn align_to_column(
         self,
         line_width: usize,
         pending_space: bool,
-        printer: &Printer,
+        printer: &mut Printer,
     ) -> Indention {
-        let (nodes, indent_width) = (&printer.state.prefix_nodes, printer.options.indent_width());
+        let (indent_width, indent_style) =
+            (printer.options.indent_width(), printer.options.indent_style());
+        let nodes = &mut printer.state.prefix_nodes;
         let column =
             line_width + self.pending.width(nodes, indent_width) + usize::from(pending_space);
-        // The line's prefixes and levels stay, the rest of the column is spaces
         let start = Indention { align: 0, align_count: 0, ..self.indention };
         let spaces = column - start.width(nodes, indent_width);
-        Indention { align: u16::try_from(spaces).unwrap_or(u16::MAX), ..start }
+        tag::Prefix::spaces(spaces)
+            .fold(start, |chain, spaces| chain.set_prefix(spaces, nodes, indent_style))
     }
 
     /// Indent past the line's indention, or align at the column reached when nothing precedes it.
@@ -1410,7 +1423,7 @@ impl LineIndention {
         line_width: usize,
         pending_space: bool,
         levels: u8,
-        printer: &Printer,
+        printer: &mut Printer,
     ) -> Indention {
         if line_width == 0 {
             self.align_to_column(line_width, pending_space, printer)
@@ -3024,7 +3037,7 @@ two lines`,
         );
         assert_eq!("\ta\n\t        ? {\n\t\t\tb\n\t        }", result.as_code());
 
-        // An `align_to_column` is no `align` tag: its column stays spaces
+        // An `align_to_column` is no `align` tag: its column stays spaces, before an `indent` too
         let result = format_simple_with_options(
             &allocator,
             &indent(&format_args!(
@@ -3033,9 +3046,21 @@ two lines`,
                 space(),
                 align_to_column(&format_args!(token("{"), block_indent(&token("b")), token("}")))
             )),
+            options.clone(),
+        );
+        assert_eq!("\tx; {\n\t   \tb\n\t   }", result.as_code());
+
+        // An `align` inside it becomes a tab after the column; a blank line trims the column
+        let result = format_simple_with_options(
+            &allocator,
+            &indent(&format_args!(
+                hard_line_break(),
+                token("x"),
+                align_to_column(&format_args!(token("y"), empty_line(), align(2, &inner)))
+            )),
             options,
         );
-        assert_eq!("\tx; {\n\t\t   b\n\t   }", result.as_code());
+        assert_eq!("\txy\n\n\t a\n\t \t\tb", result.as_code());
     }
 
     #[test]

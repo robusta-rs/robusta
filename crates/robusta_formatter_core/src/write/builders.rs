@@ -622,7 +622,8 @@ impl<C> std::fmt::Debug for Align<'_, '_, C> {
 ///
 /// The printer resolves the column, so the alignment follows whatever precedes `content` on its
 /// line. The starting line's indent levels are kept, so tab indentation stays tabs,
-/// and the rest of the column is spaces.
+/// and the rest of the column is spaces that stay spaces under tabs:
+/// an `indent` or `align` inside adds to the right of them, as inside [prefix_align].
 pub fn align_to_column<'ast, C, Content>(content: &Content) -> AlignToColumn<'_, 'ast, C>
 where
     Content: Format<'ast, C>,
