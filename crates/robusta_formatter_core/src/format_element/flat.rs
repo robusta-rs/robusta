@@ -16,10 +16,12 @@
 //! A change to what gives a summary comes with a printer test of the IR shape it concerns,
 //! written by hand when the builders cannot write it (content that crosses an `Interned`).
 
+use rustc_hash::FxHashSet;
+
 use crate::GroupId;
 
 use super::{
-    FormatElement, LineMode, PrintMode,
+    FormatElement, Interned, LineMode, PrintMode,
     tag::{DedentMode, Group, GroupMode, PROPAGATED, Tag},
 };
 
@@ -395,6 +397,11 @@ enum Walk {
 pub struct Analyzer<'a> {
     frames: Vec<Frame<'a>>,
     visits: u32,
+    /// The interned content walked in opaque content that expands no group around it, wherever it is.
+    walked: FxHashSet<&'a Interned<'a>>,
+    /// Number of elements that did not end a walk only because of the group they are in:
+    /// one that expands alone, or that fits all lines.
+    kept_expansions: u32,
 }
 
 impl<'a> Analyzer<'a> {
@@ -460,6 +467,7 @@ impl<'a> Analyzer<'a> {
         else {
             return Some(Walk::Expands);
         };
+        self.kept_expansions += 1;
         for frame in &mut self.frames[boundary + 1..] {
             if let FrameKind::Group(group) = frame.kind {
                 group.set_bits(PROPAGATED | COMPUTED);
@@ -509,11 +517,12 @@ impl<'a> Analyzer<'a> {
                     LineMode::Soft => {}
                     LineMode::SoftOrSpace => flat.line(),
                     _ => {
-                        if mode.propagates_expand()
-                            && !self.in_group_fitting_all_lines()
-                            && let Some(stop) = self.expands()
-                        {
-                            return stop;
+                        if mode.propagates_expand() {
+                            if self.in_group_fitting_all_lines() {
+                                self.kept_expansions += 1;
+                            } else if let Some(stop) = self.expands() {
+                                return stop;
+                            }
                         }
                         flat.0 |= UNKNOWN;
                     }
@@ -528,15 +537,25 @@ impl<'a> Analyzer<'a> {
                     flat.0 |= UNKNOWN;
                 }
                 FormatElement::Interned(content) => {
-                    // Walked at every reference, not cached per `Interned`:
-                    // content shared through n levels of `Interned` with two references each is walked 2^n times
-                    // when no group in it caches its summary.
-                    // Upgrade path: cache whether an `Interned` expands, and its summary, by its pointer
+                    // Content shared through n levels of `Interned` with two references each would be
+                    // walked 2^n times. Conditional content with a group id is written so, for both
+                    // modes of its group, and has no summary: it needs only one walk, for what expands.
+                    // Elsewhere, content is walked at every reference, for its summary.
+                    let opaque =
+                        self.frames.iter().any(|frame| matches!(frame.kind, FrameKind::Opaque));
+                    if opaque && self.walked.contains(content) {
+                        flat.0 |= UNKNOWN;
+                        continue;
+                    }
+                    let kept = self.kept_expansions;
                     let visit = self.visits;
                     self.visits += 1;
                     match self.walk(content, flat, visit, until) {
                         Walk::End(end) => flat = end,
                         stop => return stop,
+                    }
+                    if opaque && self.kept_expansions == kept {
+                        self.walked.insert(content);
                     }
                 }
                 FormatElement::BestFitting(best_fitting) => {
@@ -628,7 +647,7 @@ impl<'a> Analyzer<'a> {
                             self.frames.pop();
                             flat = Self::end(frame, flat, None);
                             // Ends in another slice than it starts:
-                            // what skips content left out when flat scans one slice (`end_of_left_out`),
+                            // what skips content left out when flat scans one slice (`end_of_content`),
                             // so no open group gets a summary, through a left-out content that drops this one's too
                             if frame.visit != visit {
                                 flat.0 |= UNKNOWN;

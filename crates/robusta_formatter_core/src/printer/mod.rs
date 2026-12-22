@@ -31,6 +31,7 @@ use self::call_stack::{
 use self::line_suffixes::{LineSuffixEntry, LineSuffixes};
 use self::queue::{
     AllPredicate, FitsEndPredicate, FitsQueue, PrintQueue, Queue, SingleEntryPredicate,
+    end_of_content,
 };
 
 pub type PrintResult<T> = Result<T, PrintError>;
@@ -616,7 +617,9 @@ impl<'a> Printer<'a> {
                 }
                 FormatElement::Tag(tag) => match tag.flat() {
                     FlatTag::StartConditional(PrintMode::Expanded) => {
-                        i = end_of_left_out(elements, i);
+                        // A conditional content in a group with a flat summary ends in its slice
+                        i += end_of_content(&elements[i..], TagKind::ConditionalContent)
+                            .expect("a conditional content does not end in its slice");
                     }
                     FlatTag::StartGroup(group) => {
                         if let Some(id) = group.id() {
@@ -1197,25 +1200,6 @@ enum FillPairLayout {
 #[inline]
 fn flat_in_place(group: &tag::Group, current: &[FormatElement]) -> Option<(Flat, usize)> {
     group.flat().filter(|&(_, len)| ends_group_at(current, 0, len))
-}
-
-/// The index after the end of the conditional content whose start tag is right before `start`.
-/// A conditional content in a group with a flat summary ends in its slice, as builders write it.
-fn end_of_left_out(elements: &[FormatElement], start: usize) -> usize {
-    let mut depth = 1usize;
-    let mut i = start;
-    while depth > 0
-        && let Some(element) = elements.get(i)
-    {
-        i += 1;
-        match element {
-            FormatElement::Tag(Tag::StartConditionalContent(_)) => depth += 1,
-            FormatElement::Tag(Tag::EndConditionalContent) => depth -= 1,
-            _ => {}
-        }
-    }
-    debug_assert_eq!(depth, 0, "a conditional content does not end in its slice");
-    i
 }
 
 /// Printer state that is global to all elements.
@@ -2492,9 +2476,9 @@ mod tests {
     use robusta_allocator::{Allocator, Vec as ArenaVec};
 
     use crate::{
-        BestFittingElement, Document, Format, FormatElement, FormatState, Formatter, GroupMode,
-        IndentStyle, LineEnding, LineMode, Printed, Printer, PrinterOptions, SimpleFormatContext,
-        TagKind, best_fitting,
+        BestFittingElement, Document, Format, FormatElement, FormatState, Formatter, GroupId,
+        GroupMode, IndentStyle, LineEnding, LineMode, Printed, Printer, PrinterOptions,
+        SimpleFormatContext, TagKind, best_fitting,
         builders::{
             align, align_if_group_breaks, align_to_column, best_fitting_variant, block_indent,
             dedent, dedent_to_root, empty_line, exact_line_breaks, expand_parent, group,
@@ -4301,6 +4285,92 @@ two lines`,
         let printed = format_simple(&allocator, &content);
 
         assert_eq!(printed.as_code(), "aY b");
+    }
+
+    /// Writes `broken` where the group `id` breaks, and `flat` where it stays flat.
+    fn write_for_each_mode<'a>(
+        f: &mut Formatter<'_, 'a, TestContext<'a>>,
+        id: GroupId,
+        broken: &impl Format<'a, TestContext<'a>>,
+        flat: &impl Format<'a, TestContext<'a>>,
+    ) {
+        write!(
+            f,
+            [
+                if_group_breaks(broken).with_group_id(Some(id)),
+                if_group_fits_on_line(flat).with_group_id(Some(id)),
+            ]
+        );
+    }
+
+    /// Content written for both modes of a group, nested 64 deep: analyzed, measured, or printed
+    /// once for each of its references, it would be walked 2^64 times.
+    #[test]
+    fn content_shared_by_conditional_content_is_walked_once() {
+        let print = |width| {
+            let allocator = Allocator::default();
+            let content = test_format_with(|f| {
+                let id = f.state().group_id("line");
+                let mut nested = f.intern(&format_args!(token("a"), soft_line_break()));
+                for _ in 0..64 {
+                    let element = nested.take().expect("content");
+                    let shared = test_format_with(|f| f.write_element(element.clone()));
+                    nested = f.intern(&test_format_with(|f| {
+                        write_for_each_mode(f, id, &shared, &shared);
+                    }));
+                }
+                let nested = nested.expect("content");
+                let nested = test_format_with(|f| f.write_element(nested.clone()));
+                write!(
+                    f,
+                    [
+                        group(&soft_line_break_or_space()).with_group_id(Some(id)),
+                        group(&format_args!(nested, token("b")))
+                    ]
+                );
+            });
+            let content = test_format_with(|f| write!(f, [token("x"), content]));
+            let options =
+                PrinterOptions { print_width: PrintWidth::new(width), ..PrinterOptions::default() };
+            format_simple_with_options(&allocator, &content, options).into_code()
+        };
+
+        assert_eq!(print(4), "x ab");
+        assert_eq!(print(2), "x\nab");
+        assert_eq!(print(1), "x\na\nb");
+    }
+
+    /// Shared content holds a hard line that expands only the group around its first reference:
+    /// one that expands alone, or that fits all lines. At its second reference, it expands the
+    /// groups around it, also when the printer reaches both together.
+    #[test]
+    fn a_hard_line_in_shared_conditional_content_expands_the_groups_around_each_reference() {
+        let print = |expand_alone: bool| {
+            let allocator = Allocator::default();
+            let root = test_format_with(|f| {
+                let id = f.state().group_id("flat");
+                let shared = f
+                    .intern(&format_args!(token("a"), hard_line_break(), token("b")))
+                    .expect("not empty");
+                let shared = test_format_with(|f| f.write_element(shared.clone()));
+                let in_group = test_format_with(|f| {
+                    if expand_alone {
+                        write!(f, [group(&shared).expand_alone()]);
+                    } else {
+                        write!(f, [group(&shared).fits_all_lines(true)]);
+                    }
+                });
+                let content = test_format_with(|f| {
+                    write!(f, [token("x"), soft_line_break_or_space()]);
+                    write_for_each_mode(f, id, &in_group, &shared);
+                });
+                write!(f, [group(&token("")).with_group_id(Some(id)), group(&content)]);
+            });
+            format_simple(&allocator, &root).into_code()
+        };
+
+        assert_eq!(print(true), "x\na\nb");
+        assert_eq!(print(false), "x\na\nb");
     }
 
     /// A flat group with a summary notes its nested groups with an id as flat,

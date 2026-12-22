@@ -1166,15 +1166,23 @@ fn a_lambda_chain_whose_parameters_break_starts_its_body_below_them_on_the_line_
 }
 
 #[test]
-fn lambdas_nested_as_only_arguments_are_not_measured_again_for_each_layout() {
+fn lambdas_nested_in_calls_are_not_walked_again_for_each_layout() {
     let depth = 32;
-    let source = format!(
-        "class A {{ void m() {{ {}order.sku(){}; }} }}",
-        "map(order -> ".repeat(depth),
-        ")".repeat(depth)
-    );
-    let formatted = fmt_with_options(&source, &design_example_options());
-    assert_eq!(formatted.matches("order ->").count(), depth);
+    for (before, after) in [
+        ("map(order -> ", ")"),
+        ("aa.bb(order -> ", ")"),
+        ("cc.dd(order -> ", ").ee()"),
+        ("cc.dd().ee(order -> ", ")"),
+        ("aa.bb(x -> cc.dd(order -> ", ").ee())"),
+    ] {
+        let source = format!(
+            "class A {{ void m() {{ {}order.sku(){}; }} }}",
+            before.repeat(depth),
+            after.repeat(depth)
+        );
+        let formatted = fmt_with_options(&source, &design_example_options());
+        assert_eq!(formatted.matches("order ->").count(), depth, "{before}{after}");
+    }
 }
 
 #[test]
