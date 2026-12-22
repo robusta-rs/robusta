@@ -38,6 +38,7 @@ const UTF8_BOM: &str = "\u{feff}";
 #[derive(Copy, Clone)]
 pub(crate) enum JavaLabels {
     MemberChain,
+    OnlyCallArguments,
     ImportDeclaration,
     Comment,
 }
@@ -50,6 +51,7 @@ impl Label for JavaLabels {
     fn debug_name(&self) -> &'static str {
         match self {
             Self::MemberChain => "MemberChain",
+            Self::OnlyCallArguments => "OnlyCallArguments",
             Self::ImportDeclaration => "ImportDeclaration",
             Self::Comment => "Comment",
         }

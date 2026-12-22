@@ -1107,18 +1107,14 @@ fn a_chain_of_one_call_breaks_before_it_where_its_line_through_the_paren_does_no
     assert_snapshot!(format_stable_with_options(source, &options), @r#"
     class C {
       void f() {
-        log(
-          orderShippedText.formatted(
-            order.id(),
-            customer.name()
-          )
-        );
-        log(
-          "Order %s shipped to %s".formatted(
-            order.id(),
-            customer.name()
-          )
-        );
+        log(orderShippedText.formatted(
+          order.id(),
+          customer.name()
+        ));
+        log("Order %s shipped to %s".formatted(
+          order.id(),
+          customer.name()
+        ));
         log(
           orderShippedToCustomerTemplateTextWithDate
             .formatted(order.id(), customer.name(), date)
@@ -3326,12 +3322,10 @@ fn closing_brackets_that_end_a_chain_keep_the_code_after_them() {
         boolean same = this.linesOf(
             order.customer(),
             order.region()
-          ).equals(
-            totalsOf(
-              order.customer(),
-              order.region()
-            )
-          )
+          ).equals(totalsOf(
+            order.customer(),
+            order.region()
+          ))
           || isEmpty(order.lines());
       }
     }
@@ -5283,35 +5277,29 @@ fn closing_brackets_that_end_a_chain_head_move_in_before_its_calls() {
     assert_snapshot!(format_stable_with_options(source, &options), @r#"
     class C {
       void f() {
-        assertThat(
-            totalFor(
-              order,
-              customer,
-              region
-            )
-          )
+        assertThat(totalFor(
+            order,
+            customer,
+            region
+          ))
           .isBetween(
             lowestTotal,
             highestTotal
           )
           .isEqualTo(expected)
           .describedAs(totalDescription);
-        assertThat(
-            totalFor(
-              order,
-              customer,
-              region
-            )
-          ) // total
+        assertThat(totalFor(
+            order,
+            customer,
+            region
+          )) // total
           .isPositive()
           .isEqualTo(expected);
-        assertThat(
-            totalFor(
-              order,
-              customer,
-              region
-            )
-          )
+        assertThat(totalFor(
+            order,
+            customer,
+            region
+          ))
           // total
           .isPositive()
           .isEqualTo(expected);

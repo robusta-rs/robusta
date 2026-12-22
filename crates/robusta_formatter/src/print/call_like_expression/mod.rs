@@ -1,9 +1,11 @@
 pub mod arguments;
+pub mod direct_call;
 
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::separated::argument_list_end;
 use crate::print::call_like_expression::arguments::format_arguments;
+use crate::print::call_like_expression::direct_call::format_before_arguments;
 use crate::print::names::{class_type_wraps_line, format_class_type_name};
 use crate::print::type_parameters::format_type_arguments_before_name;
 use crate::print::{FormatWrite, format_dot_before_nodeless_operand};
@@ -19,11 +21,11 @@ use robusta_ast::{
     ClassBody, ClassInstanceCreation, Expression, MethodCall, MethodMember,
     QualifiedClassInstanceCreation, TypeArguments,
 };
-use robusta_span::GetSpan;
+use robusta_span::{GetSpan, Span};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ClassInstanceCreation<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_new_keyword(f, self.constructor_type_args());
+        format_new_keyword(f, self.span, self.constructor_type_args());
         format_creation(f, &self.ty(), self.ty.span().end, &self.args(), self.body());
     }
 }
@@ -32,9 +34,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, QualifiedClassInstanceCreation<'a>>
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let qualifier = self.qualifier();
         let span = qualifier.span();
-        format_content_without_comments_after(&qualifier, span.end, f);
+        let qualifier =
+            format_with(|f| format_content_without_comments_after(&qualifier, span.end, f));
+        format_before_arguments(self.span, &qualifier, f);
         let creation = format_with(|f| {
-            format_new_keyword(f, self.constructor_type_args());
+            format_new_keyword(f, self.span, self.constructor_type_args());
             let class_end =
                 self.type_args.as_ref().map_or(self.name.span.end, |args| args.span.end);
             let class = format_with(|f| {
@@ -64,9 +68,11 @@ fn created_class_wraps_line(f: &JavaFormatter<'_, '_>, creation: &AstNodes<'_, '
     }
 }
 
-/// `new` and its constructor type arguments, up to the class.
+/// `new` and its constructor type arguments, up to the class, in the class
+/// instance creation at `creation`.
 fn format_new_keyword<'a>(
     f: &mut JavaFormatter<'_, 'a>,
+    creation: Span,
     constructor_type_args: Option<AstNode<'_, 'a, TypeArguments<'a>>>,
 ) {
     "new".fmt(f);
@@ -76,7 +82,9 @@ fn format_new_keyword<'a>(
             f,
         );
         space().fmt(f);
-        format_type_arguments_before_name(f, &constructor_type_args);
+        let type_args =
+            format_with(|f| format_type_arguments_before_name(f, &constructor_type_args));
+        format_before_arguments(creation, &type_args, f);
     }
     space().fmt(f);
 }
@@ -101,7 +109,8 @@ fn format_creation<'a>(
         .all_comments_in_range(class_end, open_end)
         .find(|comment| comment.is_line() || comment.preceded_by_newline())
         .map_or(open_end, |comment| comment.span.start);
-    format_content_without_comments_after(class, class_comment_end, f);
+    let class = format_with(|f| format_content_without_comments_after(class, class_comment_end, f));
+    format_before_arguments(args.parent().span(), &class, f);
     if class_comment_end == open_end {
         // The class trails a comment that is last on its line. The others on that
         // line trail it too, so each stays before `(` once the `(` joins the line.

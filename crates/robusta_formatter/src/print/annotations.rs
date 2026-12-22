@@ -380,6 +380,11 @@ impl<'a> Argument<'a> for AnnotationArgument<'a> {
         argument.as_lambda()
     }
 
+    /// An annotation's values are constants, never calls.
+    fn is_direct_call(_argument: &Self) -> bool {
+        false
+    }
+
     /// An array value always starts on the line of the `(`.
     fn prefers_own_line(_argument: &Self) -> bool {
         false
