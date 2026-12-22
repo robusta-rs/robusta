@@ -221,7 +221,7 @@ mod tests {
     fn collects_rules_with_descriptions_and_results() {
         let report = report_with(
             "src/C.java",
-            Some(false),
+            true,
             vec![
                 ranged_finding(
                     DESCRIBED_RULE,
@@ -422,7 +422,7 @@ mod tests {
     fn omits_the_region_when_no_start_line_resolved() {
         let report = report_with(
             "src/C.java",
-            None,
+            false,
             vec![unpositioned_finding(DEMO_RULE, Severity::Error, "no location")],
         );
         let rendered = render(&[&report]);
@@ -436,7 +436,7 @@ mod tests {
     fn registers_each_rule_once_in_first_occurrence_order() {
         let first = report_with(
             "src/A.java",
-            Some(false),
+            true,
             vec![
                 finding(UNDESCRIBED_RULE, Severity::Error, "one", 1, 1),
                 finding(DESCRIBED_RULE, Severity::Warning, "two", 2, 1),
@@ -444,7 +444,7 @@ mod tests {
         );
         let second = report_with(
             "src/B.java",
-            Some(false),
+            true,
             vec![
                 finding(DESCRIBED_RULE, Severity::Warning, "three", 1, 1),
                 finding(UNDESCRIBED_RULE, Severity::Error, "four", 2, 1),

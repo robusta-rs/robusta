@@ -21,8 +21,7 @@ fn documented_disable_comments_suppress_imports_and_statements() {
         temp.write("Example.java", &source);
         let output = robusta_in_dir(&["lint", "--reporter", "json", "Example.java"], &temp.dir);
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(report["summary"]["diagnostics"], 0, "{report}");
+        assert!(json_findings(&stdout(&output)).is_empty(), "{}", stdout(&output));
         assert_eq!(std::fs::read_to_string(temp.dir.join("Example.java")).unwrap(), source);
     }
 }
@@ -48,8 +47,7 @@ class Cache {
         &temp.dir,
     );
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["summary"]["diagnostics"], 0, "{report}");
+    assert!(json_findings(&stdout(&output)).is_empty(), "{}", stdout(&output));
 }
 
 #[test]
@@ -72,8 +70,7 @@ fn block_disable_comments_suppress_and_prune_like_line_comments() {
         temp.write("Example.java", &source);
         let output = robusta_in_dir(&["lint", "--reporter", "json", "Example.java"], &temp.dir);
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(report["summary"]["diagnostics"], 0, "{report}");
+        assert!(json_findings(&stdout(&output)).is_empty(), "{}", stdout(&output));
     }
 
     let temp = TempJava::new(concat!(
@@ -201,7 +198,7 @@ fn assert_preview_and_write_remove_lambda_parentheses(source: &str, expected: &s
         );
         assert_eq!(fixed.status.code(), Some(0), "{}", stderr(&fixed));
         assert!(fixed.stderr.is_empty(), "{}", stderr(&fixed));
-        assert!(stdout(&fixed).contains("\"diagnostics\": 0"));
+        assert!(stdout(&fixed).contains("\"diagnostics\": []"));
         assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), expected);
     }
 }
@@ -229,7 +226,7 @@ fn lint_fix_binds_identifier_ignorable_spellings() {
             );
             assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
             assert!(output.stderr.is_empty(), "{}", stderr(&output));
-            assert!(stdout(&output).contains("\"diagnostics\": 0"));
+            assert!(stdout(&output).contains("\"diagnostics\": []"));
             assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), expected, "{source:?}");
         }
     }
@@ -666,17 +663,11 @@ fn main_config_unused_suppression_severity_and_flags_follow_precedence() {
                     stderr(&output)
                 );
                 assert!(output.stderr.is_empty(), "{}", stderr(&output));
-                let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-                let findings = report["files"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .flat_map(|file| file["diagnostics"].as_array().unwrap())
-                    .collect::<Vec<_>>();
+                let findings = json_findings(&stdout(&output));
                 assert_eq!(
                     findings.len(),
                     usize::from(severity != "allow"),
-                    "{configured} {args:?}: {report}"
+                    "{configured} {args:?}: {findings:?}"
                 );
                 if severity != "allow" {
                     assert_eq!(
@@ -1095,7 +1086,7 @@ fn lint_fix_does_not_rewrite_files_that_redeclare_a_local() {
             assert!(output.stderr.is_empty(), "{}", stderr(&output));
             let stdout = stdout(&output);
             assert!(stdout.contains(&format!("Identifier `{name}` has already been declared")));
-            assert!(stdout.contains("\"diagnostics\": 1"), "{stdout}");
+            assert_eq!(json_findings(&stdout).len(), 1, "{stdout}");
             assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
         }
     }

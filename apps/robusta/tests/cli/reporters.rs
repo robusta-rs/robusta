@@ -44,7 +44,7 @@ fn explicit_reporter_overrides_the_execution_environment() {
 
     let actual = robusta_in_dir_with_env(&args, &temp.dir, &env);
     let explicit = robusta_in_dir(&args, &temp.dir);
-    assert_eq!(actual.stdout, explicit.stdout);
+    assert_eq!(json_report(&stdout(&actual)), json_report(&stdout(&explicit)));
     assert_eq!(actual.stderr, explicit.stderr);
     assert_eq!(actual.status, explicit.status);
 }
@@ -250,7 +250,7 @@ fn machine_reporters_filter_output_without_changing_warning_counts() {
         assert!(quiet.stderr.is_empty(), "{command}");
         assert!(!stdout(&quiet).contains("modifier-order"), "{command}");
         assert!(stdout(&quiet).contains("uppercase-long-suffix"), "{command}");
-        assert!(stdout(&quiet).contains("\"diagnostics\": 1"), "{command}");
+        assert_eq!(json_findings(&stdout(&quiet)).len(), 1, "{command}");
 
         let counted = robusta_in_dir(
             &[command, "--quiet", "--max-warnings", "0", "--reporter", "json", "Example.java"],
@@ -263,7 +263,7 @@ fn machine_reporters_filter_output_without_changing_warning_counts() {
         let silent =
             robusta_in_dir(&[command, "--silent", "--reporter", "json", "Example.java"], &temp.dir);
         assert_eq!(silent.status.code(), Some(1), "{command}");
-        assert!(stdout(&silent).contains("\"files\": []"), "{command}: {}", stdout(&silent));
+        assert!(stdout(&silent).contains("\"diagnostics\": []"), "{command}: {}", stdout(&silent));
         assert!(silent.stderr.is_empty(), "{command}");
     }
 }
@@ -743,35 +743,15 @@ fn check_json_reporter_combines_formatting_and_lint_findings() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(output.stderr.len(), 0);
-    insta::assert_snapshot!(stdout(&output), @r#"
-    {
-      "files": [
-        {
-          "path": "Example.java",
-          "formatted": false,
-          "diagnostics": [
-            {
-              "ruleId": "modifier-order",
-              "severity": "warning",
-              "message": "modifiers are not in the canonical order",
-              "line": 1,
-              "column": 17
-            },
-            {
-              "ruleId": "uppercase-long-suffix",
-              "severity": "error",
-              "message": "use uppercase `L` for the long literal suffix",
-              "line": 1,
-              "column": 46
-            }
-          ]
-        }
-      ],
-      "summary": {
-        "diagnostics": 2,
-        "unformatted": 1
-      }
-    }
+    insta::assert_snapshot!(json_report(&stdout(&output)), @r#"
+    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "warning","filename": "Example.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]},
+    {"message": "modifiers are not in the canonical order","code": "modifier-order","severity": "warning","url": "https://robusta.rs/docs/guide/usage/linter/rules/modifier-order","help": "Reorder the modifiers into Java's customary sequence.","filename": "Example.java","labels": [{"label": "reorder this modifier run","span": {"offset": 16,"length": 13,"line": 1,"column": 17}},{"label": "`static` currently appears first","span": {"offset": 16,"length": 6,"line": 1,"column": 17}},{"label": "`public` should appear earlier","span": {"offset": 23,"length": 6,"line": 1,"column": 24}}]},
+    {"message": "use uppercase `L` for the long literal suffix","code": "uppercase-long-suffix","severity": "error","url": "https://robusta.rs/docs/guide/usage/linter/rules/uppercase-long-suffix","help": "Replace the lowercase suffix with `L`.","filename": "Example.java","labels": [{"span": {"offset": 45,"length": 1,"line": 1,"column": 46}}]}],
+                  "number_of_files": 1,
+                  "number_of_rules": 7,
+                  "threads_count": <measured>,
+                  "start_time": <measured>
+                }
     "#);
 }
 
@@ -1191,14 +1171,13 @@ fn machine_reporters_emit_clean_documents() {
     let clean = robusta_in_dir(&["check", "--reporter", "json", "Example.java"], &temp.dir);
     assert_eq!(clean.status.code(), Some(0), "{}", stderr(&clean));
     assert_eq!(clean.stderr.len(), 0);
-    insta::assert_snapshot!(stdout(&clean), @r#"
-    {
-      "files": [],
-      "summary": {
-        "diagnostics": 0,
-        "unformatted": 0
-      }
-    }
+    insta::assert_snapshot!(json_report(&stdout(&clean)), @r#"
+    { "diagnostics": [],
+                  "number_of_files": 1,
+                  "number_of_rules": 5,
+                  "threads_count": <measured>,
+                  "start_time": <measured>
+                }
     "#);
 
     let clean_azure =
@@ -1230,20 +1209,13 @@ fn a_preview_moves_every_report_to_stderr() {
         robusta_in_dir(&["check", "--diff", "--reporter", "json", "Example.java"], &temp.dir);
     assert_eq!(diff.status.code(), Some(1), "{}", stderr(&diff));
     assert!(stdout(&diff).starts_with("--- Example.java\n+++ Example.java\n"), "{}", stdout(&diff));
-    insta::assert_snapshot!(stderr(&diff), @r#"
-    {
-      "files": [
-        {
-          "path": "Example.java",
-          "formatted": false,
-          "diagnostics": []
-        }
-      ],
-      "summary": {
-        "diagnostics": 0,
-        "unformatted": 1
-      }
-    }
+    insta::assert_snapshot!(json_report(&stderr(&diff)), @r#"
+    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "warning","filename": "Example.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]}],
+                  "number_of_files": 1,
+                  "number_of_rules": 5,
+                  "threads_count": <measured>,
+                  "start_time": <measured>
+                }
     "#);
 
     for reporter in ["default", "gitlab", "unix", "agent", "stylish", "junit"] {
@@ -1373,7 +1345,7 @@ fn reports_identify_a_file_whose_name_holds_a_literal_backslash() {
 
     for (reporter, expected) in [
         ("default", r"[src\A.java:1:"),
-        ("json", r#""path": "src\\A.java""#),
+        ("json", r#""filename": "src\\A.java""#),
         ("checkstyle", r#"<file name="src\A.java">"#),
         ("github", r"file=src\A.java,"),
         ("gitlab", r#""path": "src\\A.java""#),
@@ -1594,7 +1566,7 @@ fn lint_fix_honors_machine_reporters() {
 
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(output.stderr.len(), 0);
-    assert!(stdout(&output).contains("\"diagnostics\": 0"));
+    assert!(stdout(&output).contains("\"diagnostics\": []"));
     assert_eq!(
         std::fs::read_to_string(&temp.file).unwrap(),
         "class Example { long value = 10L; }\n"
@@ -1610,9 +1582,9 @@ fn formatting_only_machine_reports_use_the_shared_file_report_model() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(output.stderr.len(), 0);
-    assert!(stdout(&output).contains(r#""formatted": false"#));
-    assert!(stdout(&output).contains(r#""diagnostics": 0"#));
-    assert!(stdout(&output).contains(r#""unformatted": 1"#));
+    let findings = json_findings(&stdout(&output));
+    assert_eq!(findings.len(), 1, "{findings:?}");
+    assert_eq!(findings[0]["code"], "format");
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
 }
 
@@ -1640,16 +1612,17 @@ fn formatting_verification_honors_quiet_silent_and_complete_machine_documents() 
     project.write("Broken.java", "class Broken { int ; }\n");
     let machine =
         robusta_in_dir(&["format", "--reporter", "json", "Good.java", "Broken.java"], &project.dir);
-    let document = stdout(&machine);
     assert_eq!(machine.status.code(), Some(1));
-    assert!(document.contains(r#""path": "Good.java""#), "{document}");
-    assert!(document.contains(r#""formatted": false"#), "{document}");
-    // The file that never parsed has no formatting state to report, so the
-    // field is omitted rather than claiming the file was in order.
-    assert!(document.contains(r#""path": "Broken.java""#), "{document}");
-    assert!(document.contains(r#""line": 1"#), "{document}");
-    assert!(document.contains(r#""column": 20"#), "{document}");
-    assert_eq!(document.matches(r#""formatted""#).count(), 1, "{document}");
+    // The file that never parsed has no formatting state to report.
+    insta::assert_snapshot!(json_report(&stdout(&machine)), @r#"
+    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "warning","filename": "Good.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]},
+    {"message": "expected a member name","severity": "error","filename": "Broken.java","labels": [{"label": "a member name expected here","span": {"offset": 19,"length": 1,"line": 1,"column": 20}}]}],
+                  "number_of_files": 2,
+                  "number_of_rules": null,
+                  "threads_count": <measured>,
+                  "start_time": <measured>
+                }
+    "#);
 }
 
 #[test]
@@ -1904,12 +1877,12 @@ fn silent_document_reporters_write_an_empty_document() {
     );
     assert_eq!(silent.status.code(), Some(1), "{}", stderr(&silent));
     assert!(silent.stderr.is_empty(), "{}", stderr(&silent));
-    insta::assert_snapshot!(stdout(&silent), @r#"
-    {
-      "files": [],
-      "summary": {
-        "diagnostics": 0
-      }
-    }
+    insta::assert_snapshot!(json_report(&stdout(&silent)), @r#"
+    { "diagnostics": [],
+                  "number_of_files": 1,
+                  "number_of_rules": 6,
+                  "threads_count": <measured>,
+                  "start_time": <measured>
+                }
     "#);
 }

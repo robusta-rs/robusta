@@ -97,12 +97,12 @@ mod tests {
     fn reports_one_suite_per_file_with_severity_split_counts_and_escaping() {
         let first = report_with(
             "src/First.java",
-            Some(false),
+            true,
             vec![finding(DEMO_RULE, Severity::Error, "use <T> & 'quotes' \"here\"", 3, 7)],
         );
         let second = report_with(
             "src/Second.java",
-            None,
+            false,
             vec![finding(RULELESS, Severity::Warning, "bare finding", 2, 5)],
         );
 
@@ -130,7 +130,7 @@ mod tests {
     fn advice_joins_failures_so_tests_matches_the_totals() {
         let report = report_with(
             "src/C.java",
-            None,
+            false,
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
         let rendered = render(&[&report]);
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn a_clean_run_is_a_complete_empty_document() {
-        let clean = report_with("src/Clean.java", Some(true), Vec::new());
+        let clean = report_with("src/Clean.java", false, Vec::new());
         insta::assert_snapshot!(render(&[&clean]), @r###"
         <?xml version="1.0" encoding="UTF-8"?>
         <testsuites name="Robusta" tests="0" failures="0" errors="0">

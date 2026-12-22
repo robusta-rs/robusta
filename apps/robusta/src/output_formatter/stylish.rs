@@ -118,7 +118,7 @@ mod tests {
     fn aligns_each_file_block_and_closes_with_the_problem_count() {
         let first = report_with(
             "src/First.java",
-            Some(false),
+            true,
             vec![
                 finding(DEMO_RULE, Severity::Error, "use uppercase `L`", 10, 5),
                 finding(RULELESS, Severity::Warning, "bare finding", 2, 17),
@@ -126,7 +126,7 @@ mod tests {
         );
         let second = report_with(
             "src/Second.java",
-            None,
+            false,
             vec![finding(DEMO_RULE, Severity::Warning, "modifiers are out of order", 3, 9)],
         );
 
@@ -146,8 +146,8 @@ mod tests {
 
     #[test]
     fn a_single_warning_is_singular_and_uncounted_files_are_skipped() {
-        let clean = report_with("src/Clean.java", Some(true), Vec::new());
-        let dirty = report_with("src/Dirty.java", Some(false), Vec::new());
+        let clean = report_with("src/Clean.java", false, Vec::new());
+        let dirty = report_with("src/Dirty.java", true, Vec::new());
 
         insta::assert_snapshot!(render(&[&clean, &dirty], false), @r###"
 
@@ -163,7 +163,7 @@ mod tests {
     fn color_underlines_the_path_dims_the_position_and_matches_the_worst_severity() {
         let report = report_with(
             "src/C.java",
-            None,
+            false,
             vec![
                 finding(DEMO_RULE, Severity::Warning, "a warning", 1, 1),
                 finding(DEMO_RULE, Severity::Error, "an error", 2, 1),
@@ -179,7 +179,7 @@ mod tests {
 
         let warnings_only = report_with(
             "src/C.java",
-            None,
+            false,
             vec![finding(DEMO_RULE, Severity::Warning, "a warning", 1, 1)],
         );
         assert!(
@@ -192,7 +192,7 @@ mod tests {
     fn advice_is_listed_but_counts_toward_no_total() {
         let report = report_with(
             "src/C.java",
-            None,
+            false,
             vec![
                 finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5),
                 finding(DEMO_RULE, Severity::Warning, "a warning", 3, 1),

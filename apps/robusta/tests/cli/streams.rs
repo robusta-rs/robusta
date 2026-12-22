@@ -204,14 +204,13 @@ fn stdin_passes_an_excluded_virtual_path_through_unchanged() {
     );
     assert_eq!(fixed.status.code(), Some(0), "{}", stderr(&fixed));
     assert_eq!(stdout(&fixed), source);
-    insta::assert_snapshot!(stderr(&fixed), @r#"
-    {
-      "files": [],
-      "summary": {
-        "diagnostics": 0,
-        "unformatted": 0
-      }
-    }
+    insta::assert_snapshot!(json_report(&stderr(&fixed)), @r#"
+    { "diagnostics": [],
+                  "number_of_files": 0,
+                  "number_of_rules": null,
+                  "threads_count": <measured>,
+                  "start_time": <measured>
+                }
     "#);
     let verified = robusta_with_stdin(
         &["lint", "--reporter", "json", "--stdin-filepath", "generated/Example.java"],
@@ -219,13 +218,13 @@ fn stdin_passes_an_excluded_virtual_path_through_unchanged() {
         source,
     );
     assert_eq!(verified.status.code(), Some(0), "{}", stderr(&verified));
-    insta::assert_snapshot!(stdout(&verified), @r#"
-    {
-      "files": [],
-      "summary": {
-        "diagnostics": 0
-      }
-    }
+    insta::assert_snapshot!(json_report(&stdout(&verified)), @r#"
+    { "diagnostics": [],
+                  "number_of_files": 0,
+                  "number_of_rules": null,
+                  "threads_count": <measured>,
+                  "start_time": <measured>
+                }
     "#);
     assert!(verified.stderr.is_empty(), "{}", stderr(&verified));
 }
@@ -537,11 +536,12 @@ fn parallel_output_matches_serial_output() {
         let parallel = robusta_in_dir(&parallel_args, &temp.dir);
 
         assert_eq!(serial.status.code(), parallel.status.code(), "exit code for {base:?}");
-        // The summary is deliberately excluded: it reports the thread count
-        // these two runs differ by, and an elapsed time neither can repeat.
+        // The summary is deliberately excluded, in the JSON document too: it
+        // reports the thread count these two runs differ by, and an elapsed
+        // time neither can repeat.
         assert_eq!(
-            stdout_without_summary(&serial),
-            stdout_without_summary(&parallel),
+            json_report(&stdout_without_summary(&serial)),
+            json_report(&stdout_without_summary(&parallel)),
             "stdout for {base:?}"
         );
         assert_eq!(stderr(&serial), stderr(&parallel), "stderr for {base:?}");
