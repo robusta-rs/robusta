@@ -203,6 +203,9 @@ pub struct MovedInOperand {
     /// The layouts that decide whether the brackets break, where the code
     /// after them chooses among layouts.
     pub layouts: Option<BracketsLayouts>,
+    /// The group that breaks after the `)` of the innermost cast before the
+    /// brackets, where the code after them reads it.
+    pub cast_line: Option<GroupId>,
 }
 
 impl MovedInOperand {
@@ -233,6 +236,13 @@ impl MovedInOperand {
             None => content.fmt(f),
         });
         let moved_in = format_with(|f| self.indent.write(&lined_up, f));
+        // Where the head of a chain of one call stays flat, the code after the
+        // chain follows the call's own brackets, which stay as after a name.
+        if let Some(layouts) = self.layouts.filter(|layouts| layouts.flat_call.is_some()) {
+            let layouts = BracketsLayouts { joined_operator: None, ..layouts };
+            layouts.write(&content, &content, &moved_in, f);
+            return;
+        }
         write!(
             f,
             [
@@ -291,9 +301,9 @@ pub fn one_call_chain<'a>(
 }
 
 /// Whether a call follows the closing brackets that end the head of the
-/// chain that `expression` is, or a prefix operator applies to, and stays on
-/// their line where they break: a [chain of two calls](two_call_chain), also
-/// behind a cast, or a [chain of one call](one_call_after_brackets).
+/// chain that `expression` is, or a prefix operator or a cast applies to, and
+/// stays on their line where they break: a [chain of two
+/// calls](two_call_chain) or a [chain of one call](one_call_after_brackets).
 pub fn call_follows_closing_brackets<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -301,24 +311,23 @@ pub fn call_follows_closing_brackets<'a>(
     two_call_chain(expression, f).is_some() || one_call_after_brackets(expression, f).is_some()
 }
 
-/// The span of the [chain of one call](one_call_chain), which `expression`
-/// is or a prefix operator applies to, whose head is not a name, so its call
-/// stays on the line of the closing brackets that end the head where they
-/// break. Like a [chain of two calls](two_call_chain), it chooses whether
-/// they break, so it takes their group.
+/// The span of the chain of one call, which `expression` is or a prefix
+/// operator or a cast with no comment before its operand applies to, whose
+/// head is not a name, so its call stays on the line of the closing brackets
+/// that end the head where they break. Like a [chain of two
+/// calls](two_call_chain), it chooses whether they break, so it takes their
+/// group.
 pub fn one_call_after_brackets<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> Option<Span> {
-    if let Some(unary) = expression.as_unary() {
-        return one_call_after_brackets(&unary.operand(), f);
-    }
-    let call = expression.as_method_call().filter(|call| call.member().is_some())?;
-    if !has_brackets(call.inner()) {
-        return None;
-    }
-    let chain = MemberChain::new(f, call.in_arena(f.allocator()));
-    (chain.is_one_call_chain(f) && !chain.head_is_name(f)).then_some(call.span)
+    chain_behind_operators(expression, f, &|call| {
+        if !has_brackets(call.inner()) {
+            return false;
+        }
+        let chain = MemberChain::new(f, call.in_arena(f.allocator()));
+        chain.is_one_call_chain(f) && !chain.head_is_name(f)
+    })
 }
 
 /// The [operand before a small operator](operand_before_small_operator)
@@ -608,8 +617,9 @@ fn has_comment_before_cast_operand(cast: &CastExpression<'_>, f: &JavaFormatter<
 /// The span of the code that takes the group of the closing brackets that
 /// end `expression`, as only it knows which of its breaks leave them on a
 /// line of their own: a method chain, also behind a prefix operator, a
-/// chain behind a cast that breaks inside [its head](two_call_chain) or [its
-/// last call](last_call_chain), or else the innermost cast before them, which
+/// chain behind a cast that breaks inside its head, [of two
+/// calls](two_call_chain) or [of one](one_call_after_brackets), or [its last
+/// call](last_call_chain), or else the innermost cast before them, which
 /// groups its operand with it.
 pub fn closing_brackets_owner<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
@@ -619,6 +629,7 @@ pub fn closing_brackets_owner<'a>(
         Expression::MethodCall(call) => call.member().is_some().then_some(call.span),
         Expression::Unary(_) => closing_brackets_owner(&expression.as_unary()?.operand(), f),
         Expression::Cast(_) => two_call_chain(expression, f)
+            .or_else(|| one_call_after_brackets(expression, f))
             .or_else(|| last_call_chain(expression, f))
             .or_else(|| innermost_cast(expression.inner())),
         _ => None,

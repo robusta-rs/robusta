@@ -70,7 +70,10 @@ pub fn write_after_brackets_where_it_fits<'a>(
     let chain = two_call_chain(operand, f);
     // A chain of one call whose call follows its head's closing brackets
     // takes their group as a chain of two calls does.
-    let one_call = one_call_after_brackets(keeps_operator.as_ref().unwrap_or(operand), f);
+    let before_brackets = keeps_operator.as_ref().unwrap_or(operand);
+    let one_call = one_call_after_brackets(before_brackets, f);
+    let cast_line =
+        innermost_cast(before_brackets.inner()).map(|_| f.state().group_id("cast_operand"));
     let moves_in_itself =
         innermost_cast(operand.inner()).is_some() || one_call_chain(operand, f).is_some();
     let breaks_by_layouts = keeps_operator.is_some() || chain.is_some() || one_call.is_some();
@@ -98,6 +101,7 @@ pub fn write_after_brackets_where_it_fits<'a>(
         indent,
         joined: Some(joined),
         layouts,
+        cast_line,
     });
     // A chain takes the group of its closing brackets, with the layouts that
     // break them.
@@ -137,6 +141,23 @@ pub fn write_after_brackets_where_it_fits<'a>(
     };
     let own_lines = group(&tail).should_expand(true);
     let own_lines = format_with(|f| indent.write(&own_lines, f));
+    // Where the line breaks after a cast's `)`, no layout fits, so the last
+    // one keeps the operator after the broken brackets where it fits there.
+    let last_lines = format_with(|f| match (after, cast_line, chain_brackets) {
+        (CodeAfterBrackets::Operator(_), Some(line), Some((_, brackets))) => {
+            let joined = format_with(|f| indent.write(&group(&tail), f));
+            let joined =
+                format_with(|f| write_after_brackets(brackets.group, None, &joined, &own_lines, f));
+            write!(
+                f,
+                [
+                    if_group_breaks(&joined).with_group_id(Some(line)),
+                    if_group_fits_on_line(&own_lines).with_group_id(Some(line)),
+                ]
+            );
+        }
+        _ => own_lines.fmt(f),
+    });
     // Each of the last two layouts comes first with the call of a chain of
     // one call flat, where `flat_call` says so, and the last one ends with
     // the operator after the call on a line of its own, where `own_line`
@@ -158,7 +179,7 @@ pub fn write_after_brackets_where_it_fits<'a>(
             // measured.
             let code = group(&code).first_operand().fits_last_line(measured);
             if joined.is_some() {
-                write!(f, [layout([None, breaking]), code, own_lines]);
+                write!(f, [layout([None, breaking]), code, last_lines]);
             } else {
                 indent.write(&code, f);
                 write!(f, [own_lines]);

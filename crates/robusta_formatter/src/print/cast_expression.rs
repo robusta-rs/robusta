@@ -73,7 +73,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
                 let operand = self.operand();
                 let operand = format_with(|f| write_closing_brackets_group(&operand, brackets, f));
                 if let Some(moved_in) = moved_in {
-                    let id = f.state().group_id("cast_operand");
+                    let id =
+                        moved_in.cast_line.unwrap_or_else(|| f.state().group_id("cast_operand"));
                     let line = soft_line_break_or_space();
                     let line = wrapped_indent(in_header, &line);
                     group(&line).with_group_id(Some(id)).measure_flat().fmt(f);

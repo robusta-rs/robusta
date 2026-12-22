@@ -4032,6 +4032,101 @@ fn an_operator_after_a_call_on_the_closing_brackets_line_stays_only_where_it_fit
 }
 
 #[test]
+fn code_after_a_cast_chain_of_one_call_follows_its_closing_brackets_as_without_the_cast() {
+    // The call stays on the brackets' line, and the code after it stays only
+    // where it fits there. Where the line breaks after the cast's `)`, the
+    // brackets indent past it already, and an operator that does not fit
+    // after them takes its own line. A head that
+    // fits stays flat, and the call's own brackets then stay where they are.
+    let source = "class A { void m() { \
+                  return (int) new Total(order.customer(), order.region()).value() > limitForTheRegionOfTheCustomer; \
+                  return -(int) new Total(order.customer(), order.region()).value() > limitForTheRegionOfTheCustomer; \
+                  return (int) new Total(order.customer(), order.region()).value() > limit; \
+                  return (Total) new Total(order.customer(), order.region()).value(order.x(), order.y()) ? SHIP : HOLD; \
+                  return (Boolean) new Total(order.customer(), order.region()).value(order.x(), order.y()) && readyNow; \
+                  return (int) new Total(order.customer(), order.region()).value() > limitForTheRegionOfTheCustomer ? SHIP : HOLD; \
+                  return (CustomerOfTheOrderInTheRegion) new TotalOf(order.customer(), order.region()).value() > limit; \
+                  return (CustomerOfTheOrderInTheRegion) new TotalOf(order.customer(), order.region()).value() > limitForTheRegionOfTheOrder; \
+                  return (CustomerOfTheOrderInTheRegion) new TotalOf(order.customer(), order.region()).value() > limit ? SHIP : HOLD; \
+                  return (CustomerOfTheOrderInTheRegion) linesOf(order.customer(), order.region()).size() > limit; \
+                  return (int) new Total(x, y).value(order.customer(), order.region(), order.zed()) > limit; \
+                  return (Total) new Total(x, y).value(order.customer(), order.region(), order.zed()) ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return (int) new Total(
+            order.customer(),
+            order.region()
+          ).value()
+          > limitForTheRegionOfTheCustomer;
+        return -(int) new Total(
+            order.customer(),
+            order.region()
+          ).value()
+          > limitForTheRegionOfTheCustomer;
+        return (int) new Total(
+          order.customer(),
+          order.region()
+        ).value() > limit;
+        return (Total) new Total(
+            order.customer(),
+            order.region()
+          ).value(order.x(), order.y())
+          ? SHIP
+          : HOLD;
+        return (Boolean) new Total(
+            order.customer(),
+            order.region()
+          ).value(order.x(), order.y())
+          && readyNow;
+        return (int) new Total(
+              order.customer(),
+              order.region()
+            ).value()
+            > limitForTheRegionOfTheCustomer
+          ? SHIP
+          : HOLD;
+        return (CustomerOfTheOrderInTheRegion)
+          new TotalOf(
+            order.customer(),
+            order.region()
+          ).value() > limit;
+        return (CustomerOfTheOrderInTheRegion)
+          new TotalOf(
+            order.customer(),
+            order.region()
+          ).value()
+          > limitForTheRegionOfTheOrder;
+        return (CustomerOfTheOrderInTheRegion)
+          new TotalOf(
+            order.customer(),
+            order.region()
+          ).value() > limit
+          ? SHIP
+          : HOLD;
+        return (CustomerOfTheOrderInTheRegion)
+          linesOf(
+            order.customer(),
+            order.region()
+          ).size() > limit;
+        return (int) new Total(x, y).value(
+          order.customer(),
+          order.region(),
+          order.zed()
+        ) > limit;
+        return (Total) new Total(x, y).value(
+          order.customer(),
+          order.region(),
+          order.zed()
+        ) ? SHIP : HOLD;
+      }
+    }
+    ");
+}
+
+#[test]
 fn an_operator_after_a_call_on_moved_in_closing_brackets_stays_only_where_it_fits() {
     // Where a conditional or an operator after these operands takes its own
     // line and the brackets move in to line up with it, the operator after
