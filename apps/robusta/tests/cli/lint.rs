@@ -952,6 +952,22 @@ fn unused_suppressions_are_removed_as_safe_fixes() {
     }
 }
 
+/// Removing the disable leaves its enable unused, so the same run removes both.
+#[test]
+fn an_unused_range_is_removed_with_its_enable_in_one_run() {
+    for command in ["lint", "check"] {
+        let temp = TempJava::new(
+            "// robusta-disable unused-import\nclass A {}\n// robusta-enable unused-import\n",
+        );
+        let output = robusta_with_path(
+            &[command, "--report-unused-suppressions-severity", "deny", "--fix"],
+            &temp.file,
+        );
+        assert_eq!(output.status.code(), Some(0), "{command}: {}", stdout(&output));
+        assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), "class A {}\n", "{command}");
+    }
+}
+
 #[test]
 fn lint_unused_suppression_audit_is_silent_when_every_suppression_matches() {
     let source = "class Example { @SuppressWarnings(\"robusta:modifier-order\") static public int value; }\n";

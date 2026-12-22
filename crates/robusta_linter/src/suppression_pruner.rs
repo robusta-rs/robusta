@@ -5,22 +5,22 @@ use robusta_semantic::Semantic;
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::unicode_escape::skip_whitespace;
 
-use crate::disable_directives::{CommentRemoval, RuleComment, Suppression, SuppressionOrigin};
+use crate::disable_directives::{CommentRemoval, Directive, RuleComment, SuppressionOrigin};
 use crate::utils::{deletes_comment, normalize_deletions, removal_span};
 use crate::{Fix, FixKind};
 
-/// One removal edit per unused suppression, in input order.
+/// One removal edit per unused directive, in input order.
 ///
-/// `None` marks a suppression too ambiguous to rewrite, or one whose removal
+/// `None` marks a directive too ambiguous to rewrite, or one whose removal
 /// would change which declaration a documentation comment documents.
-/// Suppressions in one annotation or comment, and deletions that empty one
-/// line, share an edit. An edit is safe unless it deletes a comment other than
-/// the suppression comments it removes.
-pub fn removal_edits(semantic: &Semantic<'_>, unused: &[&Suppression<'_>]) -> Vec<Option<Fix>> {
+/// Directives in one annotation or comment, and deletions that empty one line,
+/// share an edit. An edit is safe unless it deletes a comment other than the
+/// directive comments it removes.
+pub fn removal_edits(semantic: &Semantic<'_>, unused: &[&Directive<'_>]) -> Vec<Option<Fix>> {
     let source = semantic.source_text();
     let mut edits = unused
         .iter()
-        .map(|suppression| match suppression.origin {
+        .map(|directive| match directive.origin {
             SuppressionOrigin::Annotation(annotation) => {
                 let directives = unused
                     .iter()
@@ -28,7 +28,7 @@ pub fn removal_edits(semantic: &Semantic<'_>, unused: &[&Suppression<'_>]) -> Ve
                         matches!(other.origin, SuppressionOrigin::Annotation(other)
                             if ptr::eq(other, annotation))
                     })
-                    .map(|other| other.directive)
+                    .map(|other| other.span)
                     .collect::<Vec<_>>();
                 prune_annotation(semantic, annotation, &directives)
             }
@@ -39,7 +39,7 @@ pub fn removal_edits(semantic: &Semantic<'_>, unused: &[&Suppression<'_>]) -> Ve
                         matches!(other.origin, SuppressionOrigin::Comment(other)
                             if other.span == comment.span)
                     })
-                    .map(|other| other.directive)
+                    .map(|other| other.span)
                     .collect::<Vec<_>>();
                 prune_comment(source, comment, &directives)
             }
@@ -59,7 +59,7 @@ pub fn removal_edits(semantic: &Semantic<'_>, unused: &[&Suppression<'_>]) -> Ve
     }
     let removed = unused
         .iter()
-        .filter_map(|suppression| match suppression.origin {
+        .filter_map(|directive| match directive.origin {
             SuppressionOrigin::Comment(comment) => Some(comment.span),
             SuppressionOrigin::Annotation(_) => None,
         })
@@ -83,7 +83,7 @@ fn prune_comment(source: &str, comment: RuleComment<'_>, directives: &[Span]) ->
     comment.removal.map(comment_removal)
 }
 
-/// Deletes a suppression comment, or rewrites it to the explanation it keeps.
+/// Deletes a directive comment, or rewrites it to the explanation it keeps.
 fn comment_removal(removal: CommentRemoval<'_>) -> Fix {
     let explanation = removal.explanation;
     if explanation.is_empty() {
