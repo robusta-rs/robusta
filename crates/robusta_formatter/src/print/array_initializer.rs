@@ -11,7 +11,9 @@ use crate::print::FormatWrite;
 use crate::print::array_element_list::{
     ArrayElementList, ArrayLayout, can_concisely_print_array_list, write_filled,
 };
-use crate::utils::list_rows::{RowEntry, list_row_width, write_filled_row, write_rows};
+use crate::utils::list_rows::{
+    RowEntry, list_row_width, write_block_of_fitting_lines, write_filled_row, write_rows,
+};
 use crate::utils::member_chain::write_moved_in_brackets;
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayInitializer<'a>> {
@@ -115,7 +117,7 @@ fn write_number_rows<'a, 'b, T: AstNodeListElement>(
         let rows = format_with(|f| {
             write_rows(f, width, &entries, |f, _, row| write_filled_row(f, row, true));
         });
-        group(&format_args!(open, block_indent(&rows), "}")).fits_all_lines(true).fmt(f);
+        write_block_of_fitting_lines(&open, &rows, "}", f);
     });
     let filled = format_with(|f| {
         let comma = token(",");
