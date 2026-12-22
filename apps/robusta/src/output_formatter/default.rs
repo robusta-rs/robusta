@@ -8,7 +8,10 @@ use robusta_syntax::line_terminator::{is_line_terminator, split_lines_with_endin
 use rustc_hash::FxHashSet;
 use similar::{ChangeTag, TextDiff};
 
-use crate::{output_formatter::StreamStyle, parallel::Sink};
+use crate::{
+    output_formatter::{StreamStyle, plural},
+    parallel::Sink,
+};
 
 const ANSI_RED: &str = "\x1b[31m";
 const ANSI_GREEN: &str = "\x1b[32m";
@@ -114,18 +117,8 @@ impl DefaultReporter {
 }
 
 impl DiagnosticReporter for DefaultReporter {
-    /// Findings are already on the stream, so all that remains is the totals
-    /// line. It is emitted even for a clean run; the blank line separates it
-    /// from the last rendered finding.
     fn finish(&mut self, result: &DiagnosticResult) -> Option<String> {
-        let warnings = result.warnings_count();
-        let errors = result.errors_count();
-        let separator = if warnings + errors > 0 { "\n" } else { "" };
-        Some(format!(
-            "{separator}Found {warnings} warning{} and {errors} error{}.\n",
-            plural(warnings),
-            plural(errors)
-        ))
+        Some(get_diagnostic_result_output(result))
     }
 
     fn render_errors(&mut self, report: FileReport) -> Option<String> {
@@ -147,8 +140,29 @@ impl DiagnosticReporter for DefaultReporter {
     }
 }
 
-const fn plural(count: usize) -> &'static str {
-    if count == 1 { "" } else { "s" }
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/apps/oxlint/src/output_formatter/default.rs
+/// The totals line, emitted even for a clean run, then the `--max-warnings`
+/// verdict when the warnings exceed it. The blank line separates the totals
+/// from the last rendered finding.
+pub(super) fn get_diagnostic_result_output(result: &DiagnosticResult) -> String {
+    let warnings = result.warnings_count();
+    let errors = result.errors_count();
+    let mut output = String::new();
+    if warnings + errors > 0 {
+        output.push('\n');
+    }
+    writeln!(
+        output,
+        "Found {warnings} warning{} and {errors} error{}.",
+        plural(warnings),
+        plural(errors)
+    )
+    .expect("writing to a String");
+    if result.max_warnings_exceeded() {
+        writeln!(output, "Exceeded maximum number of warnings. Found {warnings}.")
+            .expect("writing to a String");
+    }
+    output
 }
 
 fn diff_range_start(start_index: usize, count: usize) -> usize {
@@ -235,6 +249,12 @@ mod diagnostic_tests {
         assert_eq!(
             reporter.finish(&DiagnosticResult::new(6, 4, false)).as_deref(),
             Some("\nFound 6 warnings and 4 errors.\n")
+        );
+        assert_eq!(
+            reporter.finish(&DiagnosticResult::new(2, 0, true)).as_deref(),
+            Some(
+                "\nFound 2 warnings and 0 errors.\nExceeded maximum number of warnings. Found 2.\n"
+            )
         );
     }
 

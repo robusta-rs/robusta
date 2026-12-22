@@ -128,9 +128,10 @@ fn debug_timings_reports_unknown_options_by_name() {
     }
 }
 
-/// The table is part of the closing summary, so it reaches the streaming human
-/// reporter and nothing else: a buffered format writes one document,
-/// and `--silent` withholds the summary the table belongs to.
+/// The table is part of the closing summary of the streaming human reporter
+/// and nothing else: a buffered format writes one document, and a
+/// workflow-command format closes with the summary line alone. `--silent`
+/// hides the findings, not the summary.
 #[test]
 fn the_timing_table_reaches_only_the_streaming_human_reporter() {
     let temp = timed_project();
@@ -141,10 +142,16 @@ fn the_timing_table_reaches_only_the_streaming_human_reporter() {
     assert!(!stdout(&buffered).contains("Rule timings:"), "{}", stdout(&buffered));
     assert!(stdout(&buffered).contains("uppercase-long-suffix"), "{}", stdout(&buffered));
 
+    let github = robusta_in_dir(&["lint", "--debug=timings", "--reporter=github"], &temp.dir);
+    assert_eq!(github.status.code(), Some(1), "{}", stderr(&github));
+    assert!(stdout(&github).contains("Finished in "), "{}", stdout(&github));
+    assert!(!stdout(&github).contains("Rule timings:"), "{}", stdout(&github));
+
     let silent = robusta_in_dir(&["lint", "--debug=timings", "--silent"], &temp.dir);
     assert_eq!(silent.status.code(), Some(1), "{}", stderr(&silent));
     assert!(silent.stderr.is_empty(), "{}", stderr(&silent));
-    assert!(silent.stdout.is_empty(), "{}", stdout(&silent));
+    assert_eq!(stdout_without_summary(&silent), "");
+    assert!(stdout(&silent).contains("Rule timings:"), "{}", stdout(&silent));
 }
 
 /// A run with no rule to measure prints no table. `format` runs none by

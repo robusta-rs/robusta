@@ -77,11 +77,11 @@ fn warning_controls_set_output_and_exit_policy_for_lint_bearing_commands() {
         let threshold =
             robusta_in_dir(&[command, "--max-warnings", "0", "Example.java"], &warnings.dir);
         assert_eq!(threshold.status.code(), Some(1), "{command}: {}", stdout(&threshold));
-        // The verdict explains the exit status, so it stays off the report's stream.
-        assert_eq!(
-            stderr(&threshold),
-            "Exceeded maximum number of warnings. Found 1.\n",
-            "{command}"
+        assert!(threshold.stderr.is_empty(), "{command}: {}", stderr(&threshold));
+        assert!(
+            run_summary(&threshold).contains("Exceeded maximum number of warnings. Found 1.\n"),
+            "{command}: {}",
+            stdout(&threshold)
         );
 
         let within_budget =
@@ -103,7 +103,8 @@ fn warning_controls_set_output_and_exit_policy_for_lint_bearing_commands() {
             &warnings.dir,
         );
         assert_eq!(silent_threshold.status.code(), Some(1), "{command}");
-        assert!(silent_threshold.stdout.is_empty(), "{command}");
+        assert_eq!(stdout_without_summary(&silent_threshold), "", "{command}");
+        assert_eq!(run_summary(&silent_threshold), run_summary(&threshold), "{command}");
         assert!(silent_threshold.stderr.is_empty(), "{command}");
     }
 
@@ -123,7 +124,7 @@ fn warning_controls_set_output_and_exit_policy_for_lint_bearing_commands() {
 
         let silent = robusta_in_dir(&[command, "--silent", "Example.java"], &mixed.dir);
         assert_eq!(silent.status.code(), Some(1), "{command}");
-        assert!(silent.stdout.is_empty(), "{command}");
+        assert_eq!(stdout_without_summary(&silent), "", "{command}");
         assert!(silent.stderr.is_empty(), "{command}");
     }
 }
@@ -152,9 +153,12 @@ fn configured_warning_limits_combine_with_the_flags() {
             args.push("Example.java");
             let output = robusta_in_dir(&args, &temp.dir);
             assert_eq!(output.status.code(), Some(code), "{option} {args:?}: {}", stderr(&output));
-            let verdict =
-                if exceeded { "Exceeded maximum number of warnings. Found 1.\n" } else { "" };
-            assert_eq!(stderr(&output), verdict, "{option} {args:?}");
+            assert_eq!(
+                run_summary(&output).contains("Exceeded maximum number of warnings. Found 1.\n"),
+                exceeded,
+                "{option} {args:?}"
+            );
+            assert!(output.stderr.is_empty(), "{option} {args:?}: {}", stderr(&output));
         }
         if flags.is_empty() {
             let stdin = robusta_with_stdin(
@@ -206,7 +210,7 @@ fn warning_limits_are_main_only_for_every_command() {
         // Only the main configuration is read, so its limit applies to the nested file.
         let single = robusta_in_dir(&["lint", "--no-nested-config", "."], &temp.dir);
         assert_eq!(single.status.code(), Some(1), "{option}: {}", stderr(&single));
-        assert!(stderr(&single).contains("Exceeded maximum number of warnings. Found 1."));
+        assert!(stdout(&single).contains("Exceeded maximum number of warnings. Found 1."));
         // An explicit `--config` is the main configuration, so its option applies.
         let explicit = robusta_in_dir(&["lint", "--config", "nested/robusta.yaml", "."], &temp.dir);
         assert_eq!(explicit.status.code(), Some(1), "{option}: {}", stderr(&explicit));
@@ -224,7 +228,8 @@ fn silent_hides_parse_diagnostics_without_hiding_failure() {
     for command in ["lint", "check"] {
         let output = robusta_in_dir(&[command, "--silent", "Broken.java"], &temp.dir);
         assert_eq!(output.status.code(), Some(1), "{command}");
-        assert!(output.stdout.is_empty(), "{command}");
+        assert_eq!(stdout_without_summary(&output), "", "{command}");
+        assert!(run_summary(&output).contains("Found 0 warnings and 1 error."), "{command}");
         assert!(output.stderr.is_empty(), "{command}");
     }
 }
@@ -254,10 +259,11 @@ fn machine_reporters_filter_output_without_changing_warning_counts() {
         assert_eq!(counted.status.code(), Some(1), "{command}");
         assert!(!stdout(&counted).contains("modifier-order"), "{command}");
 
+        // `--silent` leaves the document, with no diagnostic in it.
         let silent =
             robusta_in_dir(&[command, "--silent", "--reporter", "json", "Example.java"], &temp.dir);
         assert_eq!(silent.status.code(), Some(1), "{command}");
-        assert!(silent.stdout.is_empty(), "{command}");
+        assert!(stdout(&silent).contains("\"files\": []"), "{command}: {}", stdout(&silent));
         assert!(silent.stderr.is_empty(), "{command}");
     }
 }
@@ -671,7 +677,7 @@ fn junit_reporter_reports_files_as_suites_across_check_format_and_lint() {
 
     let silent = robusta_in_dir(&["lint", "--silent", "--reporter", "junit", "."], &temp.dir);
     assert_eq!(silent.status.code(), Some(1), "{}", stderr(&silent));
-    assert_eq!(silent.stdout.len(), 0);
+    assert!(stdout(&silent).contains(r#"tests="0""#), "{}", stdout(&silent));
     assert_eq!(silent.stderr.len(), 0);
 
     temp.write("First.java", "class First {\n  long value = 10L;\n}\n");
@@ -778,7 +784,7 @@ fn lint_github_reporter_emits_workflow_annotations() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(output.stderr.len(), 0);
-    insta::assert_snapshot!(stdout(&output), @r#"
+    insta::assert_snapshot!(stdout_without_summary(&output), @r#"
     ::warning file=Example.java,line=2,endLine=2,col=5,endColumn=18,title=modifier-order::Example.java:2:5: modifiers are not in the canonical order
     ::error file=Example.java,line=2,endLine=2,col=34,endColumn=35,title=uppercase-long-suffix::Example.java:2:34: use uppercase `L` for the long literal suffix
     "#);
@@ -797,7 +803,7 @@ fn lint_azure_devops_reporter_emits_native_annotations() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(output.stderr.len(), 0);
-    insta::assert_snapshot!(stdout(&output), @r#"
+    insta::assert_snapshot!(stdout_without_summary(&output), @r#"
     ##vso[task.logissue type=warning;sourcepath=Example.java;linenumber=2;columnnumber=5;code=modifier-order;]modifiers are not in the canonical order
     ##vso[task.logissue type=error;sourcepath=Example.java;linenumber=2;columnnumber=34;code=uppercase-long-suffix;]use uppercase `L` for the long literal suffix
     "#);
@@ -922,7 +928,8 @@ fn azure_devops_reporter_respects_warning_filters_and_policy_counts() {
         &temp.dir,
     );
     assert_eq!(quiet.status.code(), Some(0), "{}", stderr(&quiet));
-    assert_eq!(quiet.stdout.len(), 0);
+    assert_eq!(stdout_without_summary(&quiet), "");
+    assert!(run_summary(&quiet).contains("Found 1 warning and 0 errors."), "{}", stdout(&quiet));
     assert_eq!(quiet.stderr.len(), 0);
 
     let counted = robusta_in_dir(
@@ -930,14 +937,16 @@ fn azure_devops_reporter_respects_warning_filters_and_policy_counts() {
         &temp.dir,
     );
     assert_eq!(counted.status.code(), Some(1), "{}", stderr(&counted));
-    assert_eq!(counted.stdout.len(), 0);
+    assert_eq!(stdout_without_summary(&counted), "");
+    assert!(run_summary(&counted).contains("Exceeded maximum number of warnings. Found 1.\n"));
 
     let silent = robusta_in_dir(
         &["lint", "--silent", "--reporter", "azure-devops", "Example.java"],
         &temp.dir,
     );
     assert_eq!(silent.status.code(), Some(0), "{}", stderr(&silent));
-    assert_eq!(silent.stdout.len(), 0);
+    assert_eq!(stdout_without_summary(&silent), "");
+    assert_eq!(run_summary(&silent), run_summary(&quiet));
     assert_eq!(silent.stderr.len(), 0);
 }
 
@@ -950,7 +959,7 @@ fn check_github_reporter_exposes_formatting_as_an_annotation() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(output.stderr.len(), 0);
-    insta::assert_snapshot!(stdout(&output), @"::warning file=Example.java,line=1,endLine=1,col=1,endColumn=1,title=format::Example.java:1:1: file is not formatted; run `robusta format --fix`");
+    insta::assert_snapshot!(stdout_without_summary(&output), @"::warning file=Example.java,line=1,endLine=1,col=1,endColumn=1,title=format::Example.java:1:1: file is not formatted; run `robusta format --fix`");
 }
 
 #[test]
@@ -963,7 +972,7 @@ fn check_azure_devops_reporter_exposes_formatting_as_an_annotation() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(output.stderr.len(), 0);
-    insta::assert_snapshot!(stdout(&output), @"##vso[task.logissue type=warning;sourcepath=Example.java;linenumber=1;columnnumber=1;code=format;]file is not formatted%3B run `robusta format --fix`");
+    insta::assert_snapshot!(stdout_without_summary(&output), @"##vso[task.logissue type=warning;sourcepath=Example.java;linenumber=1;columnnumber=1;code=format;]file is not formatted%3B run `robusta format --fix`");
     assert!(!stdout(&output).contains("task.complete"));
 }
 
@@ -1156,7 +1165,7 @@ fn machine_reporters_emit_clean_documents() {
     let clean_azure =
         robusta_in_dir(&["check", "--reporter", "azure-devops", "Example.java"], &temp.dir);
     assert_eq!(clean_azure.status.code(), Some(0), "{}", stderr(&clean_azure));
-    assert_eq!(clean_azure.stdout.len(), 0);
+    assert_eq!(stdout_without_summary(&clean_azure), "");
     assert_eq!(clean_azure.stderr.len(), 0);
 
     let clean_gitlab =
@@ -1252,7 +1261,8 @@ fn silent_preserves_previews_for_every_reporter() {
                 assert_eq!(silent.status.code(), preview.status.code(), "{args:?}");
                 assert!(!preview.stdout.is_empty(), "{args:?}");
                 assert_eq!(silent.stdout, preview.stdout, "{args:?}");
-                assert!(silent.stderr.is_empty(), "{args:?}: {}", stderr(&silent));
+                // The report keeps its closing output, without a finding.
+                assert!(!stderr(&silent).contains("Example.java"), "{args:?}: {}", stderr(&silent));
                 if flag == "--list-different" {
                     assert_eq!(stdout(&silent), "Example.java\n", "{args:?}");
                 } else {
@@ -1265,7 +1275,7 @@ fn silent_preserves_previews_for_every_reporter() {
                 );
                 assert_eq!(clean.status.code(), Some(0), "{args:?}: {}", stderr(&clean));
                 assert!(clean.stdout.is_empty(), "{args:?}: {}", stdout(&clean));
-                assert!(clean.stderr.is_empty(), "{args:?}: {}", stderr(&clean));
+                assert!(!stderr(&clean).contains("Clean.java"), "{args:?}: {}", stderr(&clean));
                 assert_eq!(std::fs::read(&file).unwrap(), source.as_bytes(), "{args:?}");
                 assert_eq!(
                     std::fs::read(&clean_file).unwrap(),
@@ -1439,10 +1449,11 @@ fn file_read_failures_reach_stderr_without_corrupting_reports_or_previews() {
                 args.push("--silent");
                 let silent = robusta_in_dir(&args, &temp.dir);
                 assert_eq!(silent.status.code(), Some(2), "{args:?}");
-                assert!(silent.stderr.is_empty(), "{args:?}: {}", stderr(&silent));
-                if mode.is_empty() {
-                    assert!(silent.stdout.is_empty(), "{args:?}");
-                } else {
+                for stream in [stdout(&silent), stderr(&silent)] {
+                    assert!(!stream.contains("Locked.java"), "{args:?}: {stream}");
+                    assert!(!stream.contains("Broken.java"), "{args:?}: {stream}");
+                }
+                if !mode.is_empty() {
                     assert_eq!(silent.stdout, output.stdout, "{args:?}");
                 }
                 assert_eq!(std::fs::read(&good).unwrap(), source.as_bytes());
@@ -1492,8 +1503,8 @@ fn write_failures_reach_stderr_and_preserve_source() {
         let document = stdout(&output);
         assert_eq!(output.status.code(), Some(2), "{command} {reporter} {flag}: {errors}");
         if flag == "--silent" {
-            assert_eq!(output.stdout.len(), 0);
-            assert_eq!(output.stderr.len(), 0);
+            assert!(!document.contains("locked/Example.java"), "{document}");
+            assert!(!errors.contains("locked/Example.java"), "{errors}");
         } else {
             assert_eq!(errors.matches("locked/Example.java: ").count(), 1, "{errors}");
             if reporter == "default" {
@@ -1526,7 +1537,8 @@ fn an_unparsable_file_counts_as_an_error_and_leaves_the_warning_budget_alone() {
     let over_budget = robusta_in_dir(&["lint", "--max-warnings", "0", "."], &temp.dir);
 
     assert_eq!(over_budget.status.code(), Some(1), "{}", stdout(&over_budget));
-    assert_eq!(stderr(&over_budget), "Exceeded maximum number of warnings. Found 1.\n");
+    assert!(stdout(&over_budget).contains("Exceeded maximum number of warnings. Found 1.\n"));
+    assert!(over_budget.stderr.is_empty(), "{}", stderr(&over_budget));
 }
 
 #[test]
@@ -1580,7 +1592,7 @@ fn formatting_verification_honors_quiet_silent_and_complete_machine_documents() 
 
     let silent = robusta_with_path(&["format", "--silent"], &temp.file);
     assert_eq!(silent.status.code(), Some(1), "{}", stderr(&silent));
-    assert_eq!(silent.stdout.len(), 0);
+    assert_eq!(stdout_without_summary(&silent), "");
     assert_eq!(silent.stderr.len(), 0);
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
 
@@ -1738,7 +1750,7 @@ fn run_summary_drops_the_rule_clause_when_nested_configs_disagree() {
 }
 
 #[test]
-fn warning_controls_hide_the_run_summary_without_changing_its_counts() {
+fn warning_controls_keep_the_run_summary_and_its_counts() {
     let temp = TempProject::new();
     temp.write(
         "robusta.yaml",
@@ -1757,8 +1769,7 @@ fn warning_controls_hide_the_run_summary_without_changing_its_counts() {
     Finished in <time> on 1 file with 1 rules using 1 threads.
     ");
 
-    // The exceeded warning budget is a failure, so it goes to stderr and the
-    // summary stays whole.
+    // An exceeded warning budget is stated after the totals.
     let exceeded = robusta_in_dir(
         &["lint", "--max-warnings", "0", "--threads", "1", "Example.java"],
         &temp.dir,
@@ -1767,14 +1778,25 @@ fn warning_controls_hide_the_run_summary_without_changing_its_counts() {
     insta::assert_snapshot!(run_summary(&exceeded), @"
 
     Found 1 warning and 0 errors.
+    Exceeded maximum number of warnings. Found 1.
     Finished in <time> on 1 file with 1 rules using 1 threads.
     ");
-    assert_eq!(stderr(&exceeded), "Exceeded maximum number of warnings. Found 1.\n");
+    assert!(exceeded.stderr.is_empty(), "{}", stderr(&exceeded));
 
-    let silent = robusta_in_dir(&["lint", "--silent", "Example.java"], &temp.dir);
-    assert_eq!(silent.status.code(), Some(0));
-    assert!(silent.stdout.is_empty(), "{}", stdout(&silent));
-    assert_eq!(silent.stderr.len(), 0);
+    // `--silent` hides the finding, not the summary.
+    let silent = robusta_in_dir(
+        &["lint", "--silent", "--max-warnings", "0", "--threads", "1", "Example.java"],
+        &temp.dir,
+    );
+    assert_eq!(silent.status.code(), Some(1));
+    assert_eq!(stdout_without_summary(&silent), "");
+    insta::assert_snapshot!(run_summary(&silent), @"
+
+    Found 1 warning and 0 errors.
+    Exceeded maximum number of warnings. Found 1.
+    Finished in <time> on 1 file with 1 rules using 1 threads.
+    ");
+    assert!(silent.stderr.is_empty(), "{}", stderr(&silent));
 }
 
 #[test]
@@ -1783,18 +1805,7 @@ fn machine_reporters_emit_no_run_summary_on_either_stream() {
     temp.write("robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
     temp.write("Example.java", "class Example { long value = 10l; }\n");
 
-    for reporter in [
-        "json",
-        "checkstyle",
-        "github",
-        "gitlab",
-        "azure-devops",
-        "unix",
-        "agent",
-        "sarif",
-        "stylish",
-        "junit",
-    ] {
+    for reporter in ["json", "checkstyle", "gitlab", "unix", "agent", "sarif", "stylish", "junit"] {
         let output = robusta_in_dir(&["lint", "--reporter", reporter, "Example.java"], &temp.dir);
 
         assert_eq!(output.status.code(), Some(1), "{reporter}");
@@ -1802,4 +1813,64 @@ fn machine_reporters_emit_no_run_summary_on_either_stream() {
         assert!(!stdout(&output).contains("Finished in "), "{reporter}: {}", stdout(&output));
         assert!(!stdout(&output).contains("Found 1 warning"), "{reporter}: {}", stdout(&output));
     }
+}
+
+/// The workflow-command formats close the run as the default reporter does,
+/// after their annotations and under `--silent` without them.
+#[test]
+fn workflow_command_reporters_close_with_the_run_summary() {
+    let temp = TempProject::new();
+    temp.write(
+        "robusta.yaml",
+        "lint:\n  categories:\n    correctness: allow\n  rules:\n    modifier-order: warn\n",
+    );
+    temp.write("Example.java", "class Example {\n    static public int value;\n}\n");
+
+    for reporter in ["github", "azure-devops"] {
+        let args = ["lint", "--reporter", reporter, "--max-warnings", "0", "--threads", "1"];
+        let output = robusta_in_dir(&[&args[..], &["Example.java"]].concat(), &temp.dir);
+        assert_eq!(output.status.code(), Some(1), "{reporter}: {}", stderr(&output));
+        assert!(stdout_without_summary(&output).contains("modifier-order"), "{reporter}");
+        assert!(output.stderr.is_empty(), "{reporter}: {}", stderr(&output));
+
+        let silent =
+            robusta_in_dir(&[&args[..], &["--silent", "Example.java"]].concat(), &temp.dir);
+        assert_eq!(silent.status.code(), Some(1), "{reporter}");
+        assert_eq!(stdout_without_summary(&silent), "", "{reporter}");
+        assert_eq!(
+            run_summary(&silent),
+            concat!(
+                "\nFound 1 warning and 0 errors.\n",
+                "Exceeded maximum number of warnings. Found 1.\n",
+                "Finished in <time> on 1 file with 1 rules using 1 threads.\n",
+            ),
+            "{reporter}"
+        );
+        assert_eq!(run_summary(&silent), run_summary(&output), "{reporter}");
+        assert!(silent.stderr.is_empty(), "{reporter}: {}", stderr(&silent));
+    }
+}
+
+/// A document format keeps its document under `--silent`, with no finding in
+/// it, and leaves the `--max-warnings` verdict to the exit status.
+#[test]
+fn silent_document_reporters_write_an_empty_document() {
+    let temp = TempProject::new();
+    temp.write("robusta.yaml", "lint:\n  rules:\n    modifier-order: warn\n");
+    temp.write("Example.java", "class Example {\n    static public int value;\n}\n");
+
+    let silent = robusta_in_dir(
+        &["lint", "--reporter", "json", "--silent", "--max-warnings", "0", "Example.java"],
+        &temp.dir,
+    );
+    assert_eq!(silent.status.code(), Some(1), "{}", stderr(&silent));
+    assert!(silent.stderr.is_empty(), "{}", stderr(&silent));
+    insta::assert_snapshot!(stdout(&silent), @r#"
+    {
+      "files": [],
+      "summary": {
+        "diagnostics": 0
+      }
+    }
+    "#);
 }
