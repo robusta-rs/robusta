@@ -23,6 +23,10 @@ use crate::JavaLabels;
 /// `robusta-disable-next-line` comment, and the import after it. The imports
 /// between kept lines are sorted apart, as Oxc sorts them around a comment
 /// line when it partitions by comment.
+///
+/// A blank line separates two groups, except after a
+/// `robusta-disable-next-line` comment, where the source decides, so that the
+/// comment silences the same line.
 pub fn sort_imports_chunk(f: &mut JavaFormatter<'_, '_>, imports: FormattedImports<'_>) {
     let FormattedImports { start: chunk_start, mut items } = imports;
     let mut slots = Vec::with_capacity(items.len());
@@ -37,13 +41,18 @@ pub fn sort_imports_chunk(f: &mut JavaFormatter<'_, '_>, imports: FormattedImpor
             sort_segment(&mut items[segment_start..index]);
             segment_start = index;
         }
+        let line_before = keeps_next.then_some(if items[index].blank_before {
+            LineMode::Empty
+        } else {
+            LineMode::Hard
+        });
         previous_stays = stays;
         keeps_next = parts.keeps_next;
         items[index].elements = parts.import;
         if !parts.tail.is_empty() {
             tail = parts.tail;
         }
-        slots.push(Slot { kept_lines: parts.kept_lines, detached: parts.detached });
+        slots.push(Slot { line_before, kept_lines: parts.kept_lines, detached: parts.detached });
     }
     sort_segment(&mut items[segment_start..]);
 
@@ -53,11 +62,8 @@ pub fn sort_imports_chunk(f: &mut JavaFormatter<'_, '_>, imports: FormattedImpor
     for (item, slot) in items.iter().zip(slots) {
         let group = (item.key.section, item.key.group);
         if let Some(previous) = previous_group {
-            sorted.push(FormatElement::Line(if previous == group {
-                LineMode::Hard
-            } else {
-                LineMode::Empty
-            }));
+            let group_line = if previous == group { LineMode::Hard } else { LineMode::Empty };
+            sorted.push(FormatElement::Line(slot.line_before.unwrap_or(group_line)));
         }
         if !slot.kept_lines.is_empty() {
             sorted.extend(f.elements()[slot.kept_lines].iter().cloned());
@@ -77,6 +83,8 @@ fn sort_segment(items: &mut [SortableImport<'_>]) {
 
 /// What stays at an import's position in the run, whichever import sorts there.
 struct Slot {
+    /// The line break after a `robusta-disable-next-line` comment.
+    line_before: Option<LineMode>,
     kept_lines: Range<usize>,
     detached: Range<usize>,
 }

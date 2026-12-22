@@ -10,4 +10,6 @@ pub struct FormattedImports<'a> {
 pub struct SortableImport<'a> {
     pub key: ImportSortKey<'a>,
     pub elements: Range<usize>,
+    /// Whether a blank line precedes the import or the comments leading it in the source.
+    pub blank_before: bool,
 }
