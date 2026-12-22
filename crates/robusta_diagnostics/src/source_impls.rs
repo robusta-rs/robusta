@@ -742,6 +742,10 @@ impl<'a> SpanScanner<'a> {
         std::ptr::eq(self.index.input, input)
     }
 
+    pub const fn input(&self) -> &'a [u8] {
+        self.index.input
+    }
+
     /// Read a span while scanning only source bytes no earlier query scanned.
     pub fn read_span(&mut self, span: Span) -> Option<SpanContents<'a>> {
         let request = SpanRequest::new(span);
