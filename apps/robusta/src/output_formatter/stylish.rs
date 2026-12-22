@@ -1,8 +1,8 @@
 use std::fmt::Write as _;
 
-use robusta_diagnostics::{FileReport, Severity, SourcePosition};
+use robusta_diagnostics::{FileReport, Info, InfoPosition, Severity};
 
-use super::Info;
+use super::file_infos;
 
 const UNDERLINE: &str = "\x1b[4m";
 const DIM: &str = "\x1b[2m";
@@ -26,7 +26,7 @@ pub(super) fn render(reports: &[&FileReport], color: bool) -> String {
     for report in reports {
         // The block is laid out only after its widest position is known, so
         // this format resolves a whole file's items before writing any of them.
-        let mut entries: Vec<Info<'_>> = Info::of(report).collect();
+        let mut entries: Vec<Info> = file_infos(report).collect();
         if entries.is_empty() {
             continue;
         }
@@ -50,7 +50,7 @@ pub(super) fn render(reports: &[&FileReport], color: bool) -> String {
             }
             let position = position(entry.start);
             let severity = severity(entry.severity);
-            let message = entry.message;
+            let message = &entry.message;
             if color {
                 let color = severity_color(entry.severity);
                 let _ = write!(
@@ -60,11 +60,11 @@ pub(super) fn render(reports: &[&FileReport], color: bool) -> String {
             } else {
                 let _ = write!(out, "  {position:width$}  {severity}  {message}");
             }
-            if !entry.rule.id.is_empty() {
+            if let Some(rule_id) = &entry.rule_id {
                 if color {
-                    let _ = write!(out, "  {DIM}{}{RESET}", entry.rule.id);
+                    let _ = write!(out, "  {DIM}{rule_id}{RESET}");
                 } else {
-                    let _ = write!(out, "  {}", entry.rule.id);
+                    let _ = write!(out, "  {rule_id}");
                 }
             }
             out.push('\n');
@@ -86,7 +86,7 @@ pub(super) fn render(reports: &[&FileReport], color: bool) -> String {
     out
 }
 
-fn position(position: SourcePosition) -> String {
+fn position(position: InfoPosition) -> String {
     format!("{}:{}", position.line, position.column)
 }
 

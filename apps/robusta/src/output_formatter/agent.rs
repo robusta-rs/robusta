@@ -1,10 +1,10 @@
 use std::fmt::Write as _;
 
-use robusta_diagnostics::{FileReport, Severity};
+use robusta_diagnostics::{FileReport, Info, Severity};
 use robusta_linter::{RuleId, table::RuleTable};
 use rustc_hash::FxHashSet;
 
-use super::Info;
+use super::run_infos;
 
 // Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/apps/oxlint/src/output_formatter/agent.rs
 /// List every registered rule under its category, marking the ones `enabled`
@@ -29,7 +29,7 @@ pub(super) fn all_rules(enabled: &FxHashSet<RuleId>) -> String {
 /// report.
 pub(super) fn render(reports: &[&FileReport]) -> String {
     let mut out = String::new();
-    for info in Info::of_all(reports) {
+    for info in run_infos(reports) {
         agent_finding(&mut out, &info);
     }
     out
@@ -37,10 +37,10 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
 
 /// This is the one format that reads an unresolved position as absence rather
 /// than printing its zero coordinates.
-fn agent_finding(out: &mut String, info: &Info<'_>) {
-    let Info { start, filename, message, severity, rule, help, .. } = info;
+fn agent_finding(out: &mut String, info: &Info) {
+    let Info { start, filename, message, severity, rule_id, help, .. } = info;
     out.push_str(filename);
-    if info.has_position() {
+    if start.line != 0 {
         let _ = write!(out, ":{}:{}", start.line, start.column);
     }
     out.push_str(": ");
@@ -49,9 +49,9 @@ fn agent_finding(out: &mut String, info: &Info<'_>) {
         Severity::Warning => "warning",
         Severity::Advice => "advice",
     });
-    if !rule.id.is_empty() {
+    if let Some(rule_id) = rule_id {
         out.push(' ');
-        out.push_str(rule.id);
+        out.push_str(rule_id);
     }
     out.push_str(": ");
     compact_message(message, out);

@@ -107,6 +107,7 @@ impl<'ast> LintContext<'ast, '_, '_> {
         }
         let diagnostic = diagnostic
             .with_severity(self.severity)
+            .with_error_code(self.rule_id.as_str())
             .with_url(format!("{WEBSITE_BASE_RULES_URL}/{}", self.rule_id));
         self.host.diagnostics.push(LintDiagnostic { rule_id: self.rule_id, diagnostic, span, fix });
     }

@@ -118,6 +118,7 @@ impl<'source> Suppressions<'source> {
                     rule_id: UNUSED_SUPPRESSION_ID,
                     diagnostic: RobustaDiagnostic::warning(message, suppression.directive)
                         .with_severity(severity)
+                        .with_error_code(UNUSED_SUPPRESSION_ID.as_str())
                         .with_help("Remove this unused suppression."),
                     span: suppression.directive,
                     fix: edit,
@@ -134,6 +135,7 @@ impl<'source> Suppressions<'source> {
                     rule_id: UNUSED_SUPPRESSION_ID,
                     diagnostic: RobustaDiagnostic::warning(message, span)
                         .with_severity(severity)
+                        .with_error_code(UNUSED_SUPPRESSION_ID.as_str())
                         .with_help("Remove this unused enable comment."),
                     span,
                     fix: None,

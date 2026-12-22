@@ -3,10 +3,11 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use robusta_diagnostics::{
-    DiagnosticReporter, DiagnosticResult, FileReport, Finding, RobustaDiagnostic, RuleInfo,
-    Severity, SourceLocator, SourcePosition, SourceRange,
+    DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, Info, InfoPosition,
+    RobustaDiagnostic, Severity,
 };
-use robusta_linter::{LintDiagnostic, RuleId, RuleTimingRecord, rules};
+use robusta_linter::{LintDiagnostic, RuleId, RuleTimingRecord};
+use robusta_span::Span;
 use rustc_hash::FxHashSet;
 
 use crate::baseline;
@@ -32,83 +33,34 @@ pub use self::json::get_all_rules_json;
 
 /// Reserved rule identity for a "file is not formatted" finding in formats
 /// that cannot express formatting state except as a rule result.
-const FORMAT_RULE: RuleInfo = RuleInfo {
-    id: "format",
-    summary: Some("Reports files whose contents differ from the project's configured format."),
-};
+const FORMAT_RULE_ID: &str = "format";
 const FORMAT_MESSAGE: &str = "file is not formatted; run `robusta format --fix`";
 
 /// Where a synthesized formatting finding is placed. Formatting state belongs
 /// to the whole file, and the first character is the one position every format
 /// can address.
-const FORMAT_POSITION: SourcePosition = SourcePosition { line: 1, column: 1 };
+const FORMAT_POSITION: InfoPosition = InfoPosition { line: 1, column: 1 };
 
-/// Rule identity for a finding no rule produced: a parse error, or a file the
-/// tool could not read, write, or transform. Formats that key on a rule emit
-/// the empty identifier, and the human reporter renders no `code:` prefix.
-const NO_RULE: RuleInfo = RuleInfo { id: "", summary: None };
-
-/// One reportable item as a format renders it: every field a renderer reads,
-/// resolved once, so each format destructures the same struct instead of
-/// receiving six positional arguments from its own helper.
-///
-/// Each item holds its source range, file name, message, severity, rule, and
-/// optional help. The file name travels on the item because reporting is per
-/// file: a renderer walks files rather than a flat diagnostic stream. The
-/// synthetic [`FORMAT_RULE`] item is produced here too, so no format can
+/// Everything one file contributes to a report, in document order: the
+/// formatting finding when the file would be reformatted, then the file's
+/// diagnostics. Producing the formatting finding here means no format can
 /// silently omit it or any field the others emit.
-struct Info<'report> {
-    start: SourcePosition,
-    end: SourcePosition,
-    filename: &'report str,
-    message: &'report str,
-    severity: Severity,
-    rule: RuleInfo,
-    help: Option<&'report str>,
+fn file_infos(report: &FileReport) -> impl Iterator<Item = Info> + '_ {
+    let formatting = report.would_reformat().then(|| Info {
+        start: FORMAT_POSITION,
+        end: FORMAT_POSITION,
+        filename: report.path().to_owned(),
+        message: FORMAT_MESSAGE.to_owned(),
+        severity: Severity::Warning,
+        rule_id: Some(FORMAT_RULE_ID.to_owned()),
+        help: None,
+    });
+    formatting.into_iter().chain(report.diagnostics().iter().map(Info::new))
 }
 
-impl<'report> Info<'report> {
-    /// Everything one file contributes to a report, in document order: the
-    /// formatting finding when the file would be reformatted, then the file's
-    /// findings as the run resolved them.
-    fn of(report: &'report FileReport) -> impl Iterator<Item = Self> {
-        let filename = report.path();
-        let formatting = report.would_reformat().then_some(Self {
-            start: FORMAT_POSITION,
-            end: FORMAT_POSITION,
-            filename,
-            message: FORMAT_MESSAGE,
-            severity: Severity::Warning,
-            rule: FORMAT_RULE,
-            help: None,
-        });
-        formatting.into_iter().chain(report.findings().iter().map(move |finding| Self {
-            start: finding.range().start,
-            end: finding.range().end,
-            filename,
-            message: finding.message(),
-            severity: finding.severity(),
-            rule: finding.rule(),
-            help: finding.help(),
-        }))
-    }
-
-    /// Every reportable item in the run, file by file.
-    fn of_all(reports: &[&'report FileReport]) -> impl Iterator<Item = Self> {
-        reports.iter().flat_map(|report| Self::of(report))
-    }
-
-    /// The item's start and exclusive end, for the formats that emit both ends.
-    const fn range(&self) -> SourceRange {
-        SourceRange { start: self.start, end: self.end }
-    }
-
-    /// Whether the producer resolved a source position. Unresolved positions
-    /// keep zero coordinates, which the line-oriented formats print as they
-    /// stand; only `agent` reads a zero as absence.
-    const fn has_position(&self) -> bool {
-        self.start.line != 0 && self.start.column != 0
-    }
+/// Every reportable item in the run, file by file.
+fn run_infos<'report>(reports: &'report [&FileReport]) -> impl Iterator<Item = Info> + 'report {
+    reports.iter().flat_map(|report| file_infos(report))
 }
 
 /// A report format that buffers the whole run into one document.
@@ -145,13 +97,20 @@ pub enum BufferedFormat {
 pub struct BufferedReporter {
     format: BufferedFormat,
     checks_formatting: bool,
+    /// The stream the document goes to.
+    stream: ReportStream,
     color: bool,
     reports: Vec<FileReport>,
 }
 
 impl BufferedReporter {
-    pub const fn new(format: BufferedFormat, checks_formatting: bool, color: bool) -> Self {
-        Self { format, checks_formatting, color, reports: Vec::new() }
+    pub const fn new(
+        format: BufferedFormat,
+        checks_formatting: bool,
+        stream: ReportStream,
+        color: bool,
+    ) -> Self {
+        Self { format, checks_formatting, stream, color, reports: Vec::new() }
     }
 }
 
@@ -162,9 +121,21 @@ impl DiagnosticReporter for BufferedReporter {
         Some(render(self.format, &self.reports, self.checks_formatting, self.color))
     }
 
+    /// Keep the report for the document. A file the tool could not process
+    /// is also reported on standard error as it happens, unless the document
+    /// already goes there.
     fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        use std::fmt::Write;
+
+        let failure = (report.is_failure() && self.stream == ReportStream::Stdout).then(|| {
+            let mut lines = String::new();
+            for failure in report.diagnostics() {
+                writeln!(lines, "Error: {failure}").expect("writing to a String");
+            }
+            lines
+        });
         self.reports.push(report);
-        None
+        failure
     }
 }
 
@@ -455,8 +426,8 @@ fn offered_formats() -> String {
     offered
 }
 
-/// Build a report from a display path, resolved diagnostics, and, for a
-/// formatting-bearing scope, whether the file is already formatted.
+/// Build a report from a display path, the file's lint diagnostics, and, for
+/// a formatting-bearing scope, whether the file is already formatted.
 ///
 /// `found`, in a preview whose fixes change the file, holds the original's
 /// diagnostics, which the run counts in place of the `diagnostics` the fixes
@@ -464,8 +435,8 @@ fn offered_formats() -> String {
 ///
 /// A file with nothing to count or report never crosses the reporter
 /// boundary, and a file that only needs formatting reports its path and status
-/// without its source: deciding that before constructing the source-backed
-/// report avoids scanning and copying source that no renderer can use.
+/// without its source: deciding that before attaching the source avoids
+/// copying source that no renderer can use.
 pub fn file_report(
     display_path: &Path,
     source: &str,
@@ -476,29 +447,19 @@ pub fn file_report(
     let found = found.map(|found| {
         found.iter().map(|diagnostic| diagnostic.diagnostic().severity).collect::<Vec<_>>()
     });
-    let counts_findings = found.as_ref().is_some_and(|found| !found.is_empty());
-    if diagnostics.is_empty() && !counts_findings && formatted != Some(false) {
+    let counts_found = found.as_ref().is_some_and(|found| !found.is_empty());
+    if diagnostics.is_empty() && !counts_found && formatted != Some(false) {
         return None;
     }
 
-    let report = if diagnostics.is_empty() {
-        FileReport::new(display_path, "", formatted, Vec::new())
+    let diagnostics = if diagnostics.is_empty() {
+        Vec::new()
     } else {
-        let locator = SourceLocator::new(source);
-        let findings = diagnostics
-            .iter()
-            .map(|diagnostic| {
-                let inner = diagnostic.diagnostic();
-                let rule = RuleInfo {
-                    id: diagnostic.rule_id().as_str(),
-                    summary: rules::find_builtin_rule(diagnostic.rule_id())
-                        .map(|rule| rule.meta().summary),
-                };
-                Finding::from_diagnostic(rule, inner.clone(), locator.range(diagnostic.span()))
-            })
-            .collect();
-        FileReport::new(display_path, source, formatted, findings)
+        let diagnostics =
+            diagnostics.iter().map(|diagnostic| diagnostic.diagnostic().clone()).collect();
+        DiagnosticService::wrap_diagnostics(display_path, source, diagnostics)
     };
+    let report = FileReport::new(display_path, formatted, diagnostics);
     Some(match found {
         Some(found) => report.with_found(found),
         None => report,
@@ -507,7 +468,7 @@ pub fn file_report(
 
 /// Build a report for source that parsing or semantic analysis rejected.
 ///
-/// Such an error is a finding like any rule result — same reporter, same
+/// Such an error is reported like any rule result — same reporter, same
 /// totals — but it belongs to no rule. It is positioned against the text that
 /// was actually parsed, which is the transformed candidate rather than the
 /// original once a fix, suppression, or prune has run. Formatting state is
@@ -517,52 +478,43 @@ pub fn rejected_source_report(
     source: &str,
     errors: &[RobustaDiagnostic],
 ) -> FileReport {
-    let locator = SourceLocator::new(source);
-    let findings = errors
-        .iter()
-        .map(|error| {
-            Finding::from_diagnostic(NO_RULE, error.clone(), locator.range(error.primary_span()))
-        })
-        .collect();
-    FileReport::new(display_path, source, None, findings)
+    let errors = DiagnosticService::wrap_diagnostics(display_path, source, errors.to_vec());
+    FileReport::new(display_path, None, errors)
 }
 
 /// Build a report for a file the tool could not read, write, or transform.
 ///
 /// The failure is about the file rather than a place in it, and the source is
-/// unavailable, so the finding carries no position and the report no excerpt.
+/// unavailable, so the diagnostic has no label and the report no excerpt.
 /// The path travels in the message as well as in the report, because the human
 /// reporter has no source excerpt to head with it.
 pub fn tool_failure_report(display_path: &Path, message: &str) -> FileReport {
-    let finding = Finding::without_position(NO_RULE, Severity::Error, message);
-    FileReport::new(display_path, "", None, vec![finding]).with_failure()
+    let diagnostic = unlabeled(message);
+    let diagnostics = DiagnosticService::wrap_diagnostics(display_path, "", vec![diagnostic]);
+    FileReport::new(display_path, None, diagnostics).with_failure()
 }
 
 /// Build a report for baseline allowances one file no longer needs.
 ///
 /// An allowance belongs to a file and a rule rather than to a place in the
-/// file, so like a tool failure each finding carries no position and names the
+/// file, so like a tool failure each diagnostic has no label and names the
 /// path in its message.
 pub fn stale_allowance_report(display_path: &Path, stale: &[baseline::Stale]) -> FileReport {
-    let findings = stale
-        .iter()
-        .map(|stale| {
-            let rule = RuleInfo {
-                id: stale.rule,
-                summary: rules::find_builtin_rule(RuleId::new(stale.rule))
-                    .map(|rule| rule.meta().summary),
-            };
-            Finding::without_position(rule, Severity::Error, stale.message())
-        })
-        .collect();
-    FileReport::new(display_path, "", None, findings)
+    let diagnostics =
+        stale.iter().map(|stale| unlabeled(stale.message()).with_error_code(stale.rule)).collect();
+    let diagnostics = DiagnosticService::wrap_diagnostics(display_path, "", diagnostics);
+    FileReport::new(display_path, None, diagnostics)
+}
+
+/// An error about a whole file rather than a place in it.
+fn unlabeled(message: impl Into<String>) -> RobustaDiagnostic {
+    RobustaDiagnostic::error(message, Span::empty(0)).with_labels([])
 }
 
 #[cfg(test)]
 mod tests {
     use robusta_allocator::Allocator;
-    use robusta_diagnostics::Diagnostic;
-    use robusta_linter::{Linter, RuleConfiguration, RuleId};
+    use robusta_linter::{Linter, RuleConfiguration, RuleId, rules};
     use robusta_semantic::SemanticBuilder;
     use robusta_span::Span;
 
@@ -687,8 +639,8 @@ mod tests {
         assert_eq!(format_elapsed(Duration::from_millis(1250)), "1.2s");
     }
 
-    /// A parse error is positioned like a rule finding, but carries no rule
-    /// identity and leaves formatting state unknown.
+    /// A parse error is positioned like a rule's diagnostic, but carries no
+    /// rule identity and leaves formatting state unknown.
     #[test]
     fn a_parse_failure_reports_positioned_ruleless_findings() {
         let source = "class Broken {\n    int ;\n}\n";
@@ -699,10 +651,9 @@ mod tests {
         assert_eq!(report.formatted(), None);
         assert!(report.is_reportable());
         assert!(!report.is_failure());
-        let [finding] = report.findings() else { panic!("one error, one finding") };
-        assert_eq!(finding.rule_id(), "");
-        assert!(finding.has_position());
-        assert_eq!(finding.range().start, position(2, 10));
+        let [error] = report.diagnostics() else { panic!("one error, one diagnostic") };
+        let info = Info::new(error);
+        assert_eq!((info.rule_id, info.start), (None, position(2, 10)));
         assert!(report.counted().eq([Severity::Error]));
     }
 
@@ -721,11 +672,11 @@ mod tests {
             tool_failure_report(Path::new("Locked.java"), "Locked.java: Permission denied");
 
         assert!(report.is_failure());
-        let [finding] = report.findings() else { panic!("a tool failure is one finding") };
-        assert_eq!(finding.rule_id(), "");
-        assert_eq!(finding.severity(), Severity::Error);
-        assert!(!finding.has_position());
-        assert!(finding.message().starts_with("Locked.java: "));
+        let [failure] = report.diagnostics() else { panic!("a tool failure is one diagnostic") };
+        let info = Info::new(failure);
+        assert_eq!((info.rule_id, info.severity), (None, Severity::Error));
+        assert_eq!((info.start, info.filename.as_str()), (position(0, 0), "Locked.java"));
+        assert!(info.message.starts_with("Locked.java: "));
     }
 
     #[test]
@@ -737,9 +688,9 @@ mod tests {
 
     /// A buffered report outlives its file until the run's document is
     /// rendered, so a formatting change without diagnostics keeps no copy of
-    /// the source. A finding holds the source it points into.
+    /// the source. A diagnostic holds the source it points into.
     #[test]
-    fn only_findings_keep_the_source() {
+    fn only_diagnostics_keep_the_source() {
         let source = "class A { long value = 10l; }";
         let warnings = lint_warnings(source);
         assert_eq!(warnings.len(), 1);
@@ -748,14 +699,18 @@ mod tests {
             .expect("a formatting change is reportable");
         assert_eq!(report.path(), "A.java");
         assert!(report.would_reformat());
-        assert!(report.findings().is_empty());
+        assert!(report.diagnostics().is_empty());
 
         let report = file_report(Path::new("A.java"), source, &warnings, None, Some(false))
-            .expect("a finding is reportable");
-        let [finding] = report.findings() else { panic!("one warning, one finding") };
-        assert_eq!(finding.range().start, position(1, 26));
-        let finding_source = finding.source_code().expect("a finding carries its source");
-        assert_eq!(finding_source.data(), source.as_bytes());
+            .expect("a diagnostic is reportable");
+        let [warning] = report.diagnostics() else { panic!("one warning, one diagnostic") };
+        let info = Info::new(warning);
+        assert_eq!(
+            (info.rule_id.as_deref(), info.start),
+            (Some("uppercase-long-suffix"), position(1, 26))
+        );
+        let warning_source = warning.source_code().expect("a diagnostic carries its source");
+        assert_eq!(warning_source.data(), source.as_bytes());
     }
 
     /// A preview whose fixes leave nothing still reports the file, so the run
@@ -768,7 +723,7 @@ mod tests {
         let report = file_report(Path::new("A.java"), source, &[], Some(&warnings), None)
             .expect("the original's findings are counted");
 
-        assert!(report.findings().is_empty());
+        assert!(report.diagnostics().is_empty());
         assert!(report.counted().eq([Severity::Warning]));
         assert!(file_report(Path::new("A.java"), source, &[], Some(&[]), None).is_none());
     }
@@ -785,76 +740,87 @@ mod tests {
 #[cfg(test)]
 mod test_support {
     use std::path::Path;
+    use std::sync::Arc;
 
     use robusta_diagnostics::{
-        FileReport, Finding, RobustaDiagnostic, RuleInfo, Severity, SourcePosition, SourceRange,
+        DiagnosticService, FileReport, InfoPosition, RobustaDiagnostic, Severity,
     };
+    use robusta_span::Span;
 
-    pub(super) const DEMO_RULE: RuleInfo =
-        RuleInfo { id: "demo", summary: Some("Reports demonstration findings.") };
-    pub(super) const RULELESS: RuleInfo = super::NO_RULE;
-    pub(super) const UNDESCRIBED_RULE: RuleInfo = RuleInfo { id: "undescribed", summary: None };
+    pub(super) const DEMO_RULE: &str = "demo";
+    pub(super) const RULELESS: &str = "";
+    pub(super) const UNDESCRIBED_RULE: &str = "undescribed";
 
+    /// Every test file is this many lines of this many spaces, so a finding
+    /// can point at any position the tests name.
+    const LINES: usize = 16;
+    const COLUMNS: usize = 32;
+
+    /// A report whose diagnostics point into the shared test source.
     pub(super) fn report_with(
         path: &str,
         formatted: Option<bool>,
-        findings: Vec<Finding>,
+        diagnostics: Vec<RobustaDiagnostic>,
     ) -> FileReport {
-        FileReport::new(Path::new(path), "", formatted, findings)
+        let path = Path::new(path);
+        let line = format!("{:COLUMNS$}\n", "");
+        let source = DiagnosticService::named_source(path, &line.repeat(LINES));
+        let diagnostics = diagnostics
+            .into_iter()
+            .map(|diagnostic| diagnostic.with_source_code(Arc::clone(&source)))
+            .collect();
+        FileReport::new(path, formatted, diagnostics)
     }
 
-    pub(super) fn position(line: usize, column: usize) -> SourcePosition {
-        SourcePosition { line, column }
+    pub(super) fn position(line: usize, column: usize) -> InfoPosition {
+        InfoPosition { line, column }
+    }
+
+    fn offset(position: InfoPosition) -> u32 {
+        assert!(position.line <= LINES && position.column <= COLUMNS + 1);
+        u32::try_from((position.line - 1) * (COLUMNS + 1) + position.column - 1)
+            .expect("the test source is small")
     }
 
     pub(super) fn finding(
-        rule: RuleInfo,
+        rule: &'static str,
         severity: Severity,
         message: &str,
         line: usize,
         column: usize,
-    ) -> Finding {
+    ) -> RobustaDiagnostic {
         ranged_finding(rule, severity, message, position(line, column), position(line, column))
     }
 
     /// A finding covering a real region, for the formats that emit an end.
     pub(super) fn ranged_finding(
-        rule: RuleInfo,
+        rule: &'static str,
         severity: Severity,
         message: &str,
-        start: SourcePosition,
-        end: SourcePosition,
-    ) -> Finding {
-        Finding::new(
-            rule,
-            severity,
-            message,
-            robusta_span::Span::empty(0),
-            SourceRange { start, end },
-        )
+        start: InfoPosition,
+        end: InfoPosition,
+    ) -> RobustaDiagnostic {
+        let diagnostic = RobustaDiagnostic::warning(message, Span::new(offset(start), offset(end)))
+            .with_severity(severity);
+        if rule.is_empty() { diagnostic } else { diagnostic.with_error_code(rule) }
     }
 
     pub(super) fn unpositioned_finding(
-        rule: RuleInfo,
+        rule: &'static str,
         severity: Severity,
         message: &str,
-    ) -> Finding {
-        Finding::without_position(rule, severity, message)
+    ) -> RobustaDiagnostic {
+        finding(rule, severity, message, 1, 1).with_labels([])
     }
 
     pub(super) fn finding_with_help(
-        rule: RuleInfo,
+        rule: &'static str,
         severity: Severity,
         message: &str,
         help: &str,
         line: usize,
         column: usize,
-    ) -> Finding {
-        let span = robusta_span::Span::empty(0);
-        Finding::from_diagnostic(
-            rule,
-            RobustaDiagnostic::warning(message, span).with_severity(severity).with_help(help),
-            SourceRange::point(position(line, column)),
-        )
+    ) -> RobustaDiagnostic {
+        finding(rule, severity, message, line, column).with_help(help)
     }
 }

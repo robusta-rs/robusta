@@ -17,7 +17,6 @@ workspace = true
 
 [dependencies]
 robusta_span = { workspace = true }
-robusta_syntax = { workspace = true }
 
 bytecount = { workspace = true }
 itoa = { workspace = true }

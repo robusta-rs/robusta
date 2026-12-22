@@ -1,6 +1,6 @@
-use robusta_diagnostics::FileReport;
+use robusta_diagnostics::{FileReport, Info};
 
-use super::{Info, severity_label};
+use super::{run_infos, severity_label};
 
 /// Caption for an annotation raised by no rule: a parse error, or a file the
 /// tool could not process. GitHub renders the title as the annotation's
@@ -10,15 +10,15 @@ const NO_RULE_TITLE: &str = "robusta";
 
 pub(super) fn render(reports: &[&FileReport]) -> String {
     let mut out = String::new();
-    for info in Info::of_all(reports) {
+    for info in run_infos(reports) {
         github_annotation(&mut out, &info);
     }
     out
 }
 
-fn github_annotation(out: &mut String, info: &Info<'_>) {
-    let Info { start, end, filename, message, severity, rule, .. } = info;
-    let title = if rule.id.is_empty() { NO_RULE_TITLE } else { rule.id };
+fn github_annotation(out: &mut String, info: &Info) {
+    let Info { start, end, filename, message, severity, rule_id, .. } = info;
+    let title = rule_id.as_deref().unwrap_or(NO_RULE_TITLE);
     out.push_str("::");
     out.push_str(severity_label(*severity));
     out.push_str(" file=");

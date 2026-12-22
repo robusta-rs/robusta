@@ -1262,7 +1262,6 @@ dependencies = [
  "itoa",
  "memchr",
  "robusta_span",
- "robusta_syntax",
  "smallvec",
  "textwrap",
  "unicode-segmentation",

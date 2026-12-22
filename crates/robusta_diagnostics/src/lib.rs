@@ -26,7 +26,7 @@ pub use handlers::{GraphicalReportHandler, GraphicalTheme};
 pub use named_source::NamedSource;
 pub use output::Output;
 pub use protocol::{Diagnostic, Severity, SourceCode};
-pub use reporter::{DiagnosticReporter, DiagnosticResult, FileReport, Finding, RuleInfo};
+pub use reporter::{DiagnosticReporter, DiagnosticResult, FileReport, Info, InfoPosition};
 pub use service::DiagnosticService;
 
 /// A source-backed diagnostic, ready to render.
@@ -57,6 +57,8 @@ pub struct RobustaDiagnostic {
     pub labels: Labels,
     pub help: Option<String>,
     pub note: Option<String>,
+    /// The name of the lint rule that raised the diagnostic.
+    pub code: Option<Cow<'static, str>>,
     pub url: Option<String>,
 }
 
@@ -76,6 +78,7 @@ impl RobustaDiagnostic {
             labels: std::iter::once(unlabeled_span(span)).collect(),
             help: None,
             note: None,
+            code: None,
             url: None,
         }
     }
@@ -95,6 +98,13 @@ impl RobustaDiagnostic {
     #[must_use]
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into());
+        self
+    }
+
+    /// Add the name of the lint rule that raised this diagnostic.
+    #[must_use]
+    pub fn with_error_code(mut self, code: impl Into<Cow<'static, str>>) -> Self {
+        self.code = Some(code.into());
         self
     }
 
@@ -136,11 +146,7 @@ impl RobustaDiagnostic {
     /// The location used by fixes, suppressions, positions, and report formats
     /// that support only one source range.
     pub fn primary_span(&self) -> Span {
-        self.labels
-            .iter()
-            .find(|label| label.primary())
-            .or_else(|| self.labels.first())
-            .map_or_else(|| Span::empty(0), LabeledSpan::span)
+        primary_label(&self.labels).map_or_else(|| Span::empty(0), LabeledSpan::span)
     }
 
     /// Remap every label through a source-coordinate translation.
@@ -187,6 +193,10 @@ impl Diagnostic for RobustaDiagnostic {
 
     fn url(&self) -> Option<Cow<'_, str>> {
         self.url.as_deref().map(Cow::Borrowed)
+    }
+
+    fn code(&self) -> Option<Cow<'_, str>> {
+        self.code.as_deref().map(Cow::Borrowed)
     }
 
     fn severity(&self) -> Option<Severity> {
@@ -263,134 +273,15 @@ pub fn primary_labeled_span(span: Span, message: impl Into<String>) -> LabeledSp
     LabeledSpan::new_primary_with_span(Some(message.into()), span)
 }
 
-/// A one-based source position suitable for diagnostic output.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SourcePosition {
-    pub line: usize,
-    pub column: usize,
-}
-
-/// A finding's one-based start and exclusive end positions.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SourceRange {
-    pub start: SourcePosition,
-    pub end: SourcePosition,
-}
-
-impl SourceRange {
-    /// A range covering one position, for a finding whose producer reports a
-    /// location without a width.
-    pub const fn point(position: SourcePosition) -> Self {
-        Self { start: position, end: position }
-    }
-}
-
-/// Maps byte offsets to diagnostic positions with a reusable line-start index.
-pub struct SourceLocator<'source> {
-    source: &'source str,
-    line_starts: Vec<usize>,
-}
-
-impl<'source> SourceLocator<'source> {
-    pub fn new(source: &'source str) -> Self {
-        let bytes = source.as_bytes();
-        let mut line_starts = vec![0];
-        for index in memchr::memchr2_iter(b'\r', b'\n', bytes) {
-            // A `\r\n` pair's line start was pushed at the `\r`.
-            if bytes[index] == b'\n' && index > 0 && bytes[index - 1] == b'\r' {
-                continue;
-            }
-            line_starts
-                .push(index + robusta_syntax::line_terminator::terminator_len(source, index));
-        }
-        Self { source, line_starts }
-    }
-
-    /// Convert a byte offset into a one-based line and Unicode-scalar column.
-    ///
-    /// Clamps to the source end, then back to a character boundary.
-    pub fn position(&self, offset: u32) -> SourcePosition {
-        let mut offset = (offset as usize).min(self.source.len());
-        while !self.source.is_char_boundary(offset) {
-            offset -= 1;
-        }
-
-        let line = self.line_starts.partition_point(|&start| start <= offset);
-        let line_start = self.line_starts[line - 1];
-        let column = self.source[line_start..offset].chars().count() + 1;
-        SourcePosition { line, column }
-    }
-
-    /// Convert a byte span into a one-based range with an exclusive end.
-    pub fn range(&self, span: Span) -> SourceRange {
-        SourceRange { start: self.position(span.start), end: self.position(span.end) }
-    }
+/// The primary label, or else the first.
+fn primary_label(labels: &[LabeledSpan]) -> Option<&LabeledSpan> {
+    labels.iter().find(|label| label.primary()).or_else(|| labels.first())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Finding, RobustaDiagnostic, RuleInfo, SourceLocator, SourcePosition, SourceRange,
-        labeled_span, primary_labeled_span, render,
-    };
+    use super::{RobustaDiagnostic, labeled_span, primary_labeled_span, render};
     use robusta_span::Span;
-
-    #[test]
-    fn source_position_counts_java_line_terminators() {
-        let source = "a\nb\r\nc\rd";
-        let locator = SourceLocator::new(source);
-
-        assert_eq!(locator.position(0), SourcePosition { line: 1, column: 1 });
-        assert_eq!(locator.position(2), SourcePosition { line: 2, column: 1 });
-        assert_eq!(locator.position(5), SourcePosition { line: 3, column: 1 });
-        assert_eq!(locator.position(7), SourcePosition { line: 4, column: 1 });
-    }
-
-    #[test]
-    fn source_position_separates_adjacent_terminators() {
-        // `\r\n`: one break. `\n\r` and `\n\r\n`: two breaks.
-        let locator = SourceLocator::new("a\r\n\r\nb");
-        assert_eq!(locator.position(5), SourcePosition { line: 3, column: 1 });
-
-        let locator = SourceLocator::new("a\n\rb");
-        assert_eq!(locator.position(3), SourcePosition { line: 3, column: 1 });
-
-        let locator = SourceLocator::new("a\n\r\nb");
-        assert_eq!(locator.position(4), SourcePosition { line: 3, column: 1 });
-
-        let locator = SourceLocator::new("\n\n");
-        assert_eq!(locator.position(2), SourcePosition { line: 3, column: 1 });
-    }
-
-    #[test]
-    fn source_range_resolves_both_ends_of_a_span() {
-        let source = "class A {\n    int b;\n}\n";
-        let locator = SourceLocator::new(source);
-
-        let range = locator.range(Span::new(14, 20));
-
-        assert_eq!(range.start, SourcePosition { line: 2, column: 5 });
-        assert_eq!(range.end, SourcePosition { line: 2, column: 11 });
-        assert_eq!(locator.range(Span::new(0, 20)).end, range.end);
-        assert_eq!(locator.range(Span::empty(14)), SourceRange::point(range.start));
-    }
-
-    #[test]
-    fn source_position_counts_unicode_scalars_as_columns() {
-        let source = "αβx";
-        let locator = SourceLocator::new(source);
-
-        assert_eq!(locator.position(4), SourcePosition { line: 1, column: 3 });
-    }
-
-    #[test]
-    fn source_position_clamps_invalid_offsets() {
-        let source = "é";
-        let locator = SourceLocator::new(source);
-
-        assert_eq!(locator.position(1), SourcePosition { line: 1, column: 1 });
-        assert_eq!(locator.position(u32::MAX), SourcePosition { line: 1, column: 2 });
-    }
 
     #[test]
     fn primary_span_prefers_the_primary_label_then_the_first_label() {
@@ -444,15 +335,10 @@ mod tests {
 
     #[test]
     fn render_writes_a_linked_code_as_text() {
-        let rule = RuleInfo { id: "no-empty", summary: None };
         let diagnostic = RobustaDiagnostic::error("empty block", Span::new(0, 2))
+            .with_error_code("no-empty")
             .with_url("https://robusta.rs/docs/rules/no-empty");
-        let finding = Finding::from_diagnostic(
-            rule,
-            diagnostic,
-            SourceRange::point(SourcePosition { line: 1, column: 1 }),
-        );
 
-        assert_eq!(render(&finding), "\n  x no-empty: empty block\n");
+        assert_eq!(render(&diagnostic), "\n  x no-empty: empty block\n");
     }
 }

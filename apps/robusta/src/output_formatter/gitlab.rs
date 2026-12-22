@@ -3,15 +3,15 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use robusta_diagnostics::{FileReport, Severity};
+use robusta_diagnostics::{FileReport, Info, Severity};
 
-use super::{Info, to_pretty_document};
+use super::{file_infos, to_pretty_document};
 use crate::walk;
 
 #[derive(Serialize)]
-struct GitlabFinding<'a> {
-    description: &'a str,
-    check_name: &'a str,
+struct GitlabFinding {
+    description: String,
+    check_name: String,
     fingerprint: String,
     severity: &'static str,
     location: GitlabLocation,
@@ -41,15 +41,16 @@ fn render_from_repository_root(
     for report in reports {
         // Resolve the path once per file, not per finding.
         let path = &repository_path(report.path(), repository_prefix);
-        findings.extend(Info::of(report).map(|info| gitlab_finding(path, &info)));
+        findings.extend(file_infos(report).map(|info| gitlab_finding(path, info)));
     }
     to_pretty_document(&findings)
 }
 
 // Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/apps/oxlint/src/output_formatter/gitlab.rs
-fn gitlab_finding<'report>(path: &str, info: &Info<'report>) -> GitlabFinding<'report> {
-    let Info { start, end, message, severity, rule, .. } = *info;
+fn gitlab_finding(path: &str, info: Info) -> GitlabFinding {
+    let Info { start, end, message, severity, rule_id, .. } = info;
     let severity = gitlab_severity(severity);
+    let check_name = rule_id.unwrap_or_default();
 
     let fingerprint = {
         let mut hasher = DefaultHasher::new();
@@ -58,7 +59,7 @@ fn gitlab_finding<'report>(path: &str, info: &Info<'report>) -> GitlabFinding<'r
         end.line.hash(&mut hasher);
         end.column.hash(&mut hasher);
         path.hash(&mut hasher);
-        rule.id.hash(&mut hasher);
+        check_name.hash(&mut hasher);
         message.hash(&mut hasher);
         severity.hash(&mut hasher);
 
@@ -67,7 +68,7 @@ fn gitlab_finding<'report>(path: &str, info: &Info<'report>) -> GitlabFinding<'r
 
     GitlabFinding {
         description: message,
-        check_name: rule.id,
+        check_name,
         fingerprint,
         severity,
         location: GitlabLocation {

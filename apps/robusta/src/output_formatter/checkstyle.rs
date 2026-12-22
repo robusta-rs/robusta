@@ -1,7 +1,7 @@
-use robusta_diagnostics::FileReport;
+use robusta_diagnostics::{FileReport, Info};
 
 use super::xml_utils::escape as xml_escape;
-use super::{Info, severity_label};
+use super::{file_infos, severity_label};
 
 /// Render the Checkstyle XML document: one line, one `<file>` element per
 /// reported file, and `version="4.3"`. That version is the marker ESLint's
@@ -22,7 +22,7 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
         files.push_str("<file name=\"");
         xml_escape(report.path(), &mut files);
         files.push_str("\">");
-        for info in Info::of(report) {
+        for info in file_infos(report) {
             checkstyle_error(&mut files, &info);
         }
         files.push_str("</file>");
@@ -32,8 +32,8 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
     )
 }
 
-fn checkstyle_error(out: &mut String, info: &Info<'_>) {
-    let Info { start, message, severity, rule, .. } = info;
+fn checkstyle_error(out: &mut String, info: &Info) {
+    let Info { start, message, severity, rule_id, .. } = info;
     out.push_str("<error line=\"");
     out.push_str(&start.line.to_string());
     out.push_str("\" column=\"");
@@ -43,7 +43,7 @@ fn checkstyle_error(out: &mut String, info: &Info<'_>) {
     out.push_str("\" message=\"");
     xml_escape(message, out);
     out.push_str("\" source=\"");
-    xml_escape(rule.id, out);
+    xml_escape(rule_id.as_deref().unwrap_or_default(), out);
     out.push_str("\" />");
 }
 
