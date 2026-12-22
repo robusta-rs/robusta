@@ -3,6 +3,7 @@
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::format_hoisted_leading_comments;
+use crate::print::return_or_throw_statement::value_starts_next_line;
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
@@ -193,7 +194,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for BinaryLikeExpression<'a, '_> {
             // The parentheses of a member's object or a prefix operator's operand
             // group and indent it: `(a + b).c`, `!(a || b)`.
             write!(f, [operands]);
-        } else if should_not_indent_if_parent_indents(parent)
+        } else if should_not_indent_if_parent_indents(parent, self.span(), f)
             || should_indent_if_parent_inlines(parent)
         {
             // The code after an assignment's operator or a `->` starts on the
@@ -579,20 +580,26 @@ fn is_followed_by_operator(parent: &AstNodes<'_, '_>, span: Span) -> bool {
     }
 }
 
-/// Whether the parent indents the expression already, so its operators do not indent again.
-/// `return`, `throw`, and `yield` do not: their value starts on the keyword's line, without
-/// parentheses around it.
-fn should_not_indent_if_parent_indents(parent: &AstNodes<'_, '_>) -> bool {
-    // A conditional's branches align past its `?` and `:`, and so does the
-    // test of a conditional that is the alternate of another. The test of any
-    // other conditional takes the operators around it.
-    matches!(
-        parent,
+/// Whether the parent indents the expression at `span` already, so its operators do not indent
+/// again. `return`, `throw`, and `yield` indent only a value that a comment puts on the next line.
+fn should_not_indent_if_parent_indents(
+    parent: &AstNodes<'_, '_>,
+    span: Span,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    match parent {
+        AstNodes::ReturnStatement(_)
+        | AstNodes::ThrowStatement(_)
+        | AstNodes::YieldStatement(_) => value_starts_next_line(parent.span().start, span.start, f),
+        // A conditional's branches align past its `?` and `:`, and so does the
+        // test of a conditional that is the alternate of another. The test of any
+        // other conditional takes the operators around it.
         AstNodes::ForStatement(_)
-            | AstNodes::LambdaExpression(_)
-            | AstNodes::SwitchRule(_)
-            | AstNodes::ConditionalExpression(_)
-    )
+        | AstNodes::LambdaExpression(_)
+        | AstNodes::SwitchRule(_)
+        | AstNodes::ConditionalExpression(_) => true,
+        _ => false,
+    }
 }
 
 /// There are cases where the parent decides to inline the element; in
