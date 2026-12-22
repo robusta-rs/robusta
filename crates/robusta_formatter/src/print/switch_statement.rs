@@ -90,7 +90,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchRule<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let node = self.inner();
         let before_block = matches!(node.body, SwitchRuleBody::Block(_));
-        format_label(self.as_ast_nodes(), before_block.then_some(b'-'), f);
+        let label_end = format_label(self.as_ast_nodes(), before_block.then_some(b'-'), f);
         // Like the body, the `->` continues the label's last line.
         let arrow = format_once(|f| {
             group(&indent(&format_args!(soft_line_break_or_space(), "->"))).fmt(f);
@@ -101,13 +101,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchRule<'a>> {
             SwitchRuleBody::Block(_) => {
                 format_head_body(&body.as_block().expect("block variant"), f);
             }
-            SwitchRuleBody::Throw(_) => format_arrow_body(&node.body, f, |f| {
+            SwitchRuleBody::Throw(_) => format_arrow_body(&node.body, label_end, f, |f| {
                 format_unbraced_body(body.span().end, f, |f| body.fmt(f));
             }),
             // The `;` belongs to the rule (JLS 14.11.1).
             it @ match_expression!(SwitchRuleBody) => {
                 let content = format_with(|f| {
-                    format_arrow_body(&node.body, f, |f| body.fmt(f));
+                    format_arrow_body(&node.body, label_end, f, |f| body.fmt(f));
                 });
                 let end = it.to_expression().span().end;
                 FormatContentWithSemicolon::new(&content, end, node.span.end)
@@ -120,15 +120,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchRule<'a>> {
 }
 
 /// Print the label of a rule or case, or `default` when it has none, which
-/// takes the comments after it as a label would. Before a block, the comments
-/// before the `:` or `->` that stay there follow the label. Those that would
-/// end its line move after the block's `{` with the comments after the
-/// separator, as [`format_head_body`] places them.
+/// takes the comments after it as a label would, and return where it ends.
+/// Before a block, the comments before the `:` or `->` that stay there follow
+/// the label. Those that would end its line move after the block's `{` with
+/// the comments after the separator, as [`format_head_body`] places them.
 fn format_label<'a>(
     item: AstNodes<'_, 'a>,
     block_separator: Option<u8>,
     f: &mut JavaFormatter<'_, 'a>,
-) {
+) -> u32 {
     let (label, following_start) = match item {
         AstNodes::SwitchRule(rule) => (rule.label(), rule.body.span().start),
         AstNodes::SwitchCase(case) => (
@@ -154,15 +154,18 @@ fn format_label<'a>(
         let staying = comments_staying_before_attached_opener(comments);
         FormatTrailingComments::Comments(&comments[..staying]).fmt(f);
     }
+    end
 }
 
 /// Format a switch rule's `body` after `->`, an expression or a `throw`
 /// statement, by the first of the layouts of an assignment's right side that
-/// fits, unless it [starts the next line](starts_next_line_after_comments).
+/// fits, unless it [starts the next line](starts_next_line_after_comments) or
+/// a line comment the label printed after `label_end` ends the `->` line.
 /// The body continues the label's last line as a wrapped line, wherever the
 /// label breaks.
 fn format_arrow_body<'ast>(
     body: &SwitchRuleBody<'ast>,
+    label_end: u32,
     f: &mut JavaFormatter<'_, 'ast>,
     render: impl FnOnce(&mut JavaFormatter<'_, 'ast>),
 ) {
@@ -172,7 +175,14 @@ fn format_arrow_body<'ast>(
     };
     let render = format_once(render);
     let leading = f.comments().comments_before(body.span().start);
+    let ends_arrow_line = f.comments().printed_line_comment_after(label_end).is_some();
     let content = format_once(|f| {
+        if ends_arrow_line {
+            // Ungrouped, as after an assignment's operator, the break follows
+            // the enclosing group, expanded by the line comment.
+            soft_line_indent_or_space(&render).fmt(f);
+            return;
+        }
         if starts_next_line_after_comments(leading, expression, f) {
             group(&soft_line_indent_or_space(&render)).fmt(f);
             return;
