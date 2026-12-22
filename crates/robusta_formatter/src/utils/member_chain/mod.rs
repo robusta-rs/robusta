@@ -6,7 +6,9 @@ mod groups;
 mod moved_in;
 mod one_call;
 
-pub use after_brackets::{CodeAfterBrackets, write_after_brackets_where_it_fits};
+pub use after_brackets::{
+    CodeAfterBrackets, write_after_brackets, write_after_brackets_where_it_fits,
+};
 pub use chain_member::MemberChainSegment;
 pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{

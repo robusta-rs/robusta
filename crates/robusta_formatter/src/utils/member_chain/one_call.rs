@@ -1,4 +1,5 @@
 use super::groups::{will_break, write_group};
+use super::moved_in::BracketsLayouts;
 use super::{ClosingBrackets, MemberChain, write_closing_brackets_group};
 use crate::JavaLabels;
 use crate::formatter::prelude::*;
@@ -106,6 +107,10 @@ impl<'a> MemberChain<'_, 'a> {
         let joined = format_with(|f| write_closing_brackets_group(&joined, self.brackets, f));
         let flat = format_with(|f| write!(f, [group(&format_head).measure_flat(), format_call]));
         let flat = format_with(|f| ClosingBrackets::new(brackets.group).write(&flat, false, f));
+        // The layout that moves the brackets in and keeps an operator after
+        // the call prints the chain as the other layouts that move them in,
+        // where the brackets' own group breaks them alone.
+        let layouts = BracketsLayouts { joined_operator: None, ..layouts };
         let chain = format_with(|f| layouts.write(&joined, &flat, &chain, f));
         let chain = format_with(|f| match layouts.flat_call {
             Some(id) => write!(

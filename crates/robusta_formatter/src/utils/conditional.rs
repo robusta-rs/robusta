@@ -10,14 +10,14 @@ use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
 use crate::print::binary_like_expression::{
     OperatorIndent, first_operand_with_closing_brackets, format_operator_and_break,
-    operand_before_small_operator, write_after_brackets, write_brackets_group,
+    operand_before_small_operator, write_brackets_group,
 };
 use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
     ClosingBrackets, CodeAfterBrackets, MovedInOperand, closes_in_its_last_call,
-    closes_on_own_line, operand_that_keeps_its_operator, two_call_chain,
+    closes_on_own_line, operand_that_keeps_its_operator, two_call_chain, write_after_brackets,
     write_after_brackets_where_it_fits, write_moved_in_operand,
 };
 use crate::utils::small_expression::is_small_one_line_expression;
