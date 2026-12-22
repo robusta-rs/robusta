@@ -5,7 +5,7 @@ use super::moved_in::{
 };
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
-use crate::print::binary_like_expression::OperatorIndent;
+use crate::utils::operator_indent::OperatorIndent;
 use robusta_ast::Expression;
 use robusta_formatter_core::{FormatElements, GroupId, best_fitting, write};
 use robusta_span::GetSpan;

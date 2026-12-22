@@ -9,9 +9,9 @@ use rustc_hash::FxHashMap;
 use crate::Options;
 use crate::formatter::Comments;
 use crate::formatter::javadoc::JavadocDeclarations;
-use crate::print::binary_like_expression::OperatorIndent;
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::member_chain::{ClosingBrackets, MovedInBrackets, MovedInOperand};
+use crate::utils::operator_indent::OperatorIndent;
 
 pub struct JavaFormatContext<'a> {
     /// The file being formatted, as mechanical offset-keyed access. It sits

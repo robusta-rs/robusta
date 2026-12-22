@@ -8,9 +8,11 @@ use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
     ClosingBrackets, CodeAfterBrackets, MovedInOperand, call_follows_closing_brackets,
-    can_close_on_own_line, closing_brackets_owner, operand_that_keeps_its_operator, starting_chain,
-    write_after_brackets, write_after_brackets_where_it_fits, write_moved_in_operand,
+    can_close_on_own_line, closing_brackets_owner, lined_up_chain, operand_that_keeps_its_operator,
+    starting_chain, write_after_brackets, write_after_brackets_where_it_fits,
+    write_moved_in_operand,
 };
+use crate::utils::operator_indent::OperatorIndent;
 use crate::utils::small_expression::is_small_one_line_expression;
 use robusta_allocator::Allocator;
 use robusta_ast::{BinaryExpression, Comment, Expression, InstanceofExpression, InstanceofRhs};
@@ -231,70 +233,6 @@ struct Operands<'a, 'b> {
     is_followed: bool,
 }
 
-/// How far the operators of a chain indent past its first operand's line,
-/// and the closing brackets that end that operand with them.
-#[derive(Clone, Copy)]
-pub struct OperatorIndent {
-    /// Indents that always apply.
-    levels: u8,
-    /// The group that breaks after an assignment's operator or a `->`. While
-    /// it stays flat, the chain starts on the operator's line and its
-    /// operators indent once more.
-    operator_line: Option<GroupId>,
-}
-
-impl OperatorIndent {
-    /// No indent, as the parent indents the chain.
-    pub const NONE: Self = Self { levels: 0, operator_line: None };
-    /// One indent, so closing brackets that start a line keep the operator after them.
-    pub const INDENT: Self = Self { levels: 1, operator_line: None };
-
-    /// One indent while the group `id` stays flat, and none once it breaks.
-    pub const fn on_operator_line(id: GroupId) -> Self {
-        Self { levels: 0, operator_line: Some(id) }
-    }
-
-    /// The indent of the operators of an operand of these operators, one past them.
-    const fn nested(self) -> Self {
-        Self { levels: self.levels + 1, ..self }
-    }
-
-    fn indents(self) -> bool {
-        self.levels > 0 || self.operator_line.is_some()
-    }
-
-    /// The group that must stay flat for the operators to indent.
-    fn operator_line(self) -> Option<GroupId> {
-        if self.levels == 0 { self.operator_line } else { None }
-    }
-
-    /// Writes `content` with its lines after the first indented this far.
-    pub fn write<'a>(
-        self,
-        content: &impl Format<'a, JavaFormatContext<'a>>,
-        f: &mut JavaFormatter<'_, 'a>,
-    ) {
-        if self.levels > 0 {
-            let outer = Self { levels: self.levels - 1, ..self };
-            indent(&format_with(|f| outer.write(content, f))).fmt(f);
-            return;
-        }
-        let Some(id) = self.operator_line else {
-            content.fmt(f);
-            return;
-        };
-        let Some(content) = f.intern(content) else { return };
-        let content = format_with(|f| f.write_element(content.clone()));
-        write!(
-            f,
-            [
-                if_group_breaks(&content).with_group_id(Some(id)),
-                if_group_fits_on_line(&indent(&content)).with_group_id(Some(id))
-            ]
-        );
-    }
-}
-
 impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         let left = self.innermost.left();
@@ -372,9 +310,9 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
 impl<'a> Operands<'a, '_> {
     /// The line before the operator of `binary`, after `operand`. After
     /// closing brackets that start their line, the operator stays only before
-    /// a small right side, only where the operators indent, and only where it
-    /// has a group of its own, as operators of one kind break together;
-    /// otherwise it takes its own line.
+    /// a small right side, where the operators indent past the brackets and it
+    /// has a group of its own, as operators of one kind break together. An
+    /// operator that lines up with the brackets stays only where it fits.
     fn line_after(
         &self,
         operand: &AstNode<'_, 'a, Expression<'a>>,
@@ -390,9 +328,13 @@ impl<'a> Operands<'a, '_> {
         };
         if binary.is_right_small() && !binary.has_same_kind_neighbor() {
             if self.indent.indents() && can_close_on_own_line(operand, f) {
-                let operator_line = self.indent.operator_line();
-                let brackets = brackets(operand);
-                return OperatorLine::AfterBrackets { brackets, operator_line, own_line: None };
+                let lines_up = lined_up_chain(operand, f).is_some();
+                let indent = if lines_up { self.indent.past_chain_calls() } else { self.indent };
+                if indent.indents() {
+                    let operator_line = indent.operator_line();
+                    let brackets = brackets(operand);
+                    return OperatorLine::AfterBrackets { brackets, operator_line, own_line: None };
+                }
             }
         } else if let Some(operand) = first_operand_with_closing_brackets(operand, f) {
             return OperatorLine::OwnLine { brackets: brackets(&operand) };
