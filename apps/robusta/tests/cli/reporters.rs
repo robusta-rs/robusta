@@ -624,11 +624,11 @@ fn stylish_reporter_covers_check_format_lint_filtering_and_clean_runs() {
     insta::assert_snapshot!(stdout(&check), @r###"
 
     Example.java
-      1:1   warning  file is not formatted; run `robusta format --fix`  format
+      1:1   error  file is not formatted; run `robusta format --fix`  format
       1:17  warning  modifiers are not in the canonical order  modifier-order
       1:46  error  use uppercase `L` for the long literal suffix  uppercase-long-suffix
 
-    ✖ 3 problems (1 error, 2 warnings)
+    ✖ 3 problems (2 errors, 1 warning)
     "###);
 
     let format = robusta_in_dir(&["format", "--reporter", "stylish", "Example.java"], &temp.dir);
@@ -636,9 +636,9 @@ fn stylish_reporter_covers_check_format_lint_filtering_and_clean_runs() {
     insta::assert_snapshot!(stdout(&format), @r###"
 
     Example.java
-      1:1  warning  file is not formatted; run `robusta format --fix`  format
+      1:1  error  file is not formatted; run `robusta format --fix`  format
 
-    ✖ 1 problem (0 errors, 1 warning)
+    ✖ 1 problem (1 error, 0 warnings)
     "###);
 
     // `--quiet` shrinks the block and the count it closes with together.
@@ -693,16 +693,16 @@ fn junit_reporter_reports_files_as_suites_across_check_format_and_lint() {
     </testsuites>
     "###);
 
-    // A formatting-only scope reports the synthetic `format` finding, and a
+    // A formatting-only scope reports the `format` diagnostic, and a
     // file with nothing to report is not a suite.
     let format = robusta_in_dir(&["format", "--reporter", "junit", "."], &temp.dir);
     assert_eq!(format.status.code(), Some(1), "{}", stderr(&format));
     insta::assert_snapshot!(stdout(&format), @r#"
     <?xml version="1.0" encoding="UTF-8"?>
-    <testsuites name="Robusta" tests="1" failures="1" errors="0">
-        <testsuite name="First.java" tests="1" disabled="0" errors="0" failures="1">
+    <testsuites name="Robusta" tests="1" failures="0" errors="1">
+        <testsuite name="First.java" tests="1" disabled="0" errors="1" failures="0">
             <testcase name="format">
-                <failure message="file is not formatted; run `robusta format --fix`">line 1, column 1, file is not formatted; run `robusta format --fix`</failure>
+                <error message="file is not formatted; run `robusta format --fix`">line 1, column 1, file is not formatted; run `robusta format --fix`</error>
             </testcase>
         </testsuite>
     </testsuites>
@@ -711,7 +711,7 @@ fn junit_reporter_reports_files_as_suites_across_check_format_and_lint() {
     let check = robusta_in_dir(&["check", "--reporter", "junit", "First.java"], &temp.dir);
     assert_eq!(check.status.code(), Some(1), "{}", stderr(&check));
     let report = stdout(&check);
-    assert!(report.contains(r#"tests="3" failures="2" errors="1""#), "{report}");
+    assert!(report.contains(r#"tests="3" failures="1" errors="2""#), "{report}");
     assert!(report.contains(r#"<testcase name="format">"#), "{report}");
 
     let silent = robusta_in_dir(&["lint", "--silent", "--reporter", "junit", "."], &temp.dir);
@@ -744,7 +744,7 @@ fn check_json_reporter_combines_formatting_and_lint_findings() {
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(output.stderr.len(), 0);
     insta::assert_snapshot!(json_report(&stdout(&output)), @r#"
-    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "warning","filename": "Example.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]},
+    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "error","filename": "Example.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]},
     {"message": "modifiers are not in the canonical order","code": "modifier-order","severity": "warning","url": "https://robusta.rs/docs/guide/usage/linter/rules/modifier-order","help": "Reorder the modifiers into Java's customary sequence.","filename": "Example.java","labels": [{"label": "reorder this modifier run","span": {"offset": 16,"length": 13,"line": 1,"column": 17}},{"label": "`static` currently appears first","span": {"offset": 16,"length": 6,"line": 1,"column": 17}},{"label": "`public` should appear earlier","span": {"offset": 23,"length": 6,"line": 1,"column": 24}}]},
     {"message": "use uppercase `L` for the long literal suffix","code": "uppercase-long-suffix","severity": "error","url": "https://robusta.rs/docs/guide/usage/linter/rules/uppercase-long-suffix","help": "Replace the lowercase suffix with `L`.","filename": "Example.java","labels": [{"span": {"offset": 45,"length": 1,"line": 1,"column": 46}}]}],
                   "number_of_files": 1,
@@ -854,7 +854,7 @@ fn gitlab_and_unix_reporters_cover_check_format_and_lint() {
                 report.contains(if reporter == "gitlab" {
                     "\"check_name\": \"format\""
                 } else {
-                    "[Warning/format]"
+                    "[Error/format]"
                 }),
                 checks_formatting,
                 "{command}/{reporter}: {report}"
@@ -905,7 +905,7 @@ fn agent_reporter_covers_check_format_lint_filtering_and_clean_runs() {
     assert_eq!(check.status.code(), Some(1), "{}", stderr(&check));
     assert_eq!(check.stderr.len(), 0);
     insta::assert_snapshot!(stdout(&check), @"
-    Example.java:1:1: warning format: file is not formatted; run `robusta format --fix`
+    Example.java:1:1: error format: file is not formatted; run `robusta format --fix`
     Example.java:1:17: warning modifier-order: modifiers are not in the canonical order help: Reorder the modifiers into Java's customary sequence.
     Example.java:1:46: error uppercase-long-suffix: use uppercase `L` for the long literal suffix help: Replace the lowercase suffix with `L`.
     ");
@@ -913,7 +913,7 @@ fn agent_reporter_covers_check_format_lint_filtering_and_clean_runs() {
     let format = robusta_in_dir(&["format", "--reporter", "agent", "Example.java"], &temp.dir);
     assert_eq!(format.status.code(), Some(1), "{}", stderr(&format));
     assert_eq!(format.stderr.len(), 0);
-    insta::assert_snapshot!(stdout(&format), @"Example.java:1:1: warning format: file is not formatted; run `robusta format --fix`");
+    insta::assert_snapshot!(stdout(&format), @"Example.java:1:1: error format: file is not formatted; run `robusta format --fix`");
 
     let lint = robusta_in_dir(&["lint", "--reporter", "agent", "Example.java"], &temp.dir);
     assert_eq!(lint.status.code(), Some(1), "{}", stderr(&lint));
@@ -978,7 +978,7 @@ fn check_github_reporter_exposes_formatting_as_an_annotation() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(output.stderr.len(), 0);
-    insta::assert_snapshot!(stdout_without_summary(&output), @"::warning file=Example.java,line=1,endLine=1,col=1,endColumn=1,title=format::Example.java:1:1: file is not formatted; run `robusta format --fix`");
+    insta::assert_snapshot!(stdout_without_summary(&output), @"::error file=Example.java,line=1,endLine=1,col=1,endColumn=1,title=format::Example.java:1:1: file is not formatted; run `robusta format --fix`");
 }
 
 #[test]
@@ -991,7 +991,7 @@ fn check_azure_devops_reporter_exposes_formatting_as_an_annotation() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(output.stderr.len(), 0);
-    insta::assert_snapshot!(stdout_without_summary(&output), @"##vso[task.logissue type=warning;sourcepath=Example.java;linenumber=1;columnnumber=1;code=format;]file is not formatted%3B run `robusta format --fix`");
+    insta::assert_snapshot!(stdout_without_summary(&output), @"##vso[task.logissue type=error;sourcepath=Example.java;linenumber=1;columnnumber=1;code=format;]file is not formatted%3B run `robusta format --fix`");
     assert!(!stdout(&output).contains("task.complete"));
 }
 
@@ -1210,7 +1210,7 @@ fn a_preview_moves_every_report_to_stderr() {
     assert_eq!(diff.status.code(), Some(1), "{}", stderr(&diff));
     assert!(stdout(&diff).starts_with("--- Example.java\n+++ Example.java\n"), "{}", stdout(&diff));
     insta::assert_snapshot!(json_report(&stderr(&diff)), @r#"
-    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "warning","filename": "Example.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]}],
+    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "error","filename": "Example.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]}],
                   "number_of_files": 1,
                   "number_of_rules": 5,
                   "threads_count": <measured>,
@@ -1552,6 +1552,28 @@ fn an_unparsable_file_counts_as_an_error_and_leaves_the_warning_budget_alone() {
     assert!(over_budget.stderr.is_empty(), "{}", stderr(&over_budget));
 }
 
+/// An unformatted file is an error in the totals, a preview's included, and
+/// the warning options leave it alone.
+#[test]
+fn an_unformatted_file_counts_as_an_error_and_leaves_the_warning_budget_alone() {
+    let temp = TempProject::new();
+    temp.write("src/A.java", "class A{}\n");
+    temp.write("src/B.java", "class B{}\n");
+
+    for reporter in ["default", "github", "azure-devops"] {
+        for preview in [&[][..], &["--diff"], &["--list-different"]] {
+            let args = ["format", "--max-warnings", "0", "--reporter", reporter, "src"];
+            let output = robusta_in_dir(&[&args[..], preview].concat(), &temp.dir);
+            assert_eq!(output.status.code(), Some(1), "{reporter}/{preview:?}");
+            let report = if preview.is_empty() { stdout(&output) } else { stderr(&output) };
+            assert!(
+                report.contains("\nFound 0 warnings and 2 errors.\nFinished in "),
+                "{reporter}/{preview:?}: {report}"
+            );
+        }
+    }
+}
+
 #[test]
 fn lint_fix_honors_machine_reporters() {
     let source = "class Example { long value = 10l; }\n";
@@ -1595,10 +1617,7 @@ fn formatting_verification_honors_quiet_silent_and_complete_machine_documents() 
 
     let quiet = robusta_with_path(&["format", "--quiet"], &temp.file);
     assert_eq!(quiet.status.code(), Some(1), "{}", stderr(&quiet));
-    assert_eq!(
-        stdout_without_summary(&quiet),
-        format!("would reformat: {}\n", presentation_path(&temp.file))
-    );
+    assert!(stdout(&quiet).contains("x format: file is not formatted"), "{}", stdout(&quiet));
     assert!(quiet.stderr.is_empty(), "{}", stderr(&quiet));
 
     let silent = robusta_with_path(&["format", "--silent"], &temp.file);
@@ -1615,7 +1634,7 @@ fn formatting_verification_honors_quiet_silent_and_complete_machine_documents() 
     assert_eq!(machine.status.code(), Some(1));
     // The file that never parsed has no formatting state to report.
     insta::assert_snapshot!(json_report(&stdout(&machine)), @r#"
-    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "warning","filename": "Good.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]},
+    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "error","filename": "Good.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]},
     {"message": "expected a member name","severity": "error","filename": "Broken.java","labels": [{"label": "a member name expected here","span": {"offset": 19,"length": 1,"line": 1,"column": 20}}]}],
                   "number_of_files": 2,
                   "number_of_rules": null,

@@ -56,13 +56,6 @@ impl DefaultReporter {
         Self { handler: handler(report), failure_handler: handler(failure) }
     }
 
-    /// Render the concise default verification message for one formatting
-    /// change. Formatting is scope work rather than a lint warning, so
-    /// `--quiet` deliberately does not filter it.
-    pub fn print_would_reformat(out: &mut impl Sink, path: &Path) {
-        out.stdout_line(&format!("would reformat: {}", path.display()));
-    }
-
     /// Render a unified diff of a file's candidate source to `out` (stdout).
     ///
     /// Lines are split by Robusta's own line-terminator policy, so `\n`, `\r`,
@@ -122,9 +115,6 @@ impl DiagnosticReporter for DefaultReporter {
     }
 
     fn render_errors(&mut self, report: FileReport) -> Option<String> {
-        if report.diagnostics().is_empty() {
-            return None;
-        }
         let handler = if report.is_failure() { &self.failure_handler } else { &self.handler };
         let mut rendered = String::new();
         handler
@@ -225,7 +215,7 @@ mod diagnostic_tests {
     fn report(source: &str, diagnostic: RobustaDiagnostic) -> FileReport {
         let path = Path::new("Example.java");
         let diagnostics = vec![diagnostic.with_error_code(RULE)];
-        FileReport::new(path, false, DiagnosticService::wrap_diagnostics(path, source, diagnostics))
+        FileReport::new(path, DiagnosticService::wrap_diagnostics(path, source, diagnostics))
     }
 
     fn render(source: &str, span: Span) -> String {

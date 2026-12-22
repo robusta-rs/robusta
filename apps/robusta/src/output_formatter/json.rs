@@ -3,7 +3,7 @@ use serde::Serialize;
 use robusta_diagnostics::{Diagnostic, FileReport, JSONReportHandler};
 use robusta_linter::table::RuleTable;
 
-use super::{ExecutionSummary, format_finding, to_pretty_document};
+use super::{ExecutionSummary, to_pretty_document};
 
 /// Return the metadata for all registered rules as JSON, sorted by name.
 pub fn get_all_rules_json() -> String {
@@ -28,14 +28,11 @@ pub fn get_all_rules_json() -> String {
     to_pretty_document(&rules)
 }
 
-/// Every diagnostic of the run as a JSON array, an unformatted file's `format`
-/// finding first among its own.
+/// Every diagnostic of the run as a JSON array.
 pub(super) fn render(reports: &[&FileReport]) -> String {
-    let formatting: Vec<_> = reports.iter().map(|report| format_finding(report)).collect();
     let diagnostics = reports
         .iter()
-        .zip(&formatting)
-        .flat_map(|(report, formatting)| formatting.iter().chain(report.diagnostics()))
+        .flat_map(|report| report.diagnostics())
         .map(|diagnostic| diagnostic.as_ref() as &dyn Diagnostic);
     let mut output = String::new();
     JSONReportHandler::new().render_reports(&mut output, diagnostics).expect("writing to a String");
@@ -68,6 +65,7 @@ mod tests {
 
     use robusta_diagnostics::{DiagnosticService, Severity};
 
+    use super::super::format_diagnostic;
     use super::super::test_support::{DEMO_RULE, finding, report_with};
     use super::super::{BufferedFormat, BufferedReporter, ReportFormat, ReportStream};
     use super::*;
@@ -76,17 +74,13 @@ mod tests {
     fn an_unformatted_file_is_a_format_finding_before_its_diagnostics() {
         let unformatted = report_with(
             "src/C.java",
-            true,
-            vec![finding(DEMO_RULE, Severity::Warning, "msg", 2, 5)],
+            vec![format_diagnostic(), finding(DEMO_RULE, Severity::Warning, "msg", 2, 5)],
         );
-        let formatted = report_with(
-            "src/D.java",
-            false,
-            vec![finding(DEMO_RULE, Severity::Error, "boom", 1, 1)],
-        );
+        let formatted =
+            report_with("src/D.java", vec![finding(DEMO_RULE, Severity::Error, "boom", 1, 1)]);
 
         insta::assert_snapshot!(render(&[&unformatted, &formatted]), @r#"
-        [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "warning","filename": "src/C.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]},
+        [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "error","filename": "src/C.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]},
         {"message": "msg","code": "demo","severity": "warning","filename": "src/C.java","labels": [{"span": {"offset": 37,"length": 0,"line": 2,"column": 5}}]},
         {"message": "boom","code": "demo","severity": "error","filename": "src/D.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]}]
         "#);
@@ -96,7 +90,7 @@ mod tests {
     fn the_document_holds_the_runs_numbers() {
         let reporter = BufferedReporter::new(BufferedFormat::Json, ReportStream::Stdout, false);
         let mut service = DiagnosticService::new(Box::new(reporter));
-        service.report(report_with("src/Clean.java", false, Vec::new()));
+        service.report(report_with("src/Clean.java", Vec::new()));
         let (_, finished) = service.finish();
         let summary = ExecutionSummary {
             elapsed: Duration::from_millis(1500),

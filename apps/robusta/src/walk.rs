@@ -81,8 +81,8 @@ impl SelectionScope {
 /// filesystem I/O; nothing performs structural path operations on it — every
 /// consumer renders it with `.display()` or `to_string_lossy()`. Normalizing
 /// its separators to `/` once, at construction, makes every downstream emission
-/// (`--list-different`, `would reformat`, diff headers, error lines, and the
-/// buffered reporters' `FileReport.path`) byte-identical across platforms.
+/// (`--list-different`, diff headers, error lines, and the file names in every
+/// report) byte-identical across platforms.
 ///
 /// `\` separates components only on Windows. Elsewhere it is part of a file name.
 pub fn display_path(path: &Path) -> PathBuf {

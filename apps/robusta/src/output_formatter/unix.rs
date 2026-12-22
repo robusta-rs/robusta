@@ -53,6 +53,7 @@ fn unix_escape_message(value: &str, out: &mut String) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::format_diagnostic;
     use super::super::test_support::{DEMO_RULE, RULELESS, finding, report_with};
     use super::*;
 
@@ -60,27 +61,27 @@ mod tests {
     fn emits_one_line_per_finding_and_pluralized_summary() {
         let report = report_with(
             "src/C.java",
-            true,
             vec![
+                format_diagnostic(),
                 finding(DEMO_RULE, Severity::Warning, "Expected ':' but found ]\nnext", 2, 5),
                 finding(RULELESS, Severity::Error, "bare", 4, 9),
             ],
         );
-        insta::assert_snapshot!(render(&[&report]), @r###"
-        src/C.java:1:1: file is not formatted; run `robusta format --fix` [Warning/format]
+        insta::assert_snapshot!(render(&[&report]), @r"
+        src/C.java:1:1: file is not formatted; run `robusta format --fix` [Error/format]
         src/C.java:2:5: Expected ':' but found ]\nnext [Warning/demo]
         src/C.java:4:9: bare [Error]
 
         3 problems
-        "###);
+        ");
     }
 
     #[test]
     fn clean_report_is_empty_and_single_problem_is_singular() {
-        let clean = report_with("src/Clean.java", false, Vec::new());
+        let clean = report_with("src/Clean.java", Vec::new());
         assert_eq!(render(&[&clean]), "");
 
-        let dirty = report_with("src/Dirty.java", true, Vec::new());
+        let dirty = report_with("src/Dirty.java", vec![format_diagnostic()]);
         assert!(render(&[&dirty]).ends_with("\n1 problem\n"));
     }
 
@@ -91,7 +92,6 @@ mod tests {
     fn advice_prints_its_own_label_and_counts_as_an_emitted_record() {
         let report = report_with(
             "src/C.java",
-            false,
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
         insta::assert_snapshot!(render(&[&report]), @r###"

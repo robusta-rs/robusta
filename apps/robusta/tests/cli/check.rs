@@ -329,7 +329,7 @@ fn check_diff_respects_option_terminator() {
     let output = robusta_in_dir(&["check", "--", "--diff"], &temp.dir);
 
     assert_eq!(output.status.code(), Some(1));
-    assert!(stdout(&output).contains("would reformat: --diff/Example.java"));
+    assert!(stdout(&output).contains(",-[--diff/Example.java:1:1]"));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
 }
 

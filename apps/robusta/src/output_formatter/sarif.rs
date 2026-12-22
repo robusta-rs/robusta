@@ -9,7 +9,7 @@ use serde::Serialize;
 use robusta_diagnostics::{FileReport, Info, Severity};
 use robusta_linter::{RuleMeta, WEBSITE_BASE_RULES_URL, rules};
 
-use super::{FORMAT_RULE_ID, file_infos, to_pretty_document};
+use super::{FORMAT_RULE_ID, to_pretty_document};
 
 const SARIF_VERSION: &str = "2.1.0";
 /// The normative OASIS schema for SARIF 2.1.0. Mirrors of this document exist
@@ -298,7 +298,7 @@ impl SarifBuilder {
 pub(super) fn render(reports: &[&FileReport]) -> String {
     let mut builder = SarifBuilder::default();
     for report in reports {
-        for info in file_infos(report) {
+        for info in report.infos() {
             if report.is_failure() {
                 builder.add_notification(info);
             } else {
@@ -414,6 +414,7 @@ fn nonzero(value: usize) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::format_diagnostic;
     use super::super::test_support::{
         DEMO_RULE, RULELESS, UNDESCRIBED_RULE, finding, position, ranged_finding, report_with,
         unpositioned_finding,
@@ -433,8 +434,8 @@ mod tests {
     fn collects_rules_with_descriptions_and_results() {
         let report = report_with(
             "src/C.java",
-            true,
             vec![
+                format_diagnostic(),
                 ranged_finding(
                     DESCRIBED_RULE,
                     Severity::Warning,
@@ -499,7 +500,7 @@ mod tests {
                 {
                   "ruleId": "format",
                   "ruleIndex": 0,
-                  "level": "warning",
+                  "level": "error",
                   "message": {
                     "text": "file is not formatted; run `robusta format --fix`"
                   },
@@ -652,7 +653,6 @@ mod tests {
     fn omits_the_region_when_no_start_line_resolved() {
         let report = report_with(
             "src/C.java",
-            false,
             vec![unpositioned_finding(DEMO_RULE, Severity::Error, "no location")],
         );
         let rendered = render(&[&report]);
@@ -666,16 +666,16 @@ mod tests {
     fn registers_rules_and_artifacts_once_in_first_occurrence_order() {
         let first = report_with(
             "src/A.java",
-            true,
             vec![
+                format_diagnostic(),
                 finding(UNDESCRIBED_RULE, Severity::Error, "one", 1, 1),
                 finding(DESCRIBED_RULE, Severity::Warning, "two", 2, 1),
             ],
         );
         let second = report_with(
             "src/B.java",
-            true,
             vec![
+                format_diagnostic(),
                 finding("modifier-order", Severity::Warning, "three", 1, 1),
                 finding(DESCRIBED_RULE, Severity::Warning, "four", 2, 1),
             ],
@@ -717,7 +717,6 @@ mod tests {
     fn a_diagnostic_without_a_rule_uses_the_synthetic_rule() {
         let report = report_with(
             "src/Broken.java",
-            false,
             vec![finding(RULELESS, Severity::Error, "expected a member name", 4, 9)],
         );
         let run = render_run(&[&report]);
@@ -734,7 +733,6 @@ mod tests {
     fn a_file_the_tool_could_not_process_is_an_execution_notification() {
         let report = report_with(
             "src/Locked.java",
-            false,
             vec![unpositioned_finding(RULELESS, Severity::Error, "src/Locked.java: denied")],
         )
         .with_failure();
@@ -778,7 +776,6 @@ mod tests {
     fn advice_maps_to_note() {
         let report = report_with(
             "src/C.java",
-            false,
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
 

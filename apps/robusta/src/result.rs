@@ -18,10 +18,8 @@ pub enum CliRunResult {
     /// `init` wrote the scaffold.
     ConfigFileCreated,
 
-    /// Rule violations of error severity were reported.
+    /// Diagnostics of error severity were reported.
     FindingsReported,
-    /// Formatting or fixes remain unapplied after a verification or preview.
-    UnappliedWorkRemains,
     /// `--deny-warnings` was set and warnings were reported.
     WarningsDenied,
     /// Reported warnings exceeded the `--max-warnings` budget.
@@ -73,7 +71,6 @@ impl Termination for CliRunResult {
             | Self::FilesListed
             | Self::ConfigFileCreated => ExitCode::SUCCESS,
             Self::FindingsReported
-            | Self::UnappliedWorkRemains
             | Self::WarningsDenied
             | Self::MaxWarningsExceeded
             | Self::SourceRejected => ExitCode::FAILURE,
