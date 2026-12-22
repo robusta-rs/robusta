@@ -251,18 +251,11 @@ fn stdin_conflict(
 
 /// The outcome of completed lint totals, whose failures all exit with `1`.
 fn finish_diagnostics(
-    out: &mut Output,
     result: &DiagnosticResult,
     options: &command::WarningOptions,
     other_work_remains: bool,
 ) -> CliRunResult {
     if result.max_warnings_exceeded() {
-        if !options.silent {
-            out.stderr_line(&format!(
-                "Exceeded maximum number of warnings. Found {}.",
-                result.warnings_count()
-            ));
-        }
         CliRunResult::MaxWarningsExceeded
     } else if result.errors_count() > 0 {
         CliRunResult::FindingsReported
@@ -473,9 +466,7 @@ impl CliRunner {
                 threads: thread_count,
                 rule_timings: None,
             };
-            if !warning_options.silent
-                && let Some(report) =
-                    reporter.no_files_report(&summary, execution.checks_formatting())
+            if let Some(report) = reporter.no_files_report(&summary, execution.checks_formatting())
             {
                 report_stream.write(out, &report);
             }
@@ -542,16 +533,12 @@ impl CliRunner {
         let (diagnostics, finished) = service.finish();
         if files.is_empty() {
             report_no_files(out);
-            return completed_result(out, &diagnostics, warning_options, work_remains, fault);
+            return completed_result(&diagnostics, warning_options, work_remains, fault);
         }
-        // Totals first, then any `--max-warnings` line, then the execution summary.
+        // The reporter's totals and any `--max-warnings` line, then the execution summary.
         if let Some(finished) = finished {
             report_stream.write(out, &finished);
         }
-        if reporter != ReportFormat::Default || warning_options.silent {
-            return completed_result(out, &diagnostics, warning_options, work_remains, fault);
-        }
-        let result = completed_result(out, &diagnostics, warning_options, work_remains, fault);
         let summary = ExecutionSummary {
             elapsed: started.elapsed(),
             files: files.len(),
@@ -559,8 +546,10 @@ impl CliRunner {
             threads: thread_count,
             rule_timings: rule_timings.as_ref().map(RuleTimingStore::collect),
         };
-        report_stream.write(out, &format!("{}\n", summary.render()));
-        result
+        if let Some(end) = reporter.execution_summary(&summary) {
+            report_stream.write(out, &end);
+        }
+        completed_result(&diagnostics, warning_options, work_remains, fault)
     }
 }
 
@@ -613,16 +602,14 @@ fn settle_baseline(
     }
 }
 
-/// The run's outcome: a processing fault outranks the totals, which still print
-/// any `--max-warnings` line first.
+/// The run's outcome: a processing fault outranks the totals.
 fn completed_result(
-    out: &mut Output,
     diagnostics: &DiagnosticResult,
     options: &command::WarningOptions,
     other_work_remains: bool,
     fault: Option<Fault>,
 ) -> CliRunResult {
-    let completed = finish_diagnostics(out, diagnostics, options, other_work_remains);
+    let completed = finish_diagnostics(diagnostics, options, other_work_remains);
     fault.map_or(completed, Fault::result)
 }
 

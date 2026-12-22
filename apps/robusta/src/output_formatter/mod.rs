@@ -93,6 +93,14 @@ pub enum BufferedFormat {
     JUnit,
 }
 
+impl BufferedFormat {
+    /// Whether the format writes CI workflow commands, lines a CI log shows as
+    /// they are among the run's other output.
+    const fn is_workflow_command(self) -> bool {
+        matches!(self, Self::Github | Self::AzureDevOps)
+    }
+}
+
 /// Buffering reporter for one selected report format.
 pub struct BufferedReporter {
     format: BufferedFormat,
@@ -115,10 +123,15 @@ impl BufferedReporter {
 }
 
 impl DiagnosticReporter for BufferedReporter {
-    /// Every buffered format carries its own totals inside its document, so the
-    /// run's result is not part of the bytes a consumer parses.
-    fn finish(&mut self, _result: &DiagnosticResult) -> Option<String> {
-        Some(render(self.format, &self.reports, self.checks_formatting, self.color))
+    /// The document. The workflow-command formats, whose lines a CI log shows
+    /// as they are, close with the default reporter's totals; every other
+    /// format carries its own totals inside the bytes a consumer parses.
+    fn finish(&mut self, result: &DiagnosticResult) -> Option<String> {
+        let mut output = render(self.format, &self.reports, self.checks_formatting, self.color);
+        if self.format.is_workflow_command() {
+            output.push_str(&default::get_diagnostic_result_output(result));
+        }
+        Some(output)
     }
 
     /// Keep the report for the document. A file the tool could not process
@@ -213,7 +226,8 @@ impl ReportStream {
     }
 }
 
-/// What a finished run did, rendered as the human reporter's closing line.
+/// What a finished run did, rendered as the line the default and
+/// workflow-command reporters close a run with.
 ///
 /// The line reports the elapsed time, the file count, the rule count, and the
 /// thread count, in that order, with the rules clause dropped when the run
@@ -222,10 +236,9 @@ impl ReportStream {
 /// such a run reports no count rather than an arbitrary one.
 ///
 /// `rule_timings` is the one clause that is not a single line. It is `Some`
-/// only when `--debug=timings` collected measurements, and — like the closing
-/// line itself — reaches only the streaming human reporter: the buffered
-/// formats write one machine-readable document, and a timing table is neither
-/// part of that document nor a finding it could carry.
+/// only when `--debug=timings` collected measurements, and reaches only the
+/// streaming human reporter: the buffered formats write one document, and a
+/// timing table is neither part of that document nor a finding it could carry.
 #[derive(Debug, Clone)]
 pub struct ExecutionSummary {
     pub elapsed: Duration,
@@ -236,19 +249,24 @@ pub struct ExecutionSummary {
 }
 
 impl ExecutionSummary {
-    pub fn render(&self) -> String {
-        let Self { elapsed, files, rules, threads, rule_timings } = self;
+    /// The closing line, without the timing table.
+    pub fn format_execution_summary(&self) -> String {
+        let Self { elapsed, files, rules, threads, .. } = self;
         let time = format_elapsed(*elapsed);
         let files_plural = plural(*files);
-        let mut rendered = match rules {
+        match rules {
             Some(rules) => format!(
                 "Finished in {time} on {files} file{files_plural} with {rules} rules using {threads} threads."
             ),
             None => {
                 format!("Finished in {time} on {files} file{files_plural} using {threads} threads.")
             }
-        };
-        if let Some(timings) = rule_timings.as_deref().filter(|timings| !timings.is_empty()) {
+        }
+    }
+
+    pub fn render(&self) -> String {
+        let mut rendered = self.format_execution_summary();
+        if let Some(timings) = self.rule_timings.as_deref().filter(|timings| !timings.is_empty()) {
             rendered.push_str("\n\n");
             rendered.push_str(&render_rule_timings(timings));
         }
@@ -367,6 +385,18 @@ impl ReportFormat {
         }
     }
 
+    /// What a run closes with after its totals: the execution summary, for the
+    /// default and workflow-command formats.
+    pub fn execution_summary(self, summary: &ExecutionSummary) -> Option<String> {
+        match self {
+            Self::Default => Some(format!("{}\n", summary.render())),
+            Self::Buffered(format) if format.is_workflow_command() => {
+                Some(format!("{}\n", summary.format_execution_summary()))
+            }
+            Self::Buffered(_) => None,
+        }
+    }
+
     /// The output of a run that processed no file: no diagnostic totals, only
     /// the execution summary or the `json` document.
     pub fn no_files_report(
@@ -375,9 +405,8 @@ impl ReportFormat {
         checks_formatting: bool,
     ) -> Option<String> {
         match self {
-            Self::Default => Some(format!("{}\n", summary.render())),
             Self::Buffered(BufferedFormat::Json) => Some(json::render(&[], checks_formatting)),
-            Self::Buffered(_) => None,
+            _ => self.execution_summary(summary),
         }
     }
 

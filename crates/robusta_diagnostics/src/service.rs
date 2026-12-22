@@ -56,7 +56,7 @@ impl DiagnosticService {
         self
     }
 
-    /// Set to `true` to disable reporting entirely, the closing output included.
+    /// Set to `true` to disable reporting entirely.
     ///
     /// Use [`with_quiet`](DiagnosticService::with_quiet) to only disable reporting on warnings.
     ///
@@ -131,14 +131,14 @@ impl DiagnosticService {
         self.reporter.render_errors(report)
     }
 
-    /// The run's totals, and the reporter's closing output unless `--silent`.
+    /// The run's totals, and the reporter's closing output.
     pub fn finish(&mut self) -> (DiagnosticResult, Option<String>) {
         let result = DiagnosticResult::new(
             self.warnings_count,
             self.errors_count,
             self.max_warnings_exceeded(self.warnings_count),
         );
-        let output = if self.silent { None } else { self.reporter.finish(&result) };
+        let output = self.reporter.finish(&result);
         (result, output)
     }
 }
@@ -207,7 +207,7 @@ mod tests {
     }
 
     #[test]
-    fn silent_counts_but_renders_nothing() {
+    fn silent_counts_and_finishes_but_renders_no_diagnostic() {
         let (service, batches) = service();
         let mut service = service.with_silent(true).with_max_warnings(Some(0));
 
@@ -216,7 +216,7 @@ mod tests {
 
         assert!(batches.lock().expect("batch lock").is_empty());
         assert_eq!(result, DiagnosticResult::new(1, 1, true));
-        assert_eq!(finished, None);
+        assert_eq!(finished.as_deref(), Some("1 1"));
     }
 
     /// A preview counts the original's diagnostics while it reports the

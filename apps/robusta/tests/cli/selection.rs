@@ -264,10 +264,14 @@ fn unmatched_opt_out_prints_an_empty_document_or_nothing_per_reporter() {
     }
     "#);
     for command in ["check", "format", "lint"] {
-        for reporter in ["checkstyle", "github", "stylish"] {
+        for reporter in ["checkstyle", "stylish"] {
             assert_eq!(run(&[command, "--reporter", reporter]), "", "{command} {reporter}");
         }
-        assert_eq!(run(&[command, "--silent"]), "", "{command}");
+        for flags in [&["--reporter", "github"][..], &["--silent"][..]] {
+            let summary = run(&[&[command][..], flags].concat());
+            assert!(summary.starts_with("Finished in "), "{command} {flags:?}: {summary}");
+            assert!(summary.contains(" on 0 files "), "{command} {flags:?}: {summary}");
+        }
     }
 }
 

@@ -331,9 +331,6 @@ fn stdin_fix_prints_each_commands_transformation() {
             assert_eq!(output.status.code(), Some(0), "{args:?}: {}", stderr(&output));
             assert_eq!(stdout(&output), expected, "{args:?}");
             assert!(stderr_without_summary(&output).is_empty(), "{args:?}: {}", stderr(&output));
-            if !silent.is_empty() {
-                assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
-            }
         }
     }
 }
