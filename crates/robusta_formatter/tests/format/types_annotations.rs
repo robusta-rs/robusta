@@ -659,6 +659,52 @@ fn enum_constant_and_local_variable_annotations_break_as_field_annotations_do() 
 }
 
 #[test]
+fn declarator_list_annotations_take_lines_of_their_own_before_the_first_name_moves() {
+    let source = r#"class Orders {
+  @Inject @Named("x") Map<Customer, Long> sentInvoices, due;
+  @Inject @Named("totals") Map<Customer, Long> sent = load(), due = none();
+  @Inject OrderRepository primary, secondary, archive;
+  @Nullable String carrier = null, fallback = carrier;
+
+  void load() {
+    @SuppressWarnings("unchecked") List<Invoice> sentInvoices, due;
+    @SuppressWarnings("unchecked") List<Invoice> sent = load(), due;
+    @Nullable Carrier primary, secondary, archived;
+    @Nullable String carrier = null, fallback = null;
+  }
+}"#;
+    assert_snapshot!(fmt_with_options(source, &width_50()), @r#"
+    class Orders {
+      @Inject
+      @Named("x")
+      Map<Customer, Long> sentInvoices, due;
+      @Inject
+      @Named("totals")
+      Map<Customer, Long> sent = load(),
+        due = none();
+      @Inject OrderRepository primary,
+        secondary,
+        archive;
+      @Nullable String carrier = null,
+        fallback = carrier;
+
+      void load() {
+        @SuppressWarnings("unchecked")
+        List<Invoice> sentInvoices, due;
+        @SuppressWarnings("unchecked")
+        List<Invoice> sent = load(),
+          due;
+        @Nullable Carrier primary,
+          secondary,
+          archived;
+        @Nullable String carrier = null,
+          fallback = null;
+      }
+    }
+    "#);
+}
+
+#[test]
 fn resource_and_loop_variable_annotations_break_as_local_variable_annotations_do() {
     let source = r"class Orders {
   void ship() {
