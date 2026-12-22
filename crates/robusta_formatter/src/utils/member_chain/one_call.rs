@@ -33,7 +33,7 @@ impl<'a> MemberChain<'_, 'a> {
         });
         let moved = |content: &dyn Format<'a, JavaFormatContext<'a>>,
                      f: &mut JavaFormatter<'_, 'a>| match moved_in {
-            Some(moved_in) => moved_in.indent.write(&content, f),
+            Some(moved_in) => moved_in.write(&content, f),
             None => content.fmt(f),
         };
         let id = f.state().group_id("member_chain_call");

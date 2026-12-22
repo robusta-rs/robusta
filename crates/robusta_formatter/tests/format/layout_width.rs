@@ -3344,7 +3344,8 @@ fn a_conditional_takes_its_own_lines_after_closing_brackets_where_it_does_not_fi
                   return isShippable(order.customer(), order.region()) ? ship(order, region) : hold(order.customer()); \
                   return isShippable(order.customer(), order.region()) ? shipTheOrderNow : holdTheOrderForLater; \
                   return isShippable(order.customer(), order.region()) ? \"\"\"\n    Paid\n    \"\"\" : name; \
-                  return isShippableToTheRegion(order) && isPaidByTheCustomer(order) ? SHIP : HOLD; } }";
+                  return isShippableToTheRegion(order) && isPaidByTheCustomer(order) ? SHIP : HOLD; \
+                  shipping = (isShippable(order) || isPaid(order)) ? SHIP : HOLD; } }";
     let options =
         Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @r#"
@@ -3374,6 +3375,10 @@ fn a_conditional_takes_its_own_lines_after_closing_brackets_where_it_does_not_fi
             && isPaidByTheCustomer(order)
           ? SHIP
           : HOLD;
+        shipping =
+          (isShippable(order) || isPaid(order))
+            ? SHIP
+            : HOLD;
       }
     }
     "#);
@@ -3498,6 +3503,77 @@ fn a_conditional_stays_after_the_closing_brackets_of_a_chain_of_two_calls() {
           ).anyMatch(o -> o.isLate())
           ? SHIP
           : HOLD;
+      }
+    }
+    ");
+}
+
+#[test]
+fn an_operator_after_a_call_on_the_closing_brackets_line_stays_only_where_it_fits() {
+    // A call after the brackets keeps the operator and its small right side
+    // on their line only where they fit there; otherwise the operator takes
+    // its own line and the brackets move in to line up with it, as they do
+    // before an `&&` after an operator that stays on their line. After bare
+    // brackets, a call's own included, the operator keeps its column either
+    // way, so it stays, as it does where the line breaks after an
+    // assignment's operator and the operators do not indent.
+    let source = "class A { void m() { \
+                  return linesOf(order.customer(), order.region()).size() > limit; \
+                  return linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX; \
+                  return new Total(order.customer(), order.region()).value() > limitForTheRegionOfTheCustomer; \
+                  return linesOf(order.customer(), order.region()).first() instanceof ShipmentOfTheCustomer; \
+                  int y = linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX; \
+                  shippableToTheRegionOfTheCustomerX = linesOf(order.customer(), order.region()).size() > limitForTheRegionX; \
+                  return countOf(order.customer(), order.region()) > limitForTheRegionOf && isPaidByTheCustomerOfTheOrder; \
+                  return countOf(order.customer(), order.region()) > limitForTheRegionOfTheOrderAndTheCustomer; \
+                  return Totals.countOf(order.customer(), order.region()) > limitForTheRegionOfTheOrder; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return linesOf(
+          order.customer(),
+          order.region()
+        ).size() > limit;
+        return linesOf(
+            order.customer(),
+            order.region()
+          ).size()
+          > limitForTheRegionOfTheCustomerX;
+        return new Total(
+            order.customer(),
+            order.region()
+          ).value()
+          > limitForTheRegionOfTheCustomer;
+        return linesOf(
+            order.customer(),
+            order.region()
+          ).first()
+          instanceof ShipmentOfTheCustomer;
+        int y = linesOf(
+            order.customer(),
+            order.region()
+          ).size()
+          > limitForTheRegionOfTheCustomerX;
+        shippableToTheRegionOfTheCustomerX =
+          linesOf(
+            order.customer(),
+            order.region()
+          ).size() > limitForTheRegionX;
+        return countOf(
+            order.customer(),
+            order.region()
+          ) > limitForTheRegionOf
+          && isPaidByTheCustomerOfTheOrder;
+        return countOf(
+          order.customer(),
+          order.region()
+        ) > limitForTheRegionOfTheOrderAndTheCustomer;
+        return Totals.countOf(
+          order.customer(),
+          order.region()
+        ) > limitForTheRegionOfTheOrder;
       }
     }
     ");
