@@ -3,7 +3,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use robusta_diagnostics::{
-    DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, Info, InfoPosition,
+    DiagnosticReporter, DiagnosticResult, DiagnosticService, Error, FileReport, Info, NamedSource,
     RobustaDiagnostic, Severity,
 };
 use robusta_linter::{LintDiagnostic, RuleId, RuleTimingRecord};
@@ -31,30 +31,28 @@ pub use self::color::{ColorChoice, ColorPolicy, StreamStyle};
 pub use self::default::DefaultReporter;
 pub use self::json::get_all_rules_json;
 
-/// Reserved rule identity for a "file is not formatted" finding in formats
-/// that cannot express formatting state except as a rule result.
+/// Reserved rule identity for a "file is not formatted" finding.
 const FORMAT_RULE_ID: &str = "format";
 const FORMAT_MESSAGE: &str = "file is not formatted; run `robusta format --fix`";
 
-/// Where a synthesized formatting finding is placed. Formatting state belongs
-/// to the whole file, and the first character is the one position every format
-/// can address.
-const FORMAT_POSITION: InfoPosition = InfoPosition { line: 1, column: 1 };
+/// The formatting finding of a file that would be reformatted.
+///
+/// Formatting state belongs to the whole file, and the first character is the
+/// one position every format can address, so the finding needs no source text.
+fn format_finding(report: &FileReport) -> Option<Error> {
+    report.would_reformat().then(|| {
+        RobustaDiagnostic::warning(FORMAT_MESSAGE, Span::empty(0))
+            .with_error_code(FORMAT_RULE_ID)
+            .with_source_code(NamedSource::new(String::from(report.path()), ""))
+    })
+}
 
 /// Everything one file contributes to a report, in document order: the
 /// formatting finding when the file would be reformatted, then the file's
 /// diagnostics. Producing the formatting finding here means no format can
 /// silently omit it or any field the others emit.
 fn file_infos(report: &FileReport) -> impl Iterator<Item = Info> + '_ {
-    let formatting = report.would_reformat().then(|| Info {
-        start: FORMAT_POSITION,
-        end: FORMAT_POSITION,
-        filename: report.path().to_owned(),
-        message: FORMAT_MESSAGE.to_owned(),
-        severity: Severity::Warning,
-        rule_id: Some(FORMAT_RULE_ID.to_owned()),
-        help: None,
-    });
+    let formatting = format_finding(report).map(|finding| Info::new(&finding));
     formatting.into_iter().chain(report.infos())
 }
 
@@ -71,7 +69,7 @@ fn run_infos<'report>(reports: &'report [&FileReport]) -> impl Iterator<Item = I
 /// the same.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BufferedFormat {
-    /// Robusta-native JSON with a per-file `formatted` flag and diagnostics.
+    /// oxlint's JSON: the diagnostics and the numbers of the run.
     Json,
     /// Checkstyle XML, consumable by Checkstyle-aware CI plugins.
     Checkstyle,
@@ -104,7 +102,6 @@ impl BufferedFormat {
 /// Buffering reporter for one selected report format.
 pub struct BufferedReporter {
     format: BufferedFormat,
-    checks_formatting: bool,
     /// The stream the document goes to.
     stream: ReportStream,
     color: bool,
@@ -112,22 +109,19 @@ pub struct BufferedReporter {
 }
 
 impl BufferedReporter {
-    pub const fn new(
-        format: BufferedFormat,
-        checks_formatting: bool,
-        stream: ReportStream,
-        color: bool,
-    ) -> Self {
-        Self { format, checks_formatting, stream, color, reports: Vec::new() }
+    pub const fn new(format: BufferedFormat, stream: ReportStream, color: bool) -> Self {
+        Self { format, stream, color, reports: Vec::new() }
     }
 }
 
 impl DiagnosticReporter for BufferedReporter {
-    /// The document. The workflow-command formats, whose lines a CI log shows
-    /// as they are, close with the default reporter's totals; every other
-    /// format carries its own totals inside the bytes a consumer parses.
+    /// The document, or for `json` the diagnostics that
+    /// [`ReportFormat::closing_output`] completes. The workflow-command
+    /// formats, whose lines a CI log shows as they are, close with the default
+    /// reporter's totals; every other format carries its own totals inside the
+    /// bytes a consumer parses.
     fn finish(&mut self, result: &DiagnosticResult) -> Option<String> {
-        let mut output = render(self.format, &self.reports, self.checks_formatting, self.color);
+        let mut output = render(self.format, &self.reports, self.color);
         if self.format.is_workflow_command() {
             output.push_str(&default::get_diagnostic_result_output(result));
         }
@@ -154,20 +148,12 @@ impl DiagnosticReporter for BufferedReporter {
 
 /// Render the buffered reports in the selected format.
 ///
-/// `checks_formatting` distinguishes `check` / `format` (which report
-/// formatting state) from `lint` (which does not), so summaries and synthetic
-/// findings only mention formatting where it was actually inspected. `color`
-/// reaches only the formats a person reads; a machine document is never
+/// `color` reaches only the formats a person reads; a machine document is never
 /// colored.
-fn render(
-    format: BufferedFormat,
-    reports: &[FileReport],
-    checks_formatting: bool,
-    color: bool,
-) -> String {
+fn render(format: BufferedFormat, reports: &[FileReport], color: bool) -> String {
     let reported: Vec<&FileReport> = reports.iter().collect();
     match format {
-        BufferedFormat::Json => json::render(&reported, checks_formatting),
+        BufferedFormat::Json => json::render(&reported),
         BufferedFormat::Checkstyle => checkstyle::render(&reported),
         BufferedFormat::Github => github::render(&reported),
         BufferedFormat::Gitlab => gitlab::render(&reported),
@@ -227,7 +213,8 @@ impl ReportStream {
 }
 
 /// What a finished run did, rendered as the line the default and
-/// workflow-command reporters close a run with.
+/// workflow-command reporters close a run with, and as numbers in the `json`
+/// document.
 ///
 /// The line reports the elapsed time, the file count, the rule count, and the
 /// thread count, in that order, with the rules clause dropped when the run
@@ -385,29 +372,26 @@ impl ReportFormat {
         }
     }
 
-    /// What a run closes with after its totals: the execution summary, for the
-    /// default and workflow-command formats.
-    pub fn execution_summary(self, summary: &ExecutionSummary) -> Option<String> {
-        match self {
-            Self::Default => Some(format!("{}\n", summary.render())),
-            Self::Buffered(format) if format.is_workflow_command() => {
-                Some(format!("{}\n", summary.format_execution_summary()))
-            }
-            Self::Buffered(_) => None,
-        }
-    }
-
-    /// The output of a run that processed no file: no diagnostic totals, only
-    /// the execution summary or the `json` document.
-    pub fn no_files_report(
+    /// What a run closes with: the reporter's `finished` output, then the
+    /// execution summary for the default and workflow-command formats. The
+    /// `json` document holds both. A run that processed no file has no
+    /// `finished` output.
+    pub fn closing_output(
         self,
+        finished: Option<String>,
         summary: &ExecutionSummary,
-        checks_formatting: bool,
     ) -> Option<String> {
-        match self {
-            Self::Buffered(BufferedFormat::Json) => Some(json::render(&[], checks_formatting)),
-            _ => self.execution_summary(summary),
-        }
+        let summary = match self {
+            Self::Default => summary.render(),
+            Self::Buffered(BufferedFormat::Json) => {
+                return Some(json::render_document(finished.as_deref(), summary));
+            }
+            Self::Buffered(format) if format.is_workflow_command() => {
+                summary.format_execution_summary()
+            }
+            Self::Buffered(_) => return finished,
+        };
+        Some(format!("{}{summary}\n", finished.unwrap_or_default()))
     }
 
     /// The buffered format, or `None` for streaming default output.
@@ -455,8 +439,8 @@ fn offered_formats() -> String {
     offered
 }
 
-/// Build a report from a display path, the file's lint diagnostics, and, for
-/// a formatting-bearing scope, whether the file is already formatted.
+/// Build a report from a display path, the file's lint diagnostics, and whether
+/// the run found the file unformatted.
 ///
 /// `found`, in a preview whose fixes change the file, holds the original's
 /// diagnostics, which the run counts in place of the `diagnostics` the fixes
@@ -471,13 +455,13 @@ pub fn file_report(
     source: &str,
     diagnostics: &[LintDiagnostic],
     found: Option<&[LintDiagnostic]>,
-    formatted: Option<bool>,
+    would_reformat: bool,
 ) -> Option<FileReport> {
     let found = found.map(|found| {
         found.iter().map(|diagnostic| diagnostic.diagnostic().severity).collect::<Vec<_>>()
     });
     let counts_found = found.as_ref().is_some_and(|found| !found.is_empty());
-    if diagnostics.is_empty() && !counts_found && formatted != Some(false) {
+    if diagnostics.is_empty() && !counts_found && !would_reformat {
         return None;
     }
 
@@ -488,7 +472,7 @@ pub fn file_report(
             diagnostics.iter().map(|diagnostic| diagnostic.diagnostic().clone()).collect();
         DiagnosticService::wrap_diagnostics(display_path, source, diagnostics)
     };
-    let report = FileReport::new(display_path, formatted, diagnostics);
+    let report = FileReport::new(display_path, would_reformat, diagnostics);
     Some(match found {
         Some(found) => report.with_found(found),
         None => report,
@@ -500,15 +484,15 @@ pub fn file_report(
 /// Such an error is reported like any rule result — same reporter, same
 /// totals — but it belongs to no rule. It is positioned against the text that
 /// was actually parsed, which is the transformed candidate rather than the
-/// original once a fix, suppression, or prune has run. Formatting state is
-/// unknown: the file never got far enough to be compared.
+/// original once a fix, suppression, or prune has run. The file never got far
+/// enough for its formatting to be compared.
 pub fn rejected_source_report(
     display_path: &Path,
     source: &str,
     errors: &[RobustaDiagnostic],
 ) -> FileReport {
     let errors = DiagnosticService::wrap_diagnostics(display_path, source, errors.to_vec());
-    FileReport::new(display_path, None, errors)
+    FileReport::new(display_path, false, errors)
 }
 
 /// Build a report for a file the tool could not read, write, or transform.
@@ -520,7 +504,7 @@ pub fn rejected_source_report(
 pub fn tool_failure_report(display_path: &Path, message: &str) -> FileReport {
     let diagnostic = unlabeled(message);
     let diagnostics = DiagnosticService::wrap_diagnostics(display_path, "", vec![diagnostic]);
-    FileReport::new(display_path, None, diagnostics).with_failure()
+    FileReport::new(display_path, false, diagnostics).with_failure()
 }
 
 /// Build a report for baseline allowances one file no longer needs.
@@ -532,7 +516,7 @@ pub fn stale_allowance_report(display_path: &Path, stale: &[baseline::Stale]) ->
     let diagnostics =
         stale.iter().map(|stale| unlabeled(stale.message()).with_error_code(stale.rule)).collect();
     let diagnostics = DiagnosticService::wrap_diagnostics(display_path, "", diagnostics);
-    FileReport::new(display_path, None, diagnostics)
+    FileReport::new(display_path, false, diagnostics)
 }
 
 /// An error about a whole file rather than a place in it.
@@ -669,7 +653,7 @@ mod tests {
     }
 
     /// A parse error is positioned like a rule's diagnostic, but carries no
-    /// rule identity and leaves formatting state unknown.
+    /// rule identity and no formatting finding.
     #[test]
     fn a_parse_failure_reports_positioned_ruleless_findings() {
         let source = "class Broken {\n    int ;\n}\n";
@@ -677,7 +661,7 @@ mod tests {
 
         let report = rejected_source_report(Path::new("Broken.java"), source, &errors);
 
-        assert_eq!(report.formatted(), None);
+        assert!(!report.would_reformat());
         assert!(report.is_reportable());
         assert!(!report.is_failure());
         let [error] = report.diagnostics() else { panic!("one error, one diagnostic") };
@@ -710,7 +694,7 @@ mod tests {
 
     #[test]
     fn clean_file_does_not_build_a_source_backed_report() {
-        let report = file_report(Path::new("Clean.java"), "class Clean {}", &[], None, None);
+        let report = file_report(Path::new("Clean.java"), "class Clean {}", &[], None, false);
 
         assert!(report.is_none());
     }
@@ -724,13 +708,13 @@ mod tests {
         let warnings = lint_warnings(source);
         assert_eq!(warnings.len(), 1);
 
-        let report = file_report(Path::new("A.java"), source, &[], None, Some(false))
+        let report = file_report(Path::new("A.java"), source, &[], None, true)
             .expect("a formatting change is reportable");
         assert_eq!(report.path(), "A.java");
         assert!(report.would_reformat());
         assert!(report.diagnostics().is_empty());
 
-        let report = file_report(Path::new("A.java"), source, &warnings, None, Some(false))
+        let report = file_report(Path::new("A.java"), source, &warnings, None, true)
             .expect("a diagnostic is reportable");
         let [warning] = report.diagnostics() else { panic!("one warning, one diagnostic") };
         let info = Info::new(warning);
@@ -749,12 +733,12 @@ mod tests {
         let source = "class A { long value = 10l; }";
         let warnings = lint_warnings(source);
 
-        let report = file_report(Path::new("A.java"), source, &[], Some(&warnings), None)
+        let report = file_report(Path::new("A.java"), source, &[], Some(&warnings), false)
             .expect("the original's findings are counted");
 
         assert!(report.diagnostics().is_empty());
         assert!(report.counted().eq([Severity::Warning]));
-        assert!(file_report(Path::new("A.java"), source, &[], Some(&[]), None).is_none());
+        assert!(file_report(Path::new("A.java"), source, &[], Some(&[]), false).is_none());
     }
 
     fn lint_warnings(source: &str) -> Vec<LintDiagnostic> {
@@ -788,7 +772,7 @@ mod test_support {
     /// A report whose diagnostics point into the shared test source.
     pub(super) fn report_with(
         path: &str,
-        formatted: Option<bool>,
+        would_reformat: bool,
         diagnostics: Vec<RobustaDiagnostic>,
     ) -> FileReport {
         let path = Path::new(path);
@@ -798,7 +782,7 @@ mod test_support {
             .into_iter()
             .map(|diagnostic| diagnostic.with_source_code(Arc::clone(&source)))
             .collect();
-        FileReport::new(path, formatted, diagnostics)
+        FileReport::new(path, would_reformat, diagnostics)
     }
 
     pub(super) fn position(line: usize, column: usize) -> InfoPosition {

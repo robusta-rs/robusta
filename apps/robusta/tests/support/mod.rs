@@ -152,6 +152,36 @@ fn summary(report: &str) -> String {
     format!("{before}Finished in <time> on {rest}")
 }
 
+/// A `json` report with the thread count and the elapsed time replaced, so a
+/// snapshot pins the document and never a measurement.
+pub fn json_report(document: &str) -> String {
+    let mut report = String::new();
+    for line in document.split_inclusive('\n') {
+        match line.split_once("\": ") {
+            Some((name, value))
+                if name.ends_with("\"threads_count") || name.ends_with("\"start_time") =>
+            {
+                let end = value.find([',', '\n']).expect("the document closes on its own line");
+                report.push_str(name);
+                report.push_str("\": <measured>");
+                report.push_str(&value[end..]);
+            }
+            _ => report.push_str(line),
+        }
+    }
+    report
+}
+
+/// The findings of a `json` report.
+pub fn json_findings(document: &str) -> Vec<serde_json::Value> {
+    let mut report: serde_json::Value =
+        serde_json::from_str(document).expect("the json reporter writes valid JSON");
+    match report["diagnostics"].take() {
+        serde_json::Value::Array(findings) => findings,
+        other => panic!("`diagnostics` is not an array: {other}"),
+    }
+}
+
 /// Where the closing summary begins: the last totals line at the left margin,
 /// plus the blank line the reporter puts in front of it when the run reported
 /// findings. Rendered diagnostics are always indented, so no finding can open

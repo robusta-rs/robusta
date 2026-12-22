@@ -304,7 +304,6 @@ impl FileRun<'_> {
             )),
             Some(format) => Box::new(output_formatter::BufferedReporter::new(
                 format,
-                self.execution.checks_formatting(),
                 self.report_stream,
                 self.report_stream.color(&self.color),
             )),
@@ -466,8 +465,7 @@ impl CliRunner {
                 threads: thread_count,
                 rule_timings: None,
             };
-            if let Some(report) = reporter.no_files_report(&summary, execution.checks_formatting())
-            {
+            if let Some(report) = reporter.closing_output(None, &summary) {
                 report_stream.write(out, &report);
             }
         };
@@ -535,10 +533,6 @@ impl CliRunner {
             report_no_files(out);
             return completed_result(&diagnostics, warning_options, work_remains, fault);
         }
-        // The reporter's totals and any `--max-warnings` line, then the execution summary.
-        if let Some(finished) = finished {
-            report_stream.write(out, &finished);
-        }
         let summary = ExecutionSummary {
             elapsed: started.elapsed(),
             files: files.len(),
@@ -546,7 +540,7 @@ impl CliRunner {
             threads: thread_count,
             rule_timings: rule_timings.as_ref().map(RuleTimingStore::collect),
         };
-        if let Some(end) = reporter.execution_summary(&summary) {
+        if let Some(end) = reporter.closing_output(finished, &summary) {
             report_stream.write(out, &end);
         }
         completed_result(&diagnostics, warning_options, work_remains, fault)
@@ -689,16 +683,14 @@ fn processed_outcome(
 
     report_source_change(out, file, run, &processed, changed);
 
-    let formats = file.format_options().is_some();
-    let formatted = formats.then_some(execution.is_write() || !processed.unformatted);
+    let work_remains = processed.unformatted && !execution.is_write();
     let report = output_formatter::file_report(
         &file.display_path,
         processed.diagnostic_source(),
         &processed.diagnostics,
         processed.found.as_deref(),
-        formatted,
+        work_remains,
     );
-    let work_remains = processed.unformatted && !execution.is_write();
     Ok(FileOutcome { report, work_remains, fault: None, baseline })
 }
 

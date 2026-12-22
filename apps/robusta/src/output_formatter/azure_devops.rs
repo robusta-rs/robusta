@@ -55,7 +55,7 @@ mod tests {
     fn emits_annotations_and_escapes_command_values() {
         let report = report_with(
             "src/A%;]\r\n雪.java",
-            Some(false),
+            true,
             vec![
                 finding(DEMO_RULE, Severity::Warning, "warning", 2, 5),
                 finding(AZURE_ESCAPE_RULE, Severity::Error, "use 100%;]\r\n然后 stop", 3, 7),
@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn clean_report_is_empty() {
-        let report = report_with("src/Clean.java", Some(true), Vec::new());
+        let report = report_with("src/Clean.java", false, Vec::new());
         assert_eq!(render(&[&report]), "");
     }
 }

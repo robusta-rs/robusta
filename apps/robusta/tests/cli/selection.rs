@@ -241,27 +241,19 @@ fn unmatched_opt_out_prints_an_empty_document_or_nothing_per_reporter() {
         let output = robusta_in_dir(&args, &temp.dir);
         assert_eq!(output.status.code(), Some(0), "{args:?}: {}", stderr(&output));
         assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
-        stdout(&output)
+        json_report(&stdout(&output))
     };
 
     let check = run(&["check", "--reporter", "json"]);
     assert_eq!(run(&["format", "--reporter", "json"]), check);
+    assert_eq!(run(&["lint", "--reporter", "json"]), check);
     insta::assert_snapshot!(check, @r#"
-    {
-      "files": [],
-      "summary": {
-        "diagnostics": 0,
-        "unformatted": 0
-      }
-    }
-    "#);
-    insta::assert_snapshot!(run(&["lint", "--reporter", "json"]), @r#"
-    {
-      "files": [],
-      "summary": {
-        "diagnostics": 0
-      }
-    }
+    { "diagnostics": [],
+                  "number_of_files": 0,
+                  "number_of_rules": null,
+                  "threads_count": <measured>,
+                  "start_time": <measured>
+                }
     "#);
     for command in ["check", "format", "lint"] {
         for reporter in ["checkstyle", "stylish"] {
@@ -1075,20 +1067,13 @@ fn check_reports_each_file_once_for_overlapping_inputs() {
     let machine = robusta_in_dir(&["check", "--reporter", "json", "Example.java", "."], &temp.dir);
     assert_eq!(machine.status.code(), Some(1), "{}", stderr(&machine));
     assert_eq!(machine.stderr.len(), 0);
-    insta::assert_snapshot!(stdout(&machine), @r#"
-    {
-      "files": [
-        {
-          "path": "Example.java",
-          "formatted": false,
-          "diagnostics": []
-        }
-      ],
-      "summary": {
-        "diagnostics": 0,
-        "unformatted": 1
-      }
-    }
+    insta::assert_snapshot!(json_report(&stdout(&machine)), @r#"
+    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "warning","filename": "Example.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]}],
+                  "number_of_files": 1,
+                  "number_of_rules": 5,
+                  "threads_count": <measured>,
+                  "start_time": <measured>
+                }
     "#);
 }
 

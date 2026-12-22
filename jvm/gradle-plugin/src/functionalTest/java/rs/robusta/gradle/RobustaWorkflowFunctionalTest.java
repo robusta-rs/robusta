@@ -412,7 +412,7 @@ class RobustaWorkflowFunctionalTest {
         BuildResult listed =
             realRunner(project, scope.taskName(), "--args=--list-different --reporter json")
                 .buildAndFail();
-        assertTrue(listed.getOutput().contains("\"files\""), listed.getOutput());
+        assertTrue(listed.getOutput().contains("\"diagnostics\""), listed.getOutput());
         assertTrue(
             listed.getOutput().contains(source.getFileName().toString()),
             listed.getOutput()

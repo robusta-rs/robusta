@@ -180,7 +180,7 @@ mod tests {
                 RobustaDiagnostic::error(message, Span::empty(0)).with_severity(severity)
             })
             .collect();
-        FileReport::new(path, None, DiagnosticService::wrap_diagnostics(path, "", diagnostics))
+        FileReport::new(path, false, DiagnosticService::wrap_diagnostics(path, "", diagnostics))
     }
 
     fn service() -> (DiagnosticService, Arc<Mutex<Vec<Vec<String>>>>) {

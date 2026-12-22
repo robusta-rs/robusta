@@ -22,7 +22,7 @@ mod reporter;
 mod service;
 mod source_impls;
 
-pub use handlers::{GraphicalReportHandler, GraphicalTheme};
+pub use handlers::{GraphicalReportHandler, GraphicalTheme, JSONReportHandler};
 pub use named_source::NamedSource;
 pub use output::Output;
 pub use protocol::{Diagnostic, Severity, SourceCode};

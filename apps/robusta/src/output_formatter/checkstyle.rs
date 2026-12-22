@@ -57,7 +57,7 @@ mod tests {
     fn synthesizes_a_formatting_error_and_escapes_text() {
         let report = report_with(
             "src/C.java",
-            Some(false),
+            true,
             vec![finding(DEMO_RULE, Severity::Error, "use <T> & \"quotes\"", 3, 7)],
         );
         insta::assert_snapshot!(render(&[&report]), @r###"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/C.java"><error line="1" column="1" severity="warning" message="file is not formatted; run `robusta format --fix`" source="format" /><error line="3" column="7" severity="error" message="use &lt;T&gt; &amp; &quot;quotes&quot;" source="demo" /></file></checkstyle>"###);
@@ -69,17 +69,17 @@ mod tests {
     fn one_space_separates_the_files_and_nothing_else() {
         let first = report_with(
             "src/First.java",
-            None,
+            false,
             vec![finding(DEMO_RULE, Severity::Warning, "first", 2, 5)],
         );
-        let second = report_with("src/Second.java", Some(false), Vec::new());
+        let second = report_with("src/Second.java", true, Vec::new());
 
         insta::assert_snapshot!(render(&[&first, &second]), @r###"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/First.java"><error line="2" column="5" severity="warning" message="first" source="demo" /></file> <file name="src/Second.java"><error line="1" column="1" severity="warning" message="file is not formatted; run `robusta format --fix`" source="format" /></file></checkstyle>"###);
     }
 
     #[test]
     fn a_clean_run_is_a_complete_empty_document() {
-        let clean = report_with("src/Clean.java", Some(true), Vec::new());
+        let clean = report_with("src/Clean.java", false, Vec::new());
         insta::assert_snapshot!(
             render(&[&clean]),
             @r###"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"></checkstyle>"###

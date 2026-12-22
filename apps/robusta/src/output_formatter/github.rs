@@ -91,7 +91,7 @@ mod tests {
     fn emits_annotations_and_escapes_command_values() {
         let report = report_with(
             "src/A:B,C%.java",
-            Some(false),
+            true,
             vec![finding(DEMO_RULE, Severity::Error, "use 100%\nthen stop\r", 3, 7)],
         );
         insta::assert_snapshot!(render(&[&report]), @r###"
@@ -106,7 +106,7 @@ mod tests {
     fn a_spanned_finding_reports_both_ends() {
         let report = report_with(
             "src/Spanned.java",
-            None,
+            false,
             vec![ranged_finding(
                 DEMO_RULE,
                 Severity::Warning,
@@ -125,7 +125,7 @@ mod tests {
     fn a_ruleless_finding_falls_back_to_the_tool_name() {
         let report = report_with(
             "src/Locked.java",
-            None,
+            false,
             vec![
                 finding(RULELESS, Severity::Error, "expected a member name", 4, 9),
                 unpositioned_finding(RULELESS, Severity::Error, "src/Locked.java: denied"),

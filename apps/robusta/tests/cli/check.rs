@@ -474,7 +474,7 @@ fn check_audits_unused_suppressions_like_lint() {
     );
     assert_eq!(json.status.code(), Some(1), "{}", stdout(&json));
     let report = stdout(&json);
-    assert!(report.contains(r#""ruleId": "unused-suppression""#), "{report}");
+    assert!(report.contains(r#""code": "unused-suppression""#), "{report}");
     assert!(report.contains(r#""severity": "error""#), "{report}");
 
     // A configured audit applies to check as it does to lint, and a fix run

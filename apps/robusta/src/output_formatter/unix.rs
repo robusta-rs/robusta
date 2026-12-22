@@ -60,7 +60,7 @@ mod tests {
     fn emits_one_line_per_finding_and_pluralized_summary() {
         let report = report_with(
             "src/C.java",
-            Some(false),
+            true,
             vec![
                 finding(DEMO_RULE, Severity::Warning, "Expected ':' but found ]\nnext", 2, 5),
                 finding(RULELESS, Severity::Error, "bare", 4, 9),
@@ -77,10 +77,10 @@ mod tests {
 
     #[test]
     fn clean_report_is_empty_and_single_problem_is_singular() {
-        let clean = report_with("src/Clean.java", Some(true), Vec::new());
+        let clean = report_with("src/Clean.java", false, Vec::new());
         assert_eq!(render(&[&clean]), "");
 
-        let dirty = report_with("src/Dirty.java", Some(false), Vec::new());
+        let dirty = report_with("src/Dirty.java", true, Vec::new());
         assert!(render(&[&dirty]).ends_with("\n1 problem\n"));
     }
 
@@ -91,7 +91,7 @@ mod tests {
     fn advice_prints_its_own_label_and_counts_as_an_emitted_record() {
         let report = report_with(
             "src/C.java",
-            None,
+            false,
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
         insta::assert_snapshot!(render(&[&report]), @r###"

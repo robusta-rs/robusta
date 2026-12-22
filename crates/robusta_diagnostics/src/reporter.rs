@@ -65,8 +65,8 @@ impl DiagnosticResult {
 pub struct FileReport {
     /// The display path, already normalized to forward slashes.
     path: String,
-    /// `Some(false)` means would reformat. `None` means unchecked.
-    formatted: Option<bool>,
+    /// Whether the file would be reformatted by the checked-in policy.
+    would_reformat: bool,
     /// The file's diagnostics, each carrying the source its labels point into.
     diagnostics: Vec<Error>,
     /// In a preview whose fixes change the file, the severities of the
@@ -79,9 +79,9 @@ pub struct FileReport {
 }
 
 impl FileReport {
-    pub fn new(display_path: &Path, formatted: Option<bool>, diagnostics: Vec<Error>) -> Self {
+    pub fn new(display_path: &Path, would_reformat: bool, diagnostics: Vec<Error>) -> Self {
         let path = display_path.to_string_lossy().into_owned();
-        FileReport { path, formatted, diagnostics, found: None, failure: false }
+        FileReport { path, would_reformat, diagnostics, found: None, failure: false }
     }
 
     /// Count `found`, the severities of the original's diagnostics, in place
@@ -128,14 +128,9 @@ impl FileReport {
         self.diagnostics.retain(keep);
     }
 
-    /// Whether the file is formatted, or `None` when unchecked.
-    pub fn formatted(&self) -> Option<bool> {
-        self.formatted
-    }
-
     /// Whether the file would be reformatted by the checked-in policy.
     pub fn would_reformat(&self) -> bool {
-        self.formatted == Some(false)
+        self.would_reformat
     }
 
     /// Whether the tool could not process the file.
@@ -172,10 +167,20 @@ pub struct InfoPosition {
     pub column: usize,
 }
 
+/// The scanner that indexes `data`: the one in `scanner`, which is replaced
+/// unless it already does.
+pub fn scanner_for<'s, 'a>(
+    scanner: &'s mut Option<SpanScanner<'a>>,
+    data: &'a [u8],
+) -> &'s mut SpanScanner<'a> {
+    scanner.take_if(|scanner| !scanner.is_for(data));
+    scanner.get_or_insert_with(|| SpanScanner::new(data, 0, 0))
+}
+
 /// The position of `offset` in the source `scanner` indexes, clamped to the
 /// source and then back to a character boundary. A line ends at each Java line
 /// terminator: `\n`, `\r`, or `\r\n`.
-fn line_column(scanner: &mut SpanScanner<'_>, offset: usize) -> InfoPosition {
+pub fn line_column(scanner: &mut SpanScanner<'_>, offset: usize) -> InfoPosition {
     let data = scanner.input();
     let is_continuation = |byte: u8| byte & 0xC0 == 0x80;
     let mut offset = offset.min(data.len());
@@ -198,8 +203,7 @@ impl Info {
         Self::with_scanner(diagnostic, &mut None)
     }
 
-    /// Resolve `diagnostic` with `scanner`, which is replaced unless it
-    /// already indexes the diagnostic's source.
+    /// Resolve `diagnostic` with the scanner [`scanner_for`] its source.
     fn with_scanner<'a>(diagnostic: &'a Error, scanner: &mut Option<SpanScanner<'a>>) -> Self {
         let mut start = InfoPosition { line: 0, column: 0 };
         let mut end = InfoPosition { line: 0, column: 0 };
@@ -211,9 +215,7 @@ impl Info {
             }
 
             if let Some(label) = primary_label(diagnostic.labels()) {
-                let data = source.data();
-                scanner.take_if(|scanner| !scanner.is_for(data));
-                let scanner = scanner.get_or_insert_with(|| SpanScanner::new(data, 0, 0));
+                let scanner = scanner_for(scanner, source.data());
                 let span = label.span();
                 start = line_column(scanner, span.start as usize);
                 end = line_column(scanner, span.end as usize);
@@ -345,7 +347,7 @@ mod test {
         let diagnostics = vec![diagnostic(13, 18), diagnostic(0, 5), other, diagnostic(20, 22)];
         let expected: Vec<_> = diagnostics.iter().map(Info::new).collect();
 
-        let report = FileReport::new(Path::new("A.java"), None, diagnostics);
+        let report = FileReport::new(Path::new("A.java"), false, diagnostics);
 
         let infos: Vec<_> = report.infos().collect();
         assert_eq!(format!("{infos:?}"), format!("{expected:?}"));
