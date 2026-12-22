@@ -74,7 +74,7 @@ impl FormatElements for [FormatElement<'_>] {
                 FormatElement::Tag(EndLineSuffix) => {
                     ignore_depth -= 1;
                 }
-                FormatElement::Line(line) if line.will_break() => {
+                FormatElement::Line(line) if line.propagates_expand() => {
                     return true;
                 }
                 element if ignore_depth == 0 && element.will_break() => {
@@ -197,7 +197,9 @@ mod tests {
     fn will_break_deeply_nested_interned() {
         let allocator = &Allocator::new();
 
-        for (line, expected) in [(LineMode::Soft, false), (LineMode::Hard, true)] {
+        for (line, expected) in
+            [(LineMode::Soft, false), (LineMode::Hard, true), (LineMode::HardWithoutExpand, false)]
+        {
             let mut elements = ArenaVec::from_iter_in([FormatElement::Line(line)], &allocator);
 
             // The non-breaking path must traverse each interned slice only once.

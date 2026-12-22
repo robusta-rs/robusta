@@ -645,8 +645,7 @@ impl OperatorLine {
     /// measured from the start of its own line. The break does not break the
     /// groups around it, which can stay flat after an operand that breaks.
     fn write_own_line(self, f: &mut JavaFormatter<'_, '_>) {
-        let line = soft_line_break_or_space();
-        let line = group(&line).expand_alone();
+        let line = hard_line_break().without_expand_parent();
         match self {
             Self::OwnLine { brackets } => {
                 write!(f, [if_group_breaks(&line).with_group_id(Some(brackets))]);

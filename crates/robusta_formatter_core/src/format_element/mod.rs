@@ -196,10 +196,7 @@ impl FormatElements for FormatElement<'_> {
         match self {
             FormatElement::ExpandParent => true,
             FormatElement::Tag(Tag::StartGroup(group)) => group.mode().expands_parent(),
-            FormatElement::Line(line_mode) => line_mode.will_break(),
-            // NOTE: intentionally `propagates_expand`, not a will-break analogue:
-            // a `without_expand_parent` text's embedded newlines don't count as breaking here,
-            // while a `HardWithoutExpand` LINE does (the line above)
+            FormatElement::Line(line_mode) => line_mode.propagates_expand(),
             FormatElement::Text { text: _, width } => width.propagates_expand(),
             FormatElement::Interned(interned) => interned.will_break(),
             // Traverse into the most flat version because the content is guaranteed to expand when even
@@ -313,6 +310,9 @@ pub trait FormatElements {
     /// This is the case if this format element recursively contains a:
     /// * [crate::builders::empty_line] or [crate::builders::hard_line_break]
     /// * A token containing '\n'
+    ///
+    /// A line or text marked `without_expand_parent` does not count:
+    /// it can be in conditional content that is never printed.
     ///
     /// Use this with caution, this is only a heuristic and the printer may print the element over multiple
     /// lines if this element is part of a group and the group doesn't fit on a single line.

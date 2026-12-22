@@ -127,7 +127,8 @@ pub fn format_pattern_modifiers<'ast>(
                 [
                     // Without expanding the groups around it, which break too
                     // wherever the annotations do.
-                    if_group_breaks(&group(&line).expand_alone()).with_group_id(Some(id)),
+                    if_group_breaks(&hard_line_break().without_expand_parent())
+                        .with_group_id(Some(id)),
                     if_group_fits_on_line(&group(&line)).with_group_id(Some(id))
                 ]
             ),
