@@ -75,10 +75,11 @@ pub struct BracketsLayouts {
     /// without them. It is measured with them flat, so it is chosen only
     /// where they fit flat.
     pub flat: GroupId,
-    /// Where a [chain of one call](one_call_after_brackets) follows the
-    /// brackets, the group that breaks in the layouts that keep its call
-    /// flat, which are tried first: the call breaks only where it does not
-    /// fit on its line, never to make room for the code after it.
+    /// Where the last call of a chain of [one](one_call_after_brackets) or
+    /// [two calls](two_call_chain) follows the brackets, the group that breaks
+    /// in the layouts that keep that call flat, which are tried first: it
+    /// breaks only where it does not fit on its line, never to make room for
+    /// the code after it.
     pub flat_call: Option<GroupId>,
     /// Where an operator after a call on the brackets' line stays there only
     /// where it fits, the group that breaks in the layout that moves them in
@@ -236,9 +237,9 @@ impl MovedInOperand {
             None => content.fmt(f),
         });
         let moved_in = format_with(|f| self.indent.write(&lined_up, f));
-        // Where the head of a chain of one call stays flat, the code after the
-        // chain follows the call's own brackets, which stay as after a name.
-        if let Some(layouts) = self.layouts.filter(|layouts| layouts.flat_call.is_some()) {
+        // Where a chain's head stays flat, the code after the chain follows its
+        // last call's own brackets, which stay as after a name.
+        if let Some(layouts) = self.layouts {
             let layouts = BracketsLayouts { joined_operator: None, ..layouts };
             layouts.write(&content, &content, &moved_in, f);
             return;
@@ -250,6 +251,19 @@ impl MovedInOperand {
                 if_group_fits_on_line(&moved_in).with_group_id(Some(joined)),
             ]
         );
+    }
+}
+
+/// Writes `content`, which ends with the closing brackets of the operand that
+/// `moved_in` describes, moved in where there is one.
+pub fn write_moved_in<'a>(
+    content: &impl Format<'a, JavaFormatContext<'a>>,
+    moved_in: Option<MovedInOperand>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    match moved_in {
+        Some(moved_in) => moved_in.write(content, f),
+        None => content.fmt(f),
     }
 }
 

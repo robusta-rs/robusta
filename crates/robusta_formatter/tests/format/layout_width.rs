@@ -3808,6 +3808,110 @@ fn a_chain_of_one_call_keeps_its_call_flat_after_its_heads_closing_brackets() {
 }
 
 #[test]
+fn a_chain_of_two_calls_keeps_the_code_after_its_last_calls_closing_brackets() {
+    // Where the chain breaks inside its last call, the brackets move in only
+    // to line up with code after them that takes its own line.
+    let source = "class A { void m() { \
+                  return Total.of(order.c()).value(order.xxxxxxx(), order.yy()) && ready; \
+                  return Total.of(order.c()).value(order.xxxxxxx(), order.yyyyyyyyyyyyyyy()) ? SHIP : HOLD; \
+                  return Total.of(order.c()).value(order.xxxxxxx(), order.yyyyyyyyyyyyyyy()) == null && ready; \
+                  return Total.of(order.c()).value(order.xxxxxxx(), order.yyyyyyyyyyyyyyy()) == null ? SHIP : HOLD; \
+                  return (int) Total.of(order.c()).value(order.xxxxxxx(), order.yy()) > limit; \
+                  return Total.of(order.c()).value(order.xxxxxxx(), order.yyyyyyyyyyyyyyy()) && readyToShipTodayOrTomorrowMorningA; \
+                  return Total.of(order.c()).value(order.xxxxxxx(), order.yyyyyyyyyyyyyyy()) ? shipTheOrderToTheCustomerToday : holdTheOrder; \
+                  return Total.of(order.c()).value(order.xxxxxxx(), order.yy()) ? SHIP : HOLD; \
+                  return Total.of(order.c()).value(order.xxx()) && ready; \
+                  return Total.of(order.customer(), order.region()).value(order.customerName(), order.regionCode()) == null ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return Total.of(order.c()).value(
+          order.xxxxxxx(),
+          order.yy()
+        ) && ready;
+        return Total.of(order.c()).value(
+          order.xxxxxxx(),
+          order.yyyyyyyyyyyyyyy()
+        ) ? SHIP : HOLD;
+        return Total.of(order.c()).value(
+          order.xxxxxxx(),
+          order.yyyyyyyyyyyyyyy()
+        ) == null && ready;
+        return Total.of(order.c()).value(
+          order.xxxxxxx(),
+          order.yyyyyyyyyyyyyyy()
+        ) == null ? SHIP : HOLD;
+        return (int) Total.of(order.c()).value(
+          order.xxxxxxx(),
+          order.yy()
+        ) > limit;
+        return Total.of(order.c()).value(
+          order.xxxxxxx(),
+          order.yyyyyyyyyyyyyyy()
+        ) && readyToShipTodayOrTomorrowMorningA;
+        return Total.of(order.c()).value(
+            order.xxxxxxx(),
+            order.yyyyyyyyyyyyyyy()
+          )
+          ? shipTheOrderToTheCustomerToday
+          : holdTheOrder;
+        return Total.of(order.c())
+          .value(order.xxxxxxx(), order.yy())
+          ? SHIP
+          : HOLD;
+        return Total.of(order.c())
+          .value(order.xxx()) && ready;
+        return Total.of(
+          order.customer(),
+          order.region()
+        ).value(
+          order.customerName(),
+          order.regionCode()
+        ) == null ? SHIP : HOLD;
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_chain_of_two_calls_keeps_its_call_flat_after_a_head_that_breaks() {
+    // As after a head that breaks for its width, the last call breaks only
+    // where it does not fit, not to make room for the code after it.
+    let source = "class A { void m() { \
+                  return Total.of(o -> { ship(o); }).value(order.x(), order.y()) && ready; \
+                  return Total.of(o -> { ship(o); }).value(order.x()) && ready; \
+                  return Total.of(o -> { ship(o); }).value(order.xxxxxxx(), order.yyyyy()) && ready; \
+                  boolean shippable = Total.of(/* c */ order.c()).value(new int[] {1, 2, 3}) && ready; } }";
+    let options =
+        Options { line_width: line_width(38), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return Total.of(o -> {
+            ship(o);
+          }).value(order.x(), order.y())
+          && ready;
+        return Total.of(o -> {
+          ship(o);
+        }).value(order.x()) && ready;
+        return Total.of(o -> {
+          ship(o);
+        }).value(
+          order.xxxxxxx(),
+          order.yyyyy()
+        ) && ready;
+        boolean shippable = Total.of(
+            /* c */ order.c()
+          ).value(new int[] {1, 2, 3})
+          && ready;
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_conditional_stays_after_the_closing_brackets_of_the_last_call_of_a_chain() {
     // The `?` stays where an `&&` in its place would: after the brackets
     // that end the last call's arguments where they break without it. Where

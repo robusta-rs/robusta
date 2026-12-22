@@ -1,7 +1,7 @@
 use super::moved_in::{
     BracketsLayouts, ClosingBrackets, MovedInOperand, call_follows_closing_brackets,
     innermost_cast, one_call_after_brackets, one_call_chain, operand_that_keeps_its_operator,
-    two_call_chain, write_moved_in_operand,
+    two_call_chain, write_moved_in, write_moved_in_operand,
 };
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
@@ -50,10 +50,12 @@ impl CodeAfterBrackets {
 /// it breaks, also [break by those groups](BracketsLayouts), as only that
 /// layout is measured with them broken; the third layout, which exists only
 /// for them, keeps them flat where they fit. Where those brackets end the
-/// head of a [chain of one call](one_call_after_brackets), the third layout
-/// keeps `tail` after the call's own brackets where it fits, as after a
-/// name, and the last two layouts come first with the call flat after the
-/// broken brackets, so the call breaks only where it does not fit there.
+/// head of a chain of [one](one_call_after_brackets) or [two
+/// calls](two_call_chain), the third layout keeps `tail` after the last
+/// call's own brackets where it fits, as after a name, and the last two
+/// layouts come first with that call flat after the broken brackets, so it
+/// breaks only where it does not fit there. A chain of two calls breaks
+/// between them before that, where each then fits on one line.
 /// Where the operator that stays after those brackets follows a call on
 /// their line, the last layout keeps it there only where it fits, and
 /// otherwise puts it on a line of its own, with the brackets moved in to
@@ -67,23 +69,24 @@ pub fn write_after_brackets_where_it_fits<'a>(
 ) {
     let indent = after.indent();
     let keeps_operator = operand_that_keeps_its_operator(operand, f);
-    let chain = two_call_chain(operand, f);
+    let before_brackets = keeps_operator.as_ref().unwrap_or(operand);
+    let two_calls = two_call_chain(before_brackets, f);
     // A chain of one call whose call follows its head's closing brackets
     // takes their group as a chain of two calls does.
-    let before_brackets = keeps_operator.as_ref().unwrap_or(operand);
     let one_call = one_call_after_brackets(before_brackets, f);
     let cast_line =
         innermost_cast(before_brackets.inner()).map(|_| f.state().group_id("cast_operand"));
     let moves_in_itself =
         innermost_cast(operand.inner()).is_some() || one_call_chain(operand, f).is_some();
-    let breaks_by_layouts = keeps_operator.is_some() || chain.is_some() || one_call.is_some();
+    let chain = two_calls.or(one_call);
+    let breaks_by_layouts = keeps_operator.is_some() || chain.is_some();
     let joined =
         (breaks_by_layouts || moves_in_itself).then(|| f.state().group_id("joined_layout"));
     let own_line =
         keeps_operator.as_ref().is_some_and(|operand| call_follows_closing_brackets(operand, f));
     let layouts = joined.filter(|_| breaks_by_layouts).map(|joined| {
         let flat = f.state().group_id("flat_brackets_layout");
-        let flat_call = one_call.map(|_| f.state().group_id("flat_call_layout"));
+        let flat_call = chain.map(|_| f.state().group_id("flat_call_layout"));
         let joined_operator = own_line.then(|| f.state().group_id("joined_operator_layout"));
         let own_line = own_line.then(|| f.state().group_id("own_line_operator_layout"));
         BracketsLayouts { joined, flat, flat_call, joined_operator, own_line }
@@ -93,7 +96,7 @@ pub fn write_after_brackets_where_it_fits<'a>(
     let joined_operator = layouts.and_then(|layouts| layouts.joined_operator);
     let own_line = layouts.and_then(|layouts| layouts.own_line);
     // A cast moves in the brackets of a chain behind it.
-    let chain_moves_in = chain.filter(|_| !moves_in_itself);
+    let chain_moves_in = two_calls.filter(|_| !moves_in_itself);
     let moved_in = joined.map(|joined| MovedInOperand {
         span: keeps_operator
             .as_ref()
@@ -105,7 +108,7 @@ pub fn write_after_brackets_where_it_fits<'a>(
     });
     // A chain takes the group of its closing brackets, with the layouts that
     // break them.
-    let chain_brackets = chain.or(one_call.filter(|_| keeps_operator.is_none())).map(|chain| {
+    let chain_brackets = chain.filter(|_| keeps_operator.is_none()).map(|chain| {
         let group = f.state().group_id("operand_brackets");
         (chain, ClosingBrackets { group, layouts })
     });
@@ -158,10 +161,9 @@ pub fn write_after_brackets_where_it_fits<'a>(
         }
         _ => own_lines.fmt(f),
     });
-    // Each of the last two layouts comes first with the call of a chain of
-    // one call flat, where `flat_call` says so, and the last one ends with
-    // the operator after the call on a line of its own, where `own_line`
-    // says so.
+    // Each of the last two layouts comes first with the last call of a chain
+    // flat, where `flat_call` says so, and the last one ends with the operator
+    // after the call on a line of its own, where `own_line` says so.
     let after_brackets = |flat_call: Option<GroupId>| {
         format_with(move |f| {
             // Brackets that break by `joined` break alone, so the operator
@@ -228,16 +230,37 @@ pub fn write_after_brackets_where_it_fits<'a>(
         write!(f, [best_fitting!(one_line, code_line, after_brackets, moved_in)]);
         return;
     }
-    let flat_brackets = format_with(|f| {
-        let code = group(&code).should_expand(true).first_operand();
-        let code = code.fits_last_line(one_call.is_some());
-        write!(f, [layout([flat, None]), code]);
-        match after {
-            CodeAfterBrackets::Conditional if one_call.is_none() => write!(f, [own_lines]),
-            _ => indent.write(&group(&tail), f),
-        }
-    });
-    if flat_call.is_some() {
+    // Writes a layout that keeps the brackets flat, with a conditional on the
+    // line of the code only where it follows a chain's last call's brackets.
+    let flat_brackets = |breaking: Option<GroupId>, after_last_call: bool| {
+        format_with(move |f| {
+            let code = group(&code).should_expand(true).first_operand();
+            let code = code.fits_last_line(chain.is_some());
+            write!(f, [layout([breaking, None]), code]);
+            match after {
+                CodeAfterBrackets::Conditional if !after_last_call => write!(f, [own_lines]),
+                _ => indent.write(&group(&tail), f),
+            }
+        })
+    };
+    // A chain of two calls breaks between them only where each fits on a line.
+    let between_calls = flat_brackets(None, false);
+    let flat_brackets = flat_brackets(flat, chain.is_some());
+    if two_calls.is_some() {
+        write!(
+            f,
+            [best_fitting!(
+                one_line,
+                code_line,
+                between_calls,
+                flat_brackets,
+                flat_call_after_brackets,
+                flat_call_moved_in,
+                after_brackets,
+                moved_in
+            )]
+        );
+    } else if flat_call.is_some() {
         write!(
             f,
             [best_fitting!(
@@ -252,6 +275,51 @@ pub fn write_after_brackets_where_it_fits<'a>(
         );
     } else {
         write!(f, [best_fitting!(one_line, code_line, flat_brackets, after_brackets, moved_in)]);
+    }
+}
+
+impl ClosingBrackets {
+    /// Writes a chain of `head`, which ends with the brackets, and its last
+    /// `call` as each of the [layouts](Self::layouts) of the code after it is
+    /// measured, and otherwise as `other`. In those that keep the call flat,
+    /// the brackets break alone, and the call after them breaks only where it
+    /// does not fit on its line, never to make room for that code. Otherwise
+    /// they break where that code stays after them, and stay flat where they
+    /// are measured flat, with the call after them breaking as after a name.
+    pub(super) fn write_chain<'a>(
+        self,
+        head: &impl Format<'a, JavaFormatContext<'a>>,
+        call: &impl Format<'a, JavaFormatContext<'a>>,
+        other: &impl Format<'a, JavaFormatContext<'a>>,
+        moved_in: Option<MovedInOperand>,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        let Some(layouts) = self.layouts else {
+            other.fmt(f);
+            return;
+        };
+        let broken = |calls: &dyn Format<'a, JavaFormatContext<'a>>,
+                      f: &mut JavaFormatter<'_, 'a>| {
+            let calls = group(&calls).with_group_id(Some(self.group)).expand_alone();
+            write_moved_in(&calls, moved_in, f);
+        };
+        let flat_call = format_with(|f| write!(f, [head, group(call).measure_flat()]));
+        let flat_call = format_with(|f| broken(&flat_call, f));
+        let joined = format_with(|f| write!(f, [head, call]));
+        let joined = format_with(|f| broken(&joined, f));
+        let flat = format_with(|f| write!(f, [group(head).measure_flat(), call]));
+        let flat = format_with(|f| Self::new(self.group).write(&flat, false, f));
+        let chain = format_with(|f| layouts.write(&joined, &flat, other, f));
+        match layouts.flat_call {
+            Some(id) => write!(
+                f,
+                [
+                    if_group_breaks(&flat_call).with_group_id(Some(id)),
+                    if_group_fits_on_line(&chain).with_group_id(Some(id)),
+                ]
+            ),
+            None => chain.fmt(f),
+        }
     }
 }
 
