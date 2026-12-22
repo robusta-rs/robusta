@@ -20,12 +20,16 @@ use robusta_span::{GetSpan, Span};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LambdaExpression<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        // Handed over by the assignment-like whose right side this lambda is.
-        // The span key ensures only this lambda can consume it.
-        let options = FormatLambdaExpressionOptions {
-            assignment_layout: f.context_mut().take_assignment_layout(self.span),
-            ..FormatLambdaExpressionOptions::default()
-        };
+        // Handed over by the arguments whose grouped argument this lambda is,
+        // or by the assignment-like whose right side it is. The span keys
+        // ensure only this lambda can consume them.
+        let context = f.context_mut();
+        let options = context.take_lambda_options(self.span).unwrap_or_else(|| {
+            FormatLambdaExpressionOptions {
+                assignment_layout: context.take_assignment_layout(self.span),
+                ..FormatLambdaExpressionOptions::default()
+            }
+        });
         FormatLambdaExpression::new_with_options(self, options).fmt(f);
     }
 }

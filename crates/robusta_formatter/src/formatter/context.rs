@@ -10,6 +10,7 @@ use crate::Options;
 use crate::formatter::Comments;
 use crate::formatter::javadoc::JavadocDeclarations;
 use crate::print::call_like_expression::direct_call::DirectCall;
+use crate::print::lambda_expression::FormatLambdaExpressionOptions;
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::member_chain::{ClosingBrackets, MovedInBrackets, MovedInOperand};
 use crate::utils::operator_indent::OperatorIndent;
@@ -30,6 +31,9 @@ pub struct JavaFormatContext<'a> {
     /// side of an assignment-like, or to the binary expression after a `->`, keyed by its span so
     /// no other node can consume it. Set before formatting that code, taken by its `write`.
     assignment_layout: Option<(Span, AssignmentLikeLayout)>,
+    /// One-shot handoff of an argument list's options to its grouped lambda, keyed by the lambda's
+    /// span, across the passes of the argument and the parentheses around the lambda.
+    lambda_options: Option<(Span, FormatLambdaExpressionOptions)>,
     /// Handoff to the arguments of a direct call, keyed by the call's span. The
     /// last one is taken first, as the call's receiver can hold such calls too.
     direct_calls: Vec<(Span, DirectCall)>,
@@ -82,6 +86,7 @@ impl<'a> JavaFormatContext<'a> {
             is_snippet: false,
             cached_elements: FxHashMap::default(),
             assignment_layout: None,
+            lambda_options: None,
             direct_calls: Vec::new(),
             record_components_group: None,
             last_condition_operand: None,
@@ -134,6 +139,24 @@ impl<'a> JavaFormatContext<'a> {
             }
             _ => None,
         }
+    }
+
+    /// See the [`Self::lambda_options`] field.
+    pub(crate) fn set_lambda_options(
+        &mut self,
+        span: Span,
+        options: FormatLambdaExpressionOptions,
+    ) {
+        debug_assert!(self.lambda_options.is_none(), "previous lambda options were not taken");
+        self.lambda_options = Some((span, options));
+    }
+
+    /// See the [`Self::lambda_options`] field.
+    pub(crate) fn take_lambda_options(
+        &mut self,
+        span: Span,
+    ) -> Option<FormatLambdaExpressionOptions> {
+        self.lambda_options.take_if(|(key, _)| *key == span).map(|(_, options)| options)
     }
 
     /// See the [`Self::direct_calls`] field.

@@ -1,7 +1,7 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/crates/oxc_formatter/src/print/array_expression.rs
 
 use robusta_allocator::Vec;
-use robusta_ast::ArrayInitializer;
+use robusta_ast::{ArrayInitializer, VariableInitializer};
 use robusta_formatter_core::{GroupId, best_fitting, format_args, write};
 
 use crate::ast_nodes::{AstNode, AstNodeListElement};
@@ -21,7 +21,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayInitializer<'a>> {
         let elements = self.elements();
         let numbers = can_concisely_print_array_list(
             self.span,
-            elements.iter().map(|element| element.as_expression()),
+            self.elements.iter().map(VariableInitializer::as_expression),
             f,
         );
         let rows = list_row_width(&self.elements, f);
