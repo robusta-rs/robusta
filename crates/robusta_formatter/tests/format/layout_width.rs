@@ -2166,7 +2166,7 @@ fn curried_lambdas_break_after_their_arrows_as_a_chain() {
                   register((String... first) -> second -> combineTheTwoValuesIntoOne(first, second, defaultThird)); \
                   curried = first -> second -> third -> combineTheTwoValuesIntoOne(first, second, third, fourth); \
                   handler = firstParameterName -> secondParameterName -> thirdParameterName -> fourthParameterName -> fifth; \
-                  a = b = c = first -> second -> combineTheTwoValuesIntoOne(first, second, thirdValueOfTheChain); } }";
+                  a = b = c = first -> second -> combineTheTwoValuesIntoOne(first, second, thirdValueOfChain); } }";
     let options = Options { line_width: line_width(84), ..Options::default() };
     assert_snapshot!(fmt_with_options(source, &options), @"
     class C {
@@ -2190,7 +2190,7 @@ fn curried_lambdas_break_after_their_arrows_as_a_chain() {
           fourthParameterName ->
             fifth;
         a = b = c = first -> second ->
-          combineTheTwoValuesIntoOne(first, second, thirdValueOfTheChain);
+          combineTheTwoValuesIntoOne(first, second, thirdValueOfChain);
       }
     }
     ");

@@ -710,8 +710,11 @@ int total = totalFor(order, customer, shippingRegion); // note
         ; // second
         int n = 2 // seed
         ; /* counted */
-        int total =
-          totalFor(order, customer, shippingRegion); // note
+        int total = totalFor(
+          order,
+          customer,
+          shippingRegion
+        ); // note
       }
     }
     ");

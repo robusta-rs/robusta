@@ -328,6 +328,8 @@ impl Tag {
             | Tag::EndEntry
             | Tag::StartLabelled(_)
             | Tag::EndLabelled
+            | Tag::StartOrdersLayouts(..)
+            | Tag::EndOrdersLayouts(_)
             | Tag::StartMarkAsRoot
             | Tag::EndMarkAsRoot => FlatTag::Neutral,
         }

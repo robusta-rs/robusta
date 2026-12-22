@@ -518,6 +518,131 @@ fn a_lambda_after_an_assignment_operator_tries_each_layout_of_its_body_on_its_li
 }
 
 #[test]
+fn a_direct_call_opens_on_the_operator_line_where_its_arguments_are_wider_than_the_line() {
+    let source = r#"class A { Object m() {
+    String label = formatShippingLabel(order, accountId);
+    String title = formatShippingLabel(order, customerId);
+    String badge = "%s to %s".formatted(order.id(), customer);
+    String owner = order.customer().name(locale, nameStyle);
+    String statusLabel = switch (order.status()) { case OPEN -> describeTheOpenOrder(order, customer); default -> "closed"; };
+    assertTimeout(TIMEOUT, () -> submit(orderNumber, customerAccount, zoneId));
+    invoiceTotal += computeInvoiceTotal(orderNumber, customerNumber);
+    this.label = labels[index].labelFor(orderNumber, customer);
+    parcel = depot.new Parcel(orderNumber, customerNumber);
+    note = (name = of(order, zone)).format(order, region);
+    boolean ready = isReadyForTheCustomer(orderNumberOfCustomer);
+    boolean open = isOpen(orderNumber, customerNumber) && ready;
+    Order pending = new PendingOrder(orderNumber, customer) {};
+    int parcelWeight = totalWeightOf(/* kg */ parcels, boxes);
+    for (Order order : ordersOf(customerNumber, regionNumber)) {}
+    return () -> new ExceptionFilter(PREFIXES, CLASS_NAMES);
+} }"#;
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      Object m() {
+        String label =
+          formatShippingLabel(order, accountId);
+        String title = formatShippingLabel(
+          order,
+          customerId
+        );
+        String badge = "%s to %s".formatted(
+          order.id(),
+          customer
+        );
+        String owner =
+          order.customer().name(locale, nameStyle);
+        String statusLabel = switch (order.status()) {
+          case OPEN -> describeTheOpenOrder(
+            order,
+            customer
+          );
+          default -> "closed";
+        };
+        assertTimeout(TIMEOUT, () ->
+          submit(orderNumber, customerAccount, zoneId)
+        );
+        invoiceTotal += computeInvoiceTotal(
+          orderNumber,
+          customerNumber
+        );
+        this.label = labels[index].labelFor(
+          orderNumber,
+          customer
+        );
+        parcel = depot.new Parcel(
+          orderNumber,
+          customerNumber
+        );
+        note = (name = of(order, zone)).format(
+          order,
+          region
+        );
+        boolean ready =
+          isReadyForTheCustomer(orderNumberOfCustomer);
+        boolean open =
+          isOpen(orderNumber, customerNumber) && ready;
+        Order pending =
+          new PendingOrder(orderNumber, customer) {};
+        int parcelWeight = totalWeightOf(
+          /* kg */ parcels,
+          boxes
+        );
+        for (Order order :
+            ordersOf(customerNumber, regionNumber)) {}
+        return () -> new ExceptionFilter(
+          PREFIXES,
+          CLASS_NAMES
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
+fn a_direct_call_after_an_arrow_is_compared_with_each_line_its_lambda_can_start_on() {
+    let source = "class A { void m() {
+    // On the operator's line, 15 columns against 15, then 17.
+    F f = (a, b) -> combineNumbersOfOrders(first, secondary, c);
+    F f = (a, b) -> combineNumbersOfOrders(first, secondaries, c);
+    // On the next line, 20 columns against 20, then 22.
+    BiFunction<Order, Customer, Label> labeler = (order, customer) -> labelFor(orderNumberOf, regions);
+    BiFunction<Order, Customer, Label> labeler = (order, customer) -> labelFor(orderNumberOf, regionsOf);
+    combined = first -> second -> combine(firstNumber, secondNumber, thirdNumber);
+} }";
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        // On the operator's line, 15 columns against 15, then 17.
+        F f = (a, b) ->
+          combineNumbersOfOrders(first, secondary, c);
+        F f = (a, b) -> combineNumbersOfOrders(
+          first,
+          secondaries,
+          c
+        );
+        // On the next line, 20 columns against 20, then 22.
+        BiFunction<Order, Customer, Label> labeler =
+          (order, customer) ->
+            labelFor(orderNumberOf, regions);
+        BiFunction<Order, Customer, Label> labeler =
+          (order, customer) -> labelFor(
+            orderNumberOf,
+            regionsOf
+          );
+        combined = first -> second -> combine(
+          firstNumber,
+          secondNumber,
+          thirdNumber
+        );
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_lambda_argument_tries_each_layout_of_its_body_on_the_calls_line_then_its_own() {
     let source = r#"class A { Object m() {
     names.forEach(name -> log.info(name));
@@ -604,8 +729,10 @@ fn a_lambda_argument_tries_each_layout_of_its_body_on_the_calls_line_then_its_ow
         );
         orders.sort(
           order -> order.region(),
-          order ->
-            totalForTheOrderAndCustomer(order, customer)
+          order -> totalForTheOrderAndCustomer(
+            order,
+            customer
+          )
         );
         return provider.orElseThrow(
           () -> new CoreException(
@@ -663,7 +790,7 @@ fn the_code_after_a_switch_rules_arrow_takes_the_first_of_six_layouts_that_fits(
     let source = "class A { void m() {
     boolean shippable = switch (kind) {
         case A -> isShippable(order);
-        case B -> isEligibleForTheRegion(customer, region);
+        case B -> isEligibleForTheRegion(order.customer());
         case C -> invoiceService.createInvoice(customer, items, shippingRegion);
         case D -> isEligible(order.customer(), order.region()) && isShippable(order);
         case E -> isEligible(order.customerWithAddress(), order.shippingRegion()) && isShippable(order);
@@ -679,7 +806,7 @@ fn the_code_after_a_switch_rules_arrow_takes_the_first_of_six_layouts_that_fits(
         boolean shippable = switch (kind) {
           case A -> isShippable(order);
           case B ->
-            isEligibleForTheRegion(customer, region);
+            isEligibleForTheRegion(order.customer());
           case C -> invoiceService.createInvoice(
             customer,
             items,

@@ -432,6 +432,19 @@ where
                             );
                         }
 
+                        Tag::StartOrdersLayouts(id, uncounted) => {
+                            let argument = std::format!("\"{id:?}\", {uncounted}");
+                            w!(
+                                f,
+                                [
+                                    token("orders_layouts("),
+                                    text(f.allocator().alloc_str(&argument)),
+                                    token(","),
+                                    space(),
+                                ]
+                            );
+                        }
+
                         StartFill => {
                             w!(f, [token("fill(")]);
                         }
@@ -459,6 +472,7 @@ where
 
                         EndFill
                         | Tag::EndLabelled
+                        | Tag::EndOrdersLayouts(_)
                         | EndConditionalContent
                         | EndIndentIfGroupBreaks(_)
                         | EndAlign

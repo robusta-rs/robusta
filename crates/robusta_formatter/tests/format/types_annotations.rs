@@ -1423,7 +1423,7 @@ fn type_arguments_moved_after_a_comment_start_a_wrapped_line_for_the_code_after_
 <E>.Entry implements Comparable // order
 <Ledger<E>>, Serializable {
   java.util.List // c
-  <String> values = computeTheValues(alphaArgument, betaArgument, gammaArgument, deltaArgument, e);
+  <String> values = source().compute(alphaArgument, betaArgument, gammaArgument, deltaArgument, e);
   Object entry = new Outer // o
   <String>.Inner<Integer>(alphaArgument, betaArgument, gammaArgument, deltaArgument, epsilonArgument);
   <T> List // t
@@ -1440,7 +1440,7 @@ fn type_arguments_moved_after_a_comment_start_a_wrapped_line_for_the_code_after_
             Serializable {
       java.util.List // c
         <String> values =
-          computeTheValues(alphaArgument, betaArgument, gammaArgument, deltaArgument, e);
+          source().compute(alphaArgument, betaArgument, gammaArgument, deltaArgument, e);
       Object entry = new Outer // o
         <String>.Inner<Integer>(
           alphaArgument,
