@@ -1,17 +1,18 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_formatter/src/utils/member_chain/mod.rs
 
+mod after_brackets;
 mod chain_member;
 mod groups;
 mod moved_in;
 mod one_call;
 
+pub use after_brackets::{CodeAfterBrackets, write_after_brackets_where_it_fits};
 pub use chain_member::MemberChainSegment;
 pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{
-    ClosingBrackets, CodeAfterBrackets, MovedInBrackets, MovedInOperand,
-    call_follows_closing_brackets, can_close_on_own_line, closes_in_its_last_call,
-    closes_on_own_line, closing_brackets_owner, innermost_cast, operand_that_keeps_its_operator,
-    two_call_chain, write_after_brackets_where_it_fits, write_closing_brackets_group,
+    ClosingBrackets, MovedInBrackets, MovedInOperand, call_follows_closing_brackets,
+    can_close_on_own_line, closes_in_its_last_call, closes_on_own_line, closing_brackets_owner,
+    innermost_cast, operand_that_keeps_its_operator, two_call_chain, write_closing_brackets_group,
     write_moved_in_brackets, write_moved_in_cast_operand, write_moved_in_operand,
 };
 
