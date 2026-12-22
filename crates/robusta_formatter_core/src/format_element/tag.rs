@@ -79,6 +79,11 @@ pub enum Tag {
     StartLabelled(LabelId),
     EndLabelled,
 
+    /// Marks the part of a group's content whose width, less a number of columns, orders the
+    /// layouts of the group with this id. See [Group::with_tries_layouts].
+    StartOrdersLayouts(GroupId, u32),
+    EndOrdersLayouts(GroupId),
+
     /// Marks the current indention as the root that [LineMode::Literal](super::LineMode::Literal)
     /// line breaks and [DedentMode::Root] dedents return to.
     /// See [crate::builders::mark_as_root] for documentation.
@@ -111,6 +116,7 @@ impl Tag {
                 | Tag::StartEntry
                 | Tag::StartLineSuffix
                 | Tag::StartLabelled(_)
+                | Tag::StartOrdersLayouts(..)
                 | Tag::StartMarkAsRoot
         )
     }
@@ -145,6 +151,7 @@ impl Tag {
             StartEntry | EndEntry => TagKind::Entry,
             StartLineSuffix | EndLineSuffix => TagKind::LineSuffix,
             Tag::StartLabelled(_) | Tag::EndLabelled => TagKind::Labelled,
+            Tag::StartOrdersLayouts(..) | Tag::EndOrdersLayouts(_) => TagKind::OrdersLayouts,
             StartMarkAsRoot | EndMarkAsRoot => TagKind::MarkAsRoot,
         }
     }
@@ -168,6 +175,7 @@ pub enum TagKind {
     Entry,
     LineSuffix,
     Labelled,
+    OrdersLayouts,
     MarkAsRoot,
 }
 
@@ -342,7 +350,10 @@ impl Group {
     /// is flat or broken by the first of these layouts that fits:
     ///
     /// 1. The content on one line, after the group flat.
-    /// 2. The same after the group broken.
+    /// 2. The same after the group broken. Where the part of the content that
+    ///    [orders the layouts](Tag::StartOrdersLayouts) is wider than the line
+    ///    before the group, from the end of its indention, this layout comes
+    ///    after the next one, unless the group is expanded.
     /// 3. The content's first line, with its [first operands](Self::with_first_operand)
     ///    flat, after the group flat.
     /// 4. The same after the group broken.

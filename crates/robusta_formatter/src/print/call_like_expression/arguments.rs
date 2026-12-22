@@ -102,11 +102,31 @@ pub fn format_arguments<'p, 'a, T: Argument<'a>>(
 ) where
     AstNode<'p, 'a, T>: Format<'a, JavaFormatContext<'a>>,
 {
-    let Some(first) = arguments.first() else {
+    if arguments.is_empty() {
         // A class body may follow the `)`.
         format_empty_brackets(f, "(", ")", Span::new(arguments.parent().span().start, close_end));
         return;
-    };
+    }
+
+    let list = format_once(|f| write_arguments(arguments, f));
+    match f.context_mut().take_direct_call(arguments.parent().span()) {
+        // On one line, the parentheses, commas, and spaces take two columns for each argument.
+        Some(operator) => {
+            let separators = u32::try_from(arguments.len() * 2).unwrap_or(u32::MAX);
+            orders_layouts(operator, separators, &list).fmt(f);
+        }
+        None => list.fmt(f),
+    }
+}
+
+/// Writes the parentheses and the `arguments`, of which there is at least one.
+fn write_arguments<'p, 'a, T: Argument<'a>>(
+    arguments: &AstNode<'p, 'a, Vec<'a, T>>,
+    f: &mut JavaFormatter<'_, 'a>,
+) where
+    AstNode<'p, 'a, T>: Format<'a, JavaFormatContext<'a>>,
+{
+    let first_start = arguments.first().expect("argument").span().start;
 
     // A blank line (two line breaks) after the comma between arguments puts every argument on
     // its own line. Line breaks before the comma don't count, as printing drops them.
@@ -118,7 +138,7 @@ pub fn format_arguments<'p, 'a, T: Argument<'a>>(
         write_argument_rows(arguments, width, f);
     } else if has_empty_line || T::is_function_composition(arguments) {
         format_all_args_broken_out(arguments, true, f);
-    } else if !f.comments().opening_bracket_line_comment(first.span().start).is_empty() {
+    } else if !f.comments().opening_bracket_line_comment(first_start).is_empty() {
         format_all_args_broken_out(arguments, false, f);
     } else if let Some(group_layout) = T::grouped_layout(arguments, 0..arguments.len(), f) {
         write_grouped_arguments(arguments, group_layout, f);

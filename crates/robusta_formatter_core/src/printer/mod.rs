@@ -402,11 +402,18 @@ impl<'a> Printer<'a> {
                 indent_stack.push_suffix(indent_stack.indention());
                 self.state.line_suffixes.extend(args, queue.iter_content(TagKind::LineSuffix));
             }
-            FormatElement::Tag(tag @ (Tag::StartLabelled(_) | StartEntry)) => {
+            FormatElement::Tag(
+                tag @ (Tag::StartLabelled(_) | Tag::StartOrdersLayouts(..) | StartEntry),
+            ) => {
                 stack.push(tag.kind(), args);
             }
             FormatElement::Tag(
-                tag @ (Tag::EndLabelled | EndEntry | EndGroup | EndConditionalContent | EndFill),
+                tag @ (Tag::EndLabelled
+                | Tag::EndOrdersLayouts(_)
+                | EndEntry
+                | EndGroup
+                | EndConditionalContent
+                | EndFill),
             ) => {
                 stack.pop(tag.kind())?;
             }
@@ -548,6 +555,7 @@ impl<'a> Printer<'a> {
         stack.push(TagKind::Group, args.with_print_mode(layout.mode));
         let mut measure = FitsMeasurer::new(queue, stack, indent_stack, self);
         measure.group_break_ahead = layout.mode.is_expanded();
+        measure.line_before = Some(measure.line_past_indention());
         measure.layout = Some(layout);
         let fits = measure.fits(&mut AllPredicate);
         measure.finish();
@@ -1456,6 +1464,14 @@ struct FitsMeasurer<'a, 'print> {
     /// How the walk measures the content of `layout`'s group, or of its
     /// nested group, while it is inside it.
     content: Option<ContentLayout>,
+    /// The width of the line before `layout`'s group, or before its nested
+    /// group once the walk meets it, from the end of the line's indention.
+    /// `None` where that group is expanded, which allows only one of the
+    /// layouts that the width orders.
+    line_before: Option<usize>,
+    /// The column up to which the part that [orders the layouts](Tag::StartOrdersLayouts)
+    /// is no wider than `line_before`, while the walk is inside it.
+    narrow_end: Option<usize>,
     /// Whether the walk is inside `layout`'s group, or its nested group,
     /// measured broken: each line break inside it starts the next line.
     group_break_ahead: bool,
@@ -1470,10 +1486,11 @@ struct FitsMeasurer<'a, 'print> {
 
 /// The layouts of a group that [tries layouts](crate::format_element::tag::Group::with_tries_layouts),
 /// in the order it tries them before it breaks.
-const LAYOUTS: [(PrintMode, ContentLayout); 5] = [
+const LAYOUTS: [(PrintMode, ContentLayout); 6] = [
     (PrintMode::Flat, ContentLayout::OneLine),
-    (PrintMode::Expanded, ContentLayout::OneLine),
+    (PrintMode::Expanded, ContentLayout::NarrowLine),
     (PrintMode::Flat, ContentLayout::FirstLine),
+    (PrintMode::Expanded, ContentLayout::OneLine),
     (PrintMode::Expanded, ContentLayout::FirstLine),
     (PrintMode::Flat, ContentLayout::FirstLineBroken),
 ];
@@ -1487,6 +1504,18 @@ struct LayoutMeasure {
     content: ContentLayout,
     /// The layout of the group that [nests](crate::format_element::tag::Group::with_nests_layouts).
     nested: Option<NestedMeasure>,
+}
+
+impl LayoutMeasure {
+    /// How the layout measures the content after the group `id`, where that
+    /// is the group that tries layouts or the nested one.
+    fn content_after(self, id: GroupId) -> Option<ContentLayout> {
+        match self.nested {
+            _ if self.group == id => Some(self.content),
+            Some(nested) if nested.group == Some(id) => nested.layout.map(|(_, content)| content),
+            _ => None,
+        }
+    }
 }
 
 /// A layout of a nested group that tries layouts, measured with the layout of
@@ -1510,6 +1539,10 @@ impl NestedMeasure {
 enum ContentLayout {
     /// The whole content on one line.
     OneLine,
+    /// The same, where the part of the content that
+    /// [orders the layouts](Tag::StartOrdersLayouts) is no wider than the line
+    /// before the group.
+    NarrowLine,
     /// The content's first line, with its first operands on one line.
     FirstLine,
     /// The content's first line, with its first operands broken too.
@@ -1583,6 +1616,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             fill_depth: 0,
             layout: None,
             content: None,
+            line_before: None,
+            narrow_end: None,
             group_break_ahead: false,
             break_ahead_depth: 0,
             flat_groups_ahead: false,
@@ -1971,6 +2006,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     if nested.mode().is_flat() && !group.mode().is_flat() {
                         return Ok(Fits::No);
                     }
+                    self.line_before = group.mode().is_flat().then(|| self.line_past_indention());
                     self.group_break_ahead = nested.layout.is_some() && nested.mode().is_expanded();
                     self.break_ahead_depth = 0;
                     if let Some(id) = group.id() {
@@ -2077,23 +2113,15 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 let group_mode =
                     self.group_modes().get_print_mode(*id).unwrap_or_else(|| args.mode());
                 // The content of the group that tries layouts, measured as the layout says.
-                let content = self.layout.and_then(|layout| match layout.nested {
-                    _ if layout.group == *id => Some(layout.content),
-                    Some(NestedMeasure { layout: Some((_, content)), group: Some(nested) })
-                        if nested == *id =>
-                    {
-                        Some(content)
-                    }
-                    _ => None,
-                });
+                let content = self.layout.and_then(|layout| layout.content_after(*id));
                 let args = match content {
+                    Some(ContentLayout::OneLine | ContentLayout::NarrowLine) => {
+                        self.content = Some(ContentLayout::OneLine);
+                        args.with_print_mode(PrintMode::Flat)
+                    }
                     Some(content) => {
                         self.content = Some(content);
-                        args.with_print_mode(if content == ContentLayout::OneLine {
-                            PrintMode::Flat
-                        } else {
-                            PrintMode::Expanded
-                        })
+                        args.with_print_mode(PrintMode::Expanded)
                     }
                     None => args,
                 };
@@ -2132,6 +2160,23 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             }
             FormatElement::Tag(tag @ Tag::StartLabelled(_)) => {
                 self.stack.push(tag.kind(), args);
+            }
+            FormatElement::Tag(tag @ Tag::StartOrdersLayouts(id, uncounted)) => {
+                if self.orders_measured_layout(*id) {
+                    self.measure_pending_indention_and_space();
+                    self.narrow_end = self
+                        .line_before
+                        .map(|line| self.state.line_width + line + *uncounted as usize);
+                }
+                self.stack.push(tag.kind(), args);
+            }
+            FormatElement::Tag(tag @ Tag::EndOrdersLayouts(id)) => {
+                self.stack.pop(tag.kind())?;
+                if self.orders_measured_layout(*id)
+                    && self.narrow_end.take().is_some_and(|end| self.state.line_width > end)
+                {
+                    return Ok(Fits::No);
+                }
             }
             FormatElement::Tag(tag @ StartEntry) => {
                 // A `StartEntry` seen while the top frame is the printed fill's own frame
@@ -2252,6 +2297,21 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             .as_mut()
             .and_then(|layout| layout.nested.as_mut())
             .filter(|nested| nested.group.is_none())
+    }
+
+    /// Whether the content that orders the layouts of the group `id` decides
+    /// the layout this measurement tests.
+    fn orders_measured_layout(&self, id: GroupId) -> bool {
+        self.layout
+            .is_some_and(|layout| layout.content_after(id) == Some(ContentLayout::NarrowLine))
+    }
+
+    /// The width of the line so far, from the end of its indention.
+    fn line_past_indention(&self) -> usize {
+        let indention = self.state.line_indent.indention;
+        let indention =
+            indention.width(&self.printer.state.prefix_nodes, self.options().indent_width());
+        self.state.line_width.saturating_sub(indention)
     }
 
     /// Measures the pending indention and space, which printed content materializes.
@@ -4549,6 +4609,9 @@ two lines`,
                 TagKind::Labelled => {
                     vec![(Tag::StartLabelled(LabelId::of(TestLabel)), vec![], Tag::EndLabelled)]
                 }
+                TagKind::OrdersLayouts => {
+                    vec![(Tag::StartOrdersLayouts(id, 0), vec![], Tag::EndOrdersLayouts(id))]
+                }
                 TagKind::MarkAsRoot => vec![(Tag::StartMarkAsRoot, vec![], Tag::EndMarkAsRoot)],
             }
         };
@@ -4566,6 +4629,7 @@ two lines`,
             TagKind::Entry,
             TagKind::LineSuffix,
             TagKind::Labelled,
+            TagKind::OrdersLayouts,
             TagKind::MarkAsRoot,
         ];
         let tag = FormatElement::Tag;
@@ -5255,6 +5319,55 @@ Group 1 breaks"
         assert_eq!(print_layouts(6), "x = f(\n  aaaa\n)\n&& b;");
         // 6. As 4, with the first operand broken.
         assert_eq!(print_layouts(5), "x =\n  f(\n    aaaa\n  )\n  && b;");
+    }
+
+    /// `f(<argument>)`, whose argument orders the layouts of the group `id`.
+    fn ordering_call<'a>(
+        id: crate::GroupId,
+        argument: &'static str,
+    ) -> impl Format<'a, TestContext<'a>> {
+        use crate::builders::orders_layouts;
+
+        test_format_with(move |f| {
+            write!(f, [token("f"), orders_layouts(id, 2, &parenthesized("(", argument))]);
+        })
+    }
+
+    #[test]
+    fn content_wider_than_the_line_before_it_takes_the_third_layout_before_the_second() {
+        let print = |argument| {
+            let statement = test_format_with(|f| {
+                let id = f.state().group_id("operator_line");
+                write!(f, [token("xx =")]);
+                write_after_operator(f, id, &ordering_call(id, argument), false);
+                write!(f, [token(";")]);
+            });
+            let statement = group(&statement);
+            let block = test_format_with(|f| {
+                write!(f, [token("{"), indent(&format_args!(hard_line_break(), statement))]);
+            });
+            let options =
+                PrinterOptions { print_width: PrintWidth::new(13), ..PrinterOptions::default() };
+            format_simple_with_options(&Allocator::default(), &block, options).as_code().to_string()
+        };
+        // As wide as `xx =`, without its indention.
+        assert_eq!(print("aaaa"), "{\n  xx =\n    f(aaaa);");
+        assert_eq!(print("aaaaa"), "{\n  xx = f(\n    aaaaa\n  );");
+    }
+
+    #[test]
+    fn a_nested_group_compares_its_content_with_the_line_before_it() {
+        let print = |argument| {
+            let lambda = test_format_with(|f| {
+                let id = f.state().group_id("arrow_line");
+                write!(f, [token("pp ->")]);
+                write_after_operator(f, id, &ordering_call(id, argument), false);
+            });
+            print_assignment(&Allocator::default(), 20, &lambda, true)
+        };
+        // As wide as `x = pp ->`, on the operator's line, then wider.
+        assert_eq!(print("aaaaaaaaa"), "x = pp ->\n  f(aaaaaaaaa);");
+        assert_eq!(print("aaaaaaaaaa"), "x = pp -> f(\n  aaaaaaaaaa\n);");
     }
 
     /// Writes `<head>.g(<argument>)` in a group that breaks into flat lines

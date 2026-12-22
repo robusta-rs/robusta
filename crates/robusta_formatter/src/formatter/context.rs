@@ -29,6 +29,10 @@ pub struct JavaFormatContext<'a> {
     /// side of an assignment-like, or to the binary expression after a `->`, keyed by its span so
     /// no other node can consume it. Set before formatting that code, taken by its `write`.
     assignment_layout: Option<(Span, AssignmentLikeLayout)>,
+    /// Handoff of the group that breaks after an operator to the arguments of
+    /// the direct call after it, keyed by the call's span. The last one is
+    /// taken first, as the call's receiver can hold operators too.
+    direct_calls: Vec<(Span, GroupId)>,
     /// While a record's clause formats, the group of the record's components.
     /// The clause's type argument lists wrap differently once it breaks, and
     /// they sit behind generated node passes that take no arguments.
@@ -78,6 +82,7 @@ impl<'a> JavaFormatContext<'a> {
             is_snippet: false,
             cached_elements: FxHashMap::default(),
             assignment_layout: None,
+            direct_calls: Vec::new(),
             record_components_group: None,
             last_condition_operand: None,
             closing_brackets_group: None,
@@ -129,6 +134,16 @@ impl<'a> JavaFormatContext<'a> {
             }
             _ => None,
         }
+    }
+
+    /// See the [`Self::direct_calls`] field.
+    pub(crate) fn push_direct_call(&mut self, span: Span, group: GroupId) {
+        self.direct_calls.push((span, group));
+    }
+
+    /// See the [`Self::direct_calls`] field.
+    pub(crate) fn take_direct_call(&mut self, span: Span) -> Option<GroupId> {
+        self.direct_calls.pop_if(|(key, _)| *key == span).map(|(_, group)| group)
     }
 
     /// See the [`Self::record_components_group`] field.

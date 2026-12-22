@@ -458,6 +458,35 @@ impl<C> std::fmt::Debug for FormatLabelled<'_, '_, C> {
     }
 }
 
+/// Marks the part of a content whose width, less `uncounted` columns, orders the layouts of the
+/// group `group_id`, which [tries layouts](Group::tries_layouts) for that content.
+#[inline]
+pub fn orders_layouts<'a, 'ast, C, Content>(
+    group_id: GroupId,
+    uncounted: u32,
+    content: &'a Content,
+) -> OrdersLayouts<'a, 'ast, C>
+where
+    Content: Format<'ast, C>,
+{
+    OrdersLayouts { group_id, uncounted, content: Argument::new(content) }
+}
+
+#[derive(Copy, Clone)]
+pub struct OrdersLayouts<'a, 'ast, C> {
+    group_id: GroupId,
+    uncounted: u32,
+    content: Argument<'a, 'ast, C>,
+}
+
+impl<'ast, C> Format<'ast, C> for OrdersLayouts<'_, 'ast, C> {
+    fn fmt(&self, f: &mut Formatter<'_, 'ast, C>) {
+        f.write_element(FormatElement::Tag(Tag::StartOrdersLayouts(self.group_id, self.uncounted)));
+        Arguments::from(&self.content).fmt(f);
+        f.write_element(FormatElement::Tag(Tag::EndOrdersLayouts(self.group_id)));
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Indent
 // ---------------------------------------------------------------------------
