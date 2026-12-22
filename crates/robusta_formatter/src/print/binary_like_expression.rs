@@ -8,8 +8,8 @@ use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
     ClosingBrackets, CodeAfterBrackets, MovedInOperand, call_follows_closing_brackets,
-    can_close_on_own_line, closes_on_own_line, closing_brackets_owner, starting_chain,
-    two_call_chain, write_after_brackets_where_it_fits, write_moved_in_operand,
+    can_close_on_own_line, closing_brackets_owner, operand_that_keeps_its_operator, starting_chain,
+    write_after_brackets_where_it_fits, write_moved_in_operand,
 };
 use crate::utils::small_expression::is_small_one_line_expression;
 use robusta_allocator::Allocator;
@@ -375,7 +375,7 @@ impl<'a> Operands<'a, '_> {
         // An operator nested in an enclosing one's operand follows the same
         // closing brackets, so it reads the group handed to their owner.
         let brackets = |operand: &AstNode<'_, 'a, Expression<'a>>| {
-            closing_brackets_owner(operand.inner())
+            closing_brackets_owner(operand, f)
                 .and_then(|owner| f.context().closing_brackets_group(owner))
                 .map_or_else(|| f.state().group_id("binary_operand"), |brackets| brackets.group)
         };
@@ -556,24 +556,19 @@ pub fn first_operand_with_closing_brackets<'a, 'b>(
 }
 
 /// The first operand of `expression`, a binary or `instanceof` expression
-/// of one operator other than `&&` and `||`, whose closing brackets keep that
-/// operator and its small right side on their line where they break, as
-/// they would keep an `&&` after the expression. They start that line
-/// whenever the operand breaks, or end the head of a [chain of two
-/// calls](two_call_chain), which breaks inside them where the operator stays.
-/// Another chain that can break between its calls instead does not tell.
-pub fn operand_that_keeps_its_operator<'a, 'b>(
+/// of one operator other than `&&` and `||`, whose small right side, with no
+/// comment before it, stays on the line of closing brackets that end that
+/// operand where they break, as an `&&` after the expression would stay.
+pub fn operand_before_small_operator<'a, 'b>(
     expression: &AstNode<'b, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> Option<AstNode<'b, 'a, Expression<'a>>> {
     let binary = BinaryLikeExpression::of(expression, f.allocator())?;
-    let left = binary.left();
-    let keeps = !binary.is_logical()
+    let stays = !binary.is_logical()
         && binary.is_right_small()
         && !binary.has_same_kind_neighbor()
-        && !binary.has_comment_before_right(f)
-        && (closes_on_own_line(&left, f) || two_call_chain(&left, f).is_some());
-    keeps.then_some(left)
+        && !binary.has_comment_before_right(f);
+    stays.then(|| binary.left())
 }
 
 /// Writes `operand` by `write`, which groups it with the id it is given.
@@ -585,7 +580,7 @@ pub fn operand_that_keeps_its_operator<'a, 'b>(
 /// takes `brackets`, and no closing brackets start the line. An operator
 /// nested in an enclosing one's operand shares its group, which the enclosing
 /// one hands to the owner.
-fn write_brackets_group<'a>(
+pub fn write_brackets_group<'a>(
     operand: &AstNode<'_, 'a, Expression<'a>>,
     brackets: Option<ClosingBrackets>,
     write: impl FnOnce(Option<ClosingBrackets>, &mut JavaFormatter<'_, 'a>),
@@ -593,7 +588,7 @@ fn write_brackets_group<'a>(
 ) {
     let owner = brackets.and_then(|brackets| {
         let operand = first_operand_with_closing_brackets(operand, f)?;
-        Some((closing_brackets_owner(operand.inner())?, brackets))
+        Some((closing_brackets_owner(&operand, f)?, brackets))
     });
     let Some(owner) = owner else {
         write(brackets, f);
@@ -756,7 +751,7 @@ impl OperatorLine {
 
 /// `joined` where the `brackets` group breaks and the `operator_line` group,
 /// if any, stays flat, and otherwise `own_line`.
-fn write_after_brackets<'a>(
+pub fn write_after_brackets<'a>(
     brackets: GroupId,
     operator_line: Option<GroupId>,
     joined: &impl Format<'a, JavaFormatContext<'a>>,

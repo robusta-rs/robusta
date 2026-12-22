@@ -10,13 +10,14 @@ use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
 use crate::print::binary_like_expression::{
     OperatorIndent, first_operand_with_closing_brackets, format_operator_and_break,
-    operand_that_keeps_its_operator,
+    operand_before_small_operator, write_after_brackets, write_brackets_group,
 };
 use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
-    CodeAfterBrackets, MovedInOperand, closes_on_own_line, two_call_chain,
+    ClosingBrackets, CodeAfterBrackets, MovedInOperand, closes_in_its_last_call,
+    closes_on_own_line, operand_that_keeps_its_operator, two_call_chain,
     write_after_brackets_where_it_fits, write_moved_in_operand,
 };
 use crate::utils::small_expression::is_small_one_line_expression;
@@ -178,6 +179,8 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
                 } else if self.stays_after_test(f) {
                     let after = CodeAfterBrackets::Conditional;
                     write_after_brackets_where_it_fits(&self.condition(), &test, &tail, after, f);
+                } else if self.stays_after_last_call(f) {
+                    self.write_after_last_call(&test, &tail, f);
                 } else if let Some(operand) =
                     first_operand_with_closing_brackets(&self.condition(), f)
                 {
@@ -209,17 +212,61 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
     /// that stays there too: an `&&` in place of the `?` would stay there,
     /// and both branches are small expressions on one line.
     fn stays_after_test(&self, f: &JavaFormatter<'_, 'a>) -> bool {
-        let test_end = self.condition.span().end;
         let condition = self.condition();
-        is_small_one_line_expression(&self.when_true)
-            && is_small_one_line_expression(&self.when_false)
-            && f.comments()
-                .all_comments_in_range(test_end, self.when_true.span().start)
-                .next()
-                .is_none()
+        self.can_stay_after_test(f)
             && (closes_on_own_line(&condition, f)
                 || two_call_chain(&condition, f).is_some()
                 || operand_that_keeps_its_operator(&condition, f).is_some())
+    }
+
+    /// Whether the conditional can stay whole on the line of the closing
+    /// brackets that end the last call of a chain that [breaks before its
+    /// calls](closes_in_its_last_call), which is its test or its test's first
+    /// operand before an operator that stays there too. An `&&` in place of
+    /// the `?` stays there only where those brackets break without it.
+    fn stays_after_last_call(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        if !self.can_stay_after_test(f) {
+            return false;
+        }
+        let condition = self.condition();
+        let operand = operand_before_small_operator(&condition, f).unwrap_or(condition);
+        closes_in_its_last_call(&operand, f)
+    }
+
+    /// Whether both branches are small expressions on one line, with no
+    /// comment before the `?`.
+    fn can_stay_after_test(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        is_small_one_line_expression(&self.when_true)
+            && is_small_one_line_expression(&self.when_false)
+            && f.comments()
+                .all_comments_in_range(self.condition.span().end, self.when_true.span().start)
+                .next()
+                .is_none()
+    }
+
+    /// Writes `test` and `tail`, the `? consequent : alternate`, which stays
+    /// on the line of the closing brackets that end the test's chain where
+    /// they break and it fits there, and otherwise breaks as the conditional
+    /// does. The chain takes their group, which an operator after it shares.
+    fn write_after_last_call(
+        &self,
+        test: &impl Format<'a, JavaFormatContext<'a>>,
+        tail: &impl Format<'a, JavaFormatContext<'a>>,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        let id = f.state().group_id("conditional_test_brackets");
+        write_brackets_group(
+            &self.condition(),
+            Some(ClosingBrackets::new(id)),
+            |brackets, f| match brackets {
+                Some(brackets) => brackets.write(test, true, f),
+                None => group(test).first_operand().fmt(f),
+            },
+            f,
+        );
+        let Some(tail) = f.intern(tail) else { return };
+        let tail = format_with(|f| f.write_element(tail.clone()));
+        write_after_brackets(id, None, &indent(&group(&tail)), &indent(&tail), f);
     }
 }
 
