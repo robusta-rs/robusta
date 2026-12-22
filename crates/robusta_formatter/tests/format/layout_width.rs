@@ -3526,6 +3526,80 @@ fn a_conditional_stays_after_the_closing_brackets_of_a_chain_of_two_calls() {
 }
 
 #[test]
+fn a_chain_of_one_call_keeps_its_call_flat_after_its_heads_closing_brackets() {
+    // The code after the chain stays after the call, which stays after the
+    // head's brackets, where it fits there. The call breaks only where it
+    // does not fit on its line, or the head stays flat, never to make room
+    // for that code, which otherwise takes its own line.
+    let source = "class A { void m() { \
+                  return new Total(order.customer(), order.region()).value(order.x(), order.y()) ? SHIP : HOLD; \
+                  return new Total(order.customer(), order.region()).value(order.x(), order.y()) && ready; \
+                  return new Total(order.customer(), order.region()).value(order.x(), order.y()) && readyNow; \
+                  return new Total(order.customer(), order.region()).value(order.x(), order.y()) > limit ? SHIP : HOLD; \
+                  return new Total(order.customer(), order.region()).value(order.x(), order.y()) instanceof Shipped s; \
+                  return new Total(order.c()).value(order.xxxxxxx(), order.yy()) ? SHIP : HOLD; \
+                  return new Total(order.c()).value(order.xxxxxxx(), order.yy()) && ready; \
+                  return new Total(order.customer(), order.region()).value(order.xxxxxxxxxxxxx(), order.yyyyyyyyyyyyy()) ? SHIP : HOLD; \
+                  return new Total(order.customer(), order.region()).value(order.customerName(), order.regionCode()) && ready; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return new Total(
+            order.customer(),
+            order.region()
+          ).value(order.x(), order.y())
+          ? SHIP
+          : HOLD;
+        return new Total(
+          order.customer(),
+          order.region()
+        ).value(order.x(), order.y()) && ready;
+        return new Total(
+            order.customer(),
+            order.region()
+          ).value(order.x(), order.y())
+          && readyNow;
+        return new Total(
+            order.customer(),
+            order.region()
+          ).value(order.x(), order.y()) > limit
+          ? SHIP
+          : HOLD;
+        return new Total(
+            order.customer(),
+            order.region()
+          ).value(order.x(), order.y())
+          instanceof Shipped s;
+        return new Total(order.c()).value(
+          order.xxxxxxx(),
+          order.yy()
+        ) ? SHIP : HOLD;
+        return new Total(order.c()).value(
+          order.xxxxxxx(),
+          order.yy()
+        ) && ready;
+        return new Total(
+          order.customer(),
+          order.region()
+        ).value(
+          order.xxxxxxxxxxxxx(),
+          order.yyyyyyyyyyyyy()
+        ) ? SHIP : HOLD;
+        return new Total(
+          order.customer(),
+          order.region()
+        ).value(
+          order.customerName(),
+          order.regionCode()
+        ) && ready;
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_conditional_stays_after_the_closing_brackets_of_the_last_call_of_a_chain() {
     // The `?` stays where an `&&` in its place would: after the brackets
     // that end the last call's arguments where they break without it. Where
