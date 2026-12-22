@@ -3459,7 +3459,10 @@ fn a_conditional_stays_after_the_closing_brackets_of_a_chain_of_two_calls() {
                   return linesOf(order.customer(), o.r()).size() > limitOf ? SHIP : HOLD; \
                   return linesOf(order.customer(), order.region()).size() > limit ? shipTheOrderNow : holdTheOrder; \
                   return linesOf(order.customer(), order.region()).size(order.x(), order.y()) > limit ? SHIP : HOLD; \
-                  return linesOf(order.customer(), order.region()).anyMatch(o -> o.isLate()) ? SHIP : HOLD; } }";
+                  return linesOf(order.customer(), order.region()).anyMatch(o -> o.isLate()) ? SHIP : HOLD; \
+                  return (int) linesOf(order.customer(), order.region()).size() > limit ? SHIP : HOLD; \
+                  return -linesOf(order.customer(), order.region()).size() > limit ? SHIP : HOLD; \
+                  return (int) linesOf(order.customer(), order.region()).size() ? shipTheOrderNow : holdTheOrder; } }";
     let options =
         Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @"
@@ -3503,6 +3506,74 @@ fn a_conditional_stays_after_the_closing_brackets_of_a_chain_of_two_calls() {
           ).anyMatch(o -> o.isLate())
           ? SHIP
           : HOLD;
+        return (int) linesOf(
+          order.customer(),
+          order.region()
+        ).size() > limit ? SHIP : HOLD;
+        return -linesOf(
+          order.customer(),
+          order.region()
+        ).size() > limit ? SHIP : HOLD;
+        return (int) linesOf(
+            order.customer(),
+            order.region()
+          ).size()
+          ? shipTheOrderNow
+          : holdTheOrder;
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_conditional_stays_after_the_closing_brackets_of_the_last_call_of_a_chain() {
+    // The `?` stays where an `&&` in its place would: after the brackets
+    // that end the last call's arguments where they break without it. Where
+    // the call fits on its line, the operators take lines of their own.
+    let source = "class A { void m() { \
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) ? SHIP : HOLD; \
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) && ready; \
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limit ? SHIP : HOLD; \
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) ? shipTheOrderNow : holdIt; \
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) && ready ? SHIP : HOLD; \
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLate()) ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ) ? SHIP : HOLD;
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ) && ready;
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ) > limit ? SHIP : HOLD;
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ) ? shipTheOrderNow : holdIt;
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ) && ready
+          ? SHIP
+          : HOLD;
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order -> order.isLate())
+          ? SHIP
+          : HOLD;
       }
     }
     ");
@@ -3526,7 +3597,9 @@ fn an_operator_after_a_call_on_the_closing_brackets_line_stays_only_where_it_fit
                   shippableToTheRegionOfTheCustomerX = linesOf(order.customer(), order.region()).size() > limitForTheRegionX; \
                   return countOf(order.customer(), order.region()) > limitForTheRegionOf && isPaidByTheCustomerOfTheOrder; \
                   return countOf(order.customer(), order.region()) > limitForTheRegionOfTheOrderAndTheCustomer; \
-                  return Totals.countOf(order.customer(), order.region()) > limitForTheRegionOfTheOrder; } }";
+                  return Totals.countOf(order.customer(), order.region()) > limitForTheRegionOfTheOrder; \
+                  return (int) linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX; \
+                  return -linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX; } }";
     let options =
         Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @"
@@ -3574,6 +3647,16 @@ fn an_operator_after_a_call_on_the_closing_brackets_line_stays_only_where_it_fit
           order.customer(),
           order.region()
         ) > limitForTheRegionOfTheOrder;
+        return (int) linesOf(
+            order.customer(),
+            order.region()
+          ).size()
+          > limitForTheRegionOfTheCustomerX;
+        return -linesOf(
+            order.customer(),
+            order.region()
+          ).size()
+          > limitForTheRegionOfTheCustomerX;
       }
     }
     ");
