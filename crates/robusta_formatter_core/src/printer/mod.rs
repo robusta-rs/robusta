@@ -458,7 +458,7 @@ impl<'a> Printer<'a> {
     ) -> PrintResult<bool> {
         let flat_group = flat_in_place(group, queue.current());
         let mut measure = FitsMeasurer::new(queue, stack, indent_stack, self);
-        measure.allow_fallback_breaks = group.mode().is_fallback();
+        measure.allow_fallback_breaks = group.mode().breaks_after_fallbacks();
         let skipped = flat_group.and_then(|(flat, len)| measure.skip_flat_group(flat, len));
         let result = match skipped {
             Some(Fits::No) => Ok(false),
@@ -2018,9 +2018,16 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     {
                         PrintMode::Flat
                     }
-                    GroupMode::MeasureFlat if !self.allow_fallback_breaks => PrintMode::Flat,
+                    GroupMode::MeasureFlat | GroupMode::FirstFallback
+                        if !self.allow_fallback_breaks =>
+                    {
+                        PrintMode::Flat
+                    }
                     GroupMode::LastResort => PrintMode::Flat,
-                    GroupMode::Flat | GroupMode::MeasureFlat | GroupMode::FlatLines => args.mode(),
+                    GroupMode::Flat
+                    | GroupMode::MeasureFlat
+                    | GroupMode::FirstFallback
+                    | GroupMode::FlatLines => args.mode(),
                     GroupMode::Expand | GroupMode::Propagated | GroupMode::ExpandAlone => {
                         PrintMode::Expanded
                     }
@@ -4049,15 +4056,7 @@ two lines`,
                 }
             });
             let content = test_format_with(|f| write!(f, [token("b"), line, token("c")]));
-            let inner = group(&content);
-            let inner = match mode {
-                GroupMode::MeasureFlat => inner.measure_flat(),
-                GroupMode::LastResort => inner.last_resort(),
-                GroupMode::FlatLines => inner.breaks_into_flat_lines(),
-                GroupMode::Expand => inner.should_expand(true),
-                GroupMode::ExpandAlone => inner.expand_alone(),
-                GroupMode::Flat | GroupMode::Propagated => inner,
-            };
+            let inner = group(&content).with_mode(mode);
             let after = test_format_with(|f| {
                 if inside {
                     write!(f, [soft_line_break_or_space()]);
@@ -4081,9 +4080,13 @@ two lines`,
 
     #[test]
     fn a_forced_line_break_expands_the_groups_around_it_up_to_one_that_expands_alone() {
-        for mode in
-            [GroupMode::Flat, GroupMode::MeasureFlat, GroupMode::LastResort, GroupMode::FlatLines]
-        {
+        for mode in [
+            GroupMode::Flat,
+            GroupMode::MeasureFlat,
+            GroupMode::FirstFallback,
+            GroupMode::LastResort,
+            GroupMode::FlatLines,
+        ] {
             assert_eq!(print_forced_break(mode, true), "a\nb\nc\nd", "{mode:?}");
             assert_eq!(print_forced_break(mode, false), "a\nb c\nd", "{mode:?}");
         }
@@ -4810,6 +4813,41 @@ Group 1 breaks"
         // A last resort counts the fallback breaks after it, as a fallback group does.
         assert_eq!(print(true, GroupMode::Flat), "<\n  bbbbbb\n> cc");
         assert_eq!(print(true, GroupMode::LastResort), "<bbbbbb>\n  cc");
+    }
+
+    #[test]
+    fn first_fallback_group_breaks_after_the_groups_before_it_and_before_later_fallbacks() {
+        let allocator = Allocator::default();
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(10), ..PrinterOptions::default() };
+        // A group before a break in `mode`, and a fallback list after it.
+        let print = |mode| {
+            let root = test_format_with(|f| {
+                let head = test_format_with(|f| {
+                    write!(f, [token("aa"), soft_line_break_or_space()]);
+                });
+                let line = test_format_with(|f| write!(f, [indent(&soft_line_break_or_space())]));
+                let content = test_format_with(|f| {
+                    write!(f, [token("<"), soft_block_indent(&token("cccccc")), token(">")]);
+                });
+                write!(
+                    f,
+                    [
+                        group(&head),
+                        token("bb"),
+                        group(&line).with_mode(mode),
+                        group(&content).measure_flat()
+                    ]
+                );
+            });
+            format_simple_with_options(&allocator, &root, options.clone()).as_code().to_string()
+        };
+
+        // The group before measures an ordinary break broken, and a fallback flat.
+        assert_eq!(print(GroupMode::Flat), "aa bb\n  <cccccc>");
+        assert_eq!(print(GroupMode::MeasureFlat), "aa\nbb <\n  cccccc\n>");
+        // It measures a first fallback flat too, which measures the list after it flat.
+        assert_eq!(print(GroupMode::FirstFallback), "aa\nbb\n  <cccccc>");
     }
 
     #[test]

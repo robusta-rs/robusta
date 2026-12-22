@@ -4,7 +4,7 @@ use robusta_ast::{
     LabelIdentifier, QualifiedClassType, QualifiedName, QualifiedTypeName, SimpleClassType,
     TypeArguments,
 };
-use robusta_formatter_core::Format;
+use robusta_formatter_core::{Format, GroupMode};
 use robusta_span::{GetSpan, Span};
 use smallvec::SmallVec;
 
@@ -139,7 +139,12 @@ fn format_dotted_name<'a, Part>(
             format_after_dot(&part, f);
         });
         if wrap && needs_separator {
-            format_indented_continuation_with_mode(soft_line_break(), &suffix, true, f);
+            format_indented_continuation_with_mode(
+                soft_line_break(),
+                &suffix,
+                GroupMode::MeasureFlat,
+                f,
+            );
         } else {
             suffix.fmt(f);
         }

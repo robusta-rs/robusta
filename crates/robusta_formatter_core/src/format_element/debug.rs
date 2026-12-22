@@ -354,6 +354,9 @@ where
                                 GroupMode::MeasureFlat => {
                                     w!(f, [token("measure_flat: true,"), space()]);
                                 }
+                                GroupMode::FirstFallback => {
+                                    w!(f, [token("first_fallback: true,"), space()]);
+                                }
                                 GroupMode::LastResort => {
                                     w!(f, [token("last_resort: true,"), space()]);
                                 }

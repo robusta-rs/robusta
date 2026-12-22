@@ -13,7 +13,7 @@ use crate::utils::statement_body::{
     format_after_comments_before_opener, write_comments_between_blocks,
 };
 use robusta_ast::{ArrayAccess, Expression, FieldAccess};
-use robusta_formatter_core::{FormatElements, LabelId, format_args, write};
+use robusta_formatter_core::{FormatElements, GroupMode, LabelId, format_args, write};
 use robusta_span::{GetSpan, Span};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ArrayAccess<'a>> {
@@ -229,7 +229,13 @@ fn format_member_with_layout<'a>(
 ) {
     match layout {
         MemberLayout::NoBreak => {
-            format_wrapped_continuation(soft_line_break(), member, true, in_header, f);
+            format_wrapped_continuation(
+                soft_line_break(),
+                member,
+                GroupMode::MeasureFlat,
+                in_header,
+                f,
+            );
         }
         MemberLayout::BreakAfterObject => {
             write!(

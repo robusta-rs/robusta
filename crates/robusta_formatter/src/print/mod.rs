@@ -74,7 +74,7 @@ use crate::utils::{is_header_condition, keyword_end};
 use robusta_allocator::Vec;
 use robusta_ast::*;
 use robusta_formatter_core::{
-    FormatElement, FormatElements, GroupId, format_args, text_width, write,
+    FormatElement, FormatElements, GroupId, GroupMode, format_args, text_width, write,
 };
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::UnaryOp;
@@ -420,16 +420,16 @@ fn format_indented_continuation<'a>(
     suffix: &impl Format<'a, JavaFormatContext<'a>>,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    format_indented_continuation_with_mode(separator, suffix, false, f);
+    format_indented_continuation_with_mode(separator, suffix, GroupMode::Flat, f);
 }
 
 fn format_indented_continuation_with_mode<'a>(
     separator: Line,
     suffix: &impl Format<'a, JavaFormatContext<'a>>,
-    measure_flat: bool,
+    mode: GroupMode,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    format_wrapped_continuation(separator, suffix, measure_flat, false, f);
+    format_wrapped_continuation(separator, suffix, mode, false, f);
 }
 
 /// [`format_indented_continuation_with_mode`], indenting a broken suffix twice
@@ -437,14 +437,13 @@ fn format_indented_continuation_with_mode<'a>(
 fn format_wrapped_continuation<'a>(
     separator: Line,
     suffix: &impl Format<'a, JavaFormatContext<'a>>,
-    measure_flat: bool,
+    mode: GroupMode,
     double: bool,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     let id = f.state().group_id("indented_continuation");
     let indented_separator = wrapped_indent(double, &separator);
-    let separator = group(&indented_separator).with_group_id(Some(id));
-    let separator = if measure_flat { separator.measure_flat() } else { separator };
+    let separator = group(&indented_separator).with_group_id(Some(id)).with_mode(mode);
     let suffix = indent_if_group_breaks(suffix, id);
     if double {
         write!(f, [separator, indent_if_group_breaks(&suffix, id)]);
@@ -461,6 +460,10 @@ enum NameBreak {
     /// Where the name does not fit after the type, with the rest of the line
     /// measured flat, as [`format_wrapped_continuation`] measures it.
     IfNotFitsFlat,
+    /// Where the name does not fit after the type, measured as
+    /// [`IfNotFits`](Self::IfNotFits) measures it, while the groups before it
+    /// measure it flat: a [first fallback](GroupMode::FirstFallback).
+    IfNotFitsFirstFallback,
     /// Nowhere, after a type that [keeps the name](short_width_keeps_name).
     Never,
 }
@@ -475,6 +478,17 @@ impl NameBreak {
             Self::IfNotFitsFlat
         } else {
             Self::IfNotFits
+        }
+    }
+
+    /// The mode of the group whose break moves the name, or none where the
+    /// name never moves.
+    const fn group_mode(self) -> Option<GroupMode> {
+        match self {
+            Self::IfNotFits => Some(GroupMode::Flat),
+            Self::IfNotFitsFlat => Some(GroupMode::MeasureFlat),
+            Self::IfNotFitsFirstFallback => Some(GroupMode::FirstFallback),
+            Self::Never => None,
         }
     }
 }
@@ -504,12 +518,10 @@ fn format_name_after_type_with_indent<'a>(
         format_separated_name(name_start, name, NameBreak::IfNotFits, double, f);
         return;
     }
-    let measure_flat = match name_break {
-        NameBreak::IfNotFits => false,
-        NameBreak::IfNotFitsFlat => true,
-        NameBreak::Never => return write!(f, [space(), name]),
+    let Some(mode) = name_break.group_mode() else {
+        return write!(f, [space(), name]);
     };
-    format_wrapped_continuation(soft_line_break_or_space(), name, measure_flat, double, f);
+    format_wrapped_continuation(soft_line_break_or_space(), name, mode, double, f);
 }
 
 /// `ty` before a declared name that moves as `name_break` says. A type that
@@ -524,7 +536,7 @@ fn format_type_before_name<'a>(
     match name_break {
         NameBreak::Never => f.remove_soft_lines(|f| ty.fmt(f)),
         NameBreak::IfNotFitsFlat => group(ty).measure_flat().fmt(f),
-        NameBreak::IfNotFits => ty.fmt(f),
+        NameBreak::IfNotFits | NameBreak::IfNotFitsFirstFallback => ty.fmt(f),
     }
 }
 
@@ -649,10 +661,10 @@ fn format_separated_name<'a>(
     double: bool,
     f: &mut JavaFormatter<'_, 'a>,
 ) -> Option<GroupId> {
-    if matches!(name_break, NameBreak::Never) {
+    let Some(mode) = name_break.group_mode() else {
         write!(f, [space(), wrapped_indent(double, name)]);
         return None;
-    }
+    };
     let comments = f.comments();
     let first = comments.comments_before(name_start).first();
     let line_end = match first {
@@ -696,9 +708,7 @@ fn format_separated_name<'a>(
         _ => {
             let id = f.state().group_id("separated_name");
             let line = soft_line_break_or_space();
-            let separator = group(&line).with_group_id(Some(id));
-            let measure_flat = matches!(name_break, NameBreak::IfNotFitsFlat);
-            if measure_flat { separator.measure_flat() } else { separator }.fmt(f);
+            group(&line).with_group_id(Some(id)).with_mode(mode).fmt(f);
             name_group = Some(id);
         }
     });

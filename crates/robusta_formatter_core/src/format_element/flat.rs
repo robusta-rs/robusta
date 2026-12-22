@@ -576,6 +576,7 @@ impl<'a> Analyzer<'a> {
                             GroupMode::ExpandAlone => FrameKind::Alone,
                             GroupMode::Flat
                             | GroupMode::MeasureFlat
+                            | GroupMode::FirstFallback
                             | GroupMode::LastResort
                             | GroupMode::FlatLines => {
                                 if let Some(len) = group.computed_len()

@@ -2,7 +2,7 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_formatter/src/print/mod.rs
 
 use robusta_ast::{CastExpression, Comment};
-use robusta_formatter_core::{FormatElements, format_args};
+use robusta_formatter_core::{FormatElements, GroupMode, format_args};
 use robusta_span::GetSpan;
 
 use crate::ast_nodes::AstNode;
@@ -80,7 +80,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
                     write_moved_in_cast_operand(&operand, id, moved_in, f);
                 } else {
                     let line = soft_line_break_or_space();
-                    format_wrapped_continuation(line, &operand, true, in_header, f);
+                    format_wrapped_continuation(
+                        line,
+                        &operand,
+                        GroupMode::MeasureFlat,
+                        in_header,
+                        f,
+                    );
                 }
             }
             OperandLayout::Inline | OperandLayout::SoftBreak => {

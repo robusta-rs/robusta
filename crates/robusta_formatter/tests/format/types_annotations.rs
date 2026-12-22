@@ -547,6 +547,33 @@ fn a_method_annotation_takes_its_line_where_its_type_parameters_break() {
 }
 
 #[test]
+fn a_method_annotation_takes_its_line_where_its_header_breaks_after_its_type_parameters() {
+    let source = "class Orders {
+  @Override public <T> Map<String, Integer> computeAll(int alpha, int beta) {}
+  @Override static <R extends Region, I> Map<R, List<I>> byRegion(List<I> all) {}
+  @Nullable public <T> Map<Customer, List<Invoice>> invoicesForRegion(Region region) {}
+}";
+    assert_snapshot!(fmt_with_options(source, &width_50()), @"
+    class Orders {
+      @Override
+      public <T> Map<String, Integer> computeAll(
+        int alpha,
+        int beta
+      ) {}
+
+      @Override
+      static <R extends Region, I>
+          Map<R, List<I>> byRegion(List<I> all) {}
+
+      @Nullable
+      public <T>
+          Map<Customer, List<Invoice>>
+              invoicesForRegion(Region region) {}
+    }
+    ");
+}
+
+#[test]
 fn a_method_stacks_several_annotations_or_one_with_arguments() {
     let source = r#"class Orders {
   @Override @Deprecated public boolean isEmpty() { return true; }
