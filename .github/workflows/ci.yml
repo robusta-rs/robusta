@@ -59,6 +59,13 @@ jobs:
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
         run: cargo build --locked --bin robusta --bin robusta_plugin_fake
 
+      # Runs in the job that saves the Linux Gradle cache, so that the cache holds
+      # the released Robusta binary which only this check resolves.
+      - name: Check Java formatting and lint
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && runner.os == 'Linux' }}
+        working-directory: jvm
+        run: ./gradlew :robustaCheck
+
       # Both plugins are published coordinates, so both get the same gate. The
       # Maven functional suite drives a real `mvnw` build — the cost the release
       # job sidesteps by qualifying its `check` — but it is short enough for
@@ -229,10 +236,6 @@ jobs:
         with:
           cache-provider: basic
           cache-read-only: true
-
-      - name: Check Java formatting and lint
-        working-directory: jvm
-        run: ./gradlew :robustaCheck
 
       - name: Build plugin test fake
         run: cargo build --locked --bin robusta_plugin_fake
