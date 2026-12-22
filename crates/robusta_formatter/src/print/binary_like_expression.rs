@@ -265,7 +265,10 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
         // in the layout of the code around these operands that puts it there.
         let line = match line {
             OperatorLine::AfterBrackets { brackets, operator_line, .. } => {
-                let own_line = handed.and_then(|handed| handed.layouts?.own_line);
+                let own_line = handed.and_then(|handed| {
+                    let layout = handed.layouts?.own_line?;
+                    Some(OwnLineLayout { layout, cast_line: handed.cast_line })
+                });
                 OperatorLine::AfterBrackets { brackets, operator_line, own_line }
             }
             line => line,
@@ -278,6 +281,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
                 indent: self.indent,
                 joined: None,
                 layouts: None,
+                cast_line: None,
             });
         let moved_in = own.or(handed);
         // A conditional whose `?` can stay after the brackets tells them
@@ -623,12 +627,56 @@ pub enum OperatorLine {
     /// brackets then start their line, and otherwise [`Self::Break`]. With an
     /// `operator_line`, only while that group, which breaks after an
     /// assignment's operator or a `->`, stays flat. With an `own_line`, as
-    /// [`Self::OwnLine`] where that group, which breaks in the layout of the
-    /// code around that puts the operator on its own line, breaks.
-    AfterBrackets { brackets: GroupId, operator_line: Option<GroupId>, own_line: Option<GroupId> },
+    /// [`Self::OwnLine`] in that layout of the code around.
+    AfterBrackets {
+        brackets: GroupId,
+        operator_line: Option<GroupId>,
+        own_line: Option<OwnLineLayout>,
+    },
     /// A line break where the group of the operand before breaks, whose
     /// closing brackets then start their line, and otherwise [`Self::Break`].
     OwnLine { brackets: GroupId },
+}
+
+/// The layout of the code around an operator that puts it on its own line.
+#[derive(Clone, Copy)]
+pub struct OwnLineLayout {
+    /// The group that breaks in the layout.
+    layout: GroupId,
+    /// The group that breaks after the `)` of a cast before the operator.
+    /// Where it does, the operator takes its own line only where it does not
+    /// fit after the brackets.
+    cast_line: Option<GroupId>,
+}
+
+impl OwnLineLayout {
+    /// `own_line` in the layout, `after_cast_line` in it where the line breaks
+    /// after the cast's `)`, and `other` in the other layouts.
+    fn write<'a>(
+        self,
+        own_line: &impl Format<'a, JavaFormatContext<'a>>,
+        after_cast_line: &impl Format<'a, JavaFormatContext<'a>>,
+        other: &impl Format<'a, JavaFormatContext<'a>>,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        let own_line = format_with(|f| match self.cast_line {
+            Some(id) => write!(
+                f,
+                [
+                    if_group_breaks(after_cast_line).with_group_id(Some(id)),
+                    if_group_fits_on_line(own_line).with_group_id(Some(id)),
+                ]
+            ),
+            None => own_line.fmt(f),
+        });
+        write!(
+            f,
+            [
+                if_group_breaks(&own_line).with_group_id(Some(self.layout)),
+                if_group_fits_on_line(other).with_group_id(Some(self.layout)),
+            ]
+        );
+    }
 }
 
 impl OperatorLine {
@@ -652,7 +700,8 @@ impl OperatorLine {
             }
             Self::AfterBrackets { brackets, own_line: Some(layout), .. } => {
                 let line = if_group_breaks(&line).with_group_id(Some(brackets));
-                write!(f, [if_group_breaks(&line).with_group_id(Some(layout))]);
+                let empty = format_with(|_| {});
+                layout.write(&line, &empty, &empty, f);
             }
             _ => {}
         }
@@ -698,13 +747,8 @@ impl OperatorLine {
                 let own_line = format_with(|f| write(Self::OwnLine { brackets }, f));
                 let after = Self::AfterBrackets { brackets, operator_line, own_line: None };
                 let after = format_with(|f| write(after, f));
-                write!(
-                    f,
-                    [
-                        if_group_breaks(&own_line).with_group_id(Some(layout)),
-                        if_group_fits_on_line(&after).with_group_id(Some(layout)),
-                    ]
-                );
+                let after_cast_line = format_with(|f| write(Self::Break, f));
+                layout.write(&own_line, &after_cast_line, &after, f);
             }
             Self::AfterBrackets { brackets, operator_line, .. } if !dedents => {
                 let joined = space();

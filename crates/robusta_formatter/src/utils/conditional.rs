@@ -192,6 +192,7 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
                         indent: OperatorIndent::INDENT,
                         joined: None,
                         layouts: None,
+                        cast_line: None,
                     };
                     let test = group(&test).first_operand();
                     write_moved_in_operand(&self.condition(), &test, moved_in, f);
