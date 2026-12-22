@@ -8,8 +8,9 @@ mod one_call;
 pub use chain_member::MemberChainSegment;
 pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{
-    BracketsLayouts, ClosingBrackets, MovedInBrackets, MovedInOperand, can_close_on_own_line,
-    closes_on_own_line, closing_brackets_owner, innermost_cast, one_call_chain, two_call_chain,
+    ClosingBrackets, CodeAfterBrackets, MovedInBrackets, MovedInOperand,
+    call_follows_closing_brackets, can_close_on_own_line, closes_on_own_line,
+    closing_brackets_owner, innermost_cast, two_call_chain, write_after_brackets_where_it_fits,
     write_closing_brackets_group, write_moved_in_brackets, write_moved_in_cast_operand,
     write_moved_in_operand,
 };
@@ -644,7 +645,7 @@ impl<'a> MemberChain<'_, 'a> {
                             f: &mut JavaFormatter<'_, 'a>| {
             let calls = format_with(|f| write!(f, [head, call]));
             match moved_in {
-                Some(moved_in) => moved_in.indent.write(&calls, f),
+                Some(moved_in) => moved_in.write(&calls, f),
                 None => calls.fmt(f),
             }
         };
