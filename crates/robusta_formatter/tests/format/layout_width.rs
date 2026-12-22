@@ -4040,6 +4040,71 @@ fn a_short_name_keeps_its_first_call_where_its_chain_starts_a_line() {
 }
 
 #[test]
+fn a_short_name_in_an_enhanced_for_header_fits_the_indent_of_its_calls() {
+    // The calls indent two indents past the receiver, as the header's wrapped
+    // lines do, and three where the chain starts the test of a conditional.
+    let source = "class C { void f() { \
+                  for (var lineOfTheOrderInTheRegionOfTheCustomerAndShippin : rows.lines().filter(line -> line.isOpen()).toList()) {} \
+                  for (var lineOfTheOrderInTheRegionOfTheCustomerAndShippin : items.lines().filter(line -> line.isOpen()).toList()) {} \
+                  for (var lineOfTheOrderInTheRegionOfTheCustomerAndShippin : orders.lines().filter(line -> line.isOpen()).isEmpty() ? firstLines : lines) {} \
+                  for (var lineOfTheOrderInTheRegionOfTheCustomerAndShippin : regions.lines().filter(line -> line.isOpen()).isEmpty() ? firstLines : lines) {} } }";
+    let options =
+        Options { line_width: line_width(60), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      void f() {
+        for (var
+            lineOfTheOrderInTheRegionOfTheCustomerAndShippin :
+            rows.lines()
+                .filter(line -> line.isOpen())
+                .toList()) {}
+        for (var
+            lineOfTheOrderInTheRegionOfTheCustomerAndShippin :
+            items
+                .lines()
+                .filter(line -> line.isOpen())
+                .toList()) {}
+        for (var
+            lineOfTheOrderInTheRegionOfTheCustomerAndShippin :
+            orders.lines()
+                  .filter(line -> line.isOpen())
+                  .isEmpty()
+                ? firstLines
+                : lines) {}
+        for (var
+            lineOfTheOrderInTheRegionOfTheCustomerAndShippin :
+            regions
+                  .lines()
+                  .filter(line -> line.isOpen())
+                  .isEmpty()
+                ? firstLines
+                : lines) {}
+      }
+    }
+    ");
+    let source = "class C { void f() { \
+                  for (var lineOfTheOrderInTheRegionOfTheCustomer : shipping.lines().filter(line -> line.isOpen()).toList()) {} \
+                  for (var lineOfTheOrderInTheRegionOfTheCustomer : shippings.lines().filter(line -> line.isOpen()).toList()) {} } }";
+    let options =
+        Options { line_width: line_width(60), indent_width: indent_width(4), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+        void f() {
+            for (var lineOfTheOrderInTheRegionOfTheCustomer :
+                    shipping.lines()
+                            .filter(line -> line.isOpen())
+                            .toList()) {}
+            for (var lineOfTheOrderInTheRegionOfTheCustomer :
+                    shippings
+                            .lines()
+                            .filter(line -> line.isOpen())
+                            .toList()) {}
+        }
+    }
+    ");
+}
+
+#[test]
 fn short_receivers_keep_the_first_call_of_a_broken_chain() {
     // The design's examples at a width of 40 past the method body's indent.
     let options =
