@@ -1062,6 +1062,76 @@ fn assignment_comments_keep_their_lines() {
 }
 
 #[test]
+fn code_after_a_comment_that_ends_a_jump_keyword_line_starts_a_wrapped_line() {
+    let source = r"class A {
+    Object m(int kind) {
+        return // why
+            ab.lines().filter(line -> line.isOpen()).map(x -> x.name()).toList();
+        throw // why
+            ab.lines().filter(line -> line.isOpen()).map(x -> x.name()).toList();
+        int count = switch (kind) {
+            default -> {
+                yield // why
+                    ab.lines().filter(line -> line.isOpen()).count();
+            }
+        };
+        return // why
+            first.isOpen() && second.isOpen() && third.isOpen() && fourth;
+        return /* why */
+            ab.lines().filter(line -> line.isOpen()).map(x -> x.name()).toList();
+        return
+            // why
+            first;
+        return /* why */ first;
+    }
+}";
+    let options = Options {
+        line_width: crate::fixtures::line_width(60),
+        indent_width: crate::fixtures::indent_width(2),
+        ..Options::default()
+    };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      Object m(int kind) {
+        return // why
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .map(x -> x.name())
+            .toList();
+        throw // why
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .map(x -> x.name())
+            .toList();
+        int count = switch (kind) {
+          default -> {
+            yield // why
+              ab.lines()
+                .filter(line -> line.isOpen())
+                .count();
+          }
+        };
+        return // why
+          first.isOpen()
+          && second.isOpen()
+          && third.isOpen()
+          && fourth;
+        return /* why */
+          ab.lines()
+            .filter(line -> line.isOpen())
+            .map(x -> x.name())
+            .toList();
+        return
+          // why
+          first;
+        return /* why */ first;
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn comments_before_an_assignment_operator_trail_the_left_side_or_lead_the_right() {
     let source = "class A { void m() {
         a /* c */ = b;
