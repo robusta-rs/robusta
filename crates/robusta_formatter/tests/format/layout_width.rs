@@ -2603,6 +2603,200 @@ fn a_cast_lambda_argument_with_an_expression_body_takes_a_line_of_its_own() {
 }
 
 #[test]
+fn parenthesized_arguments_group_as_what_they_hold() {
+    let source = r#"class C { void f() {
+add((() -> { ping(); }), 500);
+add(500, ((() -> { ping(); })));
+run((Runnable) (() -> { ping(); }));
+add((new Runnable() { public void run() { ping(); } }), 500);
+accept(key, (new String[] {"north", "north-east", "east", "south-east", "south"}));
+accept(key, (new int[] {11000, 12000, 13000, 14000, 15000, 16000, 17000, 18000}));
+accept((new int[] {subtotal, shipping, taxes, fees, others}));
+add((() -> { ping(); }), (ready ? 1 : 2));
+run((() -> order.isOpenNowAndReadyForTheCustomer() && ready));
+} }"#;
+    let options = Options { line_width: line_width(60), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class C {
+      void f() {
+        add((() -> {
+          ping();
+        }), 500);
+        add(500, ((() -> {
+          ping();
+        })));
+        run((Runnable) (() -> {
+          ping();
+        }));
+        add((new Runnable() {
+          public void run() {
+            ping();
+          }
+        }), 500);
+        accept(key, (new String[] {
+          "north",
+          "north-east",
+          "east",
+          "south-east",
+          "south",
+        }));
+        accept(
+          key,
+          (new int[] {
+            11000, 12000, 13000, 14000, 15000, 16000, 17000,
+            18000,
+          })
+        );
+        accept(
+          (new int[] {subtotal, shipping, taxes, fees, others})
+        );
+        add(
+          (() -> {
+            ping();
+          }),
+          (ready ? 1 : 2)
+        );
+        run(
+          (() ->
+            order.isOpenNowAndReadyForTheCustomer() && ready)
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
+fn parenthesized_functions_count_toward_function_composition() {
+    let source = "class C { void f() { twice((() -> ping()), () -> ping()); \
+                  compose(first(), g((() -> ping()))); compose(first(), (g(() -> ping()))); \
+                  run((() -> ping())); } }";
+    assert_snapshot!(format_stable(source), @"
+    class C {
+      void f() {
+        twice(
+          (() -> ping()),
+          () -> ping()
+        );
+        compose(
+          first(),
+          g((() -> ping()))
+        );
+        compose(
+          first(),
+          (g(() -> ping()))
+        );
+        run((() -> ping()));
+      }
+    }
+    ");
+}
+
+#[test]
+fn comments_inside_an_arguments_parentheses_keep_it_from_grouping() {
+    let source = "class C { void f() {
+add((/* before */ () -> { ping(); }), 500);
+add((() -> { ping(); } /* after */), 500);
+add(500, (/* before */ () -> { ping(); }));
+add(500, (() -> { ping(); } /* after */));
+add((() -> { ping(); }) /* outside */, 500);
+add(500, /* outside */ (() -> { ping(); }));
+add(500, ((// first
+int a) -> { ping(); }));
+add((() -> { ping(); /* inside */ }), 500);
+} }";
+    assert_snapshot!(format_stable(source), @"
+    class C {
+      void f() {
+        add(
+          (/* before */ () -> {
+            ping();
+          }),
+          500
+        );
+        add(
+          (() -> {
+            ping();
+          } /* after */),
+          500
+        );
+        add(
+          500,
+          (/* before */ () -> {
+            ping();
+          })
+        );
+        add(
+          500,
+          (() -> {
+            ping();
+          } /* after */)
+        );
+        add(
+          (() -> {
+            ping();
+          }) /* outside */,
+          500
+        );
+        add(
+          500,
+          /* outside */ (() -> {
+            ping();
+          })
+        );
+        add(
+          500,
+          (( // first
+            int a
+          ) -> {
+            ping();
+          })
+        );
+        add((() -> {
+          ping(); /* inside */
+        }), 500);
+      }
+    }
+    ");
+}
+
+#[test]
+fn comments_after_a_grouped_arguments_list_stay_after_it() {
+    let source = "class C { void f() {
+new T(() -> { ping(); }) /* block */ { int a; };
+new T(500, (() -> { ping(); })) // line
+{ int a; };
+new T((new R() { int a; })) /* block */ { int b; };
+new T(new R() { int a; }) /* block */ { int b; };
+} }";
+    assert_snapshot!(format_stable(source), @"
+    class C {
+      void f() {
+        new T(() -> {
+          ping();
+        }) /* block */ {
+          int a;
+        };
+        new T(500, (() -> {
+          ping();
+        })) { // line
+          int a;
+        };
+        new T((new R() {
+          int a;
+        })) /* block */ {
+          int b;
+        };
+        new T(new R() {
+          int a;
+        }) /* block */ {
+          int b;
+        };
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_cast_before_a_member_breaks_inside_its_parentheses() {
     let source = "class C { void f() { if (x) { if (y) { \
                   MethodBinding[] methodBindings = \

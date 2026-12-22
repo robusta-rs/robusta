@@ -107,9 +107,9 @@ pub fn write_filled<'a>(
     filler.finish();
 }
 
-pub fn can_concisely_print_array_list<'p, 'a: 'p>(
+pub fn can_concisely_print_array_list<'e, 'a: 'e>(
     span: Span,
-    elements: impl Iterator<Item = Option<AstNode<'p, 'a, Expression<'a>>>>,
+    elements: impl Iterator<Item = Option<&'e Expression<'a>>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
     let comments = f.comments().unprinted_comments();
@@ -118,7 +118,7 @@ pub fn can_concisely_print_array_list<'p, 'a: 'p>(
     let first_start =
         elements.peek().copied().flatten().map_or(span.end, |element| element.span().start);
     for element in elements {
-        match element.as_deref() {
+        match element {
             Some(Expression::IntLiteral(_) | Expression::FloatLiteral(_)) => {}
             Some(Expression::Unary(unary)) => {
                 while comments_iter

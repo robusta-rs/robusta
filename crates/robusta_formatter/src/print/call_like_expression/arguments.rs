@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use robusta_allocator::Vec;
-use robusta_ast::{ArrayCreation, Comment, Expression, LambdaExpression, MethodCall};
+use robusta_ast::{Comment, Expression, LambdaExpression, MethodCall, VariableInitializer};
 use robusta_formatter_core::{
     BestFittingElement, FormatElement, FormatElements, LabelId, format_args, write,
 };
@@ -20,8 +20,8 @@ use crate::print::call_like_expression::direct_call::{
     is_nested_only_call,
 };
 use crate::print::lambda_expression::{
-    FormatLambdaExpression, FormatLambdaExpressionOptions, FunctionCacheMode,
-    GroupedCallArgumentLayout, LambdaPlacement, body_is_breakable_direct_call, body_takes_layouts,
+    FormatLambdaExpressionOptions, FunctionCacheMode, GroupedCallArgumentLayout, LambdaPlacement,
+    body_is_breakable_direct_call, body_takes_layouts,
 };
 use crate::print::text_block::is_array_like_text_block;
 use crate::source_text::line_breaks;
@@ -46,9 +46,8 @@ pub trait Argument<'a>: AstNodeListElement + Sized {
         f: &JavaFormatter<'_, 'a>,
     ) -> Option<GroupedCallArgumentLayout>;
 
-    fn as_lambda<'p>(
-        argument: &AstNode<'p, 'a, Self>,
-    ) -> Option<AstNode<'p, 'a, LambdaExpression<'a>>>;
+    /// The argument as a lambda, read through its parentheses.
+    fn as_lambda<'e>(argument: &'e Self) -> Option<&'e LambdaExpression<'a>>;
 
     fn is_direct_call(argument: &Self) -> bool;
 
@@ -77,22 +76,24 @@ impl<'a> Argument<'a> for Expression<'a> {
         arguments_grouped_layout(arguments, range, f)
     }
 
-    fn as_lambda<'p>(
-        argument: &AstNode<'p, 'a, Self>,
-    ) -> Option<AstNode<'p, 'a, LambdaExpression<'a>>> {
-        argument.as_lambda()
+    fn as_lambda<'e>(argument: &'e Self) -> Option<&'e LambdaExpression<'a>> {
+        match argument.without_parentheses() {
+            Expression::Lambda(lambda) => Some(lambda),
+            _ => None,
+        }
     }
 
     fn is_direct_call(argument: &Self) -> bool {
         direct_call_arguments(argument).is_some()
     }
 
-    /// An array creation, read through casts, or a direct call, as the Google
+    /// An array creation, read through casts and parentheses, or a direct call, as the Google
     /// Java Style Guide prefers the break at the higher syntactic level.
     fn prefers_own_line(argument: &Self) -> bool {
         match argument {
             Expression::ArrayCreation(_) => true,
             Expression::Cast(cast) => Self::prefers_own_line(&cast.operand),
+            Expression::Parenthesized(it) => Self::prefers_own_line(&it.expression),
             _ => Self::is_direct_call(argument),
         }
     }
@@ -197,7 +198,7 @@ pub fn is_function_composition_args(args: &[Expression<'_>]) -> bool {
                 return true;
             }
             has_seen_function_like = true;
-        } else if let Expression::MethodCall(call) = arg
+        } else if let Expression::MethodCall(call) = arg.without_parentheses()
             && is_call_with_function_argument(call)
         {
             return true;
@@ -207,9 +208,10 @@ pub fn is_function_composition_args(args: &[Expression<'_>]) -> bool {
     false
 }
 
-/// A lambda reads as an arrow function and an anonymous class as a function expression.
+/// A lambda reads as an arrow function and an anonymous class as a function expression,
+/// in parentheses or not.
 pub fn is_function_like(expression: &Expression<'_>) -> bool {
-    match expression {
+    match expression.without_parentheses() {
         Expression::Lambda(_) => true,
         expression => expression.anonymous_class_body().is_some(),
     }
@@ -341,7 +343,7 @@ fn should_group_first_argument(
     second: &Expression,
     f: &JavaFormatter<'_, '_>,
 ) -> bool {
-    match first {
+    match first.without_parentheses() {
         first if first.anonymous_class_body().is_some() => {}
         // Lambdas with an expression body don't get grouped as the first
         // argument, since they'll either fit entirely on the line or break
@@ -355,7 +357,9 @@ fn should_group_first_argument(
         _ => return false,
     }
 
-    if is_function_like(second) || matches!(second, Expression::Conditional(_)) {
+    if is_function_like(second)
+        || matches!(second.without_parentheses(), Expression::Conditional(_))
+    {
         return false;
     }
 
@@ -364,9 +368,11 @@ fn should_group_first_argument(
     // Don't group if there are comments around the first argument:
     // - Before the first argument
     // - After the first argument (next non-whitespace is not a comma)
+    // - Inside the parentheses around the first argument
     // - End-of-line comments between the first and second argument
     if f.comments().has_comment_before(first_span.start)
         || !f.source_text().next_non_whitespace_byte_is(first_span.end, b',')
+        || has_comment_in_parentheses(first, f)
         || f.comments()
             .comments_in_range(first_span.end, second.span().start)
             .iter()
@@ -384,7 +390,7 @@ fn should_group_first_argument(
 fn should_group_last_argument_impl<'a>(
     args_len: usize,
     penultimate: Option<&Expression>,
-    last: &AstNode<'_, 'a, Expression<'a>>,
+    last: &Expression<'a>,
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
     // Check if penultimate and last are the same kind
@@ -402,16 +408,23 @@ fn should_group_last_argument_impl<'a>(
     match grouped_kind(last, f) {
         Some(GroupedKind::Array) if penultimate.is_some() => {
             // Not after a lambda in a two-argument call
-            if args_len == 2 && matches!(penultimate, Some(Expression::Lambda(_))) {
+            if args_len == 2
+                && matches!(
+                    penultimate.map(Expression::without_parentheses),
+                    Some(Expression::Lambda(_))
+                )
+            {
                 return false;
             }
 
             // A text block is never a concise list of numbers.
-            let creation = last.as_array_creation();
-            creation.as_ref().and_then(AstNode::<ArrayCreation>::init).is_none_or(|init| {
+            let Expression::ArrayCreation(creation) = last.without_parentheses() else {
+                return true;
+            };
+            creation.init.as_ref().is_none_or(|init| {
                 !can_concisely_print_array_list(
                     init.span,
-                    init.elements().iter().map(|element| element.as_expression()),
+                    init.elements.iter().map(VariableInitializer::as_expression),
                     f,
                 )
             })
@@ -463,9 +476,10 @@ enum GroupedKind {
 }
 
 /// The kind of a groupable argument, for comparing the last two arguments.
-/// A cast reads as an `as` expression, and a text block as an array literal.
+/// A cast reads as an `as` expression, a text block as an array literal, and
+/// parentheses as what they hold.
 fn grouped_kind(expression: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> Option<GroupedKind> {
-    match expression {
+    match expression.without_parentheses() {
         Expression::ArrayCreation(creation) if creation.init.is_some() => Some(GroupedKind::Array),
         expression if is_array_like_text_block(expression, f) => Some(GroupedKind::Array),
         Expression::Cast(_) => Some(GroupedKind::Cast),
@@ -497,13 +511,11 @@ pub fn can_group_expression_argument(argument: &Expression<'_>, f: &JavaFormatte
             .init
             .as_ref()
             .is_some_and(|init| can_group_array_argument(init.span, init.elements.is_empty(), f)),
-        // The arguments place a lambda with an expression body on the call's
-        // line only where it is the argument itself, so under a cast it takes
-        // a line of its own.
-        Expression::Cast(cast) => match &cast.operand {
-            Expression::Lambda(lambda) if lambda.body.is_expression() => false,
-            operand => can_group_expression_argument(operand, f),
-        },
+        Expression::Cast(cast) => can_group_wrapped_argument(&cast.operand, f),
+        Expression::Parenthesized(parenthesized) => {
+            !has_comment_in_parentheses(argument, f)
+                && can_group_wrapped_argument(&parenthesized.expression, f)
+        }
         // A lambda's place follows where its body starts, not the body's kind,
         // and a chain is placed as one lambda.
         Expression::Lambda(_) => true,
@@ -511,6 +523,23 @@ pub fn can_group_expression_argument(argument: &Expression<'_>, f: &JavaFormatte
             is_array_like_text_block(expression, f) || expression.anonymous_class_body().is_some()
         }
     }
+}
+
+/// Checks if an argument under a cast or in parentheses benefits from grouping
+/// as its `operand` does. The arguments place a lambda with an expression body
+/// on the call's line only where it is the argument itself, so a wrapped one
+/// takes a line of its own.
+fn can_group_wrapped_argument(operand: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
+    !matches!(operand, Expression::Lambda(lambda) if lambda.body.is_expression())
+        && can_group_expression_argument(operand, f)
+}
+
+/// Whether a comment sits between the parentheses around `argument` and the
+/// expression they hold.
+fn has_comment_in_parentheses(argument: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
+    let (outer, inner) = (argument.span(), argument.without_parentheses().span());
+    f.comments().has_comment_in_span(Span::new(outer.start, inner.start))
+        || f.comments().has_comment_in_span(Span::new(inner.end, outer.end))
 }
 
 /// Checks if an array initializer at `span` has elements or comments to
@@ -706,14 +735,14 @@ where
         layout: GroupedCallArgumentLayout,
         f: &JavaFormatter<'_, 'a>,
     ) -> Self {
-        let lambda = node
-            .get(range.end - 1)
-            .filter(|_| layout.is_grouped_last())
-            .and_then(|argument| T::as_lambda(&argument))
+        let lambda = layout
+            .is_grouped_last()
+            .then(|| &node[range.end - 1])
+            .and_then(T::as_lambda)
             .filter(|lambda| body_takes_layouts(lambda, f));
         let placement = lambda.map(|lambda| {
             let is_only = node.len() == 1 && !is_nested_only_call(node.parent());
-            let has_direct_call = is_only && body_is_breakable_direct_call(&lambda);
+            let has_direct_call = is_only && body_is_breakable_direct_call(lambda);
             let groups = LambdaGroups {
                 argument: f.state().group_id("lambda_argument"),
                 body: f.state().group_id("lambda_body"),
@@ -728,46 +757,45 @@ where
     }
 
     /// Formats the grouped argument. A lambda caches its signature and body,
-    /// so that its grouped format reuses them.
+    /// so that its grouped format reuses them. A comment beside the argument
+    /// keeps it from grouping, so the comments after it follow the list's `)`,
+    /// as before a class body, and stay pending.
     fn format_grouped(&self, argument: &AstNode<'p, 'a, T>, f: &mut JavaFormatter<'_, 'a>) {
         if T::is_direct_call(argument) {
             f.context_mut().push_direct_call(argument.span(), DirectCall::OnlyArgument);
         }
-        let Some(lambda) = T::as_lambda(argument) else {
-            return argument.fmt(f);
-        };
-        FormatLambdaExpression::new_with_options(
-            &lambda,
-            FormatLambdaExpressionOptions {
+        if let Some(lambda) = T::as_lambda(argument) {
+            let options = FormatLambdaExpressionOptions {
                 cache_mode: FunctionCacheMode::Cache,
                 placement: self.placement,
                 ..FormatLambdaExpressionOptions::default()
-            },
-        )
-        .fmt(f);
+            };
+            f.context_mut().set_lambda_options(lambda.span, options);
+        }
+        format_content_without_comments_after(argument, argument.span().end, f);
     }
 
-    /// Formats the grouped `lambda` for the line of the other arguments, as
-    /// `placement` places it, from its cached signature and body.
+    /// Formats the grouped `argument`, which is `lambda`, for the line of the
+    /// other arguments, as `placement` places it, from its cached signature
+    /// and body.
     fn format_on_call_line(
         &self,
-        lambda: &AstNode<'p, 'a, LambdaExpression<'a>>,
+        argument: &AstNode<'p, 'a, T>,
+        lambda: &LambdaExpression<'a>,
         placement: Option<LambdaPlacement>,
         frame: ArgumentsFrame<'_, 'a>,
         f: &mut JavaFormatter<'_, 'a>,
     ) -> Option<FormatElement<'a>> {
         f.intern(&format_once(|f| {
-            FormatLambdaExpression::new_with_options(
-                lambda,
-                FormatLambdaExpressionOptions {
-                    cache_mode: FunctionCacheMode::Cache,
-                    call_argument_layout: Some(self.layout),
-                    in_argument_row: !frame.has_parentheses(),
-                    placement,
-                    ..FormatLambdaExpressionOptions::default()
-                },
-            )
-            .fmt(f);
+            let options = FormatLambdaExpressionOptions {
+                cache_mode: FunctionCacheMode::Cache,
+                call_argument_layout: Some(self.layout),
+                in_argument_row: !frame.has_parentheses(),
+                placement,
+                ..FormatLambdaExpressionOptions::default()
+            };
+            f.context_mut().set_lambda_options(lambda.span, options);
+            format_content_without_comments_after(argument, argument.span().end, f);
             frame.write_after(self.grouped_index() - self.range.start, self.range.len(), f);
         }))
     }
@@ -841,7 +869,7 @@ where
         // contains another call with a lambda as first or last argument is not
         // formatted again for each layout, which would be quadratic.
         let lambda = T::as_lambda(&argument);
-        if let Some(lambda) = &lambda {
+        if let Some(lambda) = lambda {
             let params = lambda.params.span;
 
             // Turns out, using the grouped layout isn't a good fit because some parameters of the
@@ -870,7 +898,8 @@ where
 
             // A placed lambda keeps its first format, for a line of its own.
             if self.placement.is_none() {
-                elements[grouped_index] = self.format_on_call_line(lambda, None, frame, f);
+                elements[grouped_index] =
+                    self.format_on_call_line(&argument, lambda, None, frame, f);
             }
         }
 
@@ -879,8 +908,9 @@ where
         let (open, close) = (parentheses.then_some("("), parentheses.then_some(")"));
         // The variant that places the last lambda with `placement`.
         let placed_variant = |placement: LambdaPlacement, f: &mut JavaFormatter<'_, 'a>| {
-            let lambda = lambda.as_ref().expect("a placed lambda");
-            let on_call_line = self.format_on_call_line(lambda, Some(placement), frame, f);
+            let lambda = lambda.expect("a placed lambda");
+            let on_call_line =
+                self.format_on_call_line(&argument, lambda, Some(placement), frame, f);
             best_fitting_variant(f, |f| {
                 placement.write(&elements, on_call_line.as_ref(), parentheses, f);
             })

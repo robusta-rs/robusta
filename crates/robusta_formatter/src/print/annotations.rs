@@ -19,8 +19,8 @@ use crate::utils::statement_body::{
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
-    Annotation, AnnotationArgument, ElementValueArrayInitializer, ElementValuePair,
-    KeywordModifier, LambdaExpression, Modifier,
+    Annotation, AnnotationArgument, ElementValue, ElementValueArrayInitializer, ElementValuePair,
+    Expression, KeywordModifier, LambdaExpression, Modifier,
 };
 use robusta_formatter_core::write;
 use robusta_span::{GetSpan, Span};
@@ -375,10 +375,8 @@ impl<'a> Argument<'a> for AnnotationArgument<'a> {
             .then_some(GroupedCallArgumentLayout::GroupedLastArgument)
     }
 
-    fn as_lambda<'p>(
-        argument: &AstNode<'p, 'a, Self>,
-    ) -> Option<AstNode<'p, 'a, LambdaExpression<'a>>> {
-        argument.as_lambda()
+    fn as_lambda<'e>(argument: &'e Self) -> Option<&'e LambdaExpression<'a>> {
+        argument.as_expression().and_then(<Expression as Argument>::as_lambda)
     }
 
     /// An annotation's values are constants, never calls.
@@ -412,7 +410,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ElementValueArrayInitializer<'a>> {
         let values = self.values();
         let numbers = can_concisely_print_array_list(
             self.span,
-            values.iter().map(|value| value.as_expression()),
+            self.values.iter().map(ElementValue::as_expression),
             f,
         );
         let rows = list_row_width(&self.values, f);
