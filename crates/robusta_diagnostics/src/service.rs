@@ -1,7 +1,9 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_diagnostics/src/service.rs
 
+use std::{path::Path, sync::Arc};
+
 use crate::{
-    FileReport, Severity,
+    Error, FileReport, NamedSource, RobustaDiagnostic, Severity,
     reporter::{DiagnosticReporter, DiagnosticResult},
 };
 
@@ -84,6 +86,27 @@ impl DiagnosticService {
         self.max_warnings.is_some_and(|max_warnings| warnings_count > max_warnings)
     }
 
+    /// Attach the source code and display path to diagnostics, converting them
+    /// into [`Error`]s.
+    pub fn wrap_diagnostics(
+        path: &Path,
+        source_text: &str,
+        diagnostics: Vec<RobustaDiagnostic>,
+    ) -> Vec<Error> {
+        let source = Self::named_source(path, source_text);
+        diagnostics
+            .into_iter()
+            .map(|diagnostic| diagnostic.with_source_code(Arc::clone(&source)))
+            .collect()
+    }
+
+    /// The source code and display path [`wrap_diagnostics`](Self::wrap_diagnostics)
+    /// attaches. The path is the one the run displays, already relative and
+    /// normalized to forward slashes.
+    pub fn named_source(path: &Path, source_text: &str) -> Arc<NamedSource<String>> {
+        Arc::new(NamedSource::new(path.to_string_lossy().into_owned(), source_text.to_owned()))
+    }
+
     /// Count one file's diagnostics, then render those `--quiet` and
     /// `--silent` leave. Advice joins neither count.
     pub fn report(&mut self, mut report: FileReport) -> Option<String> {
@@ -99,7 +122,8 @@ impl DiagnosticService {
         }
         // `--quiet` follows ESLint by suppressing warnings but not errors.
         if self.quiet {
-            report.retain_findings(|finding| finding.severity() != Severity::Warning);
+            report
+                .retain_diagnostics(|diagnostic| diagnostic.severity() != Some(Severity::Warning));
         }
         if !report.is_reportable() {
             return None;
@@ -124,14 +148,14 @@ mod tests {
     use std::path::Path;
     use std::sync::{Arc, Mutex};
 
+    use robusta_span::Span;
+
     use crate::{
-        FileReport, Finding, RuleInfo, Severity,
+        FileReport, RobustaDiagnostic, Severity,
         reporter::{DiagnosticReporter, DiagnosticResult},
     };
 
     use super::DiagnosticService;
-
-    const RULE: RuleInfo = RuleInfo { id: "demo", summary: None };
 
     /// Records the messages of each batch it renders.
     struct BatchReporter(Arc<Mutex<Vec<Vec<String>>>>);
@@ -142,18 +166,21 @@ mod tests {
         }
 
         fn render_errors(&mut self, report: FileReport) -> Option<String> {
-            let messages = report.findings().iter().map(|finding| finding.message().to_owned());
+            let messages = report.diagnostics().iter().map(ToString::to_string);
             self.0.lock().expect("batch lock").push(messages.collect());
             None
         }
     }
 
-    fn report(findings: &[(Severity, &str)]) -> FileReport {
-        let findings = findings
+    fn report(diagnostics: &[(Severity, &str)]) -> FileReport {
+        let path = Path::new("A.java");
+        let diagnostics = diagnostics
             .iter()
-            .map(|&(severity, message)| Finding::without_position(RULE, severity, message))
+            .map(|&(severity, message)| {
+                RobustaDiagnostic::error(message, Span::empty(0)).with_severity(severity)
+            })
             .collect();
-        FileReport::new(Path::new("A.java"), "", None, findings)
+        FileReport::new(path, None, DiagnosticService::wrap_diagnostics(path, "", diagnostics))
     }
 
     fn service() -> (DiagnosticService, Arc<Mutex<Vec<Vec<String>>>>) {

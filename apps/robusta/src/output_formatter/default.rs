@@ -129,7 +129,7 @@ impl DiagnosticReporter for DefaultReporter {
     }
 
     fn render_errors(&mut self, report: FileReport) -> Option<String> {
-        if report.findings().is_empty() {
+        if report.diagnostics().is_empty() {
             return None;
         }
         let handler = if report.is_failure() { &self.failure_handler } else { &self.handler };
@@ -137,7 +137,10 @@ impl DiagnosticReporter for DefaultReporter {
         handler
             .render_reports(
                 &mut rendered,
-                report.findings().iter().map(|finding| finding as &dyn Diagnostic),
+                report
+                    .diagnostics()
+                    .iter()
+                    .map(|diagnostic| diagnostic.as_ref() as &dyn Diagnostic),
             )
             .expect("rendering diagnostics to a string cannot fail");
         Some(rendered)
@@ -185,15 +188,15 @@ mod diagnostic_tests {
     use std::path::Path;
 
     use robusta_diagnostics::{
-        DiagnosticReporter, DiagnosticResult, FileReport, Finding, GraphicalTheme,
-        RobustaDiagnostic, RuleInfo, Severity, SourceLocator, labeled_span, primary_labeled_span,
+        DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, GraphicalTheme,
+        RobustaDiagnostic, labeled_span, primary_labeled_span,
     };
     use robusta_span::Span;
 
     use super::DefaultReporter;
     use crate::output_formatter::StreamStyle;
 
-    const RULE: RuleInfo = RuleInfo { id: "demo", summary: None };
+    const RULE: &str = "demo";
 
     fn plain() -> StreamStyle {
         StreamStyle { color: false, theme: GraphicalTheme::none(), links: false }
@@ -204,17 +207,17 @@ mod diagnostic_tests {
             .expect("test source should fit in a u32 span")
     }
 
+    /// A report of `diagnostic` in `Example.java`, whose text is `source`.
+    fn report(source: &str, diagnostic: RobustaDiagnostic) -> FileReport {
+        let path = Path::new("Example.java");
+        let diagnostics = vec![diagnostic.with_error_code(RULE)];
+        FileReport::new(path, None, DiagnosticService::wrap_diagnostics(path, source, diagnostics))
+    }
+
     fn render(source: &str, span: Span) -> String {
-        let finding = Finding::new(
-            RULE,
-            Severity::Warning,
-            "demonstration finding",
-            span,
-            SourceLocator::new(source).range(span),
-        );
-        let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
+        let diagnostic = RobustaDiagnostic::warning("demonstration finding", span);
         DefaultReporter::new(&plain(), &plain())
-            .render_errors(report)
+            .render_errors(report(source, diagnostic))
             .expect("report should render")
     }
 
@@ -300,14 +303,8 @@ mod diagnostic_tests {
                 ])
                 .with_help("Reorder the modifiers.")
                 .with_note("Java uses a customary modifier order.");
-        let finding = Finding::from_diagnostic(
-            RULE,
-            diagnostic,
-            SourceLocator::new(source).range(static_span),
-        );
-        let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
         let rendered = DefaultReporter::new(&plain(), &plain())
-            .render_errors(report)
+            .render_errors(report(source, diagnostic))
             .expect("report should render");
 
         insta::assert_snapshot!(rendered, @r###"
@@ -331,11 +328,11 @@ mod diagnostic_tests {
         let unicode =
             StreamStyle { color: false, theme: GraphicalTheme::unicode_nocolor(), links: false };
         let mut reporter = DefaultReporter::new(&unicode, &plain());
-        let finding = || Finding::without_position(RULE, Severity::Error, "denied");
-        let report = || FileReport::new(Path::new("A.java"), "", None, vec![finding()]);
+        let denied = || RobustaDiagnostic::error("denied", Span::empty(0)).with_labels([]);
 
-        let failure = reporter.render_errors(report().with_failure()).expect("failure renders");
-        let finding = reporter.render_errors(report()).expect("finding renders");
+        let failure =
+            reporter.render_errors(report("", denied()).with_failure()).expect("failure renders");
+        let finding = reporter.render_errors(report("", denied())).expect("finding renders");
 
         assert_eq!(failure, "\n  x demo: denied\n");
         assert_eq!(finding, "\n  × demo: denied\n");
@@ -348,13 +345,10 @@ mod diagnostic_tests {
         let title = |links| {
             let diagnostic = RobustaDiagnostic::warning("demonstration finding", span)
                 .with_url("https://robusta.rs/docs/guide/usage/linter/rules/demo");
-            let range = SourceLocator::new(source).range(span);
-            let finding = Finding::from_diagnostic(RULE, diagnostic, range);
-            let report = FileReport::new(Path::new("Example.java"), source, None, vec![finding]);
             let style =
                 StreamStyle { color: false, theme: GraphicalTheme::unicode_nocolor(), links };
             let rendered = DefaultReporter::new(&style, &plain())
-                .render_errors(report)
+                .render_errors(report(source, diagnostic))
                 .expect("report should render");
             rendered.lines().nth(1).expect("report should have a title").to_owned()
         };

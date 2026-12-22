@@ -312,6 +312,7 @@ impl FileRun<'_> {
             Some(format) => Box::new(output_formatter::BufferedReporter::new(
                 format,
                 self.execution.checks_formatting(),
+                self.report_stream,
                 self.report_stream.color(&self.color),
             )),
         }
@@ -664,24 +665,12 @@ impl ProcessedFile {
 fn process_one(out: &mut impl Sink, file: &SelectedFile, run: &FileRun<'_>) -> FileOutcome {
     match processed_outcome(out, file, run) {
         Ok(outcome) => outcome,
-        Err(failure) => failed_outcome(out, file, &failure, run),
+        Err(failure) => failed_outcome(file, &failure),
     }
 }
 
-/// Report a processing failure, keeping tool explanations on stderr.
-fn failed_outcome(
-    out: &mut impl Sink,
-    file: &SelectedFile,
-    failure: &FileFailure,
-    run: &FileRun<'_>,
-) -> FileOutcome {
-    if let FileFailure::Tool { message } = failure
-        && !run.warning_options.silent
-        && run.reporter != ReportFormat::Default
-        && run.report_stream == ReportStream::Stdout
-    {
-        out.stderr(&format!("Error: {message}\n"));
-    }
+/// Report a processing failure.
+fn failed_outcome(file: &SelectedFile, failure: &FileFailure) -> FileOutcome {
     let report = Some(failure.report(&file.display_path));
     FileOutcome { report, work_remains: false, fault: Some(failure.fault()), baseline: None }
 }

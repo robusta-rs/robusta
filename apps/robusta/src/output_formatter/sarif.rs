@@ -4,11 +4,14 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use rustc_hash::FxHashSet;
 use serde::Serialize;
 
-use robusta_diagnostics::{FileReport, RuleInfo, SourceRange};
+use robusta_diagnostics::{FileReport, Info};
+use robusta_linter::rules;
 
-use super::{Info, severity_label, to_pretty_document};
+use super::{FORMAT_RULE_ID, run_infos, severity_label, to_pretty_document};
 
 const INFORMATION_URI: &str = "https://robusta.rs";
+const FORMAT_SUMMARY: &str =
+    "Reports files whose contents differ from the project's configured format.";
 /// The normative OASIS schema for SARIF 2.1.0. Mirrors of this document exist
 /// and describe the same format, but validators that pin the canonical URI
 /// treat them as different schemas.
@@ -107,22 +110,20 @@ struct SarifRegion {
 }
 
 pub(super) fn render(reports: &[&FileReport]) -> String {
+    let infos: Vec<Info> = run_infos(reports).collect();
     let mut rule_ids = FxHashSet::default();
-    let mut rules: Vec<RuleInfo> = Vec::new();
-    let mut results: Vec<SarifResult<'_>> = Vec::new();
-    for info in Info::of_all(reports) {
-        if rule_ids.insert(info.rule.id) {
-            rules.push(info.rule);
+    let mut rules = Vec::new();
+    let mut results = Vec::with_capacity(infos.len());
+    for info in &infos {
+        let rule_id = info.rule_id.as_deref().unwrap_or_default();
+        if rule_ids.insert(rule_id) {
+            rules.push(SarifRule {
+                id: rule_id,
+                short_description: rule_summary(rule_id).map(|text| SarifText { text }),
+            });
         }
-        results.push(sarif_result(&info));
+        results.push(sarif_result(info));
     }
-    let rules = rules
-        .iter()
-        .map(|rule| SarifRule {
-            id: rule.id,
-            short_description: rule.summary.map(|text| SarifText { text }),
-        })
-        .collect();
     let document = SarifDocument {
         schema: SARIF_SCHEMA,
         version: "2.1.0",
@@ -141,16 +142,24 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
     to_pretty_document(&document)
 }
 
-fn sarif_result<'report>(info: &Info<'report>) -> SarifResult<'report> {
-    let Info { filename, message, rule, .. } = *info;
+/// The one-sentence description of the rule a result reports under.
+fn rule_summary(rule_id: &str) -> Option<&'static str> {
+    if rule_id == FORMAT_RULE_ID {
+        return Some(FORMAT_SUMMARY);
+    }
+    rules::find_builtin_rule(rule_id).map(|rule| rule.meta().summary)
+}
+
+fn sarif_result(info: &Info) -> SarifResult<'_> {
+    let Info { filename, message, rule_id, .. } = info;
     SarifResult {
-        rule_id: rule.id,
+        rule_id: rule_id.as_deref().unwrap_or_default(),
         level: severity_label(info.severity),
         message: SarifText { text: message },
         locations: vec![SarifLocation {
             physical_location: SarifPhysicalLocation {
                 artifact_location: SarifArtifactLocation { uri: artifact_uri(filename) },
-                region: region(info.range()),
+                region: region(info),
             },
         }],
     }
@@ -181,12 +190,13 @@ fn artifact_uri(path: &str) -> Cow<'_, str> {
 
 /// A region needs a start line to address anything; without one the result
 /// carries its artifact location alone.
-fn region(range: SourceRange) -> Option<SarifRegion> {
-    (range.start.line != 0).then(|| SarifRegion {
-        start_line: range.start.line,
-        start_column: nonzero(range.start.column),
-        end_line: nonzero(range.end.line),
-        end_column: nonzero(range.end.column),
+fn region(info: &Info) -> Option<SarifRegion> {
+    let Info { start, end, .. } = info;
+    (start.line != 0).then(|| SarifRegion {
+        start_line: start.line,
+        start_column: nonzero(start.column),
+        end_line: nonzero(end.line),
+        end_column: nonzero(end.column),
     })
 }
 
@@ -204,6 +214,9 @@ mod tests {
     use cow_utils::CowUtils;
     use robusta_diagnostics::Severity;
 
+    /// A built-in rule, whose summary describes it.
+    const DESCRIBED_RULE: &str = "uppercase-long-suffix";
+
     #[test]
     fn collects_rules_with_descriptions_and_results() {
         let report = report_with(
@@ -211,7 +224,7 @@ mod tests {
             Some(false),
             vec![
                 ranged_finding(
-                    DEMO_RULE,
+                    DESCRIBED_RULE,
                     Severity::Warning,
                     "msg",
                     position(2, 5),
@@ -228,7 +241,7 @@ mod tests {
         );
         let rendered = render(&[&report]);
         let normalized = rendered.cow_replace(env!("CARGO_PKG_VERSION"), "<version>");
-        insta::assert_snapshot!(normalized, @r###"
+        insta::assert_snapshot!(normalized, @r#"
         {
           "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
           "version": "2.1.0",
@@ -247,9 +260,9 @@ mod tests {
                       }
                     },
                     {
-                      "id": "demo",
+                      "id": "uppercase-long-suffix",
                       "shortDescription": {
-                        "text": "Reports demonstration findings."
+                        "text": "Reports integer literals with the visually ambiguous lowercase `l` long suffix."
                       }
                     },
                     {
@@ -282,7 +295,7 @@ mod tests {
                   ]
                 },
                 {
-                  "ruleId": "demo",
+                  "ruleId": "uppercase-long-suffix",
                   "level": "warning",
                   "message": {
                     "text": "msg"
@@ -329,7 +342,7 @@ mod tests {
             }
           ]
         }
-        "###);
+        "#);
     }
 
     /// Every path shape the CLI can report, with the URI reference it must
@@ -421,20 +434,19 @@ mod tests {
 
     #[test]
     fn registers_each_rule_once_in_first_occurrence_order() {
-        const RESTATED_DEMO: RuleInfo = RuleInfo { id: "demo", summary: Some("Restated.") };
         let first = report_with(
             "src/A.java",
             Some(false),
             vec![
                 finding(UNDESCRIBED_RULE, Severity::Error, "one", 1, 1),
-                finding(DEMO_RULE, Severity::Warning, "two", 2, 1),
+                finding(DESCRIBED_RULE, Severity::Warning, "two", 2, 1),
             ],
         );
         let second = report_with(
             "src/B.java",
             Some(false),
             vec![
-                finding(RESTATED_DEMO, Severity::Warning, "three", 1, 1),
+                finding(DESCRIBED_RULE, Severity::Warning, "three", 1, 1),
                 finding(UNDESCRIBED_RULE, Severity::Error, "four", 2, 1),
             ],
         );
@@ -454,9 +466,9 @@ mod tests {
             "id": "undescribed"
           },
           {
-            "id": "demo",
+            "id": "uppercase-long-suffix",
             "shortDescription": {
-              "text": "Reports demonstration findings."
+              "text": "Reports integer literals with the visually ambiguous lowercase `l` long suffix."
             }
           }
         ]

@@ -4,16 +4,9 @@
 //! per-file [`FileReport`] they render.
 
 use std::borrow::Cow;
-use std::fmt;
 use std::path::Path;
-use std::sync::Arc;
 
-use robusta_span::{LabeledSpan, Span};
-
-use crate::{
-    Diagnostic, Labels, NamedSource, RobustaDiagnostic, Severity, SourceCode, SourcePosition,
-    SourceRange,
-};
+use crate::{Error, Severity, primary_label, source_impls::PrefixScan};
 
 /// Reporters render diagnostics to some format.
 ///
@@ -65,141 +58,6 @@ impl DiagnosticResult {
     }
 }
 
-/// Rule ID and optional one-sentence description.
-#[derive(Debug, Clone, Copy)]
-pub struct RuleInfo {
-    pub id: &'static str,
-    pub summary: Option<&'static str>,
-}
-
-/// A finding with a byte span and one-based source range.
-#[derive(Debug)]
-pub struct Finding {
-    rule: RuleInfo,
-    diagnostic: RobustaDiagnostic,
-    range: SourceRange,
-    /// The source of the [`FileReport`] that holds this finding.
-    source: Option<Arc<NamedSource<String>>>,
-}
-
-impl Finding {
-    pub fn new(
-        rule: RuleInfo,
-        severity: Severity,
-        message: impl Into<String>,
-        span: Span,
-        range: SourceRange,
-    ) -> Self {
-        Self {
-            rule,
-            diagnostic: RobustaDiagnostic::warning(message, span).with_severity(severity),
-            range,
-            source: None,
-        }
-    }
-
-    /// Construct a finding without projecting away labels, help, or notes.
-    pub fn from_diagnostic(
-        rule: RuleInfo,
-        diagnostic: RobustaDiagnostic,
-        range: SourceRange,
-    ) -> Self {
-        Self { rule, diagnostic, range, source: None }
-    }
-
-    /// Construct a finding without a source position or label.
-    /// Graphical reports show the message alone.
-    pub fn without_position(
-        rule: RuleInfo,
-        severity: Severity,
-        message: impl Into<String>,
-    ) -> Self {
-        Self {
-            rule,
-            diagnostic: RobustaDiagnostic {
-                severity,
-                message: message.into(),
-                labels: Labels::new(),
-                help: None,
-                note: None,
-                url: None,
-            },
-            range: SourceRange::point(SourcePosition { line: 0, column: 0 }),
-            source: None,
-        }
-    }
-
-    /// The rule that raised this finding.
-    pub fn rule(&self) -> RuleInfo {
-        self.rule
-    }
-
-    /// The identifier of the rule that raised this finding.
-    pub fn rule_id(&self) -> &'static str {
-        self.rule.id
-    }
-
-    pub fn severity(&self) -> Severity {
-        self.diagnostic.severity
-    }
-
-    pub fn message(&self) -> &str {
-        &self.diagnostic.message
-    }
-
-    pub fn help(&self) -> Option<&str> {
-        self.diagnostic.help.as_deref()
-    }
-
-    /// The finding's one-based start and exclusive end positions.
-    pub fn range(&self) -> SourceRange {
-        self.range
-    }
-
-    /// Whether this finding has a resolved one-based source position.
-    pub fn has_position(&self) -> bool {
-        self.range.start.line != 0 && self.range.start.column != 0
-    }
-}
-
-impl fmt::Display for Finding {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.diagnostic.fmt(formatter)
-    }
-}
-
-impl std::error::Error for Finding {}
-
-impl Diagnostic for Finding {
-    fn help(&self) -> Option<Cow<'_, str>> {
-        self.diagnostic.help.as_deref().map(Cow::Borrowed)
-    }
-
-    fn note(&self) -> Option<Cow<'_, str>> {
-        self.diagnostic.note.as_deref().map(Cow::Borrowed)
-    }
-
-    fn url(&self) -> Option<Cow<'_, str>> {
-        self.diagnostic.url.as_deref().map(Cow::Borrowed)
-    }
-
-    fn severity(&self) -> Option<Severity> {
-        Some(self.diagnostic.severity)
-    }
-
-    fn labels(&self) -> &[LabeledSpan] {
-        &self.diagnostic.labels
-    }
-
-    fn code(&self) -> Option<Cow<'_, str>> {
-        (!self.rule.id.is_empty()).then_some(Cow::Borrowed(self.rule.id))
-    }
-
-    fn source_code(&self) -> Option<&dyn SourceCode> {
-        self.source.as_deref().map(|source| source as &dyn SourceCode)
-    }
-}
-
 /// Everything a reporter needs to know about one processed file.
 #[derive(Debug)]
 pub struct FileReport {
@@ -207,10 +65,11 @@ pub struct FileReport {
     path: String,
     /// `Some(false)` means would reformat. `None` means unchecked.
     formatted: Option<bool>,
-    findings: Vec<Finding>,
+    /// The file's diagnostics, each carrying the source its labels point into.
+    diagnostics: Vec<Error>,
     /// In a preview whose fixes change the file, the severities of the
-    /// original's diagnostics, which the run counts in place of the findings
-    /// the fixes leave.
+    /// original's diagnostics, which the run counts in place of the
+    /// diagnostics the fixes leave.
     found: Option<Vec<Severity>>,
     /// Whether the tool could not process the file, which reports on standard
     /// error rather than in the run's report.
@@ -218,25 +77,13 @@ pub struct FileReport {
 }
 
 impl FileReport {
-    /// Attach the source and display path to each of the file's findings.
-    pub fn new(
-        display_path: &Path,
-        source: impl Into<String>,
-        formatted: Option<bool>,
-        mut findings: Vec<Finding>,
-    ) -> Self {
+    pub fn new(display_path: &Path, formatted: Option<bool>, diagnostics: Vec<Error>) -> Self {
         let path = display_path.to_string_lossy().into_owned();
-        if !findings.is_empty() {
-            let source = Arc::new(NamedSource::new(path.clone(), source.into()));
-            for finding in &mut findings {
-                finding.source = Some(Arc::clone(&source));
-            }
-        }
-        FileReport { path, formatted, findings, found: None, failure: false }
+        FileReport { path, formatted, diagnostics, found: None, failure: false }
     }
 
     /// Count `found`, the severities of the original's diagnostics, in place
-    /// of the findings a preview's fixes leave.
+    /// of the diagnostics a preview's fixes leave.
     #[must_use]
     pub fn with_found(mut self, found: Vec<Severity>) -> Self {
         self.found = Some(found);
@@ -255,19 +102,21 @@ impl FileReport {
         &self.path
     }
 
-    pub fn findings(&self) -> &[Finding] {
-        &self.findings
+    pub fn diagnostics(&self) -> &[Error] {
+        &self.diagnostics
     }
 
     /// The severities the run counts for this file.
     pub fn counted(&self) -> impl Iterator<Item = Severity> + '_ {
-        let findings = self.found.is_none().then(|| self.findings.iter().map(Finding::severity));
-        self.found.iter().flatten().copied().chain(findings.into_iter().flatten())
+        let diagnostics = self.found.is_none().then(|| {
+            self.diagnostics.iter().map(|diagnostic| diagnostic.severity().unwrap_or_default())
+        });
+        self.found.iter().flatten().copied().chain(diagnostics.into_iter().flatten())
     }
 
-    /// Keep only the findings `keep` accepts.
-    pub fn retain_findings(&mut self, keep: impl FnMut(&Finding) -> bool) {
-        self.findings.retain(keep);
+    /// Keep only the diagnostics `keep` accepts.
+    pub fn retain_diagnostics(&mut self, keep: impl FnMut(&Error) -> bool) {
+        self.diagnostics.retain(keep);
     }
 
     /// Whether the file is formatted, or `None` when unchecked.
@@ -285,8 +134,158 @@ impl FileReport {
         self.failure
     }
 
-    /// Whether the file has a finding or would be reformatted.
+    /// Whether the file has a diagnostic or would be reformatted.
     pub fn is_reportable(&self) -> bool {
-        !self.findings.is_empty() || self.would_reformat()
+        !self.diagnostics.is_empty() || self.would_reformat()
+    }
+}
+
+/// What a report format prints for one diagnostic.
+///
+/// Positions come from the primary label, or else the first. A diagnostic
+/// without a label, about a file rather than a place in it, keeps zero
+/// coordinates and its message.
+#[derive(Debug)]
+pub struct Info {
+    pub start: InfoPosition,
+    pub end: InfoPosition,
+    pub filename: String,
+    pub message: String,
+    pub severity: Severity,
+    pub rule_id: Option<String>,
+    pub help: Option<String>,
+}
+
+/// A one-based line and a one-based column counted in Unicode scalar values.
+#[derive(PartialEq, Eq, PartialOrd, Ord, Debug, Clone, Copy)]
+pub struct InfoPosition {
+    pub line: usize,
+    pub column: usize,
+}
+
+/// The position of `offset`, clamped to the source and then back to a
+/// character boundary. A line ends at each Java line terminator: `\n`, `\r`,
+/// or `\r\n`.
+fn line_column(data: &[u8], offset: usize) -> InfoPosition {
+    let is_continuation = |byte: u8| byte & 0xC0 == 0x80;
+    let mut offset = offset.min(data.len());
+    while offset < data.len() && is_continuation(data[offset]) {
+        offset -= 1;
+    }
+
+    // An offset between `\r` and `\n` stays on the line they end.
+    let inside_break = offset > 0 && data[offset - 1] == b'\r' && data.get(offset) == Some(&b'\n');
+    let scan = PrefixScan::new(data, offset - usize::from(inside_break), 0);
+    let line_start = scan.current_line_start;
+    let column = data[line_start..offset].iter().filter(|&&byte| !is_continuation(byte)).count();
+    InfoPosition { line: scan.line_count + 1, column: column + 1 }
+}
+
+impl Info {
+    pub fn new(diagnostic: &Error) -> Self {
+        let mut start = InfoPosition { line: 0, column: 0 };
+        let mut end = InfoPosition { line: 0, column: 0 };
+        let mut filename = String::new();
+
+        if let Some(source) = diagnostic.source_code() {
+            if let Some(name) = source.name() {
+                filename = name.to_string();
+            }
+
+            if let Some(label) = primary_label(diagnostic.labels()) {
+                let span = label.span();
+                start = line_column(source.data(), span.start as usize);
+                end = line_column(source.data(), span.end as usize);
+            }
+        }
+
+        Self {
+            start,
+            end,
+            filename,
+            message: diagnostic.to_string(),
+            severity: diagnostic.severity().unwrap_or_default(),
+            rule_id: diagnostic.code().map(Cow::into_owned),
+            help: diagnostic.help().map(Cow::into_owned),
+        }
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use robusta_span::Span;
+
+    use crate::{Error, NamedSource, RobustaDiagnostic, labeled_span, primary_labeled_span};
+
+    use super::{Info, InfoPosition, line_column};
+
+    fn position(line: usize, column: usize) -> InfoPosition {
+        InfoPosition { line, column }
+    }
+
+    #[test]
+    fn includes_source_name_for_unlabelled_diagnostic() {
+        let error: Error = RobustaDiagnostic::error("Something went wrong", Span::empty(0))
+            .with_labels([])
+            .with_source_code(NamedSource::new("File.java", String::new()));
+
+        let info = Info::new(&error);
+
+        assert_eq!(info.filename, "File.java");
+        assert_eq!(info.message, "Something went wrong");
+        assert_eq!(info.start, position(0, 0));
+    }
+
+    #[test]
+    fn resolves_both_ends_of_the_primary_label() {
+        let source = "class A {\n    int b;\n}\n";
+        let error: Error = RobustaDiagnostic::error("problem", Span::new(0, 5))
+            .with_labels([
+                labeled_span(Span::new(0, 5), "related"),
+                primary_labeled_span(Span::new(14, 20), "problem here"),
+            ])
+            .with_error_code("demo")
+            .with_help("Fix it.")
+            .with_source_code(NamedSource::new("A.java", source.to_owned()));
+
+        let info = Info::new(&error);
+
+        assert_eq!((info.start, info.end), (position(2, 5), position(2, 11)));
+        assert_eq!(info.rule_id.as_deref(), Some("demo"));
+        assert_eq!(info.help.as_deref(), Some("Fix it."));
+    }
+
+    #[test]
+    fn counts_java_line_terminators() {
+        let source = b"a\nb\r\nc\rd";
+
+        assert_eq!(line_column(source, 0), position(1, 1));
+        assert_eq!(line_column(source, 2), position(2, 1));
+        assert_eq!(line_column(source, 5), position(3, 1));
+        assert_eq!(line_column(source, 7), position(4, 1));
+        // Between the `\r` and `\n` of a pair.
+        assert_eq!(line_column(source, 4), position(2, 3));
+    }
+
+    #[test]
+    fn separates_adjacent_terminators() {
+        // `\r\n`: one break. `\n\r` and `\n\r\n`: two breaks.
+        assert_eq!(line_column(b"a\r\n\r\nb", 5), position(3, 1));
+        assert_eq!(line_column(b"a\n\rb", 3), position(3, 1));
+        assert_eq!(line_column(b"a\n\r\nb", 4), position(3, 1));
+        assert_eq!(line_column(b"\n\n", 2), position(3, 1));
+    }
+
+    #[test]
+    fn counts_unicode_scalars_as_columns() {
+        assert_eq!(line_column("αβx".as_bytes(), 4), position(1, 3));
+    }
+
+    #[test]
+    fn clamps_invalid_offsets() {
+        let source = "é".as_bytes();
+
+        assert_eq!(line_column(source, 1), position(1, 1));
+        assert_eq!(line_column(source, usize::MAX), position(1, 2));
     }
 }

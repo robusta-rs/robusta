@@ -1,6 +1,6 @@
 use serde::Serialize;
 
-use robusta_diagnostics::FileReport;
+use robusta_diagnostics::{FileReport, Info};
 use robusta_linter::table::RuleTable;
 
 use super::{severity_label, to_pretty_document};
@@ -29,25 +29,25 @@ pub fn get_all_rules_json() -> String {
 }
 
 #[derive(Serialize)]
-struct JsonDocument<'a> {
-    files: Vec<JsonFile<'a>>,
+struct JsonDocument {
+    files: Vec<JsonFile>,
     summary: JsonSummary,
 }
 
 #[derive(Serialize)]
-struct JsonFile<'a> {
+struct JsonFile {
     path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     formatted: Option<bool>,
-    diagnostics: Vec<JsonFinding<'a>>,
+    diagnostics: Vec<JsonDiagnostic>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct JsonFinding<'a> {
-    rule_id: &'a str,
+struct JsonDiagnostic {
+    rule_id: String,
     severity: &'static str,
-    message: &'a str,
+    message: String,
     line: usize,
     column: usize,
 }
@@ -68,20 +68,23 @@ pub(super) fn render(reports: &[&FileReport], checks_formatting: bool) -> String
             // field is omitted rather than claiming the file was in order.
             formatted: checks_formatting.then(|| report.formatted()).flatten(),
             diagnostics: report
-                .findings()
+                .diagnostics()
                 .iter()
-                .map(|finding| JsonFinding {
-                    rule_id: finding.rule_id(),
-                    severity: severity_label(finding.severity()),
-                    message: finding.message(),
-                    line: finding.range().start.line,
-                    column: finding.range().start.column,
+                .map(|diagnostic| {
+                    let Info { start, message, severity, rule_id, .. } = Info::new(diagnostic);
+                    JsonDiagnostic {
+                        rule_id: rule_id.unwrap_or_default(),
+                        severity: severity_label(severity),
+                        message,
+                        line: start.line,
+                        column: start.column,
+                    }
                 })
                 .collect(),
         })
         .collect();
 
-    let diagnostics: usize = reports.iter().map(|report| report.findings().len()).sum();
+    let diagnostics: usize = reports.iter().map(|report| report.diagnostics().len()).sum();
     let unformatted =
         checks_formatting.then(|| reports.iter().filter(|report| report.would_reformat()).count());
 
@@ -156,8 +159,12 @@ mod tests {
 
     #[test]
     fn clean_files_are_excluded_from_the_document() {
-        let reporter =
-            super::super::BufferedReporter::new(super::super::BufferedFormat::Json, true, false);
+        let reporter = super::super::BufferedReporter::new(
+            super::super::BufferedFormat::Json,
+            true,
+            super::super::ReportStream::Stdout,
+            false,
+        );
         let mut service = DiagnosticService::new(Box::new(reporter));
         service.report(report_with("src/Clean.java", Some(true), Vec::new()));
         let (_, document) = service.finish();

@@ -1,5 +1,5 @@
 use robusta_allocator::Allocator;
-use robusta_diagnostics::{Severity, SourceLocator};
+use robusta_diagnostics::{Error, Info, Severity};
 use robusta_semantic::SemanticBuilder;
 
 use crate::{
@@ -164,15 +164,15 @@ fn lint_source(
 fn render(source: &str, diagnostics: &[LintDiagnostic]) -> String {
     use std::fmt::Write;
 
-    let locator = SourceLocator::new(source);
     let mut out = String::new();
     for diagnostic in diagnostics {
-        let position = locator.position(diagnostic.span().start);
+        let error: Error = diagnostic.diagnostic().clone().with_source_code(source.to_owned());
+        let Info { start, .. } = Info::new(&error);
         let _ = writeln!(
             out,
             "{}:{}: warning[{}]: {} ({:?})",
-            position.line,
-            position.column,
+            start.line,
+            start.column,
             diagnostic.rule_id(),
             diagnostic.diagnostic().message,
             diagnostic.span().source_text(source),

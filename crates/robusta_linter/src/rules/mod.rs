@@ -53,8 +53,9 @@ pub fn builtin_rules() -> &'static [&'static dyn Rule] {
     &RULES
 }
 
-pub fn find_builtin_rule(id: crate::RuleId) -> Option<&'static dyn Rule> {
-    builtin_rules().iter().copied().find(|rule| rule.id() == id)
+/// The built-in rule whose ID is `name`.
+pub fn find_builtin_rule(name: &str) -> Option<&'static dyn Rule> {
+    builtin_rules().iter().copied().find(|rule| rule.id().as_str() == name)
 }
 
 #[cfg(test)]
@@ -66,38 +67,50 @@ mod tests {
     fn builtin_rules_are_addressable_by_stable_id() {
         assert_eq!(builtin_rules().len(), 11);
         assert_eq!(
-            find_builtin_rule(REDUNDANT_SEMICOLONS_ID).map(Rule::id),
+            find_builtin_rule(REDUNDANT_SEMICOLONS_ID.as_str()).map(Rule::id),
             Some(REDUNDANT_SEMICOLONS_ID)
         );
         assert_eq!(
-            find_builtin_rule(UPPERCASE_LONG_SUFFIX_ID).map(Rule::id),
+            find_builtin_rule(UPPERCASE_LONG_SUFFIX_ID.as_str()).map(Rule::id),
             Some(UPPERCASE_LONG_SUFFIX_ID)
         );
-        assert_eq!(find_builtin_rule(MODIFIER_ORDER_ID).map(Rule::id), Some(MODIFIER_ORDER_ID));
-        assert_eq!(find_builtin_rule(UNUSED_IMPORT_ID).map(Rule::id), Some(UNUSED_IMPORT_ID));
         assert_eq!(
-            find_builtin_rule(UNUSED_LOCAL_VARIABLE_ID).map(Rule::id),
+            find_builtin_rule(MODIFIER_ORDER_ID.as_str()).map(Rule::id),
+            Some(MODIFIER_ORDER_ID)
+        );
+        assert_eq!(
+            find_builtin_rule(UNUSED_IMPORT_ID.as_str()).map(Rule::id),
+            Some(UNUSED_IMPORT_ID)
+        );
+        assert_eq!(
+            find_builtin_rule(UNUSED_LOCAL_VARIABLE_ID.as_str()).map(Rule::id),
             Some(UNUSED_LOCAL_VARIABLE_ID)
         );
         assert_eq!(
-            find_builtin_rule(PREFER_EXPRESSION_LAMBDA_ID).map(Rule::id),
+            find_builtin_rule(PREFER_EXPRESSION_LAMBDA_ID.as_str()).map(Rule::id),
             Some(PREFER_EXPRESSION_LAMBDA_ID)
         );
         assert_eq!(
-            find_builtin_rule(REDUNDANT_LAMBDA_PARAMETER_PARENTHESES_ID).map(Rule::id),
+            find_builtin_rule(REDUNDANT_LAMBDA_PARAMETER_PARENTHESES_ID.as_str()).map(Rule::id),
             Some(REDUNDANT_LAMBDA_PARAMETER_PARENTHESES_ID)
         );
-        assert_eq!(find_builtin_rule(REDUNDANT_RETURN_ID).map(Rule::id), Some(REDUNDANT_RETURN_ID));
         assert_eq!(
-            find_builtin_rule(REDUNDANT_SUPER_CALL_ID).map(Rule::id),
+            find_builtin_rule(REDUNDANT_RETURN_ID.as_str()).map(Rule::id),
+            Some(REDUNDANT_RETURN_ID)
+        );
+        assert_eq!(
+            find_builtin_rule(REDUNDANT_SUPER_CALL_ID.as_str()).map(Rule::id),
             Some(REDUNDANT_SUPER_CALL_ID)
         );
         assert_eq!(
-            find_builtin_rule(BROKEN_NULL_CHECK_ID).map(Rule::id),
+            find_builtin_rule(BROKEN_NULL_CHECK_ID.as_str()).map(Rule::id),
             Some(BROKEN_NULL_CHECK_ID)
         );
-        assert_eq!(find_builtin_rule(DUPLICATE_IMPORT_ID).map(Rule::id), Some(DUPLICATE_IMPORT_ID));
-        assert!(find_builtin_rule(crate::RuleId::new("unknown")).is_none());
+        assert_eq!(
+            find_builtin_rule(DUPLICATE_IMPORT_ID.as_str()).map(Rule::id),
+            Some(DUPLICATE_IMPORT_ID)
+        );
+        assert!(find_builtin_rule("unknown").is_none());
     }
 
     /// `RuleCategory::ALL` is the vocabulary a frontend offers for category

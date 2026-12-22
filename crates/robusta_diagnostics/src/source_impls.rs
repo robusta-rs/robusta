@@ -233,16 +233,16 @@ impl LeadingContext {
 }
 
 /// State produced by scanning the source prefix before a span.
-struct PrefixScan {
-    line_count: usize,
+pub struct PrefixScan {
+    pub line_count: usize,
     leading: LeadingContext,
-    current_line_start: usize,
+    pub current_line_start: usize,
 }
 
 impl PrefixScan {
     /// Scan the prefix before a span, retaining only its leading context lines.
     #[inline]
-    fn new(input: &[u8], end: usize, context_lines_before: usize) -> Self {
+    pub fn new(input: &[u8], end: usize, context_lines_before: usize) -> Self {
         let prefix = &input[..end];
         if context_lines_before == 0 && memchr::memchr(b'\r', prefix).is_none() {
             let line_count = bytecount::count(prefix, b'\n');

@@ -1,17 +1,17 @@
-use robusta_diagnostics::FileReport;
+use robusta_diagnostics::{FileReport, Info};
 
-use super::{Info, severity_label};
+use super::{run_infos, severity_label};
 
 pub(super) fn render(reports: &[&FileReport]) -> String {
     let mut out = String::new();
-    for info in Info::of_all(reports) {
+    for info in run_infos(reports) {
         azure_devops_annotation(&mut out, &info);
     }
     out
 }
 
-fn azure_devops_annotation(out: &mut String, info: &Info<'_>) {
-    let Info { start, filename, message, severity, rule, .. } = info;
+fn azure_devops_annotation(out: &mut String, info: &Info) {
+    let Info { start, filename, message, severity, rule_id, .. } = info;
     out.push_str("##vso[task.logissue type=");
     out.push_str(severity_label(*severity));
     out.push_str(";sourcepath=");
@@ -21,7 +21,7 @@ fn azure_devops_annotation(out: &mut String, info: &Info<'_>) {
     out.push_str(";columnnumber=");
     out.push_str(&start.column.to_string());
     out.push_str(";code=");
-    azure_devops_escape(rule.id, out);
+    azure_devops_escape(rule_id.as_deref().unwrap_or_default(), out);
     out.push_str(";]");
     azure_devops_escape(message, out);
     out.push('\n');
@@ -47,9 +47,9 @@ fn azure_devops_escape(value: &str, out: &mut String) {
 mod tests {
     use super::super::test_support::{DEMO_RULE, finding, report_with};
     use super::*;
-    use robusta_diagnostics::{RuleInfo, Severity};
+    use robusta_diagnostics::Severity;
 
-    const AZURE_ESCAPE_RULE: RuleInfo = RuleInfo { id: "rule%;]\r\n规则", summary: None };
+    const AZURE_ESCAPE_RULE: &str = "rule%;]\r\n规则";
 
     #[test]
     fn emits_annotations_and_escapes_command_values() {

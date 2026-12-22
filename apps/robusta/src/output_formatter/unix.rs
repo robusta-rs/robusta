@@ -1,11 +1,11 @@
-use robusta_diagnostics::{FileReport, Severity};
+use robusta_diagnostics::{FileReport, Info, Severity};
 
-use super::Info;
+use super::run_infos;
 
 pub(super) fn render(reports: &[&FileReport]) -> String {
     let mut out = String::new();
     let mut total = 0;
-    for info in Info::of_all(reports) {
+    for info in run_infos(reports) {
         unix_finding(&mut out, &info);
         total += 1;
     }
@@ -17,8 +17,8 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
     out
 }
 
-fn unix_finding(out: &mut String, info: &Info<'_>) {
-    let Info { start, filename, message, severity, rule, .. } = info;
+fn unix_finding(out: &mut String, info: &Info) {
+    let Info { start, filename, message, severity, rule_id, .. } = info;
     out.push_str(filename);
     out.push(':');
     out.push_str(&start.line.to_string());
@@ -32,9 +32,9 @@ fn unix_finding(out: &mut String, info: &Info<'_>) {
         Severity::Warning => "Warning",
         Severity::Advice => "Advice",
     });
-    if !rule.id.is_empty() {
+    if let Some(rule_id) = rule_id {
         out.push('/');
-        out.push_str(rule.id);
+        out.push_str(rule_id);
     }
     out.push_str("]\n");
 }

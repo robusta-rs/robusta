@@ -1,8 +1,8 @@
 use std::fmt::Write as _;
 
-use robusta_diagnostics::{FileReport, Severity};
+use robusta_diagnostics::{FileReport, Info, Severity};
 
-use super::Info;
+use super::file_infos;
 use super::xml_utils::escape as xml_escape;
 
 /// Render the JUnit XML document CI result consumers expect: one test suite per
@@ -22,7 +22,7 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
         let mut warnings = 0usize;
         let mut tests = 0usize;
 
-        for info in Info::of(report) {
+        for info in file_infos(report) {
             match info.severity {
                 Severity::Error => errors += 1,
                 // JUnit has no third outcome, so advice is counted with the
@@ -73,14 +73,14 @@ fn element(severity: Severity) -> &'static str {
     }
 }
 
-fn test_case(out: &mut String, info: &Info<'_>) {
-    let Info { start, message, severity, rule, .. } = info;
+fn test_case(out: &mut String, info: &Info) {
+    let Info { start, message, severity, rule_id, .. } = info;
     let element = element(*severity);
     let mut escaped = String::new();
     xml_escape(message, &mut escaped);
 
     out.push_str("\n        <testcase name=\"");
-    xml_escape(rule.id, out);
+    xml_escape(rule_id.as_deref().unwrap_or_default(), out);
     let _ = write!(
         out,
         "\">\n            <{element} message=\"{escaped}\">line {}, column {}, {escaped}</{element}>\n        </testcase>",
