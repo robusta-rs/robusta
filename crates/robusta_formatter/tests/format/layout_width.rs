@@ -3737,6 +3737,76 @@ fn an_operator_after_a_call_on_the_closing_brackets_line_stays_only_where_it_fit
 }
 
 #[test]
+fn an_operator_after_a_call_on_moved_in_closing_brackets_stays_only_where_it_fits() {
+    // Where a conditional or an operator after these operands takes its own
+    // line and the brackets move in to line up with it, the operator after
+    // the call stays on their line only where it fits there. Otherwise it
+    // takes its own line, as the operators of these operands do, and the
+    // brackets move in further to line up with it.
+    let source = "class A { void m() { \
+                  return linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX ? SHIP : HOLD; \
+                  return linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCusto ? SHIP : HOLD; \
+                  return linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustom ? SHIP : HOLD; \
+                  return linesOf(order.customer(), order.region()).isEmpty() == limitForTheRegionOfTheCustomerX && ready; \
+                  return -linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX && ready; \
+                  return (int) linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX ? SHIP : HOLD; \
+                  boolean b = linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX || ready; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return linesOf(
+              order.customer(),
+              order.region()
+            ).size()
+            > limitForTheRegionOfTheCustomerX
+          ? SHIP
+          : HOLD;
+        return linesOf(
+            order.customer(),
+            order.region()
+          ).size() > limitForTheRegionOfTheCusto
+          ? SHIP
+          : HOLD;
+        return linesOf(
+              order.customer(),
+              order.region()
+            ).size()
+            > limitForTheRegionOfTheCustom
+          ? SHIP
+          : HOLD;
+        return linesOf(
+              order.customer(),
+              order.region()
+            ).isEmpty()
+            == limitForTheRegionOfTheCustomerX
+          && ready;
+        return -linesOf(
+              order.customer(),
+              order.region()
+            ).size()
+            > limitForTheRegionOfTheCustomerX
+          && ready;
+        return (int) linesOf(
+              order.customer(),
+              order.region()
+            ).size()
+            > limitForTheRegionOfTheCustomerX
+          ? SHIP
+          : HOLD;
+        boolean b = linesOf(
+              order.customer(),
+              order.region()
+            ).size()
+            > limitForTheRegionOfTheCustomerX
+          || ready;
+      }
+    }
+    ");
+}
+
+#[test]
 fn an_unbraced_body_follows_the_closing_brackets_of_a_binary_condition() {
     let source = "class A { void m() { \
                   if (ready && isShippable(order.customer(), order.region())) return ship(order); \

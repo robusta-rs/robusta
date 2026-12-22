@@ -9,7 +9,7 @@ use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
     ClosingBrackets, CodeAfterBrackets, MovedInOperand, call_follows_closing_brackets,
     can_close_on_own_line, closing_brackets_owner, operand_that_keeps_its_operator, starting_chain,
-    write_after_brackets_where_it_fits, write_moved_in_operand,
+    write_after_brackets, write_after_brackets_where_it_fits, write_moved_in_operand,
 };
 use crate::utils::small_expression::is_small_one_line_expression;
 use robusta_allocator::Allocator;
@@ -323,6 +323,15 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
         // operator takes the line after them, they line up with it rather
         // than with the operators around these, which indent less.
         let handed = f.context_mut().take_moved_in_operand(left.span());
+        // An operator after a call on the brackets' line takes its own line
+        // in the layout of the code around these operands that puts it there.
+        let line = match line {
+            OperatorLine::AfterBrackets { brackets, operator_line, .. } => {
+                let own_line = handed.and_then(|handed| handed.layouts?.own_line);
+                OperatorLine::AfterBrackets { brackets, operator_line, own_line }
+            }
+            line => line,
+        };
         let own = (self.indent.indents() && matches!(line, OperatorLine::OwnLine { .. }))
             .then(|| first_operand_with_closing_brackets(&left, f))
             .flatten()
@@ -382,7 +391,8 @@ impl<'a> Operands<'a, '_> {
         if binary.is_right_small() && !binary.has_same_kind_neighbor() {
             if self.indent.indents() && can_close_on_own_line(operand, f) {
                 let operator_line = self.indent.operator_line();
-                return OperatorLine::AfterBrackets { brackets: brackets(operand), operator_line };
+                let brackets = brackets(operand);
+                return OperatorLine::AfterBrackets { brackets, operator_line, own_line: None };
             }
         } else if let Some(operand) = first_operand_with_closing_brackets(operand, f) {
             return OperatorLine::OwnLine { brackets: brackets(&operand) };
@@ -670,8 +680,10 @@ pub enum OperatorLine {
     /// A space where the group of the operand before breaks, whose closing
     /// brackets then start their line, and otherwise [`Self::Break`]. With an
     /// `operator_line`, only while that group, which breaks after an
-    /// assignment's operator or a `->`, stays flat.
-    AfterBrackets { brackets: GroupId, operator_line: Option<GroupId> },
+    /// assignment's operator or a `->`, stays flat. With an `own_line`, as
+    /// [`Self::OwnLine`] where that group, which breaks in the layout of the
+    /// code around that puts the operator on its own line, breaks.
+    AfterBrackets { brackets: GroupId, operator_line: Option<GroupId>, own_line: Option<GroupId> },
     /// A line break where the group of the operand before breaks, whose
     /// closing brackets then start their line, and otherwise [`Self::Break`].
     OwnLine { brackets: GroupId },
@@ -691,10 +703,17 @@ impl OperatorLine {
     /// measured from the start of its own line. The break does not break the
     /// groups around it, which can stay flat after an operand that breaks.
     fn write_own_line(self, f: &mut JavaFormatter<'_, '_>) {
-        if let Self::OwnLine { brackets } = self {
-            let line = soft_line_break_or_space();
-            let line = group(&line).expand_alone();
-            write!(f, [if_group_breaks(&line).with_group_id(Some(brackets))]);
+        let line = soft_line_break_or_space();
+        let line = group(&line).expand_alone();
+        match self {
+            Self::OwnLine { brackets } => {
+                write!(f, [if_group_breaks(&line).with_group_id(Some(brackets))]);
+            }
+            Self::AfterBrackets { brackets, own_line: Some(layout), .. } => {
+                let line = if_group_breaks(&line).with_group_id(Some(brackets));
+                write!(f, [if_group_breaks(&line).with_group_id(Some(layout))]);
+            }
+            _ => {}
         }
     }
 
@@ -729,13 +748,30 @@ impl OperatorLine {
                     ]
                 );
             }
-            Self::AfterBrackets { brackets, operator_line } if !dedents => {
+            Self::AfterBrackets { brackets, operator_line, own_line: Some(layout) } => {
+                let Some(operand) = f.intern(operand) else { return };
+                let operand = format_with(|f| f.write_element(operand.clone()));
+                let write = |line: Self, f: &mut JavaFormatter<'_, 'a>| {
+                    line.write_operator_and_operand(operator, &operand, operand_span, dedents, f);
+                };
+                let own_line = format_with(|f| write(Self::OwnLine { brackets }, f));
+                let after = Self::AfterBrackets { brackets, operator_line, own_line: None };
+                let after = format_with(|f| write(after, f));
+                write!(
+                    f,
+                    [
+                        if_group_breaks(&own_line).with_group_id(Some(layout)),
+                        if_group_fits_on_line(&after).with_group_id(Some(layout)),
+                    ]
+                );
+            }
+            Self::AfterBrackets { brackets, operator_line, .. } if !dedents => {
                 let joined = space();
                 let own_line = soft_line_break_or_space();
                 write_after_brackets(brackets, operator_line, &joined, &own_line, f);
                 write!(f, [operator, space(), operand]);
             }
-            Self::AfterBrackets { brackets, operator_line } => {
+            Self::AfterBrackets { brackets, operator_line, .. } => {
                 let Some(operand) = f.intern(operand) else { return };
                 let operand = format_with(|f| f.write_element(operand.clone()));
                 let joined =
@@ -747,34 +783,6 @@ impl OperatorLine {
             }
         }
     }
-}
-
-/// `joined` where the `brackets` group breaks and the `operator_line` group,
-/// if any, stays flat, and otherwise `own_line`.
-pub fn write_after_brackets<'a>(
-    brackets: GroupId,
-    operator_line: Option<GroupId>,
-    joined: &impl Format<'a, JavaFormatContext<'a>>,
-    own_line: &impl Format<'a, JavaFormatContext<'a>>,
-    f: &mut JavaFormatter<'_, 'a>,
-) {
-    let after_breaks = format_with(|f| match operator_line {
-        Some(id) => write!(
-            f,
-            [
-                if_group_fits_on_line(joined).with_group_id(Some(id)),
-                if_group_breaks(own_line).with_group_id(Some(id)),
-            ]
-        ),
-        None => joined.fmt(f),
-    });
-    write!(
-        f,
-        [
-            if_group_breaks(&after_breaks).with_group_id(Some(brackets)),
-            if_group_fits_on_line(own_line).with_group_id(Some(brackets)),
-        ]
-    );
 }
 
 /// `<soft break><operator><space>`, with the operand's leading comments

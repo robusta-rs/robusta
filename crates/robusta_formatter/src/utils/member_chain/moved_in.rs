@@ -79,11 +79,21 @@ pub struct BracketsLayouts {
     /// flat, which are tried first: the call breaks only where it does not
     /// fit on its line, never to make room for the code after it.
     pub flat_call: Option<GroupId>,
+    /// Where an operator after a call on the brackets' line stays there only
+    /// where it fits, the group that breaks in the layout that moves them in
+    /// and keeps it there. Measured as it prints, they break there as where
+    /// the code stays after them.
+    pub joined_operator: Option<GroupId>,
+    /// Where an operator after a call on the brackets' line stays there only
+    /// where it fits, the group that breaks in the layout that puts it on a
+    /// line of its own, with the brackets moved in to line up with it.
+    pub own_line: Option<GroupId>,
 }
 
 impl BracketsLayouts {
     /// Writes `joined`, `flat`, or `other`, as the layout that prints is the
-    /// joined one, the flat one, or another.
+    /// joined one or the one with the operator after them joined, the flat
+    /// one, or another.
     pub fn write<'a>(
         self,
         joined: &impl Format<'a, JavaFormatContext<'a>>,
@@ -99,6 +109,16 @@ impl BracketsLayouts {
                     if_group_fits_on_line(other).with_group_id(Some(self.flat)),
                 ]
             );
+        });
+        let not_joined = format_with(|f| match self.joined_operator {
+            Some(id) => write!(
+                f,
+                [
+                    if_group_breaks(joined).with_group_id(Some(id)),
+                    if_group_fits_on_line(&not_joined).with_group_id(Some(id)),
+                ]
+            ),
+            None => not_joined.fmt(f),
         });
         write!(
             f,
@@ -198,7 +218,20 @@ impl MovedInOperand {
         };
         let Some(content) = f.intern(content) else { return };
         let content = format_with(|f| f.write_element(content.clone()));
-        let moved_in = format_with(|f| self.indent.write(&content, f));
+        // Where the operator after a call on their line takes its own line,
+        // they line up with it, one indent past the code after it.
+        let own_line = self.layouts.and_then(|layouts| layouts.own_line);
+        let lined_up = format_with(|f| match own_line {
+            Some(id) => write!(
+                f,
+                [
+                    if_group_breaks(&indent(&content)).with_group_id(Some(id)),
+                    if_group_fits_on_line(&content).with_group_id(Some(id)),
+                ]
+            ),
+            None => content.fmt(f),
+        });
+        let moved_in = format_with(|f| self.indent.write(&lined_up, f));
         write!(
             f,
             [
