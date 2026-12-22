@@ -3,7 +3,7 @@
 
 use robusta_allocator::Vec;
 use robusta_ast::Comment;
-use robusta_formatter_core::{FormatElement, text_width};
+use robusta_formatter_core::{FormatElement, format_args, text_width, write};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::identifier::is_horizontal_whitespace_char;
 
@@ -197,6 +197,27 @@ pub fn write_rows<'a>(
             f.write_element(comments.clone());
         }
     }
+}
+
+/// Writes `lines` between the brackets `open` and `close`, which take lines
+/// of their own, as a layout that fits only where `open` and each of `lines`
+/// do. No other layout makes the line that `close` starts narrower, so that
+/// line is not measured.
+pub fn write_block_of_fitting_lines<'a>(
+    open: &impl Format<'a, JavaFormatContext<'a>>,
+    lines: &impl Format<'a, JavaFormatContext<'a>>,
+    close: &'static str,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    write!(
+        f,
+        [
+            group(&format_args!(open, indent(&format_args!(hard_line_break(), lines))))
+                .fits_all_lines(true),
+            hard_line_break(),
+            close
+        ]
+    );
 }
 
 /// Writes a row's `entries` as many to a line as fit, and indents the lines

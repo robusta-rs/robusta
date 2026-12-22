@@ -26,7 +26,9 @@ use crate::print::lambda_expression::{
 use crate::print::text_block::is_array_like_text_block;
 use crate::source_text::line_breaks;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::list_rows::{RowEntry, Rows, list_row_width, write_filled_row, write_rows};
+use crate::utils::list_rows::{
+    RowEntry, Rows, list_row_width, write_block_of_fitting_lines, write_filled_row, write_rows,
+};
 use crate::utils::member_chain::write_moved_in_brackets;
 use crate::utils::small_expression::is_small_expression;
 
@@ -272,7 +274,7 @@ fn closing_parenthesis(last: Span, f: &JavaFormatter<'_, '_>) -> u32 {
 }
 
 /// The arguments' entries, each on its own line. With `flat_lines`, the
-/// entries are flat, and the group fits only where each of its lines does.
+/// entries are flat, and the layout fits only where the line of each does.
 fn format_all_elements_broken_out<'p, 'a, T>(
     node: &AstNode<'p, 'a, Vec<'a, T>>,
     elements: impl Iterator<Item = Option<FormatElement<'a>>>,
@@ -296,10 +298,7 @@ fn format_all_elements_broken_out<'p, 'a, T>(
     });
     let arguments = format_once(|f| {
         if flat_lines {
-            write!(
-                f,
-                [group(&format_args!("(", block_indent(&entries), ")")).fits_all_lines(true)]
-            );
+            write_block_of_fitting_lines(&"(", &entries, ")", f);
         } else {
             write!(
                 f,
@@ -629,8 +628,8 @@ enum ArgumentsFrame<'r, 'a> {
 impl<'a> ArgumentsFrame<'_, 'a> {
     /// The arguments' `elements` without a grouped argument: in parentheses,
     /// each on its own line, and on a row, filling its lines. With
-    /// `flat_lines`, each is flat on its own line, and the group fits only
-    /// where each of its lines does.
+    /// `flat_lines`, each is flat on its own line, and the layout fits only
+    /// where the line of each does.
     fn write_broken_out<'p, T>(
         self,
         node: &AstNode<'p, 'a, Vec<'a, T>>,

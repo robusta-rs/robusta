@@ -150,6 +150,24 @@ void main() {}
 }
 
 #[test]
+fn array_initializers_of_numbers_keep_their_rows_whatever_follows_the_closing_brace() {
+    let source = "class A { int total = sum(new int[] {
+      1, 2,
+      3, 4
+    }) /* the units each depot reports for the region */ - 1; }";
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      int total = sum(new int[] {
+        1, 2,
+        3, 4,
+      }) /* the units each depot reports for the region */
+        - 1;
+    }
+    ");
+}
+
+#[test]
 fn array_initializer_rows_hold_items_of_any_kind_and_can_end_short() {
     let source = "int[] signs = {
     1, -2, 3,

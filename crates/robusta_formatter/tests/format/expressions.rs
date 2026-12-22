@@ -757,6 +757,29 @@ enum E { ALL(new Converters(localDateConverter, bigDecimalConverter)) }"#;
 }
 
 #[test]
+fn an_only_argument_starts_on_the_next_line_whatever_follows_the_closing_parenthesis() {
+    let source = "class A { void m() {
+    long opened = millisOf(new int[] {161616, 3939, 7}).getTime() /* the depot opens an hour before the store */ - 1;
+    long closed = millisOf(LocalTime.of(161616, 3939, 7)).getTime() /* the depot opens an hour before the store */ - 1;
+} }";
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        long opened = millisOf(
+          new int[] {161616, 3939, 7}
+        ).getTime() /* the depot opens an hour before the store */
+          - 1;
+        long closed = millisOf(
+          LocalTime.of(161616, 3939, 7)
+        ).getTime() /* the depot opens an hour before the store */
+          - 1;
+      }
+    }
+    ");
+}
+
+#[test]
 fn only_the_outer_two_calls_nested_as_only_arguments_share_a_line() {
     let source = r#"class A { A() { super(converterOf(new Converters(localDateConverter, bigDecimalConverter))); } Object m() {
     assertThat(optimize(new IsNull(comparison(EQUAL, new Reference(rowType, "a"), new Reference(rowType, "b"))))).isEqualTo(Optional.empty());
