@@ -1116,7 +1116,39 @@ fn lint_reports_each_duplicated_input_once() {
 }
 
 #[test]
-fn an_excluded_first_occurrence_stays_excluded_across_overlapping_roots() {
+fn reports_and_previews_go_through_the_files_in_path_order() {
+    let temp = TempProject::new();
+    temp.write("a/A.java", "class  A {}\n");
+    temp.write("b/B.java", "class  B {}\n");
+
+    for paths in [["b/B.java", "a/A.java"], ["b", "a"]] {
+        for args in [
+            &["--diff"][..],
+            &["--list-different"],
+            &["--reporter", "default"],
+            &["--reporter", "json"],
+            &["--reporter", "checkstyle"],
+            &["--reporter", "github"],
+            &["--reporter", "gitlab"],
+            &["--reporter", "azure-devops"],
+            &["--reporter", "unix"],
+            &["--reporter", "agent"],
+            &["--reporter", "sarif"],
+            &["--reporter", "stylish"],
+            &["--reporter", "junit"],
+        ] {
+            let output = robusta_in_dir(&[&["check"], args, &paths].concat(), &temp.dir);
+            assert_eq!(output.status.code(), Some(1), "{args:?}: {}", stderr(&output));
+            let output = stdout(&output);
+            let first = output.find("a/A.java").expect("the output names a/A.java");
+            let second = output.find("b/B.java").expect("the output names b/B.java");
+            assert!(first < second, "{args:?} {paths:?}: {output}");
+        }
+    }
+}
+
+#[test]
+fn an_excluded_file_stays_excluded_across_overlapping_roots() {
     let temp = TempProject::new();
     temp.write("robusta.yaml", "{}\n");
     temp.write("nested/robusta.yaml", "ignore-patterns:\n  - /Hidden.java\n");

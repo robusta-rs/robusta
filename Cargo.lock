@@ -1176,7 +1176,6 @@ dependencies = [
  "bpaf",
  "cow-utils",
  "editorconfig-parser",
- "indexmap",
  "insta",
  "mimalloc-safe",
  "oxc-schemars",

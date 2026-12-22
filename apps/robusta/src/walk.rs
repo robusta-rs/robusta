@@ -3,12 +3,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cow_utils::CowUtils;
-use indexmap::{IndexMap, map::Entry};
 use robusta_config::normalize_path;
 use robusta_diagnostics::Output;
 use robusta_formatter::Options;
 use robusta_linter::{ConfigStoreBuilder, LintFilter, Linter, RunOptions};
-use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::{
     command::{ConfigOptions, IgnoreOptions},
@@ -443,37 +442,32 @@ pub fn selected_files(
     let working_directory = working_directory(out)?;
     let mut resolver =
         ConfigResolver::new(out, config_options, &working_directory, features, filters)?;
-    // Overlapping inputs (a repeated path, a file plus its parent directory,
-    // nested roots) must select each file once. Candidate paths are absolute
-    // and lexically normalized, so key identity collapses equivalent
-    // spellings; the first occurrence keeps its position, even when its config
-    // excludes it.
-    let mut selected: IndexMap<PathBuf, Option<SelectedFile>, FxBuildHasher> = IndexMap::default();
-
     let roots: Vec<_> =
         paths.iter().map(|path| normalize_path(working_directory.join(path))).collect();
+    let mut candidates = Vec::new();
     for (path, root) in paths.iter().zip(&roots) {
         match collect_candidate_files(root, ignore_matcher, threads) {
-            Ok(candidates) => {
-                for candidate in candidates {
-                    let Entry::Vacant(entry) = selected.entry(candidate.clone()) else {
-                        continue;
-                    };
-                    let file = select_file(out, candidate, &working_directory, &mut resolver);
-                    entry.insert(file.unwrap_or_else(|()| {
-                        failed = true;
-                        None
-                    }));
-                }
-            }
+            Ok(files) => candidates.extend(files),
             Err(err) => {
                 out.stderr_line(&format!("{}: {err}", path.display()));
                 failed = true;
             }
         }
     }
+    // Reports go through the files in path order, and overlapping inputs select
+    // each file once. Candidate paths are normalized, so equivalent spellings
+    // are equal.
+    candidates.sort();
+    candidates.dedup();
 
-    let files: Vec<_> = selected.into_values().flatten().collect();
+    let mut files = Vec::with_capacity(candidates.len());
+    for candidate in candidates {
+        match select_file(out, candidate, &working_directory, &mut resolver) {
+            Ok(file) => files.extend(file),
+            Err(()) => failed = true,
+        }
+    }
+
     if failed {
         Err(())
     } else if files.is_empty() && !no_error_on_unmatched_pattern {
@@ -531,9 +525,7 @@ fn collect_candidate_files(
         return Ok(vec![path.to_path_buf()]);
     }
     if metadata.is_dir() {
-        let mut files = robusta_config::collect_java_files(path, ignore_matcher, threads)?;
-        files.sort();
-        return Ok(files);
+        return robusta_config::collect_java_files(path, ignore_matcher, threads);
     }
     Ok(Vec::new())
 }

@@ -383,6 +383,15 @@ fn default_reporter_writes_invisible_characters_as_code_points() {
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     insta::assert_snapshot!(stdout_without_summary(&output), @r#"
 
+     x uppercase-long-suffix: use uppercase `L` for the long literal suffix
+      ,-[Tabs.java:2:13]
+    1 | class Tabs {
+    2 |     long n = 10l;
+      :                ^
+    3 | }
+      `----
+     help: Replace the lowercase suffix with `L`.
+
      x Identifier `count` has already been declared
       ,-[Totals.java:2:10]
     1 | class Totals {
@@ -394,15 +403,6 @@ fn default_reporter_writes_invisible_characters_as_code_points() {
       :                `-- It can not be redeclared here
     4 |     String bell = "<U+0007>";
       `----
-
-     x uppercase-long-suffix: use uppercase `L` for the long literal suffix
-      ,-[Tabs.java:2:13]
-    1 | class Tabs {
-    2 |     long n = 10l;
-      :                ^
-    3 | }
-      `----
-     help: Replace the lowercase suffix with `L`.
     "#);
 }
 
@@ -1634,8 +1634,8 @@ fn formatting_verification_honors_quiet_silent_and_complete_machine_documents() 
     assert_eq!(machine.status.code(), Some(1));
     // The file that never parsed has no formatting state to report.
     insta::assert_snapshot!(json_report(&stdout(&machine)), @r#"
-    { "diagnostics": [{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "error","filename": "Good.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]},
-    {"message": "expected a member name","severity": "error","filename": "Broken.java","labels": [{"label": "a member name expected here","span": {"offset": 19,"length": 1,"line": 1,"column": 20}}]}],
+    { "diagnostics": [{"message": "expected a member name","severity": "error","filename": "Broken.java","labels": [{"label": "a member name expected here","span": {"offset": 19,"length": 1,"line": 1,"column": 20}}]},
+    {"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "error","filename": "Good.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]}],
                   "number_of_files": 2,
                   "number_of_rules": null,
                   "threads_count": <measured>,

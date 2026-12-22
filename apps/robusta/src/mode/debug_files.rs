@@ -14,7 +14,7 @@ pub fn run_debug_files(
     let Ok(ignore_matcher) = walk::ignore_matcher(out, &listing.ignore_options) else {
         return CliRunResult::FileSelectionFailed;
     };
-    let Ok(walk::Selection { mut files, .. }) = walk::selected_files(
+    let Ok(walk::Selection { files, .. }) = walk::selected_files(
         out,
         &listing.paths,
         options,
@@ -26,7 +26,6 @@ pub fn run_debug_files(
     ) else {
         return CliRunResult::FileSelectionFailed;
     };
-    files.sort_unstable_by(|a, b| a.path.cmp(&b.path));
 
     let mut output = String::new();
     for file in files {
