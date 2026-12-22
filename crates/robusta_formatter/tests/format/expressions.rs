@@ -852,6 +852,309 @@ enum E { ALL(converterOf(new Converters(localDateConverter, bigDecimalConverter)
 }
 
 #[test]
+fn a_lambda_that_is_the_only_argument_keeps_its_parameters_on_the_line_of_the_call() {
+    let source = r#"class A { A() { super(line -> new AuditLine(line.sku(), line.quantity(), line.unitPrice())); } Object m() {
+    // 21 columns against the 21 through the arrow, then 27.
+    names.forEach(name -> log.info("Processing: " + name));
+    names.forEach(name -> log.info("Processing order: " + name));
+    this.fieldFormats = columns.stream().map(c -> new FixedWidthFieldFormat(c.getColumnWidth(), c.getColumnAlignment(), c.getPadding())).collect(Collectors.toList());
+    var open = orders.filter(order -> order.isOpen() && !order.isOnHold());
+    prices.forEach(order -> region -> priceOf(order.total(), region.shippingRate()));
+    orders.forEach(order -> submit(order, () -> { process(order); }));
+    // On a line of its own, only two or more arguments open the body beside the arrow.
+    notifyCustomersWithOutstandingOrders.forEach(order -> log.info("Processing the order: " + number));
+    notifyCustomersWithOutstandingOrders.forEach(order -> log.info("Processing the order: ", number));
+    // Not the only argument, or under a cast.
+    executor.submit(context, order -> process(order.number(), order.customer()));
+    executor.submit((Task) order -> process(order.number(), order.customer()));
+    return orders.map(order -> labelFor(order.number(), order.customer())).orElse(NONE);
+} }
+enum E { ALL(line -> new AuditLine(line.sku(), line.quantity(), line.unitPrice())) }"#;
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      A() {
+        super(line -> new AuditLine(
+          line.sku(),
+          line.quantity(),
+          line.unitPrice()
+        ));
+      }
+
+      Object m() {
+        // 21 columns against the 21 through the arrow, then 27.
+        names.forEach(name ->
+          log.info("Processing: " + name)
+        );
+        names.forEach(name -> log.info(
+          "Processing order: " + name
+        ));
+        this.fieldFormats = columns.stream()
+          .map(c -> new FixedWidthFieldFormat(
+            c.getColumnWidth(),
+            c.getColumnAlignment(),
+            c.getPadding()
+          ))
+          .collect(Collectors.toList());
+        var open = orders.filter(order ->
+          order.isOpen() && !order.isOnHold()
+        );
+        prices.forEach(order -> region -> priceOf(
+          order.total(),
+          region.shippingRate()
+        ));
+        orders.forEach(order -> submit(order, () -> {
+          process(order);
+        }));
+        // On a line of its own, only two or more arguments open the body beside the arrow.
+        notifyCustomersWithOutstandingOrders.forEach(
+          order ->
+            log.info("Processing the order: " + number)
+        );
+        notifyCustomersWithOutstandingOrders.forEach(
+          order -> log.info(
+            "Processing the order: ",
+            number
+          )
+        );
+        // Not the only argument, or under a cast.
+        executor.submit(context, order ->
+          process(order.number(), order.customer())
+        );
+        executor.submit(
+          (Task) order -> process(
+            order.number(),
+            order.customer()
+          )
+        );
+        return orders
+          .map(order -> labelFor(
+            order.number(),
+            order.customer()
+          ))
+          .orElse(NONE);
+      }
+    }
+
+    enum E {
+      ALL(line -> new AuditLine(
+        line.sku(),
+        line.quantity(),
+        line.unitPrice()
+      )),
+    }
+    "#);
+}
+
+#[test]
+fn a_lambda_body_that_shares_the_line_of_the_outer_call_nests_in_it() {
+    let source = "class A { Object m() {
+    // The chain in wrap( ends the nesting.
+    lines = orders.stream().map(order -> wrap(order.lines().stream().map(line -> new AuditLine(line.sku(), line.quantity())).toList())).toList();
+    // Further in, a call and a lambda start on the next line.
+    orders.map(order -> wrap(new AuditLine(order.sku(), order.quantity(), order.unitPrice())));
+    orders.map(order -> wrap(line -> new AuditLine(line.sku(), line.quantity(), line.unitPrice())));
+    orders.map(order -> wrap(line -> { return new AuditLine(line); }));
+    register(wrap(line -> new AuditLine(line.sku(), line.quantity(), line.unitPrice())));
+    // On a line of its own, the body starts a pair again.
+    ordersOfTheRegionAndOfTheCustomer.map(order -> wrap(new AuditLine(order.sku(), order.quantity(), order.unitPrice())));
+    ordersOfTheRegionAndOfTheCustomer.map(order -> wrap(line -> new AuditLine(line.sku(), line.quantity(), line.unitPrice())));
+    orders.map(orderOfTheCustomerInTheRegion -> auditLineOfTheOrderInRegion(new AuditLine(order.sku(), order.quantity(), order.unitPrice())));
+    orders.map((order, // open
+      line) -> wrap(new AuditLine(line.sku(), line.quantity(), line.unitPrice())));
+} }";
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      Object m() {
+        // The chain in wrap( ends the nesting.
+        lines = orders.stream()
+          .map(order -> wrap(
+            order.lines().stream()
+              .map(line -> new AuditLine(
+                line.sku(),
+                line.quantity()
+              ))
+              .toList()
+          ))
+          .toList();
+        // Further in, a call and a lambda start on the next line.
+        orders.map(order -> wrap(
+          new AuditLine(
+            order.sku(),
+            order.quantity(),
+            order.unitPrice()
+          )
+        ));
+        orders.map(order -> wrap(
+          line -> new AuditLine(
+            line.sku(),
+            line.quantity(),
+            line.unitPrice()
+          )
+        ));
+        orders.map(order -> wrap(line -> {
+          return new AuditLine(line);
+        }));
+        register(wrap(
+          line -> new AuditLine(
+            line.sku(),
+            line.quantity(),
+            line.unitPrice()
+          )
+        ));
+        // On a line of its own, the body starts a pair again.
+        ordersOfTheRegionAndOfTheCustomer.map(
+          order -> wrap(new AuditLine(
+            order.sku(),
+            order.quantity(),
+            order.unitPrice()
+          ))
+        );
+        ordersOfTheRegionAndOfTheCustomer.map(
+          order -> wrap(line -> new AuditLine(
+            line.sku(),
+            line.quantity(),
+            line.unitPrice()
+          ))
+        );
+        orders.map(orderOfTheCustomerInTheRegion ->
+          auditLineOfTheOrderInRegion(new AuditLine(
+            order.sku(),
+            order.quantity(),
+            order.unitPrice()
+          ))
+        );
+        orders.map(
+          (
+            order, // open
+            line
+          ) -> wrap(new AuditLine(
+            line.sku(),
+            line.quantity(),
+            line.unitPrice()
+          ))
+        );
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_lambda_body_that_breaks_before_its_arguments_leaves_the_line_of_the_outer_call() {
+    let source = r#"class A { void m() {
+    orders.map(order -> new Label<Order, Region>(order.number(), order.region()));
+    orders.map(order -> new Labels<OrderNumber, RegionNumber, CustomerName>(order.number(), region));
+    orders.map(order -> depotOf(orderNumber, regionNumber).new Parcel(order.total(), zone));
+    orders.map(order -> labels[numberOf(order.region())][order.number()].describe(order.total()));
+    orders.map(order -> """
+      Paid %s
+      """.formatted(order.customer()));
+    orders.map(order -> order // open
+      .describe(customer.name(), order.total()));
+    orders.map(order -> // open
+      describe(customer.name(), order.region(), order.total()));
+    orders.map(order -> describe(customer.name(), order.region(), order.total()) /* why */);
+    orders.map(order -> /* why */ describe(customer.name(), order.region(), order.total()));
+    orders.map(order -> describe(customer.name(), // open
+      order.total()));
+} }"#;
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        orders.map(order -> new Label<Order, Region>(
+          order.number(),
+          order.region()
+        ));
+        orders.map(
+          order -> new Labels<
+            OrderNumber,
+            RegionNumber,
+            CustomerName
+          >(order.number(), region)
+        );
+        orders.map(
+          order -> depotOf(
+            orderNumber,
+            regionNumber
+          ).new Parcel(order.total(), zone)
+        );
+        orders.map(
+          order -> labels[numberOf(order.region())][
+            order.number()
+          ].describe(order.total())
+        );
+        orders.map(
+          order -> """
+            Paid %s
+            """.formatted(order.customer())
+        );
+        orders.map(
+          order -> order // open
+            .describe(customer.name(), order.total())
+        );
+        orders.map(order ->
+          // open
+          describe(
+            customer.name(),
+            order.region(),
+            order.total()
+          )
+        );
+        orders.map(
+          order -> describe(
+            customer.name(),
+            order.region(),
+            order.total()
+          ) /* why */
+        );
+        orders.map(order -> /* why */ describe(
+          customer.name(),
+          order.region(),
+          order.total()
+        ));
+        orders.map(order -> describe(
+          customer.name(), // open
+          order.total()
+        ));
+      }
+    }
+    "#);
+}
+
+#[test]
+fn a_lambda_chain_whose_parameters_break_starts_its_body_below_them_on_the_line_of_the_call() {
+    // The body and the `);` would fit beside the last arrow.
+    let source = r#"class A { void m() {
+    register((region, order) -> customer -> /* a */ (Shipment item) -> log.info("open"));
+} }"#;
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        register((region, order) -> customer ->
+          /* a */ (Shipment item) ->
+            log.info("open")
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
+fn lambdas_nested_as_only_arguments_are_not_measured_again_for_each_layout() {
+    let depth = 32;
+    let source = format!(
+        "class A {{ void m() {{ {}order.sku(){}; }} }}",
+        "map(order -> ".repeat(depth),
+        ")".repeat(depth)
+    );
+    let formatted = fmt_with_options(&source, &design_example_options());
+    assert_eq!(formatted.matches("order ->").count(), depth);
+}
+
+#[test]
 fn a_direct_call_after_an_arrow_is_compared_with_each_line_its_lambda_can_start_on() {
     let source = "class A { void m() {
     // On the operator's line, 15 columns against 15, then 17.
@@ -918,9 +1221,9 @@ fn a_lambda_argument_tries_each_layout_of_its_body_on_the_calls_line_then_its_ow
     class A {
       Object m() {
         names.forEach(name -> log.info(name));
-        names.forEach(
-          name -> log.info("Processing order for " + name)
-        );
+        names.forEach(name -> log.info(
+          "Processing order for " + name
+        ));
         handlers.forEach(handler ->
           registry.registerHandler(handler, context)
         );

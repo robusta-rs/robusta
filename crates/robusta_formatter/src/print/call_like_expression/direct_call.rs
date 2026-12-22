@@ -1,11 +1,12 @@
 use robusta_allocator::Vec;
 use robusta_ast::Expression;
-use robusta_formatter_core::{FormatElement, FormatElements, GroupId, LabelId, Tag};
+use robusta_formatter_core::{FormatElement, FormatElements, GroupId, LabelId, Tag, write};
 use robusta_span::{GetSpan, Span};
 
 use crate::JavaLabels;
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
+use crate::print::may_break;
 
 /// What the arguments of a direct call need of the code around the call.
 #[derive(Clone, Copy)]
@@ -15,6 +16,47 @@ pub enum DirectCall {
     /// The call is the only argument of another call, on whose line it starts
     /// where it breaks inside its own arguments alone.
     OnlyArgument,
+    /// The call is the body of a lambda that is the only argument of another
+    /// call, on whose line it starts where these groups are flat.
+    LambdaBody(LambdaGroups),
+}
+
+/// The groups that place a lambda that is a grouped last argument.
+#[derive(Clone, Copy)]
+pub struct LambdaGroups {
+    /// The group that breaks before the arguments, which starts the lambda on
+    /// a line of its own.
+    pub argument: GroupId,
+    /// The group that breaks after the lambda's `->`.
+    pub body: GroupId,
+}
+
+impl LambdaGroups {
+    /// Writes `beside` where the lambda and its body both start on the line of
+    /// the call that the lambda is an argument of, and `elsewhere` otherwise.
+    pub fn write<'a>(
+        self,
+        beside: &impl Format<'a, JavaFormatContext<'a>>,
+        elsewhere: &impl Format<'a, JavaFormatContext<'a>>,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        let on_call_line = format_with(|f| {
+            write!(
+                f,
+                [
+                    if_group_fits_on_line(beside).with_group_id(Some(self.body)),
+                    if_group_breaks(elsewhere).with_group_id(Some(self.body)),
+                ]
+            );
+        });
+        write!(
+            f,
+            [
+                if_group_fits_on_line(&on_call_line).with_group_id(Some(self.argument)),
+                if_group_breaks(elsewhere).with_group_id(Some(self.argument)),
+            ]
+        );
+    }
 }
 
 /// The arguments of `code` where it is a direct call: a method call that has no
@@ -53,7 +95,7 @@ pub fn can_group_only_call<'a>(args: &AstNode<'_, 'a, Vec<'a, Expression<'a>>>) 
 
 /// Whether `call` is another call's only argument. Of calls nested so, only the
 /// outer two share a line, and a chain of two or more calls ends the nesting.
-fn is_nested_only_call(call: &AstNodes<'_, '_>) -> bool {
+pub fn is_nested_only_call(call: &AstNodes<'_, '_>) -> bool {
     let arguments = match call.parent() {
         AstNodes::MethodCall(outer) => &outer.args,
         AstNodes::ClassInstanceCreation(outer) => &outer.args,
@@ -72,21 +114,31 @@ fn is_nested_only_call(call: &AstNodes<'_, '_>) -> bool {
 }
 
 /// Writes `content`, code before the arguments of the direct call at `call`.
-/// An only argument starts on the outer call's line only where it stays flat.
+/// An only argument, or a lambda's body in one, starts on the outer call's line
+/// only where it stays flat.
 pub fn format_before_arguments<'a>(
     call: Span,
     content: &impl Format<'a, JavaFormatContext<'a>>,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    if matches!(f.context().direct_call(call), Some(DirectCall::OnlyArgument)) {
-        group(content).measure_flat().fmt(f);
-    } else {
-        content.fmt(f);
+    match f.context().direct_call(call) {
+        Some(DirectCall::OnlyArgument) => group(content).measure_flat().fmt(f),
+        Some(DirectCall::LambdaBody(groups)) => {
+            let Some(content) = f.intern(content) else { return };
+            let can_break = may_break(std::slice::from_ref(&content));
+            let content = format_with(|f| f.write_element(content.clone()));
+            if can_break {
+                groups.write(&group(&content).measure_flat(), &content, f);
+            } else {
+                content.fmt(f);
+            }
+        }
+        _ => content.fmt(f),
     }
 }
 
-/// Whether `elements`, a direct call that is an only argument, break before
-/// the call's arguments.
+/// Whether `elements`, a direct call that is an only argument or the body of a
+/// lambda that is one, break before the call's arguments.
 pub fn breaks_before_arguments(elements: &[FormatElement<'_>]) -> bool {
     fn walk(elements: &[FormatElement<'_>]) -> Option<bool> {
         elements.iter().find_map(|element| match element {

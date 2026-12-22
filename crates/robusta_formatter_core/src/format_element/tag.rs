@@ -255,6 +255,8 @@ const FITS_LAST_LINE: u8 = 1 << 1;
 const TRIES_LAYOUTS: u8 = 1 << 2;
 const NESTS_LAYOUTS: u8 = 1 << 3;
 const FIRST_OPERAND: u8 = 1 << 4;
+const TRIES_LINE_FIRST: u8 = 1 << 5;
+const KEEPS_ORDER: u8 = 1 << 6;
 
 #[derive(Default)]
 pub struct Group {
@@ -303,6 +305,8 @@ impl std::fmt::Debug for Group {
             .field("fits_last_line", &self.fits_last_line())
             .field("tries_layouts", &self.tries_layouts())
             .field("nests_layouts", &self.nests_layouts())
+            .field("tries_line_first", &self.tries_line_first())
+            .field("keeps_order", &self.keeps_order())
             .field("first_operand", &self.first_operand())
             .finish()
     }
@@ -353,7 +357,8 @@ impl Group {
     /// 2. The same after the group broken. Where the part of the content that
     ///    [orders the layouts](Tag::StartOrdersLayouts) is wider than the line
     ///    before the group, from the end of its indention, this layout comes
-    ///    after the next one, unless the group is expanded.
+    ///    after the next one, unless the group is expanded or
+    ///    [keeps the order](Self::with_keeps_order).
     /// 3. The content's first line, with its [first operands](Self::with_first_operand)
     ///    flat, after the group flat.
     /// 4. The same after the group broken.
@@ -384,6 +389,29 @@ impl Group {
 
     pub fn nests_layouts(&self) -> bool {
         self.flags & NESTS_LAYOUTS != 0
+    }
+
+    /// The group, which [nests layouts](Self::with_nests_layouts), tries the
+    /// nested group's second and third layouts, in the nested group's order,
+    /// after this group flat before it tries any other.
+    #[must_use]
+    pub fn with_tries_line_first(self, tries_line_first: bool) -> Self {
+        self.with_flag(TRIES_LINE_FIRST, tries_line_first)
+    }
+
+    pub fn tries_line_first(&self) -> bool {
+        self.flags & TRIES_LINE_FIRST != 0
+    }
+
+    /// The group [tries its layouts](Self::with_tries_layouts) in their order,
+    /// whatever the width of the content that orders them.
+    #[must_use]
+    pub fn with_keeps_order(self, keeps_order: bool) -> Self {
+        self.with_flag(KEEPS_ORDER, keeps_order)
+    }
+
+    pub fn keeps_order(&self) -> bool {
+        self.flags & KEEPS_ORDER != 0
     }
 
     /// Measured flat in the layouts that keep a content's first operands on

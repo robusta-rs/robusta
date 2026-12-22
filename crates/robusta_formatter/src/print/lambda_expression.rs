@@ -6,8 +6,12 @@ use crate::formatter::comments::stays_on_operator_line;
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
+use crate::print::call_like_expression::direct_call::{
+    DirectCall, LambdaGroups, direct_call_arguments,
+};
 use crate::utils::assignment_like::{
-    AssignmentLikeLayout, layouts_line_break, set_operands_layout, starts_next_line_after_comments,
+    AssignmentLikeLayout, set_operands_layout, set_starting_chain_layout,
+    starts_next_line_after_comments,
 };
 use crate::utils::braced_body::format_head_body;
 use robusta_ast::{Comment, Expression, LambdaBody, LambdaExpression, match_expression};
@@ -39,12 +43,26 @@ pub struct FormatLambdaExpressionOptions {
     /// Grouped in a row of an argument list kept in rows. The row ends its
     /// line, so the list's `)` does not follow a grouped last lambda.
     pub in_argument_row: bool,
-    /// The group that holds the line break after the `->` of a body that takes
-    /// the layouts, shared by the lambda's formats as a grouped argument and on
-    /// a line of its own, whose body is formatted once.
-    pub body_group: Option<GroupId>,
+    /// How the arguments place the lambda, where its body takes the layouts.
+    pub placement: Option<LambdaPlacement>,
     // Determine whether the signature and body should be cached.
     pub cache_mode: FunctionCacheMode,
+}
+
+/// How an argument list places a lambda that is its grouped last argument.
+/// The lambda's formats on the call's line and on a line of its own share it,
+/// as its body is formatted once.
+#[derive(Clone, Copy)]
+pub struct LambdaPlacement {
+    pub groups: LambdaGroups,
+    /// Whether the lambda is the only argument, which first tries the outer
+    /// call's line.
+    pub is_only: bool,
+    /// Whether it is, and its body is a direct call with arguments to break
+    /// between.
+    pub has_direct_call: bool,
+    /// Whether that call can start beside the `->` on the outer call's line.
+    pub opens_beside: bool,
 }
 
 impl FormatLambdaExpressionOptions {
@@ -156,24 +174,36 @@ fn write_body_by_layouts<'a>(
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     let format_body = format_body(lambda, options.cache_mode);
-    let group_id = options.body_group.unwrap_or_else(|| f.state().group_id("lambda_body"));
-    if options.call_argument_layout.is_some() {
-        // On the call's line, the body starts below the `->`. It is
-        // formatted already, for the lambda on a line of its own.
-        write!(
-            f,
-            [
-                group(&indent(&soft_line_break_or_space()))
-                    .with_group_id(Some(group_id))
-                    .tries_layouts()
-                    .should_expand(true),
-                indent_if_group_breaks(&format_body, group_id)
-            ]
-        );
-        return;
+    let placement = options.placement;
+    let group_id = placement
+        .map_or_else(|| f.state().group_id("lambda_body"), |placement| placement.groups.body);
+    let mut keeps_order = false;
+    // On the call's line, the body starts below the `->` unless it is a direct
+    // call that can start beside it. It is formatted already, for the lambda on
+    // a line of its own.
+    let on_call_line = options.call_argument_layout.is_some();
+    let starts_below = on_call_line && !placement.is_some_and(|placement| placement.opens_beside);
+    if !on_call_line {
+        let layout = AssignmentLikeLayout::FirstThatFits(group_id);
+        if let Some(placement) = placement.filter(|placement| placement.has_direct_call) {
+            f.context_mut()
+                .push_direct_call(expression.span(), DirectCall::LambdaBody(placement.groups));
+            set_starting_chain_layout(expression, layout, f);
+            // The width of a single argument orders the layouts on the call's line only.
+            keeps_order =
+                direct_call_arguments(expression).is_some_and(|arguments| arguments.len() == 1);
+        } else {
+            set_operands_layout(expression, layout, f);
+        }
     }
-    set_operands_layout(expression, AssignmentLikeLayout::FirstThatFits(group_id), f);
-    let line_break = layouts_line_break(group_id, false);
+    let line_break = format_with(|f| {
+        group(&indent(&soft_line_break_or_space()))
+            .with_group_id(Some(group_id))
+            .tries_layouts()
+            .keeps_order(keeps_order)
+            .should_expand(starts_below)
+            .fmt(f);
+    });
     if let Some(signatures) = signatures {
         // Either way the break is a group with the layouts' id, whose mode the
         // body reads. Below broken signatures, it breaks alone.
@@ -468,6 +498,15 @@ pub fn body_takes_layouts(lambda: &LambdaExpression<'_>, f: &JavaFormatter<'_, '
     lambda.get_expression().is_some_and(|body| match body {
         Expression::Lambda(next) => body_takes_layouts(next, f),
         body => !starts_next_line_after_comments(comments_leading_body(lambda, f), Some(body), f),
+    })
+}
+
+/// Whether the body of the lambda, or of the last lambda in the chain it
+/// starts, is a direct call with arguments to break between.
+pub fn body_is_breakable_direct_call(lambda: &LambdaExpression<'_>) -> bool {
+    lambda.get_expression().is_some_and(|body| match body {
+        Expression::Lambda(next) => body_is_breakable_direct_call(next),
+        body => direct_call_arguments(body).is_some_and(|arguments| !arguments.is_empty()),
     })
 }
 

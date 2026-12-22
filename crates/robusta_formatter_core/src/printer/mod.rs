@@ -496,15 +496,18 @@ impl<'a> Printer<'a> {
         let measure = |mode, content, nested| LayoutMeasure { group: id, mode, content, nested };
         self.state.measured_group_fits = true;
         if group.nests_layouts() {
+            // The layouts that put the nested group's content on this line or whole on the next
+            let line_layouts = if group.tries_line_first() { &LAYOUTS[1..4] } else { &[] };
+            let line_layouts = line_layouts.iter().map(|&layout| (Some(layout), PrintMode::Flat));
             // The nested group's last layout, broken, ends the measurement at its line break.
-            let nested_layouts = LAYOUTS.into_iter().map(Some).chain([None]);
-            for layout in nested_layouts {
-                for mode in [PrintMode::Flat, PrintMode::Expanded] {
-                    let nested = NestedMeasure { layout, group: None };
-                    let layout = measure(mode, ContentLayout::FirstLine, Some(nested));
-                    if self.layout_fits(layout, queue, stack, indent_stack)? {
-                        return Ok(mode);
-                    }
+            let nested_layouts = LAYOUTS.into_iter().map(Some).chain([None]).flat_map(|layout| {
+                [PrintMode::Flat, PrintMode::Expanded].map(|mode| (layout, mode))
+            });
+            for (layout, mode) in line_layouts.chain(nested_layouts) {
+                let nested = NestedMeasure { layout, group: None };
+                let layout = measure(mode, ContentLayout::FirstLine, Some(nested));
+                if self.layout_fits(layout, queue, stack, indent_stack)? {
+                    return Ok(mode);
                 }
             }
             let broken = measure(PrintMode::Flat, ContentLayout::FirstLineBroken, None);
@@ -512,6 +515,10 @@ impl<'a> Printer<'a> {
             return Ok(if fits { PrintMode::Flat } else { PrintMode::Expanded });
         }
         for (mode, content) in LAYOUTS {
+            let content = match content {
+                ContentLayout::NarrowLine if group.keeps_order() => ContentLayout::OneLine,
+                content => content,
+            };
             if self.layout_fits(measure(mode, content, None), queue, stack, indent_stack)? {
                 return Ok(mode);
             }
@@ -1467,7 +1474,7 @@ struct FitsMeasurer<'a, 'print> {
     /// The width of the line before `layout`'s group, or before its nested
     /// group once the walk meets it, from the end of the line's indention.
     /// `None` where that group is expanded, which allows only one of the
-    /// layouts that the width orders.
+    /// layouts that the width orders, or keeps their order.
     line_before: Option<usize>,
     /// The column up to which the part that [orders the layouts](Tag::StartOrdersLayouts)
     /// is no wider than `line_before`, while the walk is inside it.
@@ -2006,7 +2013,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     if nested.mode().is_flat() && !group.mode().is_flat() {
                         return Ok(Fits::No);
                     }
-                    self.line_before = group.mode().is_flat().then(|| self.line_past_indention());
+                    let is_ordered = group.mode().is_flat() && !group.keeps_order();
+                    self.line_before = is_ordered.then(|| self.line_past_indention());
                     self.group_break_ahead = nested.layout.is_some() && nested.mode().is_expanded();
                     self.break_ahead_depth = 0;
                     if let Some(id) = group.id() {
@@ -5368,6 +5376,81 @@ Group 1 breaks"
         // As wide as `x = pp ->`, on the operator's line, then wider.
         assert_eq!(print("aaaaaaaaa"), "x = pp ->\n  f(aaaaaaaaa);");
         assert_eq!(print("aaaaaaaaaa"), "x = pp -> f(\n  aaaaaaaaaa\n);");
+    }
+
+    /// Prints `<call>pp -> f(<argument>));` at width 16, with the group around
+    /// `call` nesting the layouts of the group after the `->`. Where the first
+    /// breaks, the second keeps the order of its layouts with `keeps_order`.
+    fn print_only_lambda(
+        call: &'static str,
+        argument: &'static str,
+        line_first: bool,
+        keeps_order: bool,
+    ) -> String {
+        let content = test_format_with(|f| {
+            let id = f.state().group_id("argument");
+            let arrow = f.state().group_id("arrow_line");
+            let lambda = |keeps_order: bool| {
+                test_format_with(move |f| {
+                    let line = soft_line_break_or_space();
+                    let line = indent(&line);
+                    write!(
+                        f,
+                        [
+                            token("pp ->"),
+                            group(&line)
+                                .with_group_id(Some(arrow))
+                                .tries_layouts()
+                                .keeps_order(keeps_order),
+                            indent_if_group_breaks(&ordering_call(arrow, argument), arrow)
+                        ]
+                    );
+                })
+            };
+            let (on_call_line, on_own_line) = (lambda(false), lambda(keeps_order));
+            let lambda = test_format_with(|f| {
+                write!(
+                    f,
+                    [
+                        if_group_fits_on_line(&on_call_line).with_group_id(Some(id)),
+                        if_group_breaks(&on_own_line).with_group_id(Some(id))
+                    ]
+                );
+            });
+            write!(
+                f,
+                [
+                    group(&format_args!(token(call), indent(&soft_line_break())))
+                        .with_group_id(Some(id))
+                        .tries_layouts()
+                        .nests_layouts(true)
+                        .tries_line_first(line_first),
+                    indent_if_group_breaks(&lambda, id),
+                    token(");")
+                ]
+            );
+        });
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(16), ..PrinterOptions::default() };
+        format_simple_with_options(&Allocator::default(), &content, options).as_code().to_string()
+    }
+
+    #[test]
+    fn a_group_that_tries_its_line_first_stays_flat_where_the_nested_content_fits() {
+        let print = |argument, line_first| print_only_lambda("cc(", argument, line_first, false);
+        assert_eq!(print("aaa", false), "cc(\n  pp -> f(aaa));");
+        assert_eq!(print("aaa", true), "cc(pp ->\n  f(aaa));");
+        // As wide as `cc(pp ->`, then wider.
+        assert_eq!(print("aaaaaaaa", true), "cc(pp ->\n  f(aaaaaaaa));");
+        assert_eq!(print("aaaaaaaaa", true), "cc(pp -> f(\n  aaaaaaaaa\n));");
+    }
+
+    #[test]
+    fn a_group_that_keeps_the_order_of_its_layouts_ignores_the_width() {
+        // The argument is wider than `pp ->`.
+        let print = |keeps_order| print_only_lambda("cccccccccccc(", "aaaaaaa", true, keeps_order);
+        assert_eq!(print(false), "cccccccccccc(\n  pp -> f(\n    aaaaaaa\n  ));");
+        assert_eq!(print(true), "cccccccccccc(\n  pp ->\n    f(aaaaaaa));");
     }
 
     /// Writes `<head>.g(<argument>)` in a group that breaks into flat lines
