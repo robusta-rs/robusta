@@ -624,6 +624,20 @@ fn imports_are_sorted_apart_at_each_kept_line() {
             "import d.D; // robusta-disable-next-line\nimport c.C;\nimport b.B;\nimport a.A;\n",
             "import d.D; // robusta-disable-next-line\nimport c.C;\nimport a.A;\nimport b.B;\n",
         ),
+        // The blank line after a next-line comment, kept within a group.
+        (
+            "import c.C; // robusta-disable-next-line\n\nimport b.B;\n\nimport a.A;\n",
+            "import c.C; // robusta-disable-next-line\n\nimport b.B;\nimport a.A;\n",
+        ),
+        // No blank line after a next-line comment, between groups or sections.
+        (
+            "import java.util.List; // robusta-disable-next-line\nimport b.B;\nimport a.A;\n",
+            "import java.util.List; // robusta-disable-next-line\nimport b.B;\nimport a.A;\n",
+        ),
+        (
+            "import a.A; // robusta-disable-next-line\nimport static b.B.value;\nimport c.C;\n",
+            "import a.A; // robusta-disable-next-line\nimport static b.B.value;\n\nimport c.C;\n",
+        ),
     ];
     assert_formats_with_each_newline(&cases);
 }
