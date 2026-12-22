@@ -75,7 +75,9 @@ fn prune_comment(source: &str, comment: RuleComment<'_>, directives: &[Span]) ->
     let retained = comment
         .rule_names(source)
         .into_iter()
-        .filter_map(|(name, span)| (!directives.contains(&span)).then_some(name))
+        .map(|(name, _)| name)
+        // A name listed twice is one directive.
+        .filter(|name| !directives.iter().any(|directive| directive.source_text(source) == *name))
         .collect::<Vec<_>>();
     if !retained.is_empty() {
         return Some(Fix::new(retained.join(", "), comment.rules));
