@@ -328,6 +328,45 @@ fn default_reporter_displays_source_controls_without_terminal_effects() {
 }
 
 #[test]
+fn default_reporter_shows_a_wide_line_whole() {
+    let temp = TempProject::new();
+    temp.write("robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
+    let text = "x".repeat(1200);
+    temp.write(
+        "Wide.java",
+        &format!(
+            "class Wide {{\n    long a = 10l; String text = \"{text}\";\n    long b = 20l;\n}}\n"
+        ),
+    );
+
+    let output = robusta_in_dir(
+        &["lint", "--reporter", "default", "--color", "never", "Wide.java"],
+        &temp.dir,
+    );
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    insta::assert_snapshot!(stdout_without_summary(&output).cow_replace(&text, "<1200 x>"), @r#"
+
+     x uppercase-long-suffix: use uppercase `L` for the long literal suffix
+      ,-[Wide.java:2:16]
+    1 | class Wide {
+    2 |     long a = 10l; String text = "<1200 x>";
+      :                ^
+    3 |     long b = 20l;
+      `----
+     help: Replace the lowercase suffix with `L`.
+
+     x uppercase-long-suffix: use uppercase `L` for the long literal suffix
+      ,-[Wide.java:3:16]
+    2 |     long a = 10l; String text = "<1200 x>";
+    3 |     long b = 20l;
+      :                ^
+    4 | }
+      `----
+     help: Replace the lowercase suffix with `L`.
+    "#);
+}
+
+#[test]
 fn default_reporter_writes_invisible_characters_as_code_points() {
     let temp = TempProject::new();
     temp.write("robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
