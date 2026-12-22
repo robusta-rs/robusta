@@ -318,7 +318,7 @@ impl ClosedSelectors<'_> {
             head,
             members.len() == 1 && head_takes_member_accesses(head) && !separated,
             self.has_comment_between(head.span().end, start),
-            starts_line.then_some(self.indent_width),
+            starts_line.then_some((self.indent_width, 1)),
             self.source,
         );
         let mut groups = MemberGroups::default();

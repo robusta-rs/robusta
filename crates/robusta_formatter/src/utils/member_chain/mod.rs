@@ -22,7 +22,7 @@ use crate::source_text::{character_end, line_breaks};
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::small_expression::is_small_expression;
-use crate::utils::{is_header_condition, starts_line};
+use crate::utils::{is_header_condition, starts_header_condition, starts_line};
 use fast_glob::glob_match;
 use groups::{Group, TailLines, will_break, write_group};
 use moved_in::MovedIn;
@@ -81,6 +81,7 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         layout: Option<AssignmentLikeLayout>,
     ) -> Self {
         let allocator = f.allocator();
+        let indents = || call_indents(root);
         // The common Java chains (`a.b()` and `a.b.c()`) stay entirely on the stack.
         let mut segments = SmallVec::<[MemberChainSegment<'_, 'a>; 4]>::new();
         let root = MemberChainSegment::method(root, f);
@@ -128,7 +129,7 @@ impl<'p, 'a> MemberChain<'p, 'a> {
                     head.inner(),
                     one_call,
                     first.has_comment(f),
-                    starts_line.then_some(f.options().indent_width),
+                    starts_line.then(|| (f.options().indent_width, indents())),
                     f.source_text().as_str(),
                 )
             })
@@ -296,23 +297,26 @@ impl MemberChainLayout {
 
 /// Whether a chain's first group prints on its head's line: after `this`, a
 /// capitalized factory name, or an identifier or string literal whose spelling
-/// fits the indent when the chain starts its line. A chain of `one_call`
-/// with no comment in its head keeps it there only after such a short name,
-/// as it breaks before the call only where its line would not fit otherwise.
-/// A comment before the first group keeps it on its own line.
+/// fits the indent when the chain starts its line. `indent` holds the indent
+/// width and how many indents the chain's calls take past the head there. A
+/// chain of `one_call` with no comment in its head keeps it there only after
+/// such a short name, as it breaks before the call only where its line would
+/// not fit otherwise. A comment before the first group keeps it on its own
+/// line.
 pub fn merges_first_group(
     head: &Expression<'_>,
     one_call: bool,
     has_comment: bool,
-    indent_width: Option<IndentWidth>,
+    indent: Option<(IndentWidth, u8)>,
     source: &str,
 ) -> bool {
     if has_comment {
         return false;
     }
     let is_short = || {
-        indent_width.is_some_and(|width| {
-            text_width(head.span().source_text(source), width) <= u32::from(width.value())
+        indent.is_some_and(|(width, indents)| {
+            text_width(head.span().source_text(source), width)
+                <= u32::from(width.value()) * u32::from(indents)
         })
     };
     match head {
@@ -321,6 +325,20 @@ pub fn merges_first_group(
         Expression::StringLiteral(literal) => !literal.is_text_block() && is_short(),
         Expression::FieldAccess(access) => !one_call && is_factory(access.name.name),
         _ => false,
+    }
+}
+
+/// How many indents the calls of the chain that ends at `root` take past its
+/// head: two in a header condition, as its wrapped lines take, and three
+/// where the chain starts an operator or conditional there, whose wrapped
+/// lines take the two.
+fn call_indents(root: &AstNode<'_, '_, MethodCall<'_>>) -> u8 {
+    if is_header_condition(root.parent(), root.span()) {
+        2
+    } else if starts_header_condition(root.parent(), root.span()) {
+        3
+    } else {
+        1
     }
 }
 
