@@ -15,7 +15,7 @@ doctest = false
 
 [dependencies]
 robusta_cli = { workspace = true }
-robusta_linter = { workspace = true, features = ["ruledocs"] }
+robusta_linter = { workspace = true }
 
 bpaf = { workspace = true, features = ["docgen"] }
 cow-utils = { workspace = true }

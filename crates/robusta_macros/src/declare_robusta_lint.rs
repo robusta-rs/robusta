@@ -150,9 +150,8 @@ pub fn declare_robusta_lint(metadata: LintRuleMeta) -> TokenStream {
         pub static #instance: #name = #value;
 
         impl crate::DeclaredRule for #name {
-            #[cfg(feature = "ruledocs")]
-            fn documentation(&self) -> Option<&'static str> {
-                Some(#documentation)
+            fn documentation(&self) -> &'static str {
+                #documentation
             }
 
             fn meta(&self) -> &'static crate::RuleMeta {

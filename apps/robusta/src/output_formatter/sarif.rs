@@ -7,7 +7,7 @@ use rustc_hash::FxHashMap;
 use serde::Serialize;
 
 use robusta_diagnostics::{FileReport, Info, Severity};
-use robusta_linter::{RuleMeta, WEBSITE_BASE_RULES_URL, rules};
+use robusta_linter::{Rule, UNUSED_SUPPRESSION_ID, WEBSITE_BASE_RULES_URL, rules};
 
 use super::{FORMAT_RULE_ID, to_pretty_document};
 
@@ -18,8 +18,7 @@ const SARIF_VERSION: &str = "2.1.0";
 const SARIF_SCHEMA: &str =
     "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json";
 const INFORMATION_URI: &str = "https://robusta.rs";
-const FORMAT_SUMMARY: &str =
-    "Reports files whose contents differ from the project's configured format.";
+const UNUSED_SUPPRESSION_RULE_ID: &str = UNUSED_SUPPRESSION_ID.as_str();
 const SYNTHETIC_ARTIFACT_RULE_ID: &str = "RBS0001";
 const EXECUTION_NOTIFICATION_ID: &str = "RBS0999";
 
@@ -66,9 +65,11 @@ struct SarifToolComponent {
 struct SarifReportingDescriptor {
     id: &'static str,
     name: &'static str,
+    // GitHub code scanning requires these three texts, and at most 1024
+    // characters in each description.
     short_description: SarifMessage,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    full_description: Option<SarifMessage>,
+    full_description: SarifMessage,
+    help: SarifMessage,
     #[serde(skip_serializing_if = "Option::is_none")]
     help_uri: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -255,7 +256,8 @@ impl SarifBuilder {
         let descriptor = match rule_id {
             FORMAT_RULE_ID => format_rule_descriptor(),
             SYNTHETIC_ARTIFACT_RULE_ID => synthetic_artifact_rule_descriptor(),
-            _ => rule_descriptor(rules::find_builtin_rule(rule_id)?.meta()),
+            UNUSED_SUPPRESSION_RULE_ID => unused_suppression_descriptor(),
+            _ => rule_descriptor(rules::find_builtin_rule(rule_id)?),
         };
         let index = self.rules.len();
         self.rule_indices.insert(descriptor.id, index);
@@ -309,13 +311,15 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
     to_pretty_document(&builder.finish())
 }
 
-fn rule_descriptor(meta: &RuleMeta) -> SarifReportingDescriptor {
+fn rule_descriptor(rule: &dyn Rule) -> SarifReportingDescriptor {
+    let meta = rule.meta();
     let id = meta.id.as_str();
     SarifReportingDescriptor {
         id,
         name: id,
         short_description: sarif_message(meta.summary),
-        full_description: None,
+        full_description: sarif_message(rule.documentation().trim_end()),
+        help: sarif_message(meta.summary),
         help_uri: Some(format!("{WEBSITE_BASE_RULES_URL}/{id}")),
         properties: Some(SarifRuleProperties {
             category: meta.category.as_str(),
@@ -328,8 +332,30 @@ fn format_rule_descriptor() -> SarifReportingDescriptor {
     SarifReportingDescriptor {
         id: FORMAT_RULE_ID,
         name: FORMAT_RULE_ID,
-        short_description: sarif_message(FORMAT_SUMMARY),
-        full_description: None,
+        short_description: sarif_message(
+            "Reports files whose contents differ from the project's configured format.",
+        ),
+        full_description: sarif_message(
+            "Reports files that `robusta format --fix` would change under the project's \
+             formatter options.",
+        ),
+        help: sarif_message("Run `robusta format --fix` to format the file."),
+        help_uri: None,
+        properties: None,
+    }
+}
+
+fn unused_suppression_descriptor() -> SarifReportingDescriptor {
+    SarifReportingDescriptor {
+        id: UNUSED_SUPPRESSION_RULE_ID,
+        name: UNUSED_SUPPRESSION_RULE_ID,
+        short_description: sarif_message("Reports suppressions that silence no finding."),
+        full_description: sarif_message(
+            "Reports `robusta:` names in `@SuppressWarnings` and `robusta-disable` comments that \
+             silence no finding, and `robusta-enable` comments without a matching \
+             `robusta-disable`.",
+        ),
+        help: sarif_message("Remove the unused suppression."),
         help_uri: None,
         properties: None,
     }
@@ -340,9 +366,10 @@ fn synthetic_artifact_rule_descriptor() -> SarifReportingDescriptor {
         id: SYNTHETIC_ARTIFACT_RULE_ID,
         name: "robusta-diagnostic",
         short_description: sarif_message("Robusta diagnostic"),
-        full_description: Some(sarif_message(
+        full_description: sarif_message(
             "A Robusta diagnostic that is associated with an artifact but not with a lint rule.",
-        )),
+        ),
+        help: sarif_message("Fix the problem the message describes, such as a syntax error."),
         help_uri: None,
         properties: None,
     }
@@ -353,9 +380,10 @@ fn execution_notification_descriptor() -> SarifReportingDescriptor {
         id: EXECUTION_NOTIFICATION_ID,
         name: "robusta-execution",
         short_description: sarif_message("Robusta execution diagnostic"),
-        full_description: Some(sarif_message(
+        full_description: sarif_message(
             "A Robusta diagnostic about a file that could not be read, written, or transformed.",
-        )),
+        ),
+        help: sarif_message("Fix the problem the message describes and run Robusta again."),
         help_uri: None,
         properties: None,
     }
@@ -472,12 +500,24 @@ mod tests {
                       "name": "format",
                       "shortDescription": {
                         "text": "Reports files whose contents differ from the project's configured format."
+                      },
+                      "fullDescription": {
+                        "text": "Reports files that `robusta format --fix` would change under the project's formatter options."
+                      },
+                      "help": {
+                        "text": "Run `robusta format --fix` to format the file."
                       }
                     },
                     {
                       "id": "uppercase-long-suffix",
                       "name": "uppercase-long-suffix",
                       "shortDescription": {
+                        "text": "Reports integer literals with the visually ambiguous lowercase `l` long suffix."
+                      },
+                      "fullDescription": {
+                        "text": "Replaces the visually ambiguous lowercase `l` suffix on integer literals."
+                      },
+                      "help": {
                         "text": "Reports integer literals with the visually ambiguous lowercase `l` long suffix."
                       },
                       "helpUri": "https://robusta.rs/docs/guide/usage/linter/rules/uppercase-long-suffix",
@@ -711,6 +751,30 @@ mod tests {
                 (Some(1), Some(1)),
             ]
         );
+    }
+
+    #[test]
+    fn every_code_has_the_texts_github_requires() {
+        let codes = rules::builtin_rules().iter().map(|rule| rule.id().as_str()).chain([
+            FORMAT_RULE_ID,
+            UNUSED_SUPPRESSION_RULE_ID,
+            RULELESS,
+        ]);
+        let findings = codes.map(|code| finding(code, Severity::Error, "msg", 1, 1)).collect();
+        let run = render_run(&[&report_with("src/C.java", findings)]);
+
+        let results = run["results"].as_array().unwrap();
+        for (index, result) in results.iter().enumerate() {
+            assert_eq!(result["ruleIndex"], index, "{result}");
+            let rule = &run["tool"]["driver"]["rules"][index];
+            assert_eq!(rule["id"], result["ruleId"]);
+            assert!(rule["help"]["text"].as_str().is_some_and(|text| !text.is_empty()), "{rule}");
+            for description in ["shortDescription", "fullDescription"] {
+                let text = rule[description]["text"].as_str().unwrap_or_default();
+                let length = text.chars().count();
+                assert!((1..=1024).contains(&length), "{length} characters: {rule}");
+            }
+        }
     }
 
     #[test]

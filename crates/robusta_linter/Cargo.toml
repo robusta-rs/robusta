@@ -18,9 +18,6 @@ workspace = true
 [lib]
 doctest = false
 
-[features]
-ruledocs = []
-
 [dependencies]
 robusta_allocator = { workspace = true }
 robusta_ast = { workspace = true }
