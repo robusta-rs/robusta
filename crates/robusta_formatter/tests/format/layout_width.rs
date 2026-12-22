@@ -2167,9 +2167,11 @@ fn curried_lambdas_break_after_their_arrows_as_a_chain() {
     assert_snapshot!(fmt_with_options(source, &options), @"
     class C {
       void f() {
-        register(first -> second ->
-          combineTheTwoValuesIntoOne(first, second, defaultThirdValueForAll)
-        );
+        register(first -> second -> combineTheTwoValuesIntoOne(
+          first,
+          second,
+          defaultThirdValueForAll
+        ));
         register(first -> second -> {
           combine(first, second);
         });
@@ -2279,9 +2281,9 @@ assertAll(() -> assertEquals(1, first), () -> assertEquals(2, second));
             save();
           }
         });
-        names.forEach(name ->
-          System.out.println("Processing the incoming request with a fairly long message " + name)
-        );
+        names.forEach(name -> System.out.println(
+          "Processing the incoming request with a fairly long message " + name
+        ));
         assertEquals(
           expectedTotalForTheDiscountedOrder,
           calculator.totalFor(discountedOrderWithFreeShipping),
@@ -4877,8 +4879,8 @@ fn closing_brackets_that_start_a_line_keep_the_operator_after_them() {
         record(
           order
             .lines()
-            .filter(
-              line -> line.isOpenAndShippable()
+            .filter(line ->
+              line.isOpenAndShippable()
             )
             .count()
             + shippingCostFor(order)
@@ -4974,8 +4976,8 @@ fn closing_brackets_that_start_a_line_keep_the_question_mark_after_them() {
           : hold(order);
         var z = order
           .lines()
-          .filter(
-            line -> line.isOpenAndShippable()
+          .filter(line ->
+            line.isOpenAndShippable()
           )
           .isEmpty()
           ? ship(order)

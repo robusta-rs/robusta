@@ -927,7 +927,7 @@ fn last_operand_that_closes_on_own_line<'a>(
 
 /// Whether `elements` hold a line break or a choice of layouts, such as
 /// grouped arguments, whose expanded variants break.
-fn may_break(elements: &[FormatElement<'_>]) -> bool {
+pub fn may_break(elements: &[FormatElement<'_>]) -> bool {
     elements.may_directly_break()
         || elements.iter().any(|element| match element {
             FormatElement::BestFitting(_) => true,

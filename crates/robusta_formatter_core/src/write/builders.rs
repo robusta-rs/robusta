@@ -904,6 +904,8 @@ pub fn group<'ast, C>(content: &impl Format<'ast, C>) -> Group<'_, 'ast, C> {
         fits_last_line: false,
         tries_layouts: false,
         nests_layouts: false,
+        tries_line_first: false,
+        keeps_order: false,
         first_operand: false,
     }
 }
@@ -918,6 +920,8 @@ pub struct Group<'fmt, 'ast, C> {
     fits_last_line: bool,
     tries_layouts: bool,
     nests_layouts: bool,
+    tries_line_first: bool,
+    keeps_order: bool,
     first_operand: bool,
 }
 
@@ -1004,6 +1008,22 @@ impl<C> Group<'_, '_, C> {
         self
     }
 
+    /// Try the nested group's second and third layouts with this group flat
+    /// first; see [tag::Group::with_tries_line_first].
+    #[must_use]
+    pub fn tries_line_first(mut self, tries_line_first: bool) -> Self {
+        self.tries_line_first = tries_line_first;
+        self
+    }
+
+    /// Try the layouts in their order, whatever the content's width; see
+    /// [tag::Group::with_keeps_order].
+    #[must_use]
+    pub fn keeps_order(mut self, keeps_order: bool) -> Self {
+        self.keeps_order = keeps_order;
+        self
+    }
+
     /// Keep the group flat in the layouts that keep first operands on one line;
     /// see [tag::Group::with_first_operand].
     #[must_use]
@@ -1023,6 +1043,8 @@ impl<'ast, C> Format<'ast, C> for Group<'_, 'ast, C> {
                 .with_fits_last_line(self.fits_last_line)
                 .with_tries_layouts(self.tries_layouts)
                 .with_nests_layouts(self.nests_layouts)
+                .with_tries_line_first(self.tries_line_first)
+                .with_keeps_order(self.keeps_order)
                 .with_first_operand(self.first_operand),
         )));
 
@@ -1041,6 +1063,8 @@ impl<C> std::fmt::Debug for Group<'_, '_, C> {
             .field("fits_last_line", &self.fits_last_line)
             .field("tries_layouts", &self.tries_layouts)
             .field("nests_layouts", &self.nests_layouts)
+            .field("tries_line_first", &self.tries_line_first)
+            .field("keeps_order", &self.keeps_order)
             .field("first_operand", &self.first_operand)
             .field("content", &"{{content}}")
             .finish()
