@@ -68,17 +68,13 @@ pub(super) fn render(reports: &[&FileReport], checks_formatting: bool) -> String
             // field is omitted rather than claiming the file was in order.
             formatted: checks_formatting.then(|| report.formatted()).flatten(),
             diagnostics: report
-                .diagnostics()
-                .iter()
-                .map(|diagnostic| {
-                    let Info { start, message, severity, rule_id, .. } = Info::new(diagnostic);
-                    JsonDiagnostic {
-                        rule_id: rule_id.unwrap_or_default(),
-                        severity: severity_label(severity),
-                        message,
-                        line: start.line,
-                        column: start.column,
-                    }
+                .infos()
+                .map(|Info { start, message, severity, rule_id, .. }| JsonDiagnostic {
+                    rule_id: rule_id.unwrap_or_default(),
+                    severity: severity_label(severity),
+                    message,
+                    line: start.line,
+                    column: start.column,
                 })
                 .collect(),
         })

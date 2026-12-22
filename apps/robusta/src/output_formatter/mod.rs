@@ -55,7 +55,7 @@ fn file_infos(report: &FileReport) -> impl Iterator<Item = Info> + '_ {
         rule_id: Some(FORMAT_RULE_ID.to_owned()),
         help: None,
     });
-    formatting.into_iter().chain(report.diagnostics().iter().map(Info::new))
+    formatting.into_iter().chain(report.infos())
 }
 
 /// Every reportable item in the run, file by file.
