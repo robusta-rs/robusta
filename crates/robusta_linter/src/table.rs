@@ -21,9 +21,7 @@ pub struct RuleTableSection {
 pub struct RuleTableRow {
     pub name: &'static str,
     pub category: RuleCategory,
-    #[cfg(feature = "ruledocs")]
-    pub documentation: Option<&'static str>,
-    #[cfg(feature = "ruledocs")]
+    pub documentation: &'static str,
     pub settings_schema: Option<schemars::schema::Schema>,
     pub turned_on_by_default: bool,
     pub autofix: RuleFixMeta,
@@ -36,7 +34,6 @@ impl Default for RuleTable {
 }
 
 impl RuleTable {
-    #[cfg_attr(not(feature = "ruledocs"), expect(unused_variables, unused_mut))]
     pub fn new(mut generator: Option<&mut schemars::SchemaGenerator>) -> Self {
         let mut rows = builtin_rules()
             .iter()
@@ -45,9 +42,7 @@ impl RuleTable {
                 RuleTableRow {
                     name: meta.id.as_str(),
                     category: meta.category,
-                    #[cfg(feature = "ruledocs")]
                     documentation: rule.documentation(),
-                    #[cfg(feature = "ruledocs")]
                     settings_schema: generator.as_deref_mut().and_then(|g| rule.settings_schema(g)),
                     turned_on_by_default: meta.category == RuleCategory::Correctness,
                     autofix: meta.fix,

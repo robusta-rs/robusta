@@ -214,9 +214,7 @@ pub struct RuleMeta {
 pub trait DeclaredRule {
     fn meta(&self) -> &'static RuleMeta;
 
-    fn documentation(&self) -> Option<&'static str> {
-        None
-    }
+    fn documentation(&self) -> &'static str;
 
     /// The node kinds `run` acts on, or `None` to run on every node.
     ///
@@ -341,11 +339,10 @@ impl Eq for RuleConfiguration {}
 #[cfg(test)]
 mod tests {
     #[test]
-    #[cfg(feature = "ruledocs")]
     fn every_registered_rule_has_documentation() {
         for rule in crate::rules::builtin_rules() {
             assert!(
-                rule.documentation().is_some_and(|docs| !docs.trim().is_empty()),
+                !rule.documentation().trim().is_empty(),
                 "Rule '{}' is missing documentation.",
                 rule.id()
             );
