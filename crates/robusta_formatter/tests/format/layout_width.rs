@@ -2051,7 +2051,8 @@ fn switch_arrow_breaks_preserve_comment_boundaries() {
         return switch (value) {
           case FIRST ->
             /* value */ firstExtremelyLongResultValue;
-          case SECOND -> throw new IllegalStateException(); // failure
+          case SECOND -> // failure
+            throw new IllegalStateException();
           default -> /* fallback */ {
             yield 0;
           }

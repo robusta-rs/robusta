@@ -331,7 +331,8 @@ fn comments_around_a_default_label_stay_on_their_sides() {
           /* a */ default /* b */ -> g();
         }
         switch (x) { // c
-          default -> g(); // d
+          default -> // d
+            g();
         }
         switch (x) {
           case 1:
@@ -817,17 +818,38 @@ fn switch_rule_throw_body_keeps_an_inline_seam_comment() {
 }
 
 #[test]
-fn switch_rule_arrow_line_comment_trails_the_rule() {
-    let source = "class A { void f() { switch (x) { case 1 -> // c\nf(); } } }";
-    assert_snapshot!(fmt(source), @"
+fn switch_rule_arrow_line_comment_starts_the_body_on_the_next_line() {
+    let source = "class A { Object f() { return switch (x) { case 1 -> // c\nf(); \
+                  case 2 -> // d\nab.lines().filter(line -> line.isOpen()).map(y -> y.name()).toList(); \
+                  case 3 -> // e\norders.stream().lines().filter(line -> line.isOpen()).map(y -> y.name()).toList(); \
+                  case 4 -> // f\n\"\"\"\n  hi\n  \"\"\"; }; } }";
+    let options = Options { line_width: line_width(60), ..Options::default() };
+    assert_snapshot!(format_source_with_options(source, &options), @r#"
     class A {
-      void f() {
-        switch (x) {
-          case 1 -> f(); // c
-        }
+      Object f() {
+        return switch (x) {
+          case 1 -> // c
+            f();
+          case 2 -> // d
+            ab.lines()
+              .filter(line -> line.isOpen())
+              .map(y -> y.name())
+              .toList();
+          case 3 -> // e
+            orders.stream()
+              .lines()
+              .filter(line -> line.isOpen())
+              .map(y -> y.name())
+              .toList();
+          case 4 -> // f
+            """
+            hi
+            """;
+        };
       }
     }
-    ");
+    "#);
+    check_contract_at_widths_and_modes(source);
 }
 
 #[test]
