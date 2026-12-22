@@ -1,11 +1,13 @@
 use std::ops::Deref;
 
+use rustc_hash::FxHashSet;
+
 use robusta_allocator::Vec as ArenaVec;
 
 use crate::{PrintResult, Printed, Printer, PrinterOptions};
 
 use super::{
-    FormatElement, FormatElements,
+    FormatElement, FormatElements, Interned,
     tag::{LabelId, Tag, TagKind},
 };
 
@@ -61,32 +63,67 @@ impl<'a> Deref for Document<'a> {
 
 impl FormatElements for [FormatElement<'_>] {
     fn will_break(&self) -> bool {
-        use Tag::{EndLineSuffix, StartLineSuffix};
-        let mut ignore_depth = 0usize;
+        /// `walked` holds the interned content met inside conditional content, which is often
+        /// written for both modes of a group: walked for each, it would be walked twice as often
+        /// for each level of nesting.
+        fn will_break<'e, 'a>(
+            elements: &'e [FormatElement<'a>],
+            in_conditional: bool,
+            walked: &mut FxHashSet<&'e Interned<'a>>,
+        ) -> bool {
+            use Tag::{
+                EndConditionalContent, EndLineSuffix, StartConditionalContent, StartLineSuffix,
+            };
+            let mut ignore_depth = 0usize;
+            let mut conditional_depth = usize::from(in_conditional);
 
-        for element in self {
-            match element {
-                // Line suffix
-                // Ignore if any of its content breaks
-                FormatElement::Tag(StartLineSuffix) => {
-                    ignore_depth += 1;
+            for element in elements {
+                match element {
+                    // Line suffix
+                    // Ignore if any of its content breaks
+                    FormatElement::Tag(StartLineSuffix) => {
+                        ignore_depth += 1;
+                    }
+                    FormatElement::Tag(EndLineSuffix) => {
+                        ignore_depth -= 1;
+                    }
+                    FormatElement::Line(line) if line.propagates_expand() => {
+                        return true;
+                    }
+                    _ if ignore_depth > 0 => {}
+                    FormatElement::Tag(StartConditionalContent(_)) => {
+                        conditional_depth += 1;
+                    }
+                    FormatElement::Tag(EndConditionalContent) => {
+                        conditional_depth -= 1;
+                    }
+                    FormatElement::Interned(interned) => {
+                        let in_conditional = conditional_depth > 0;
+                        // A walk that found a break has ended, so walked content holds none
+                        if (!in_conditional || walked.insert(interned))
+                            && will_break(interned, in_conditional, walked)
+                        {
+                            return true;
+                        }
+                    }
+                    FormatElement::BestFitting(best_fitting) => {
+                        if will_break(best_fitting.most_flat(), conditional_depth > 0, walked) {
+                            return true;
+                        }
+                    }
+                    element if element.will_break() => {
+                        return true;
+                    }
+                    _ => {}
                 }
-                FormatElement::Tag(EndLineSuffix) => {
-                    ignore_depth -= 1;
-                }
-                FormatElement::Line(line) if line.propagates_expand() => {
-                    return true;
-                }
-                element if ignore_depth == 0 && element.will_break() => {
-                    return true;
-                }
-                _ => {}
             }
+
+            debug_assert_eq!(ignore_depth, 0, "Unclosed start container");
+
+            false
         }
 
-        debug_assert_eq!(ignore_depth, 0, "Unclosed start container");
-
-        false
+        will_break(self, false, &mut FxHashSet::default())
     }
 
     fn may_directly_break(&self) -> bool {
@@ -191,7 +228,10 @@ impl FormatElements for [FormatElement<'_>] {
 mod tests {
     use robusta_allocator::{Allocator, Vec as ArenaVec};
 
-    use crate::{FormatElement, FormatElements, LineMode, format_element::Interned};
+    use crate::{
+        FormatElement, FormatElements, LineMode, PrintMode, Tag,
+        format_element::{Interned, tag::Condition},
+    };
 
     #[test]
     fn will_break_deeply_nested_interned() {
@@ -207,6 +247,33 @@ mod tests {
             for _ in 0..64 {
                 elements = ArenaVec::from_iter_in(
                     [FormatElement::Interned(Interned::new(elements))],
+                    &allocator,
+                );
+            }
+
+            assert_eq!(elements.will_break(), expected);
+        }
+    }
+
+    #[test]
+    fn will_break_walks_content_shared_by_conditional_content_once() {
+        let allocator = &Allocator::new();
+
+        for (line, expected) in [(LineMode::Soft, false), (LineMode::Hard, true)] {
+            let mut elements = ArenaVec::from_iter_in([FormatElement::Line(line)], &allocator);
+
+            // Walked for each mode, the content would be walked 2^64 times.
+            for _ in 0..64 {
+                let content = Interned::new(elements);
+                let written_for = |mode| {
+                    [
+                        FormatElement::Tag(Tag::StartConditionalContent(Condition::new(mode))),
+                        FormatElement::Interned(content.clone()),
+                        FormatElement::Tag(Tag::EndConditionalContent),
+                    ]
+                };
+                elements = ArenaVec::from_iter_in(
+                    [PrintMode::Expanded, PrintMode::Flat].into_iter().flat_map(written_for),
                     &allocator,
                 );
             }

@@ -57,7 +57,7 @@ Pick by what you're building:
   - `best_fitting_variant` already stages a `best_fitting!` variant this way
 - A sequence of known length: build it exactly sized, for example with `robusta_allocator::Vec::from_iter_in`
 
-Interning does not share content with every walk over the IR. `Formatter::intern` returns a single element as it is, without an `Interned` wrapper, and the printer's group analysis (`format_element/flat.rs`) remembers its answer per group only. A single element, such as an inner `best_fitting!`, written into both variants of a `best_fitting!` is walked once per variant, twice as often for each level of nesting. Prefer one group with conditional content to copying children into variants.
+Interning does not share content with every walk over the IR. `Formatter::intern` returns a single element as it is, without an `Interned` wrapper, and the printer's group analysis (`format_element/flat.rs`) remembers its answer per group. A single element, such as an inner `best_fitting!`, written into both variants of a `best_fitting!` is walked once per variant, twice as often for each level of nesting. Prefer one group with conditional content to copying children into variants: `Interned` content written for both modes of a group with an id is walked once, by the group analysis and by `will_break`, and what the printer leaves out is skipped without walking it. The exception is content with a forced break that an `expand_alone` or `fits_all_lines` group keeps from expanding the groups around it: the group analysis walks it at every reference.
 
 ### Generic context design
 

@@ -149,6 +149,11 @@ pub(super) trait Queue<'a> {
     where
         Self: Sized,
     {
+        if let Some(end) = end_of_content(self.current(), kind) {
+            self.skip(end);
+            return;
+        }
+
         let iter = self.iter_content(kind);
 
         for _ in iter {
@@ -163,6 +168,28 @@ pub(super) trait Queue<'a> {
     {
         QueueContentIterator::new(self, kind)
     }
+}
+
+/// The index after the end tag of the content of `kind` that `elements` start with, if it ends in
+/// this slice, as builders write it. Interned content holds whole contents, so it is not walked:
+/// what is skipped often shares it with what is printed, at every level of nesting.
+pub(super) fn end_of_content(elements: &[FormatElement], kind: TagKind) -> Option<usize> {
+    let mut depth = 1usize;
+    for (index, element) in elements.iter().enumerate() {
+        if let FormatElement::Tag(tag) = element
+            && tag.kind() == kind
+        {
+            if tag.is_start() {
+                depth += 1;
+            } else {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(index + 1);
+                }
+            }
+        }
+    }
+    None
 }
 
 /// Queue with the elements to print.
