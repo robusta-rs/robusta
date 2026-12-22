@@ -9,17 +9,18 @@ use crate::formatter::prelude::*;
 use crate::formatter::trivia::FormatTrailingComments;
 use crate::print::FormatWrite;
 use crate::print::binary_like_expression::{
-    OperatorIndent, first_operand_with_closing_brackets, format_operator_and_break,
-    operand_before_small_operator, write_brackets_group,
+    first_operand_with_closing_brackets, format_operator_and_break, operand_before_small_operator,
+    write_brackets_group,
 };
 use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
-    ClosingBrackets, CodeAfterBrackets, MovedInOperand, closes_in_its_last_call,
-    closes_on_own_line, operand_that_keeps_its_operator, two_call_chain, write_after_brackets,
+    ClosingBrackets, CodeAfterBrackets, MovedInOperand, closes_on_own_line, last_call_chain,
+    operand_that_keeps_its_operator, two_call_chain, write_after_brackets,
     write_after_brackets_where_it_fits, write_moved_in_operand,
 };
+use crate::utils::operator_indent::OperatorIndent;
 use crate::utils::small_expression::is_small_one_line_expression;
 
 /// Prints the comments from `start`, the end of an operand, that trail it
@@ -221,7 +222,7 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
 
     /// Whether the conditional can stay whole on the line of the closing
     /// brackets that end the last call of a chain that [breaks before its
-    /// calls](closes_in_its_last_call), which is its test or its test's first
+    /// calls](last_call_chain), which is its test or its test's first
     /// operand before an operator that stays there too. An `&&` in place of
     /// the `?` stays there only where those brackets break without it.
     fn stays_after_last_call(&self, f: &JavaFormatter<'_, 'a>) -> bool {
@@ -230,7 +231,7 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
         }
         let condition = self.condition();
         let operand = operand_before_small_operator(&condition, f).unwrap_or(condition);
-        closes_in_its_last_call(&operand, f)
+        last_call_chain(&operand, f).is_some()
     }
 
     /// Whether both branches are small expressions on one line, with no

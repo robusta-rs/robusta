@@ -1,12 +1,13 @@
 use super::{MemberChain, MemberChainSegment};
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
-use crate::print::binary_like_expression::{OperatorIndent, operand_before_small_operator};
+use crate::print::binary_like_expression::operand_before_small_operator;
 use crate::print::call_like_expression::arguments::{
     arguments_grouped_layout, can_group_array_argument,
 };
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
 use crate::print::text_block::closing_delimiter_starts_line;
+use crate::utils::operator_indent::OperatorIndent;
 use robusta_allocator::Vec;
 use robusta_ast::{CastExpression, Expression, MethodCall};
 use robusta_formatter_core::{GroupId, write};
@@ -247,7 +248,8 @@ impl MovedInOperand {
 /// inside it, or the head of a chain of two calls, which moves in where it
 /// formats. Behind a cast they move in where the cast formats its operand,
 /// and from a [chain of one call](one_call_chain) or of two calls behind a
-/// prefix operator where the chain formats.
+/// prefix operator where the chain formats. Those that [line
+/// up](lined_up_chain) already stay.
 pub fn write_moved_in_operand<'a>(
     node: &AstNode<'_, 'a, Expression<'a>>,
     formatted: &impl Format<'a, JavaFormatContext<'a>>,
@@ -256,7 +258,8 @@ pub fn write_moved_in_operand<'a>(
 ) {
     let owner = (node.span() == moved_in.span)
         .then(|| {
-            innermost_cast(node.inner())
+            lined_up_chain(node, f)
+                .or_else(|| innermost_cast(node.inner()))
                 .or_else(|| one_call_chain(node, f))
                 .or_else(|| two_call_chain(node, f))
         })
@@ -340,18 +343,60 @@ pub fn two_call_chain<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> Option<Span> {
+    chain_behind_operators(expression, f, &|call| {
+        has_brackets(call.inner())
+            && MemberChain::new(f, call.in_arena(f.allocator())).closes_before_second_call(f)
+    })
+}
+
+/// The span of the chain, which `expression` is or a prefix operator or a
+/// cast with no comment before its operand applies to, that breaks before its
+/// calls, not only between two of them, and whose last call's arguments close
+/// on their own line where they break.
+pub fn last_call_chain<'a>(
+    expression: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> Option<Span> {
+    chain_behind_operators(expression, f, &|call| {
+        // Without arguments, the last call ends with no brackets to break.
+        !call.args.is_empty()
+            && MemberChain::new(f, call.in_arena(f.allocator())).closes_in_its_last_call(f)
+    })
+}
+
+/// The span of the [chain that closes in its last call](last_call_chain) and
+/// breaks before that call wherever it breaks inside it, as one of more than
+/// one call does. Its closing brackets then line up with its calls' lines,
+/// and so with an operator on a line of its own that indents once.
+pub fn lined_up_chain<'a>(
+    expression: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> Option<Span> {
+    chain_behind_operators(expression, f, &|call| {
+        let chain = MemberChain::new(f, call.in_arena(f.allocator()));
+        chain.closes_in_its_last_call(f) && !chain.is_one_call_chain(f)
+    })
+}
+
+/// The span of the chain, which `expression` is or a prefix operator or a
+/// cast with no comment before its operand applies to, where `matches` holds
+/// for its last call.
+fn chain_behind_operators<'a>(
+    expression: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+    matches: &dyn Fn(AstNode<'_, 'a, MethodCall<'a>>) -> bool,
+) -> Option<Span> {
     if let Some(unary) = expression.as_unary() {
-        return two_call_chain(&unary.operand(), f);
+        return chain_behind_operators(&unary.operand(), f, matches);
     }
     if let Some(cast) = expression.as_cast() {
         return (!has_comment_before_cast_operand(&cast, f))
-            .then(|| two_call_chain(&cast.operand(), f))
+            .then(|| chain_behind_operators(&cast.operand(), f, matches))
             .flatten();
     }
     let call = expression.as_method_call().filter(|call| call.member().is_some())?;
-    (has_brackets(call.inner())
-        && MemberChain::new(f, call.in_arena(f.allocator())).closes_before_second_call(f))
-    .then_some(call.span)
+    let span = call.span;
+    matches(call).then_some(span)
 }
 
 /// Writes `operand`, a cast's operand after the group `line` that breaks
@@ -563,8 +608,9 @@ fn has_comment_before_cast_operand(cast: &CastExpression<'_>, f: &JavaFormatter<
 /// The span of the code that takes the group of the closing brackets that
 /// end `expression`, as only it knows which of its breaks leave them on a
 /// line of their own: a method chain, also behind a prefix operator, a
-/// [chain of two calls](two_call_chain) behind a cast, or else the innermost
-/// cast before them, which groups its operand with it.
+/// chain behind a cast that breaks inside [its head](two_call_chain) or [its
+/// last call](last_call_chain), or else the innermost cast before them, which
+/// groups its operand with it.
 pub fn closing_brackets_owner<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -572,9 +618,9 @@ pub fn closing_brackets_owner<'a>(
     match expression.inner() {
         Expression::MethodCall(call) => call.member().is_some().then_some(call.span),
         Expression::Unary(_) => closing_brackets_owner(&expression.as_unary()?.operand(), f),
-        Expression::Cast(_) => {
-            two_call_chain(expression, f).or_else(|| innermost_cast(expression.inner()))
-        }
+        Expression::Cast(_) => two_call_chain(expression, f)
+            .or_else(|| last_call_chain(expression, f))
+            .or_else(|| innermost_cast(expression.inner())),
         _ => None,
     }
 }
@@ -592,8 +638,8 @@ pub fn innermost_cast(expression: &Expression<'_>) -> Option<Span> {
 /// Whether `expression` ends with closing brackets that start their line
 /// where it breaks inside them: as [`closes_on_own_line`] tells, or as a
 /// [chain of two calls](two_call_chain) whose head ends with them, where the
-/// second call stays after them, or as a chain that breaks before its calls
-/// too, where its last call's arguments break.
+/// second call stays after them, or as a [chain that breaks before its
+/// calls](last_call_chain) too, where its last call's arguments break.
 pub fn can_close_on_own_line<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -603,22 +649,12 @@ pub fn can_close_on_own_line<'a>(
             has_brackets(call.inner())
                 && MemberChain::new(f, call.in_arena(f.allocator())).can_close_on_own_line(f)
         }
-        _ => closes_on_own_line(expression, f) || two_call_chain(expression, f).is_some(),
+        _ => {
+            closes_on_own_line(expression, f)
+                || two_call_chain(expression, f).is_some()
+                || last_call_chain(expression, f).is_some()
+        }
     }
-}
-
-/// Whether `expression` is a chain that breaks before its calls, not only
-/// between two of them, whose last call's arguments close on their own line
-/// where they break.
-pub fn closes_in_its_last_call<'a>(
-    expression: &AstNode<'_, 'a, Expression<'a>>,
-    f: &JavaFormatter<'_, 'a>,
-) -> bool {
-    // Without arguments, the last call ends with no brackets to break.
-    let call = expression.as_method_call().filter(|call| call.member().is_some());
-    call.filter(|call| !call.args.is_empty()).is_some_and(|call| {
-        MemberChain::new(f, call.in_arena(f.allocator())).closes_in_its_last_call(f)
-    })
 }
 
 /// Whether the chain that `call` ends holds brackets that can start its last

@@ -3603,14 +3603,29 @@ fn a_chain_of_one_call_keeps_its_call_flat_after_its_heads_closing_brackets() {
 fn a_conditional_stays_after_the_closing_brackets_of_the_last_call_of_a_chain() {
     // The `?` stays where an `&&` in its place would: after the brackets
     // that end the last call's arguments where they break without it. Where
-    // the call fits on its line, the operators take lines of their own.
+    // the call fits on its line, the operators take lines of their own. An
+    // operator that does not fit there takes its own line where the brackets
+    // line up with it, and stays where its line would start past them, as an
+    // operand's own does. All the same behind a prefix operator or a cast.
     let source = "class A { void m() { \
                   return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) ? SHIP : HOLD; \
                   return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) && ready; \
                   return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limit ? SHIP : HOLD; \
                   return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) ? shipTheOrderNow : holdIt; \
                   return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) && ready ? SHIP : HOLD; \
-                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLate()) ? SHIP : HOLD; } }";
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLate()) ? SHIP : HOLD; \
+                  return -orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) ? SHIP : HOLD; \
+                  return (Boolean) orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) ? SHIP : HOLD; \
+                  return (Boolean) orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limit ? SHIP : HOLD; \
+                  return (Boolean) orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLate()) ? SHIP : HOLD; \
+                  return -orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitFor(order.region()); \
+                  return (int) orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitFor(order.region()); \
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitForTheRegionOfTheCustomerInTot; \
+                  return -orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitForTheRegionOfTheCustomerInTot; \
+                  return (int) (long) ordersOfTheRegion.reduce(order.customer(), order.region()) ? SHIP : HOLD; \
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitForTheRegionOfTheCustomerInTotal ? SHIP : HOLD; \
+                  return -orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitForTheRegionOfTheCustomerInTotal && ready; \
+                  boolean isDeliverableToTheRegion = (int) orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitForTheRegionOfTheCustomerInT && ready; } }";
     let options =
         Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @"
@@ -3648,6 +3663,78 @@ fn a_conditional_stays_after_the_closing_brackets_of_the_last_call_of_a_chain() 
           .anyMatch(order -> order.isLate())
           ? SHIP
           : HOLD;
+        return -orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ) ? SHIP : HOLD;
+        return (Boolean) orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ) ? SHIP : HOLD;
+        return (Boolean) orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ) > limit ? SHIP : HOLD;
+        return (Boolean) orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order -> order.isLate())
+          ? SHIP
+          : HOLD;
+        return -orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          )
+          > limitFor(order.region());
+        return (int) orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          )
+          > limitFor(order.region());
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          )
+          > limitForTheRegionOfTheCustomerInTot;
+        return -orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          )
+          > limitForTheRegionOfTheCustomerInTot;
+        return (int) (long)
+          ordersOfTheRegion.reduce(
+            order.customer(),
+            order.region()
+          )
+          ? SHIP
+          : HOLD;
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ) > limitForTheRegionOfTheCustomerInTotal
+          ? SHIP
+          : HOLD;
+        return -orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ) > limitForTheRegionOfTheCustomerInTotal
+          && ready;
+        boolean isDeliverableToTheRegion =
+          (int) orders.stream()
+            .filter(order -> order.isOpen())
+            .anyMatch(order ->
+              order.isLateForTheCustomerOfIt()
+            )
+            > limitForTheRegionOfTheCustomerInT
+          && ready;
       }
     }
     ");

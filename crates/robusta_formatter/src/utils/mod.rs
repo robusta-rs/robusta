@@ -5,6 +5,7 @@ pub mod expression;
 pub mod format_node_without_trailing_comments;
 pub mod list_rows;
 pub mod member_chain;
+pub mod operator_indent;
 pub mod small_expression;
 pub mod statement_body;
 
