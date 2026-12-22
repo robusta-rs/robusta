@@ -23,7 +23,7 @@ use robusta_ast::{
     CompactConstructorDeclaration, ConstructorDeclaration, FormalParameters, MethodDeclaration,
     MethodResult, Modifier, Type, TypeParameters,
 };
-use robusta_formatter_core::{FormatElements, format_args, write};
+use robusta_formatter_core::{FormatElements, GroupMode, format_args, write};
 use robusta_span::{GetSpan, Span};
 use std::cell::Cell;
 
@@ -369,6 +369,14 @@ where
             .any(Comment::is_multiline_block);
     let name_moves =
         comments_move_name(comments.comments_in_range(return_type.span().end, name_start));
+    // Grouped annotations measure the break before the return type flat too,
+    // so they take a line of their own where the header breaks there. The
+    // break before comments ending the type parameters' line comes first.
+    let return_type_break = if annotations_grouped && comment_break.is_none() {
+        NameBreak::IfNotFitsFirstFallback
+    } else {
+        NameBreak::IfNotFits
+    };
     let trailing = format_once(|f| type_params.format_trailing_comments(f)).memoized();
     if comment_break.is_none() {
         trailing.fmt(f);
@@ -390,7 +398,7 @@ where
             format_name_after_type_with_indent(
                 return_type_start,
                 &result_through_throws,
-                NameBreak::IfNotFits,
+                return_type_break,
                 true,
                 f,
             );
@@ -431,7 +439,7 @@ where
                 format_wrapped_continuation(
                     soft_line_break_or_space(),
                     &result_through_throws,
-                    false,
+                    GroupMode::Flat,
                     true,
                     f,
                 );

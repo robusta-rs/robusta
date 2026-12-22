@@ -14,7 +14,7 @@ use robusta_ast::{
     ClassType, TypeArgument, TypeArguments, TypeParameter, TypeParameters, WildcardBound,
     WildcardTypeArgument, match_class_type,
 };
-use robusta_formatter_core::{format_args, write};
+use robusta_formatter_core::{GroupMode, format_args, write};
 use robusta_span::{GetSpan, Span};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TypeParameters<'a>> {
@@ -258,7 +258,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TypeParameter<'a>> {
             } else {
                 // The bounds move with `extends` when the line breaks before it.
                 let separator = soft_line_break_or_space();
-                format_wrapped_continuation(separator, &clause, false, type_declaration, f);
+                format_wrapped_continuation(
+                    separator,
+                    &clause,
+                    GroupMode::Flat,
+                    type_declaration,
+                    f,
+                );
             }
         }
     }

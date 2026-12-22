@@ -180,6 +180,12 @@ pub enum GroupMode {
     /// Keep the group flat when measuring a layout other than a fallback.
     MeasureFlat,
 
+    /// Keep the group flat when measuring a layout other than a fallback, as
+    /// [`MeasureFlat`](Self::MeasureFlat) does, but measure the group's own
+    /// layout with the fallbacks after it flat, as [`Flat`](Self::Flat) does,
+    /// so it breaks before them.
+    FirstFallback,
+
     /// Keep the group flat when measuring any other layout, a fallback included.
     LastResort,
 
@@ -206,7 +212,11 @@ impl GroupMode {
     pub const fn is_flat(self) -> bool {
         matches!(
             self,
-            GroupMode::Flat | GroupMode::MeasureFlat | GroupMode::LastResort | GroupMode::FlatLines
+            GroupMode::Flat
+                | GroupMode::MeasureFlat
+                | GroupMode::FirstFallback
+                | GroupMode::LastResort
+                | GroupMode::FlatLines
         )
     }
 
@@ -217,6 +227,12 @@ impl GroupMode {
 
     /// Whether the group breaks only after the breaks its layout is measured with.
     pub const fn is_fallback(self) -> bool {
+        matches!(self, GroupMode::MeasureFlat | GroupMode::FirstFallback | GroupMode::LastResort)
+    }
+
+    /// Whether the group's layout is measured with the fallbacks after it
+    /// broken, so they break before it.
+    pub const fn breaks_after_fallbacks(self) -> bool {
         matches!(self, GroupMode::MeasureFlat | GroupMode::LastResort)
     }
 }

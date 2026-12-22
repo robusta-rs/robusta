@@ -906,6 +906,13 @@ impl<C> Group<'_, '_, C> {
         self
     }
 
+    /// Writes the group with `mode`, as the methods for each mode do.
+    #[must_use]
+    pub fn with_mode(mut self, mode: GroupMode) -> Self {
+        self.mode = mode;
+        self
+    }
+
     /// Prints the group expanded without expanding the groups around it; see
     /// [tag::GroupMode::ExpandAlone].
     #[must_use]
