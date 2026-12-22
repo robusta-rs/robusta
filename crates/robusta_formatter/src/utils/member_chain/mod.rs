@@ -23,6 +23,7 @@ use crate::JavaLabels;
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::print::call_like_expression::arguments::is_function_like;
+use crate::print::call_like_expression::direct_call::format_before_arguments;
 use crate::source_text::{character_end, line_breaks};
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -401,6 +402,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
                 // interning but where an operator's brackets move in.
                 let previous = f.context_mut().moved_in_brackets.take();
                 let head = format_with(|f| self.format_head(f, self.tail[0]));
+                let head = format_with(|f| format_before_arguments(self.root().span, &head, f));
                 let call = format_with(|f| self.format_group(f, self.tail[0], self.segments.len()));
                 self.write_one_call(&head, &call, f);
                 f.context_mut().moved_in_brackets = previous;

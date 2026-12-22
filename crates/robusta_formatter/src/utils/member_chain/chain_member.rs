@@ -2,6 +2,7 @@ use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::trivia::FormatLeadingComments;
 use crate::print::call_like_expression::arguments::format_arguments;
+use crate::print::call_like_expression::direct_call::format_before_arguments;
 use crate::print::member_expression::{
     format_array_access_without_array, format_member_separator, format_member_target_comments,
 };
@@ -129,7 +130,8 @@ fn format_member_chain_segment<'a>(
         }
         MemberChainSegment::Method(call, member) => {
             if let Some(type_args) = member.type_args() {
-                format_type_arguments_before_name(f, &type_args);
+                let type_args = format_with(|f| format_type_arguments_before_name(f, &type_args));
+                format_before_arguments(call.span, &type_args, f);
             }
             format_callee(&member.name(), f);
             format_arguments(f, &call.args(), call.span.end);

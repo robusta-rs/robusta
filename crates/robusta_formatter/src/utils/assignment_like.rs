@@ -8,6 +8,7 @@ use crate::formatter::trivia::{
 use crate::print::array_dimension::{
     array_type_dimensions_wrap_line, format_array_type_dimensions,
 };
+use crate::print::call_like_expression::direct_call::{DirectCall, direct_call_arguments};
 use crate::print::lambda_expression::body_takes_layouts;
 use crate::print::text_block::{breaks_before_text_block, is_text_block};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
@@ -330,7 +331,7 @@ pub fn set_operands_layout(
     if let AssignmentLikeLayout::FirstThatFits(group_id) = layout
         && direct_call_arguments(code).is_some_and(|arguments| arguments.len() > 1)
     {
-        f.context_mut().push_direct_call(code.span(), group_id);
+        f.context_mut().push_direct_call(code.span(), DirectCall::AfterOperator(group_id));
     }
     if matches!(code, Expression::Binary(_) | Expression::Instanceof(_))
         && matches!(layout, AssignmentLikeLayout::FirstThatFits(_))
@@ -338,32 +339,6 @@ pub fn set_operands_layout(
         f.context_mut().set_assignment_layout(code.span(), layout);
     } else {
         set_starting_chain_layout(code, layout, f);
-    }
-}
-
-/// The arguments of `code` where it is a direct call: a method call that has no
-/// receiver or is the only call of its chain, or a class instance creation
-/// without a class body.
-fn direct_call_arguments<'e, 'a>(code: &'e Expression<'a>) -> Option<&'e [Expression<'a>]> {
-    match code {
-        Expression::MethodCall(call) => {
-            let mut receiver = call.member().map(|member| &member.target);
-            loop {
-                receiver = match receiver {
-                    Some(Expression::FieldAccess(access)) => Some(&access.target),
-                    Some(Expression::ArrayAccess(access)) => Some(&access.array),
-                    Some(Expression::MethodCall(_)) => return None,
-                    _ => return Some(&call.args),
-                };
-            }
-        }
-        Expression::ClassInstanceCreation(creation) if creation.body.is_none() => {
-            Some(&creation.args)
-        }
-        Expression::QualifiedClassInstanceCreation(creation) if creation.body.is_none() => {
-            Some(&creation.args)
-        }
-        _ => None,
     }
 }
 

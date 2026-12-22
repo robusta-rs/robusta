@@ -601,6 +601,257 @@ fn a_direct_call_opens_on_the_operator_line_where_its_arguments_are_wider_than_t
 }
 
 #[test]
+fn a_direct_call_that_is_the_only_argument_starts_on_the_line_of_the_outer_call() {
+    let source = r#"class A { A() { super(new Converters(localDateConverter, bigDecimalConverter)); } Object m() {
+    builder.addBlockTag(JavadocBlockTag.createParamBlockTag(name, text));
+    converters.add(converterOf(customer.name(), region));
+    converters.add(new CompositeConverter(localDateConverter, bigDecimalConverter));
+    label.setText("%s open orders in the region %s".formatted(count, regionName));
+    log(new Label(order, region).describe(customer.name(), order.total()));
+    log(new Label(orderNumber, regionNumber, zone).describe(customer.name(), order.total()));
+    log(new Labels<Order, Region>(customer.name(), order.total()));
+    log(new Labels<OrderNumber, RegionNumber, CustomerName>(order.total(), zone));
+    log(new <OrderNumber, RegionNumber, CustomerName> Labels(order.total(), zone));
+    log(Labels.<OrderNumber, RegionNumber, CustomerName>of(order.total(), zone));
+    log(depotOf(orderNumber, regionNumber, zone).new Parcel(order.total(), zone));
+    submit(retrying(() -> { process(order); }));
+    submit(new Task(queue()).retrying(() -> { process(order); }));
+    log(retrying(() -> { process(order); }).describe(order));
+    log("""
+      Paid %s
+      """.formatted(order.customer()));
+    log(orders // open
+      .describe(customer.name(), order.total()));
+    log(/* why */ describeTheOrder(customer.name(), order.total()));
+    log(describeTheOrder(customer.name(), /* why */ order.total()));
+    log(order.customer().describe(locale, customerNameStyle));
+    log(new PendingOrder(orderNumber, customerNumber, zone) {});
+    return totalFor(orderFrom(customerNumber, regionNumber, orderNumber)) > limit;
+} }
+enum E { ALL(new Converters(localDateConverter, bigDecimalConverter)) }"#;
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      A() {
+        super(new Converters(
+          localDateConverter,
+          bigDecimalConverter
+        ));
+      }
+
+      Object m() {
+        builder.addBlockTag(
+          JavadocBlockTag.createParamBlockTag(name, text)
+        );
+        converters.add(
+          converterOf(customer.name(), region)
+        );
+        converters.add(new CompositeConverter(
+          localDateConverter,
+          bigDecimalConverter
+        ));
+        label.setText(
+          "%s open orders in the region %s".formatted(
+            count,
+            regionName
+          )
+        );
+        log(new Label(order, region).describe(
+          customer.name(),
+          order.total()
+        ));
+        log(
+          new Label(
+            orderNumber,
+            regionNumber,
+            zone
+          ).describe(customer.name(), order.total())
+        );
+        log(new Labels<Order, Region>(
+          customer.name(),
+          order.total()
+        ));
+        log(
+          new Labels<
+            OrderNumber,
+            RegionNumber,
+            CustomerName
+          >(order.total(), zone)
+        );
+        log(
+          new <
+            OrderNumber,
+            RegionNumber,
+            CustomerName
+          > Labels(order.total(), zone)
+        );
+        log(
+          Labels.<
+            OrderNumber,
+            RegionNumber,
+            CustomerName
+          >of(order.total(), zone)
+        );
+        log(
+          depotOf(
+            orderNumber,
+            regionNumber,
+            zone
+          ).new Parcel(order.total(), zone)
+        );
+        submit(retrying(() -> {
+          process(order);
+        }));
+        submit(new Task(queue()).retrying(() -> {
+          process(order);
+        }));
+        log(
+          retrying(() -> {
+            process(order);
+          }).describe(order)
+        );
+        log(
+          """
+          Paid %s
+          """.formatted(order.customer())
+        );
+        log(
+          orders // open
+            .describe(customer.name(), order.total())
+        );
+        log(
+          /* why */ describeTheOrder(
+            customer.name(),
+            order.total()
+          )
+        );
+        log(describeTheOrder(
+          customer.name(),
+          /* why */ order.total()
+        ));
+        log(
+          order
+            .customer()
+            .describe(locale, customerNameStyle)
+        );
+        log(new PendingOrder(
+          orderNumber,
+          customerNumber,
+          zone
+        ) {});
+        return totalFor(orderFrom(
+          customerNumber,
+          regionNumber,
+          orderNumber
+        )) > limit;
+      }
+    }
+
+    enum E {
+      ALL(new Converters(
+        localDateConverter,
+        bigDecimalConverter
+      )),
+    }
+    "#);
+}
+
+#[test]
+fn only_the_outer_two_calls_nested_as_only_arguments_share_a_line() {
+    let source = r#"class A { A() { super(converterOf(new Converters(localDateConverter, bigDecimalConverter))); } Object m() {
+    assertThat(optimize(new IsNull(comparison(EQUAL, new Reference(rowType, "a"), new Reference(rowType, "b"))))).isEqualTo(Optional.empty());
+    summaries.add(new Summary(order.id(), wrap(new AuditLine(order.sku(), order.quantity(), order.unitPrice()))));
+    summaries.add(wrap(new AuditLine(order.sku(), order.unitPrice())).lines().first());
+    summaries.add(new Summary(auditLineOf(order.sku(), order.unitPrice())) { int lines; });
+    summaries.add(order.lines().with(new AuditLine(order.sku(), order.quantity(), order.unitPrice())));
+    row = new Row(rowOf(new Converters(localDateConverter, bigDecimalConverter)));
+    row = rows.new Row(rowOf(new Converters(localDateConverter, bigDecimalConverter)));
+    row = rowsOf(new Converters(localDateConverter, bigDecimalConverter)).new Row(line);
+} }
+enum E { ALL(converterOf(new Converters(localDateConverter, bigDecimalConverter))) }"#;
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      A() {
+        super(converterOf(
+          new Converters(
+            localDateConverter,
+            bigDecimalConverter
+          )
+        ));
+      }
+
+      Object m() {
+        assertThat(optimize(
+          new IsNull(
+            comparison(
+              EQUAL,
+              new Reference(rowType, "a"),
+              new Reference(rowType, "b")
+            )
+          )
+        )).isEqualTo(Optional.empty());
+        summaries.add(new Summary(
+          order.id(),
+          wrap(new AuditLine(
+            order.sku(),
+            order.quantity(),
+            order.unitPrice()
+          ))
+        ));
+        summaries.add(
+          wrap(new AuditLine(
+              order.sku(),
+              order.unitPrice()
+            ))
+            .lines()
+            .first()
+        );
+        summaries.add(new Summary(
+          auditLineOf(order.sku(), order.unitPrice())
+        ) {
+          int lines;
+        });
+        summaries.add(
+          order
+            .lines()
+            .with(new AuditLine(
+              order.sku(),
+              order.quantity(),
+              order.unitPrice()
+            ))
+        );
+        row = new Row(rowOf(
+          new Converters(
+            localDateConverter,
+            bigDecimalConverter
+          )
+        ));
+        row = rows.new Row(rowOf(
+          new Converters(
+            localDateConverter,
+            bigDecimalConverter
+          )
+        ));
+        row = rowsOf(new Converters(
+          localDateConverter,
+          bigDecimalConverter
+        )).new Row(line);
+      }
+    }
+
+    enum E {
+      ALL(converterOf(
+        new Converters(
+          localDateConverter,
+          bigDecimalConverter
+        )
+      )),
+    }
+    "#);
+}
+
+#[test]
 fn a_direct_call_after_an_arrow_is_compared_with_each_line_its_lambda_can_start_on() {
     let source = "class A { void m() {
     // On the operator's line, 15 columns against 15, then 17.
@@ -1842,11 +2093,9 @@ fn a_text_block_is_a_small_chain_argument_and_an_array_initializer_is_not() {
         assertThat(error).hasMessageThat().contains("""
           Paid
           """);
-        assertThat(error).hasMessageThat().contains(
-          format("""
-            Paid
-            """)
-        );
+        assertThat(error).hasMessageThat().contains(format("""
+          Paid
+          """));
       }
     }
     "#);

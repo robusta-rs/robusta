@@ -5,15 +5,19 @@ use std::ops::Range;
 use robusta_allocator::Vec;
 use robusta_ast::{ArrayCreation, Comment, Expression, LambdaExpression, MethodCall};
 use robusta_formatter_core::{
-    BestFittingElement, FormatElement, FormatElements, GroupId, format_args, write,
+    BestFittingElement, FormatElement, FormatElements, GroupId, LabelId, format_args, write,
 };
 use robusta_span::{GetSpan, Span};
 
+use crate::JavaLabels;
 use crate::ast_nodes::{AstNode, AstNodeListElement};
 use crate::formatter::prelude::*;
 use crate::formatter::separated::{format_empty_brackets, format_opening_bracket};
 use crate::formatter::trivia::format_trailing_comments;
 use crate::print::array_element_list::can_concisely_print_array_list;
+use crate::print::call_like_expression::direct_call::{
+    DirectCall, breaks_before_arguments, can_group_only_call, direct_call_arguments,
+};
 use crate::print::lambda_expression::{
     FormatLambdaExpression, FormatLambdaExpressionOptions, FunctionCacheMode,
     GroupedCallArgumentLayout, body_takes_layouts,
@@ -42,6 +46,8 @@ pub trait Argument<'a>: AstNodeListElement + Sized {
     fn as_lambda<'p>(
         argument: &AstNode<'p, 'a, Self>,
     ) -> Option<AstNode<'p, 'a, LambdaExpression<'a>>>;
+
+    fn is_direct_call(argument: &Self) -> bool;
 
     /// Whether the argument, grouped last, is grouped only where it does not
     /// fit on a line of its own, and otherwise each argument takes its own line.
@@ -74,13 +80,17 @@ impl<'a> Argument<'a> for Expression<'a> {
         argument.as_lambda()
     }
 
-    /// An array creation, read through casts, as the Google Java Style Guide
-    /// prefers the break at the higher syntactic level.
+    fn is_direct_call(argument: &Self) -> bool {
+        direct_call_arguments(argument).is_some()
+    }
+
+    /// An array creation, read through casts, or a direct call, as the Google
+    /// Java Style Guide prefers the break at the higher syntactic level.
     fn prefers_own_line(argument: &Self) -> bool {
         match argument {
             Expression::ArrayCreation(_) => true,
             Expression::Cast(cast) => Self::prefers_own_line(&cast.operand),
-            _ => false,
+            _ => Self::is_direct_call(argument),
         }
     }
 
@@ -111,9 +121,12 @@ pub fn format_arguments<'p, 'a, T: Argument<'a>>(
     let list = format_once(|f| write_arguments(arguments, f));
     match f.context_mut().take_direct_call(arguments.parent().span()) {
         // On one line, the parentheses, commas, and spaces take two columns for each argument.
-        Some(operator) => {
+        Some(DirectCall::AfterOperator(operator)) => {
             let separators = u32::try_from(arguments.len() * 2).unwrap_or(u32::MAX);
             orders_layouts(operator, separators, &list).fmt(f);
+        }
+        Some(DirectCall::OnlyArgument) => {
+            labelled(LabelId::of(JavaLabels::OnlyCallArguments), &list).fmt(f);
         }
         None => list.fmt(f),
     }
@@ -460,7 +473,7 @@ fn should_group_last_argument<'a>(
     let last = args.get(range.end - 1).expect("argument");
     let penultimate = (range.len() > 1).then(|| &args[range.end - 2]);
 
-    can_group_expression_argument(&last, f)
+    (can_group_expression_argument(&last, f) || can_group_only_call(args))
         && should_group_last_argument_impl(range.len(), penultimate, &last, f)
 }
 
@@ -693,6 +706,9 @@ where
     /// Formats the grouped argument. A lambda caches its signature and body,
     /// so that its grouped format reuses them.
     fn format_grouped(&self, argument: &AstNode<'p, 'a, T>, f: &mut JavaFormatter<'_, 'a>) {
+        if T::is_direct_call(argument) {
+            f.context_mut().push_direct_call(argument.span(), DirectCall::OnlyArgument);
+        }
         let Some(lambda) = T::as_lambda(argument) else {
             return argument.fmt(f);
         };
@@ -732,6 +748,15 @@ where
         // If any of the not grouped elements break, then fall back to the variant where
         // all arguments are printed in expanded mode.
         if non_grouped_breaks {
+            return frame.write_broken_out(node, elements.into_iter(), false, f);
+        }
+
+        // A direct call that breaks before its arguments cannot start on the
+        // outer call's line.
+        if grouped_breaks
+            && T::is_direct_call(&node[self.grouped_index()])
+            && breaks_before_arguments(elements[grouped_index].as_slice())
+        {
             return frame.write_broken_out(node, elements.into_iter(), false, f);
         }
 

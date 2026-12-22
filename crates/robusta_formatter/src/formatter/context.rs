@@ -9,6 +9,7 @@ use rustc_hash::FxHashMap;
 use crate::Options;
 use crate::formatter::Comments;
 use crate::formatter::javadoc::JavadocDeclarations;
+use crate::print::call_like_expression::direct_call::DirectCall;
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::member_chain::{ClosingBrackets, MovedInBrackets, MovedInOperand};
 use crate::utils::operator_indent::OperatorIndent;
@@ -29,10 +30,9 @@ pub struct JavaFormatContext<'a> {
     /// side of an assignment-like, or to the binary expression after a `->`, keyed by its span so
     /// no other node can consume it. Set before formatting that code, taken by its `write`.
     assignment_layout: Option<(Span, AssignmentLikeLayout)>,
-    /// Handoff of the group that breaks after an operator to the arguments of
-    /// the direct call after it, keyed by the call's span. The last one is
-    /// taken first, as the call's receiver can hold operators too.
-    direct_calls: Vec<(Span, GroupId)>,
+    /// Handoff to the arguments of a direct call, keyed by the call's span. The
+    /// last one is taken first, as the call's receiver can hold such calls too.
+    direct_calls: Vec<(Span, DirectCall)>,
     /// While a record's clause formats, the group of the record's components.
     /// The clause's type argument lists wrap differently once it breaks, and
     /// they sit behind generated node passes that take no arguments.
@@ -137,13 +137,18 @@ impl<'a> JavaFormatContext<'a> {
     }
 
     /// See the [`Self::direct_calls`] field.
-    pub(crate) fn push_direct_call(&mut self, span: Span, group: GroupId) {
-        self.direct_calls.push((span, group));
+    pub(crate) fn push_direct_call(&mut self, span: Span, call: DirectCall) {
+        self.direct_calls.push((span, call));
     }
 
     /// See the [`Self::direct_calls`] field.
-    pub(crate) fn take_direct_call(&mut self, span: Span) -> Option<GroupId> {
-        self.direct_calls.pop_if(|(key, _)| *key == span).map(|(_, group)| group)
+    pub(crate) fn direct_call(&self, span: Span) -> Option<DirectCall> {
+        self.direct_calls.last().filter(|(key, _)| *key == span).map(|&(_, call)| call)
+    }
+
+    /// See the [`Self::direct_calls`] field.
+    pub(crate) fn take_direct_call(&mut self, span: Span) -> Option<DirectCall> {
+        self.direct_calls.pop_if(|(key, _)| *key == span).map(|(_, call)| call)
     }
 
     /// See the [`Self::record_components_group`] field.
