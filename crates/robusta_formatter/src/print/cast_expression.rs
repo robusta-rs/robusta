@@ -66,12 +66,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
         // where the operand breaks, not where the line breaks after the `)`.
         let brackets = f.context_mut().take_closing_brackets_group(self.span);
         let moved_in = f.context_mut().take_moved_in_operand(self.span);
+        let node = self.operand();
+        let operand = format_with(|f| write_closing_brackets_group(&node, brackets, f));
         match layout {
             // The line breaks after the `)` only when it does not fit up to the operand's first
             // break once the breaks around the cast are taken.
             OperandLayout::Inline if !breaks_before_operand => {
-                let node = self.operand();
-                let operand = format_with(|f| write_closing_brackets_group(&node, brackets, f));
                 if let Some(moved_in) = moved_in {
                     let id =
                         moved_in.cast_line.unwrap_or_else(|| f.state().group_id("cast_operand"));
@@ -91,10 +91,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
                 }
             }
             OperandLayout::Inline | OperandLayout::SoftBreak => {
-                group(&soft_line_indent_or_space(&self.operand())).fmt(f);
+                group(&soft_line_indent_or_space(&operand)).fmt(f);
             }
             OperandLayout::HardBreak => {
-                wrapped_indent(in_header, &format_args!(hard_line_break(), self.operand())).fmt(f);
+                wrapped_indent(in_header, &format_args!(hard_line_break(), operand)).fmt(f);
             }
         }
     }

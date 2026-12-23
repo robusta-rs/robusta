@@ -6284,6 +6284,292 @@ fn closing_brackets_behind_a_cast_keep_the_code_after_them() {
 }
 
 #[test]
+fn closing_brackets_in_parentheses_keep_the_code_after_them() {
+    let source = "class A { void m() { \
+                  x = (findOrders(customerIdentifier, regionIdentifier)).stream().filter(o -> o.isOpen()).toList(); \
+                  return (linesOf(order.customer(), order.region()).isEmpty()) == limits.forRegion(region).isOpen(); \
+                  return !(linesOf(order.customer(), order.region()).isEmpty()) == limits.forRegion(region).isOpen(); \
+                  return (orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt())) > limitFor(order.region()); \
+                  return ((int) linesOf(order.customer(), order.region(), today)) > limitFor(order.region()); \
+                  return (linesOf(order.customer(), order.region(), today)) > limit; \
+                  return (isShippable(order.customer(), order.region())) ? ship(order) : hold(order); \
+                  return ((isShippable(order.customer(), order.region()))) ? shipTheOrder(order) : holdTheOrder(order); \
+                  if ((isShippable(order.customer(), order.region()))) return ship(order); \
+                  if (ready && !(isShippable(order.customer(), order.region()))) return ship(order); \
+                  if ((linesOf(order.customer(), order.region())).stream().allMatch(line -> line.isOpen())) return ship(order); \
+                  if ((isShippable(order.customer(), order.region()) /* now */)) return ship(order); \
+                  return (ordersOfTheLargestRegion.linesOf(order.customer(), order.region())) > limitFor(order.region()); \
+                  return (linesOf(order.customer(), today).isEmpty()) == limitFor(order.day()); \
+                  return ((ShippableOrderPolicy) policyForTheOrder(order.customer(), order.region())) == policyFor(order.region()); \
+                  return (linesOf(order.customer(), order.region(), today) == null) && isPaid(order.region(), today); \
+                  return (linesOf(order.customer(), order.region(), today) instanceof Lines) || isPaid(order, today); } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        x = (findOrders(
+            customerIdentifier,
+            regionIdentifier
+          ))
+          .stream()
+          .filter(o -> o.isOpen())
+          .toList();
+        return (linesOf(
+            order.customer(),
+            order.region()
+          ).isEmpty())
+          == limits.forRegion(region).isOpen();
+        return !(linesOf(
+            order.customer(),
+            order.region()
+          ).isEmpty())
+          == limits.forRegion(region).isOpen();
+        return (orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+            order.isLateForTheCustomerOfIt()
+          ))
+          > limitFor(order.region());
+        return ((int) linesOf(
+            order.customer(),
+            order.region(),
+            today
+          ))
+          > limitFor(order.region());
+        return (linesOf(
+          order.customer(),
+          order.region(),
+          today
+        )) > limit;
+        return (isShippable(
+          order.customer(),
+          order.region()
+        )) ? ship(order) : hold(order);
+        return ((isShippable(
+            order.customer(),
+            order.region()
+          )))
+          ? shipTheOrder(order)
+          : holdTheOrder(order);
+        if ((isShippable(
+          order.customer(),
+          order.region()
+        ))) return ship(order);
+        if (ready
+            && !(isShippable(
+              order.customer(),
+              order.region()
+            ))) return ship(order);
+        if ((linesOf(
+              order.customer(),
+              order.region()
+            ))
+            .stream()
+            .allMatch(line -> line.isOpen()))
+          return ship(order);
+        if ((isShippable(
+          order.customer(),
+          order.region()
+        ) /* now */))
+          return ship(order);
+        return (ordersOfTheLargestRegion
+          .linesOf(
+            order.customer(),
+            order.region()
+          ))
+          > limitFor(order.region());
+        return (linesOf(order.customer(), today)
+          .isEmpty()) == limitFor(order.day());
+        return ((ShippableOrderPolicy)
+          policyForTheOrder(
+            order.customer(),
+            order.region()
+          ))
+          == policyFor(order.region());
+        return (linesOf(
+            order.customer(),
+            order.region(),
+            today
+          ) == null)
+          && isPaid(order.region(), today);
+        return (linesOf(
+            order.customer(),
+            order.region(),
+            today
+          ) instanceof Lines)
+          || isPaid(order, today);
+      }
+    }
+    ");
+}
+
+#[test]
+fn brackets_before_a_line_comment_that_moves_past_the_operator_move_in_on_the_second_pass() {
+    let source = "class A { void m() { \
+                  return linesOf(firstOrder, secondOrder, thirdOrder)// c\n== orders ? paid : open; \
+                  return (linesOf(firstOrder, secondOrder, thirdOrder))// c\n== orders ? paid : open; } }";
+    let options =
+        Options { line_width: line_width(40), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        return linesOf(
+          firstOrder,
+          secondOrder,
+          thirdOrder
+        ) == orders // c
+          ? paid
+          : open;
+        return (linesOf(
+          firstOrder,
+          secondOrder,
+          thirdOrder
+        )) == orders // c
+          ? paid
+          : open;
+      }
+    }
+    ---------- Not idempotent (second pass) ----------
+    class A {
+      void m() {
+        return linesOf(
+            firstOrder,
+            secondOrder,
+            thirdOrder
+          ) == orders // c
+          ? paid
+          : open;
+        return (linesOf(
+            firstOrder,
+            secondOrder,
+            thirdOrder
+          )) == orders // c
+          ? paid
+          : open;
+      }
+    }
+    ");
+}
+
+#[test]
+fn closing_brackets_before_a_block_comment_that_starts_a_line_move_back_on_the_second_pass() {
+    let source = "class A { void m() { \
+                  return linesOf(firstOrder, secondOrder, thirdOrder) ? ship(order) : hold(/* c */ firstOrder, secondOrder); \
+                  return (linesOf(firstOrder, secondOrder, thirdOrder)) ? ship(order) : hold(/* c */ firstOrder, secondOrder); } }";
+    let options =
+        Options { line_width: line_width(36), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        return linesOf(
+            firstOrder,
+            secondOrder,
+            thirdOrder
+          )
+          ? ship(order)
+          : hold(
+              /* c */ firstOrder,
+              secondOrder
+            );
+        return (linesOf(
+            firstOrder,
+            secondOrder,
+            thirdOrder
+          ))
+          ? ship(order)
+          : hold(
+              /* c */ firstOrder,
+              secondOrder
+            );
+      }
+    }
+    ---------- Not idempotent (second pass) ----------
+    class A {
+      void m() {
+        return linesOf(
+          firstOrder,
+          secondOrder,
+          thirdOrder
+        )
+          ? ship(order)
+          : hold(
+              /* c */ firstOrder,
+              secondOrder
+            );
+        return (linesOf(
+          firstOrder,
+          secondOrder,
+          thirdOrder
+        ))
+          ? ship(order)
+          : hold(
+              /* c */ firstOrder,
+              secondOrder
+            );
+      }
+    }
+    ");
+}
+
+#[test]
+fn closing_brackets_after_a_wrapped_text_block_keep_the_code_after_them() {
+    let source = r#"class A { void m() {
+return ("""
+  a
+  """.formatted(order.customer(), order.region())) == limitFor(order.region(), today);
+return (Object) """
+  a
+  """ == limitFor(order.region(), today);
+return ((Object) """
+  a
+  """) == limitFor(order.region(), today);
+if ((boolean) """
+  a
+  """.formatted(order.customer(), order.region())) return ship(order);
+} }"#;
+    let options = Options {
+        line_width: line_width(44),
+        indent_width: indent_width(2),
+        text_blocks: true,
+        ..Options::default()
+    };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        return (
+            """
+            a
+            """.formatted(
+              order.customer(),
+              order.region()
+            )
+          )
+          == limitFor(order.region(), today);
+        return (Object)
+          """
+          a
+          """
+          == limitFor(order.region(), today);
+        return ((Object)
+          """
+          a
+          """)
+          == limitFor(order.region(), today);
+        if ((boolean)
+          """
+          a
+          """.formatted(
+            order.customer(),
+            order.region()
+          )) return ship(order);
+      }
+    }
+    "#);
+}
+
+#[test]
 fn nested_operands_indent_past_their_operator() {
     let source = "class A { void m() { \
                   record(ab + firstFactorForIt * secondFactorForIt + thirdOperandXxxx); \

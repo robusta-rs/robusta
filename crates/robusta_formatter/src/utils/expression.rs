@@ -60,6 +60,13 @@ fn rightmost<'e, 'a>(mut expression: &'e Expression<'a>) -> &'e Expression<'a> {
     }
 }
 
+/// Whether a comment sits inside the expression at `outer`, before or after
+/// the expression at `inner` that it wraps.
+pub fn has_comment_around(outer: Span, inner: Span, f: &JavaFormatter<'_, '_>) -> bool {
+    f.comments().has_comment_in_span(Span::new(outer.start, inner.start))
+        || f.comments().has_comment_in_span(Span::new(inner.end, outer.end))
+}
+
 /// The comments carried behind a postfix operator when it moves to its operand.
 pub fn moved_postfix_comments<'a>(
     target_end: u32,

@@ -101,9 +101,14 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
         self.has_same_kind_parent() || self.is_same_kind(&self.left()) || is_right_same_kind
     }
 
-    /// `expression` where it is a binary or `instanceof` expression, in the
-    /// arena, as the parent of the sides formatted after it.
-    fn of(expression: &AstNode<'b, 'a, Expression<'a>>, allocator: &'b Allocator) -> Option<Self> {
+    /// `expression` where it is a binary or `instanceof` expression, also in
+    /// [parentheses that hug it](AstNode::hugged_expression), in the arena, as
+    /// the parent of the sides formatted after it.
+    fn of(expression: &AstNode<'b, 'a, Expression<'a>>, f: &JavaFormatter<'_, 'a>) -> Option<Self> {
+        let allocator = f.allocator();
+        if let Some(parenthesized) = expression.as_parenthesized() {
+            return Self::of(&parenthesized.in_arena(allocator).hugged_expression(f)?, f);
+        }
         if let Some(binary) = expression.as_binary() {
             return Some(Self::Binary(binary.in_arena(allocator)));
         }
@@ -491,8 +496,8 @@ fn write_operator_and_right<'a>(
 /// The operand whose closing brackets start the line that `expression` can
 /// end on, where that operand breaks inside them: `expression` itself where
 /// it [`can_close_on_own_line`], or the first operand of a binary or
-/// `instanceof` expression of one operator whose small right side stays on
-/// that line.
+/// `instanceof` expression of one operator, also in parentheses, whose small
+/// right side stays on that line.
 pub fn first_operand_with_closing_brackets<'a, 'b>(
     expression: &AstNode<'b, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -500,7 +505,7 @@ pub fn first_operand_with_closing_brackets<'a, 'b>(
     if can_close_on_own_line(expression, f) {
         return Some(*expression);
     }
-    let binary = BinaryLikeExpression::of(expression, f.allocator())?;
+    let binary = BinaryLikeExpression::of(expression, f)?;
     if let BinaryLikeExpression::Binary(binary) = binary
         && binary.lhs().as_binary().is_some_and(|left| should_flatten(binary.op, left.op))
     {
@@ -513,14 +518,15 @@ pub fn first_operand_with_closing_brackets<'a, 'b>(
 }
 
 /// The first operand of `expression`, a binary or `instanceof` expression
-/// of one operator other than `&&` and `||`, whose small right side, with no
-/// comment before it, stays on the line of closing brackets that end that
-/// operand where they break, as an `&&` after the expression would stay.
+/// of one operator other than `&&` and `||`, also in parentheses, whose small
+/// right side, with no comment before it, stays on the line of closing brackets
+/// that end that operand where they break, as an `&&` after the expression
+/// would stay.
 pub fn operand_before_small_operator<'a, 'b>(
     expression: &AstNode<'b, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> Option<AstNode<'b, 'a, Expression<'a>>> {
-    let binary = BinaryLikeExpression::of(expression, f.allocator())?;
+    let binary = BinaryLikeExpression::of(expression, f)?;
     let stays = !binary.is_logical()
         && binary.is_right_small()
         && !binary.has_same_kind_neighbor()

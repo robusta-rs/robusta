@@ -61,7 +61,9 @@ use crate::utils::assignment_like::{
 };
 use crate::utils::braced_body::format_head_body;
 use crate::utils::conditional::should_extra_indent;
-use crate::utils::expression::{end_before_postfix_comment, moved_postfix_comments};
+use crate::utils::expression::{
+    end_before_postfix_comment, has_comment_around, moved_postfix_comments,
+};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::member_chain::{ClosingBrackets, closes_on_own_line, innermost_cast};
 use crate::utils::statement_body::{
@@ -793,7 +795,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ParenthesizedExpression<'a>> {
     }
 }
 
-impl AstNode<'_, '_, ParenthesizedExpression<'_>> {
+impl<'a> AstNode<'_, 'a, ParenthesizedExpression<'a>> {
     /// Whether the expression breaks inside the parentheses, which then start
     /// and end lines of their own.
     pub fn breaks_inside(&self, f: &JavaFormatter<'_, '_>) -> bool {
@@ -819,14 +821,30 @@ impl AstNode<'_, '_, ParenthesizedExpression<'_>> {
         }
     }
 
-    /// Whether the `)` starts its line whenever the expression breaks: it
-    /// breaks inside the parentheses, or ends a conditional that is a
-    /// member's object, which breaks before the `)` as well.
-    pub fn closes_on_own_line(&self, f: &JavaFormatter<'_, '_>) -> bool {
+    /// The expression where the parentheses stay attached to its first and
+    /// last tokens, with no comment between, so its closing brackets and the
+    /// `)` share a line.
+    pub fn hugged_expression(
+        &self,
+        f: &JavaFormatter<'_, '_>,
+    ) -> Option<AstNode<'_, 'a, Expression<'a>>> {
+        let hugs =
+            !self.breaks_inside(f) && !has_comment_around(self.span, self.expression.span(), f);
+        hugs.then(|| self.expression())
+    }
+
+    /// Whether the `)` starts its line, after nothing but closing brackets,
+    /// whenever the expression breaks: it breaks inside the parentheses, ends
+    /// a conditional that is a member's object, which breaks before the `)` as
+    /// well, or follows the closing brackets of the expression it hugs.
+    pub fn closes_on_own_line(&self, f: &JavaFormatter<'_, 'a>) -> bool {
         self.breaks_inside(f)
             || (matches!(self.expression, Expression::Conditional(_))
                 && self.as_ast_nodes().is_parenthesized_member_object()
                 && !is_header_condition(self.parent(), self.span))
+            || self
+                .hugged_expression(f)
+                .is_some_and(|expression| closes_on_own_line(&expression, f))
     }
 }
 
