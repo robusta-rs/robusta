@@ -1,4 +1,4 @@
-use std::fmt;
+use std::fmt::{self, Write as _};
 use std::io::{self, Read};
 use std::iter::Peekable;
 use std::path::{Path, PathBuf};
@@ -7,15 +7,14 @@ use std::vec;
 
 use robusta_allocator::{Allocator, AllocatorPool};
 use robusta_diagnostics::{
-    DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, Output, RobustaDiagnostic,
-    Severity,
+    DiagnosticResult, DiagnosticService, FileReport, Output, RobustaDiagnostic, Severity,
 };
 use robusta_formatter::Options;
 use robusta_linter::{FixKind, LintDiagnostic, LintOptions, Linter, RuleTimingStore, apply_fixes};
 use robusta_semantic::SemanticBuilder;
 
 use crate::baseline::{self, Baseline};
-use crate::output_formatter::{ExecutionSummary, ReportFormat, ReportStream};
+use crate::output_formatter::{ExecutionSummary, OutputFormat, OutputFormatter, ReportStream};
 use crate::parallel::{Buffer, Sink};
 use crate::result::CliRunResult;
 use crate::run::{FormatExecution, format_source, verify_formatted_source};
@@ -270,34 +269,18 @@ struct FileRun<'run> {
     baseline: Option<&'run Baseline>,
     /// The document read under `--stdin-filepath`, in place of the file's contents.
     stdin: Option<&'run str>,
-    reporter: ReportFormat,
-    report_stream: ReportStream,
+    reporter: OutputFormat,
     warning_options: &'run command::WarningOptions,
     color: output_formatter::ColorPolicy,
     allocator_pool: AllocatorPool,
-}
-
-impl FileRun<'_> {
-    /// The reporter the run's diagnostic service renders through.
-    fn diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
-        match self.reporter.buffered() {
-            None => Box::new(output_formatter::DefaultReporter::new(
-                self.report_stream.style(&self.color),
-                ReportStream::Stderr.style(&self.color),
-            )),
-            Some(format) => Box::new(output_formatter::BufferedReporter::new(
-                format,
-                self.report_stream,
-                self.report_stream.color(&self.color),
-            )),
-        }
-    }
 }
 
 /// The run's diagnostics and totals as file outcomes arrive.
 struct RunReport {
     service: DiagnosticService,
     report_stream: ReportStream,
+    reporter: OutputFormat,
+    silent: bool,
     /// Whether the run updates the baseline once every file is processed.
     updates_baseline: bool,
     fault: Option<Fault>,
@@ -364,8 +347,8 @@ impl RunReport {
         }
     }
 
-    /// Write one file's output: its rendered diagnostics, on standard error
-    /// for a file the tool could not process, and what processing it wrote.
+    /// Write one file's output: its rendered diagnostics, and what processing
+    /// it wrote.
     fn write(&mut self, out: &mut Output, buffer: &Buffer, outcome: FileOutcome) {
         let FileOutcome { mut report, baseline, .. } = outcome;
         if let Some(record) = &baseline
@@ -374,17 +357,29 @@ impl RunReport {
         {
             report = Some(output_formatter::with_stale_allowances(report, record));
         }
-        let stream = match &report {
-            Some(report) if report.is_failure() => ReportStream::Stderr,
+        // A failure goes to standard error: rendered there by the default
+        // reporter, and as a line beside any other report on standard output.
+        let failure = report.as_ref().filter(|report| report.is_failure());
+        let stream = match failure {
+            Some(_) if self.reporter == OutputFormat::Default => ReportStream::Stderr,
             _ => self.report_stream,
         };
+        let mut failure_lines = String::new();
+        if let Some(failure) = failure
+            && stream == ReportStream::Stdout
+            && !self.silent
+        {
+            for error in failure.diagnostics() {
+                writeln!(failure_lines, "Error: {error}").expect("writing to a String");
+            }
+        }
         let rendered = report.and_then(|report| self.service.report(report));
         let rendered = rendered.as_deref().unwrap_or_default();
         // Standard output, written first, carries the diagnostics before the
         // file's other output, and standard error after it.
         match stream {
             ReportStream::Stdout => {
-                out.report(rendered, "");
+                out.report(rendered, &failure_lines);
                 buffer.write_to(out);
             }
             ReportStream::Stderr => {
@@ -406,7 +401,7 @@ pub struct SourceCommand {
     /// `lint --rules`: list the rules instead of running them.
     pub list_rules: bool,
     pub report_unused_suppressions: command::ReportUnusedSuppressions,
-    pub reporter: ReportFormat,
+    pub reporter: OutputFormat,
     pub debug: command::DebugOptions,
     pub warning_options: command::WarningOptions,
     pub runtime_options: command::RuntimeOptions,
@@ -448,8 +443,20 @@ impl CliRunner {
             ));
             return CliRunResult::InvalidOptionWithStdin;
         }
+        // A preview or a stdin fix writes to stdout, so the report goes to stderr.
+        let writes_stdin = input.stdin_filepath.is_some() && execution.is_write();
+        let report_stream = if writes_stdin || execution.preview_output().is_some() {
+            ReportStream::Stderr
+        } else {
+            ReportStream::Stdout
+        };
+        let output_formatter = OutputFormatter::new(
+            reporter,
+            report_stream.style(&color),
+            ReportStream::Stderr.style(&color),
+        );
         if list_rules {
-            return mode::run_rules(out, &config_options, &filters, reporter);
+            return mode::run_rules(out, &config_options, &filters, &output_formatter);
         }
         let execution = match execution {
             Execution::Check(fix @ FixExecution::Write { .. }, baseline::Mode::Enforce)
@@ -496,13 +503,6 @@ impl CliRunner {
             Ok(stdin) => stdin,
             Err(result) => return result,
         };
-        // A preview or a stdin fix writes to stdout, so the report goes to stderr.
-        let writes_stdin = stdin.is_some() && execution.is_write();
-        let report_stream = if writes_stdin || execution.preview_output().is_some() {
-            ReportStream::Stderr
-        } else {
-            ReportStream::Stdout
-        };
         let report_no_files = |out: &mut Output, finished: Option<String>| {
             let summary = ExecutionSummary {
                 elapsed: started.elapsed(),
@@ -511,8 +511,8 @@ impl CliRunner {
                 threads: thread_count,
                 rule_timings: None,
             };
-            if let Some(report) = reporter.closing_output(finished, &summary) {
-                report_stream.write(out, &report);
+            for end in [finished, output_formatter.execution_summary(&summary)].iter().flatten() {
+                report_stream.write(out, end);
             }
         };
         if files.is_empty() {
@@ -554,18 +554,19 @@ impl CliRunner {
             baseline: baseline.as_ref(),
             stdin: stdin.as_deref(),
             reporter,
-            report_stream,
             warning_options,
             color,
             allocator_pool: AllocatorPool::new(thread_count),
         };
-        let service = DiagnosticService::new(run.diagnostic_reporter())
+        let service = DiagnosticService::new(output_formatter.get_diagnostic_reporter())
             .with_quiet(warning_options.quiet)
             .with_silent(warning_options.silent)
             .with_max_warnings(warning_options.max_warnings);
         let mut totals = RunReport {
             service,
             report_stream,
+            reporter,
+            silent: warning_options.silent,
             updates_baseline: execution
                 .baseline()
                 .is_some_and(|mode| mode != baseline::Mode::Enforce),
@@ -601,8 +602,8 @@ impl CliRunner {
             threads: thread_count,
             rule_timings: rule_timings.as_ref().map(RuleTimingStore::collect),
         };
-        if let Some(end) = reporter.closing_output(finished, &summary) {
-            report_stream.write(out, &end);
+        for end in [finished, output_formatter.execution_summary(&summary)].iter().flatten() {
+            report_stream.write(out, end);
         }
         completed_result(&diagnostics, warning_options, fault)
     }
@@ -754,7 +755,7 @@ fn processed_report(
     });
     // With the default reporter, the diff or path a preview writes stands for
     // the `format` diagnostic.
-    let format = format.filter(|_| !preview || run.reporter != ReportFormat::Default);
+    let format = format.filter(|_| !preview || run.reporter != OutputFormat::Default);
     let source = processed.diagnostic_source();
     let format = format
         .map(|format| run.reporter.wrap_format_diagnostic(&file.display_path, source, format));
@@ -840,7 +841,7 @@ fn report_source_change(
     }
     match run.execution.preview_output() {
         Some(PreviewOutput::Diff) => {
-            output_formatter::DefaultReporter::print_unified_diff(
+            output_formatter::print_unified_diff(
                 out,
                 &file.display_path,
                 &processed.original,

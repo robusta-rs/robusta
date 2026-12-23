@@ -1,6 +1,7 @@
-use robusta_diagnostics::{FileReport, Info};
+use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info};
 
-use super::{run_infos, severity_label};
+use super::default::get_diagnostic_result_output;
+use super::{ExecutionSummary, InternalFormatter, severity_label};
 
 /// Caption for an annotation raised by no rule: a parse error, or a file the
 /// tool could not process. GitHub renders the title as the annotation's
@@ -8,12 +9,33 @@ use super::{run_infos, severity_label};
 /// nothing.
 const NO_RULE_TITLE: &str = "robusta";
 
-pub(super) fn render(reports: &[&FileReport]) -> String {
-    let mut out = String::new();
-    for info in run_infos(reports) {
-        github_annotation(&mut out, &info);
+#[derive(Debug)]
+pub(super) struct GithubOutputFormatter;
+
+impl InternalFormatter for GithubOutputFormatter {
+    fn execution_summary(&self, summary: &ExecutionSummary) -> Option<String> {
+        Some(summary.format_execution_summary() + "\n")
     }
-    out
+
+    fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        Box::new(GithubReporter)
+    }
+}
+
+struct GithubReporter;
+
+impl DiagnosticReporter for GithubReporter {
+    fn finish(&mut self, result: &DiagnosticResult) -> Option<String> {
+        Some(get_diagnostic_result_output(result))
+    }
+
+    fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        let mut out = String::new();
+        for info in report.infos() {
+            github_annotation(&mut out, &info);
+        }
+        Some(out)
+    }
 }
 
 fn github_annotation(out: &mut String, info: &Info) {
@@ -97,7 +119,7 @@ mod tests {
                 finding(DEMO_RULE, Severity::Error, "use 100%\nthen stop\r", 3, 7),
             ],
         );
-        insta::assert_snapshot!(render(&[&report]), @"
+        insta::assert_snapshot!(GithubReporter.render_errors(report).unwrap(), @"
         ::error file=src/A%3AB%2CC%25.java,line=1,endLine=1,col=1,endColumn=1,title=format::src/A:B,C%25.java:1:1: file is not formatted; run `robusta format --fix`
         ::error file=src/A%3AB%2CC%25.java,line=3,endLine=3,col=7,endColumn=7,title=demo::src/A:B,C%25.java:3:7: use 100%25%0Athen stop%0D
         ");
@@ -117,7 +139,7 @@ mod tests {
                 position(3, 11),
             )],
         );
-        insta::assert_snapshot!(render(&[&report]), @"::warning file=src/Spanned.java,line=2,endLine=3,col=5,endColumn=11,title=demo::src/Spanned.java:2:5: spans two lines");
+        insta::assert_snapshot!(GithubReporter.render_errors(report).unwrap(), @"::warning file=src/Spanned.java,line=2,endLine=3,col=5,endColumn=11,title=demo::src/Spanned.java:2:5: spans two lines");
     }
 
     /// A finding no rule raised is captioned with the tool's name, and one
@@ -132,7 +154,7 @@ mod tests {
                 unpositioned_finding(RULELESS, Severity::Error, "src/Locked.java: denied"),
             ],
         );
-        insta::assert_snapshot!(render(&[&report]), @r###"
+        insta::assert_snapshot!(GithubReporter.render_errors(report).unwrap(), @r###"
         ::error file=src/Locked.java,line=4,endLine=4,col=9,endColumn=9,title=robusta::src/Locked.java:4:9: expected a member name
         ::error file=src/Locked.java,line=0,endLine=0,col=0,endColumn=0,title=robusta::src/Locked.java:0:0: src/Locked.java: denied
         "###);

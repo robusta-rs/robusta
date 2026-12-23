@@ -70,8 +70,8 @@ pub struct FileReport {
     /// In a preview, the severities of the original's diagnostics, which the
     /// run counts in place of the diagnostics the preview leaves.
     found: Option<Vec<Severity>>,
-    /// Whether the tool could not process the file, which reports on standard
-    /// error rather than in the run's report.
+    /// Whether the tool could not process the file, which is also reported on
+    /// standard error.
     failure: bool,
 }
 

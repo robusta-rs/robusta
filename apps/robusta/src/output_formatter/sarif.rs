@@ -6,10 +6,10 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use rustc_hash::FxHashMap;
 use serde::Serialize;
 
-use robusta_diagnostics::{FileReport, Info, Severity};
+use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info, Severity};
 use robusta_linter::{Rule, UNUSED_SUPPRESSION_ID, WEBSITE_BASE_RULES_URL, rules};
 
-use super::{FORMAT_RULE_ID, to_pretty_document};
+use super::{FORMAT_RULE_ID, InternalFormatter, to_pretty_document};
 
 const SARIF_VERSION: &str = "2.1.0";
 /// The normative OASIS schema for SARIF 2.1.0. Mirrors of this document exist
@@ -297,7 +297,33 @@ impl SarifBuilder {
     }
 }
 
-pub(super) fn render(reports: &[&FileReport]) -> String {
+#[derive(Debug)]
+pub(super) struct SarifOutputFormatter;
+
+impl InternalFormatter for SarifOutputFormatter {
+    fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        Box::new(SarifReporter::default())
+    }
+}
+
+/// Holds the run's reports, since the document is written whole.
+#[derive(Default)]
+struct SarifReporter {
+    reports: Vec<FileReport>,
+}
+
+impl DiagnosticReporter for SarifReporter {
+    fn finish(&mut self, _: &DiagnosticResult) -> Option<String> {
+        Some(render(&self.reports))
+    }
+
+    fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        self.reports.push(report);
+        None
+    }
+}
+
+fn render(reports: &[FileReport]) -> String {
     let mut builder = SarifBuilder::default();
     for report in reports {
         for info in report.infos() {
@@ -452,7 +478,7 @@ mod tests {
     /// A built-in rule, whose summary describes it.
     const DESCRIBED_RULE: &str = "uppercase-long-suffix";
 
-    fn render_run(reports: &[&FileReport]) -> serde_json::Value {
+    fn render_run(reports: &[FileReport]) -> serde_json::Value {
         let mut document: serde_json::Value = serde_json::from_str(&render(reports)).unwrap();
         document["runs"][0].take()
     }
@@ -479,7 +505,7 @@ mod tests {
                 ),
             ],
         );
-        let rendered = render(&[&report]);
+        let rendered = render(&[report]);
         let normalized = rendered.cow_replace(env!("CARGO_PKG_VERSION"), "<version>");
         insta::assert_snapshot!(normalized, @r#"
         {
@@ -694,7 +720,7 @@ mod tests {
             "src/C.java",
             vec![unpositioned_finding(DEMO_RULE, Severity::Error, "no location")],
         );
-        let rendered = render(&[&report]);
+        let rendered = render(&[report]);
 
         assert!(rendered.contains(r#""uri": "src/C.java""#), "{rendered}");
         assert!(!rendered.contains("region"), "{rendered}");
@@ -719,7 +745,7 @@ mod tests {
                 finding(DESCRIBED_RULE, Severity::Warning, "four", 2, 1),
             ],
         );
-        let run = render_run(&[&first, &second]);
+        let run = render_run(&[first, second]);
 
         let ids = run["tool"]["driver"]["rules"].as_array().unwrap().iter().map(|rule| &rule["id"]);
         assert!(ids.eq([FORMAT_RULE_ID, DESCRIBED_RULE, "modifier-order"]), "{run}");
@@ -760,7 +786,7 @@ mod tests {
             RULELESS,
         ]);
         let findings = codes.map(|code| finding(code, Severity::Error, "msg", 1, 1)).collect();
-        let run = render_run(&[&report_with("src/C.java", findings)]);
+        let run = render_run(&[report_with("src/C.java", findings)]);
 
         let results = run["results"].as_array().unwrap();
         for (index, result) in results.iter().enumerate() {
@@ -782,7 +808,7 @@ mod tests {
             "src/Broken.java",
             vec![finding(RULELESS, Severity::Error, "expected a member name", 4, 9)],
         );
-        let run = render_run(&[&report]);
+        let run = render_run(&[report]);
         let result = &run["results"][0];
 
         assert_eq!(result["ruleId"], SYNTHETIC_ARTIFACT_RULE_ID);
@@ -799,7 +825,7 @@ mod tests {
             vec![unpositioned_finding(RULELESS, Severity::Error, "src/Locked.java: denied")],
         )
         .with_failure();
-        let run = render_run(&[&report]);
+        let run = render_run(&[report]);
 
         assert_eq!(run["results"], serde_json::json!([]));
         assert_eq!(run["tool"]["driver"]["notifications"][0]["id"], EXECUTION_NOTIFICATION_ID);
@@ -842,7 +868,7 @@ mod tests {
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
 
-        assert_eq!(render_run(&[&report])["results"][0]["level"], "note");
+        assert_eq!(render_run(&[report])["results"][0]["level"], "note");
     }
 
     #[test]
