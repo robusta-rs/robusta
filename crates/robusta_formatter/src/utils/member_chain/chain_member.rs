@@ -10,7 +10,7 @@ use crate::print::type_parameters::format_type_arguments_before_name;
 use crate::utils::statement_body::{
     comment_ends_line_before_opener, format_callee, write_comments_before_opener,
 };
-use robusta_ast::{ArrayAccess, Comment, Expression, FieldAccess, MethodCall, MethodMember};
+use robusta_ast::{ArrayAccess, Expression, FieldAccess, MethodCall, MethodMember};
 use robusta_span::{GetSpan, Span};
 
 use super::MemberKind;
@@ -60,14 +60,31 @@ impl<'p, 'a> MemberChainSegment<'p, 'a> {
         }
     }
 
+    /// Format the comments that lead the member, on lines of their own.
+    pub(super) fn format_leading_comments(&self, f: &mut JavaFormatter<'_, 'a>) {
+        if matches!(self, MemberChainSegment::Array(_)) {
+            return;
+        }
+        let leading = f.comments().comments_before(self.operand_start());
+        let Some(first) = leading.first() else { return };
+        hard_line_break().fmt(f);
+        // Drop the blank line after a standalone call.
+        if f.lines_before(first.span) > 1
+            && !matches!(self.target().inner(), Expression::MethodCall(call) if call.member().is_none())
+        {
+            empty_line().fmt(f);
+        }
+        FormatLeadingComments::Comments(leading).fmt(f);
+    }
+
     /// Format the member after its target, with the comments that lead it.
     pub(super) fn format(&self, f: &mut JavaFormatter<'_, 'a>) {
         if let MemberChainSegment::Array(access) = self {
             format_array_access_without_array(f, access);
             return;
         }
-        let leading = f.comments().comments_before(self.operand_start());
-        format_member_chain_segment(f, *self, leading);
+        self.format_leading_comments(f);
+        format_member_chain_segment(f, *self);
     }
 
     pub(super) fn target(&self) -> AstNode<'p, 'a, Expression<'a>> {
@@ -110,18 +127,7 @@ impl<'p, 'a> MemberChainSegment<'p, 'a> {
 fn format_member_chain_segment<'a>(
     f: &mut JavaFormatter<'_, 'a>,
     segment: MemberChainSegment<'_, 'a>,
-    leading: &[Comment],
 ) {
-    if let Some(first) = leading.first() {
-        hard_line_break().fmt(f);
-        // Drop the blank line after a standalone call.
-        if f.lines_before(first.span) > 1
-            && !matches!(segment.target().inner(), Expression::MethodCall(call) if call.member().is_none())
-        {
-            empty_line().fmt(f);
-        }
-        FormatLeadingComments::Comments(leading).fmt(f);
-    }
     format_member_separator(".", segment.operand_start(), f);
     match segment {
         MemberChainSegment::Field(access) => access.name().fmt(f),

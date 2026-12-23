@@ -70,15 +70,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
             // The line breaks after the `)` only when it does not fit up to the operand's first
             // break once the breaks around the cast are taken.
             OperandLayout::Inline if !breaks_before_operand => {
-                let operand = self.operand();
-                let operand = format_with(|f| write_closing_brackets_group(&operand, brackets, f));
+                let node = self.operand();
+                let operand = format_with(|f| write_closing_brackets_group(&node, brackets, f));
                 if let Some(moved_in) = moved_in {
                     let id =
                         moved_in.cast_line.unwrap_or_else(|| f.state().group_id("cast_operand"));
                     let line = soft_line_break_or_space();
                     let line = wrapped_indent(in_header, &line);
                     group(&line).with_group_id(Some(id)).measure_flat().fmt(f);
-                    write_moved_in_cast_operand(&operand, id, moved_in, f);
+                    write_moved_in_cast_operand(&node, &operand, id, moved_in, f);
                 } else {
                     let line = soft_line_break_or_space();
                     format_wrapped_continuation(

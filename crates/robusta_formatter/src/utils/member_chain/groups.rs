@@ -1,5 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_formatter/src/utils/member_chain/groups.rs
 
+use super::moved_in::{MovedInOperand, write_moved_in_chain};
 use crate::formatter::Comments;
 use crate::formatter::prelude::*;
 use robusta_ast::{ArrayAccess, Expression};
@@ -8,11 +9,35 @@ use robusta_span::GetSpan;
 use std::ops::Range;
 
 /// A group of members, formatted once for every layout that prints it.
-pub(super) type Group<'a> = Option<FormatElement<'a>>;
+#[derive(Clone)]
+pub(super) struct Group<'a> {
+    /// The comments before its first member, on lines of their own.
+    pub(super) comments: Option<FormatElement<'a>>,
+    pub(super) members: Option<FormatElement<'a>>,
+}
+
+impl<'a> Group<'a> {
+    /// Formats `members`, with no comments before them.
+    pub(super) fn new(
+        members: &impl Format<'a, JavaFormatContext<'a>>,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) -> Self {
+        Self { comments: None, members: f.intern(members) }
+    }
+
+    /// The members, without the comments before them.
+    pub(super) fn format_members(&self) -> impl Format<'a, JavaFormatContext<'a>> {
+        format_with(|f| {
+            if let Some(members) = &self.members {
+                f.write_element(members.clone());
+            }
+        })
+    }
+}
 
 pub(super) fn write_group<'a>(f: &mut JavaFormatter<'_, 'a>, group: &Group<'a>) {
-    if let Some(group) = group {
-        f.write_element(group.clone());
+    for element in [&group.comments, &group.members].into_iter().flatten() {
+        f.write_element(element.clone());
     }
 }
 
@@ -25,6 +50,9 @@ pub(super) struct TailLines<'t, 'a> {
     pub(super) rest: usize,
     /// Whether the groups take a header condition's double indent.
     pub(super) dart: bool,
+    /// How the closing brackets that end the last group move in past its line,
+    /// if they do.
+    pub(super) moved_in: Option<MovedInOperand>,
 }
 
 impl<'a> TailLines<'_, 'a> {
@@ -35,7 +63,12 @@ impl<'a> TailLines<'_, 'a> {
             } else {
                 write!(f, [line]);
             }
-            write_group(f, &self.tail[index]);
+            let group = &self.tail[index];
+            if let Some(comments) = &group.comments {
+                f.write_element(comments.clone());
+            }
+            let moved_in = self.moved_in.filter(|_| index + 1 == self.tail.len());
+            write_moved_in_chain(&group.format_members(), moved_in, f);
         }
     }
 
@@ -55,7 +88,7 @@ impl<'a> TailLines<'_, 'a> {
 }
 
 pub(super) fn will_break(group: &Group<'_>) -> bool {
-    group.as_ref().is_some_and(FormatElement::will_break)
+    [&group.comments, &group.members].into_iter().flatten().any(FormatElement::will_break)
 }
 
 /// What a chain member is, as [`MemberGroups`] reads it.

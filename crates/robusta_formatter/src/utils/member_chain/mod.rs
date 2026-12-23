@@ -31,7 +31,7 @@ use crate::utils::small_expression::is_small_expression;
 use crate::utils::{is_header_condition, starts_header_condition, starts_line};
 use fast_glob::glob_match;
 use groups::{Group, TailLines, will_break, write_group};
-use moved_in::{MovedIn, write_moved_in};
+use moved_in::{MovedIn, write_moved_in, write_moved_in_chain};
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{GroupId, IndentWidth, LabelId, best_fitting, text_width, write};
 use robusta_span::GetSpan;
@@ -47,7 +47,9 @@ pub fn format_member_chain<'a>(
 ) {
     let layout = f.context_mut().take_assignment_layout(root.span());
     let brackets = f.context_mut().take_closing_brackets_group(root.span());
-    MemberChain { brackets, ..MemberChain::after_operator(f, root, layout) }.fmt(f);
+    let moved_in_operand = f.context_mut().take_moved_in_operand(root.span());
+    let chain = MemberChain::after_operator(f, root, layout);
+    MemberChain { brackets, moved_in_operand, ..chain }.fmt(f);
 }
 
 /// A chain of calls, rooted at its last call: the member accesses after that
@@ -69,6 +71,9 @@ pub struct MemberChain<'p, 'a> {
     /// The group to write that breaks where the chain's closing brackets
     /// start its last line, which the code after the chain follows.
     brackets: Option<ClosingBrackets>,
+    /// How those brackets move in where the code after the chain takes its own
+    /// line, if they do.
+    moved_in_operand: Option<MovedInOperand>,
 }
 
 impl<'p, 'a> MemberChain<'p, 'a> {
@@ -161,7 +166,16 @@ impl<'p, 'a> MemberChain<'p, 'a> {
             }
         }
         let layout = MemberChainLayout::new(head.inner(), &groups, merges);
-        Self { head, segments, tail, layout, has_comment, merges_where_broken, brackets: None }
+        Self {
+            head,
+            segments,
+            tail,
+            layout,
+            has_comment,
+            merges_where_broken,
+            brackets: None,
+            moved_in_operand: None,
+        }
     }
 
     /// The chain with its first group on its head's line.
@@ -421,10 +435,11 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
         let merged = self.merging_first_group();
         let moved_in = merged.moved_in_where_broken(&empty_lines[1..], f);
         let (head, tail) = self.format_groups(moved_in, Some(operator_line), f);
-        let merged_head = f.intern(&format_with(|f| {
+        let merged_head = format_with(|f| {
             write_group(f, &head);
             write_group(f, &tail[0]);
-        }));
+        });
+        let merged_head = Group::new(&merged_head, f);
         let merged_lines = format_with(|f| {
             let empty_lines = &empty_lines[1..];
             merged.write_groups(&merged_head, &tail[1..], moved_in, empty_lines, f);
@@ -502,13 +517,18 @@ impl<'a> MemberChain<'_, 'a> {
             Some(MovedIn::Head) | None => None,
         };
         let previous = std::mem::replace(&mut f.context_mut().moved_in_brackets, moved_in_brackets);
-        let head = f.intern(&format_once(|f| self.format_head(f, self.tail[0])));
+        let head = Group::new(&format_once(|f| self.format_head(f, self.tail[0])), f);
         let ends = self.tail.iter().copied().skip(1).chain([self.segments.len()]);
         let tail = self
             .tail
             .iter()
             .zip(ends)
-            .map(|(&start, end)| f.intern(&format_once(|f| self.format_group(f, start, end))))
+            .map(|(&start, end)| {
+                let first = self.segments[start];
+                let comments = f.intern(&format_once(|f| first.format_leading_comments(f)));
+                let members = format_once(|f| self.format_group(f, start, end));
+                Group { comments, ..Group::new(&members, f) }
+            })
             .collect();
         f.context_mut().moved_in_brackets = previous;
         (head, tail)
@@ -552,19 +572,27 @@ impl<'a> MemberChain<'_, 'a> {
         let with_brackets: SmallVec<[Group<'a>; 4]>;
         let tail = match (brackets, tail.split_last()) {
             (Some(brackets), Some((last, rest))) => {
-                let last = format_with(|f| write_group(f, last));
-                let last = f.intern(&format_with(|f| brackets.write(&last, false, f)));
+                let members = format_with(|f| brackets.write(&last.format_members(), false, f));
+                let last = Group { comments: last.comments.clone(), ..Group::new(&members, f) };
                 with_brackets = rest.iter().cloned().chain([last]).collect();
                 &with_brackets[..]
             }
             _ => tail,
         };
 
+        // On one line, the chain moves in with the closing brackets that end it.
+        // Code that chooses among layouts reads a chain that merges its first
+        // group only on a line of its own as one of two calls. Where it does
+        // not merge it, its brackets stay.
+        let moved_in_operand = self.moved_in_operand.filter(|moved_in| moved_in.joined.is_none());
         let format_one_line = format_with(|f| {
-            write_group(f, head);
-            for group in tail {
-                write_group(f, group);
-            }
+            let chain = format_with(|f| {
+                write_group(f, head);
+                for group in tail {
+                    write_group(f, group);
+                }
+            });
+            write_moved_in_chain(&chain, moved_in_operand, f);
         });
 
         // The first line of a broken chain is its first operand, which stays
@@ -577,6 +605,7 @@ impl<'a> MemberChain<'_, 'a> {
             empty_lines,
             rest: self.first_line_end(f).map_or(0, |end| end + 1),
             dart: self.dart(),
+            moved_in: moved_in_operand.map(MovedInOperand::past_indented_lines),
         };
         let format_head = format_with(|f| {
             let head = format_with(|f| write_group(f, head));
@@ -642,7 +671,7 @@ impl<'a> MemberChain<'_, 'a> {
         // Where an operator after the chain takes its own line, the closing
         // brackets that end the chain broken inside its calls move in with the
         // lines inside them.
-        let moved_in = f.context_mut().take_moved_in_operand(self.root().span());
+        let moved_in = self.moved_in_operand;
         let format_head = format_with(|f| write_group(f, head));
         let format_call = format_with(|f| write_group(f, call));
         if will_break(head) || will_break(call) {
