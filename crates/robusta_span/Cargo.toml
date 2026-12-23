@@ -21,4 +21,3 @@ doctest = false
 [dependencies]
 robusta_allocator = { workspace = true }
 robusta_ast_macros = { workspace = true }
-rustc-hash = { workspace = true }
