@@ -34,6 +34,9 @@ pub(super) struct PrintElementArgs {
     mode: PrintMode,
     fits_all_lines: bool,
     fits_last_line: bool,
+    /// Set by a `fits_last_line` group on its own frame: its end measures its last line, also
+    /// inside another such group.
+    ends_last_line: bool,
     /// Set by an `indent_if_group_breaks` on its own frame: whether its start tag indented,
     /// so that its end tag undoes exactly that (its group can change mode in between)
     indented: bool,
@@ -70,9 +73,16 @@ impl PrintElementArgs {
         self.fits_last_line
     }
 
+    /// The arguments of a group, which has [`Group::with_fits_last_line`](crate::format_element::tag::Group::with_fits_last_line)
+    /// where `fits_last_line` says so.
     pub(super) fn with_fits_last_line(mut self, fits_last_line: bool) -> Self {
         self.fits_last_line |= fits_last_line;
+        self.ends_last_line = fits_last_line;
         self
+    }
+
+    pub(super) fn ends_last_line(self) -> bool {
+        self.ends_last_line
     }
 
     pub(super) fn indented(self) -> bool {
@@ -91,6 +101,7 @@ impl Default for PrintElementArgs {
             mode: PrintMode::Expanded,
             fits_all_lines: false,
             fits_last_line: false,
+            ends_last_line: false,
             indented: false,
         }
     }

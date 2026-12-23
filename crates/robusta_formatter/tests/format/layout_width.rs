@@ -3808,6 +3808,96 @@ fn a_chain_of_one_call_keeps_its_call_flat_after_its_heads_closing_brackets() {
 }
 
 #[test]
+fn a_call_after_closing_brackets_stays_flat_before_an_operator_on_its_own_line() {
+    // Where an operator does not fit after the call with the code after it,
+    // it takes its own line, and the call breaks only where it, or that
+    // operator's line, does not fit.
+    let source = "class A { void m() { \
+                  return new Total(order.customer(), order.region()).value(order.x(), order.y()) instanceof Shipped s ? SHIP : HOLD; \
+                  return new Total(order.customer(), order.region()).value(order.x(), order.y()) > limitFor && ready; \
+                  return Total.of(o -> { ship(o); }).value(order.x(), order.y()) instanceof Shipped ? SHIP : HOLD; \
+                  return (Total) new Total(order.customer(), order.region()).value(order.x(), order.y()) instanceof Shipped s ? SHIP : HOLD; \
+                  return new Total(order.customer(), order.region()).value(order.xxxxxxxxxxxxx(), order.yyyyyyyyyyyyy()) instanceof Shipped s ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return new Total(
+              order.customer(),
+              order.region()
+            ).value(order.x(), order.y())
+            instanceof Shipped s
+          ? SHIP
+          : HOLD;
+        return new Total(
+              order.customer(),
+              order.region()
+            ).value(order.x(), order.y())
+            > limitFor
+          && ready;
+        return Total.of(o -> {
+              ship(o);
+            }).value(order.x(), order.y())
+            instanceof Shipped
+          ? SHIP
+          : HOLD;
+        return (Total) new Total(
+              order.customer(),
+              order.region()
+            ).value(order.x(), order.y())
+            instanceof Shipped s
+          ? SHIP
+          : HOLD;
+        return new Total(
+          order.customer(),
+          order.region()
+        ).value(
+          order.xxxxxxxxxxxxx(),
+          order.yyyyyyyyyyyyy()
+        ) instanceof Shipped s ? SHIP : HOLD;
+      }
+    }
+    ");
+    // The operator's line is 49 columns, and 50 with one more letter.
+    let source = "class A { void m() { \
+                  return Total.of(o -> { ship(o); }).value(order.x(), order.y()) == limitForTheRegionOfTheCustomer ? SHIP : HOLD; \
+                  return Total.of(o -> { ship(o); }).value(order.x(), order.y()) == limitForTheRegionOfTheCustomers ? SHIP : HOLD; \
+                  return new Total(order.customer(), order.region()).value(order.x(), order.y()) == limitForTheRegionOfTheCustomers ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(49), indent_width: indent_width(4), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+        void m() {
+            return Total.of(o -> {
+                        ship(o);
+                    }).value(order.x(), order.y())
+                    == limitForTheRegionOfTheCustomer
+                ? SHIP
+                : HOLD;
+            return Total.of(o -> {
+                    ship(o);
+                }).value(
+                    order.x(),
+                    order.y()
+                ) == limitForTheRegionOfTheCustomers
+                ? SHIP
+                : HOLD;
+            return new Total(
+                    order.customer(),
+                    order.region()
+                ).value(
+                    order.x(),
+                    order.y()
+                ) == limitForTheRegionOfTheCustomers
+                ? SHIP
+                : HOLD;
+        }
+    }
+    ");
+}
+
+#[test]
 fn a_chain_of_two_calls_keeps_the_code_after_its_last_calls_closing_brackets() {
     // Where the chain breaks inside its last call, the brackets move in only
     // to line up with code after them that takes its own line.

@@ -1932,7 +1932,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     if let Some(id) = group.id() {
                         self.group_modes_mut().insert_print_mode(id, nested.mode());
                     }
-                    self.stack.push(TagKind::Group, args.with_print_mode(nested.mode()));
+                    let args = args.with_print_mode(nested.mode()).with_fits_last_line(false);
+                    self.stack.push(TagKind::Group, args);
                     return Ok(Fits::Maybe);
                 }
                 let flat_ahead = self.flat_groups_ahead && self.group_break_ahead;
@@ -1957,12 +1958,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     self.group_break_ahead = broken;
                     self.flat_groups_ahead = broken;
                     self.break_ahead_depth = 0;
-                    let args = if broken {
-                        args.with_fits_all_lines(false).with_fits_last_line(false)
-                    } else {
-                        args
-                    };
-                    self.stack.push(TagKind::Group, args);
+                    self.stack.push(TagKind::Group, args.with_fits_last_line(false));
                     return Ok(Fits::Maybe);
                 }
 
@@ -2125,7 +2121,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     }
                 }
                 // The group's last line continues after it.
-                if group_args.fits_last_line() && !self.stack.top().fits_last_line() {
+                if group_args.ends_last_line() {
                     self.state.skips_lines = false;
                     if self.overflows() {
                         return Ok(Fits::No);
@@ -4768,6 +4764,34 @@ Group 1 breaks"
         assert_eq!(print("body", ", too long"), "expanded");
     }
 
+    #[test]
+    fn fits_last_line_group_inside_another_measures_the_line_it_ends_on() {
+        let allocator = Allocator::default();
+        let print = |after, rest| {
+            let inner = test_format_with(|f| {
+                write!(
+                    f,
+                    [group(&format_args!(
+                        token("{"),
+                        block_indent(&token("a body too long")),
+                        token("}")
+                    ))
+                    .should_expand(true)
+                    .fits_last_line(true)]
+                );
+            });
+            print_fits_last_line(
+                &allocator,
+                &format_args!(inner, token(after), hard_line_break(), token("b")),
+                &token(rest),
+            )
+        };
+
+        assert_eq!(print(", fits", ", fits"), "{\n  a body too long\n}, fits\nb, fits");
+        assert_eq!(print(", too long", ", fits"), "expanded");
+        assert_eq!(print(", fits", ", too long"), "expanded");
+    }
+
     /// Its end checks the line with a `Space` it ends with, which the end of a fill entry does not,
     /// so it has no flat summary to be skipped by.
     #[test]
@@ -5244,6 +5268,22 @@ Group 1 breaks"
         assert_eq!(print_flat_lines_layouts(18), "x = ffff().g(\n  bbbbbbbbbbbb\n);");
         // 6. `x = ffff()` fits, but `x = ffff().g(` does not.
         assert_eq!(print_flat_lines_layouts(12), "x =\n  ffff().g(\n    bbbbbbbbbbbb\n  );");
+    }
+
+    #[test]
+    fn a_group_that_breaks_into_flat_lines_ends_no_measured_last_line() {
+        let code = test_format_with(|f| {
+            let block = test_format_with(|f| {
+                let body = token("a body too long");
+                let body = group(&body).breaks_into_flat_lines();
+                write!(f, [token("{"), block_indent(&body), token("}")]);
+            });
+            write!(f, [group(&block).should_expand(true).fits_last_line(true)]);
+        });
+        assert_eq!(
+            print_assignment(&Allocator::default(), 10, &code, false),
+            "x = {\n  a body too long\n};"
+        );
     }
 
     struct FormatArrayElements<'a> {

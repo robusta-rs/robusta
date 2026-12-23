@@ -6,8 +6,11 @@ use super::moved_in::{
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::utils::operator_indent::OperatorIndent;
+use robusta_allocator::Vec;
 use robusta_ast::Expression;
-use robusta_formatter_core::{FormatElements, GroupId, best_fitting, write};
+use robusta_formatter_core::{
+    BestFittingElement, FormatElement, FormatElements, GroupId, best_fitting, write,
+};
 use robusta_span::GetSpan;
 
 /// The code after closing brackets that [`write_after_brackets_where_it_fits`]
@@ -68,7 +71,9 @@ impl CodeAfterBrackets {
 /// Where the operator that stays after those brackets follows a call on
 /// their line, the last layout keeps it there only where it fits, and
 /// otherwise puts it on a line of its own, with the brackets moved in to
-/// line up with it.
+/// line up with it. The layout that does so with that call flat comes before
+/// any that breaks the call, where the call and the operator each fit on
+/// their line.
 pub fn write_after_brackets_where_it_fits<'a>(
     operand: &AstNode<'_, 'a, Expression<'a>>,
     code: &impl Format<'a, JavaFormatContext<'a>>,
@@ -201,6 +206,12 @@ pub fn write_after_brackets_where_it_fits<'a>(
     let (after_brackets, flat_call_after_brackets) =
         (after_brackets(None), after_brackets(flat_call));
     let flat_call_moved_in = moved_in(flat_call, true);
+    // The operator's line starts inside the code, so each line of the code is
+    // measured, except those inside the brackets before the call.
+    let flat_call_own_line = format_with(|f| {
+        let code = group(&code).first_operand().fits_all_lines(true).fits_last_line(true);
+        write!(f, [layout([flat_call, own_line]), code, last_lines]);
+    });
     let (joined_operator, own_line_operator) =
         (moved_in(joined_operator, joined_operator.is_some()), moved_in(own_line, false));
     // The layout with the operator on its own line comes only after every
@@ -212,23 +223,6 @@ pub fn write_after_brackets_where_it_fits<'a>(
             write!(f, [joined_operator]);
         }
     });
-    if breaks {
-        write!(f, [expand_parent()]);
-        if flat_call.is_some() {
-            write!(
-                f,
-                [best_fitting!(
-                    flat_call_after_brackets,
-                    flat_call_moved_in,
-                    after_brackets,
-                    moved_in
-                )]
-            );
-        } else {
-            write!(f, [best_fitting!(after_brackets, moved_in)]);
-        }
-        return;
-    }
     let one_line = format_with(|f| {
         write!(f, [layout([None; 2]), code]);
         indent.write(&tail, f);
@@ -236,10 +230,6 @@ pub fn write_after_brackets_where_it_fits<'a>(
     let code_line = format_with(|f| {
         write!(f, [layout([None; 2]), group(&code).first_operand(), own_lines]);
     });
-    if flat.is_none() {
-        write!(f, [best_fitting!(one_line, code_line, after_brackets, moved_in)]);
-        return;
-    }
     // Writes a layout that keeps the brackets flat, with a conditional on the
     // line of the code only where it follows a chain's last call's brackets.
     let flat_brackets = |breaking: Option<GroupId>, after_last_call: bool| {
@@ -256,35 +246,30 @@ pub fn write_after_brackets_where_it_fits<'a>(
     // A chain of two calls breaks between them only where each fits on a line.
     let between_calls = flat_brackets(None, false);
     let flat_brackets = flat_brackets(flat, chain.is_some());
-    if two_calls.is_some() {
-        write!(
-            f,
-            [best_fitting!(
-                one_line,
-                code_line,
-                between_calls,
-                flat_brackets,
-                flat_call_after_brackets,
-                flat_call_moved_in,
-                after_brackets,
-                moved_in
-            )]
-        );
-    } else if flat_call.is_some() {
-        write!(
-            f,
-            [best_fitting!(
-                one_line,
-                code_line,
-                flat_brackets,
-                flat_call_after_brackets,
-                flat_call_moved_in,
-                after_brackets,
-                moved_in
-            )]
-        );
-    } else {
-        write!(f, [best_fitting!(one_line, code_line, flat_brackets, after_brackets, moved_in)]);
+    let layouts: [(bool, &dyn Format<'a, JavaFormatContext<'a>>); 9] = [
+        (!breaks, &one_line),
+        (!breaks, &code_line),
+        (!breaks && two_calls.is_some(), &between_calls),
+        (!breaks && flat.is_some(), &flat_brackets),
+        (flat_call.is_some(), &flat_call_after_brackets),
+        (flat_call.is_some(), &flat_call_moved_in),
+        (flat_call.is_some() && own_line.is_some(), &flat_call_own_line),
+        (true, &after_brackets),
+        (true, &moved_in),
+    ];
+    let mut variants = Vec::with_capacity_in(layouts.len(), f);
+    for (_, layout) in layouts.into_iter().filter(|(applies, _)| *applies) {
+        variants.push(best_fitting_variant(f, |f| layout.fmt(f)));
+    }
+    if breaks {
+        write!(f, [expand_parent()]);
+    }
+    // SAFETY: The last two layouts always apply, and best fitting requires
+    // only the most flat and the most expanded variant.
+    unsafe {
+        f.write_element(FormatElement::BestFitting(BestFittingElement::from_vec_unchecked(
+            variants,
+        )));
     }
 }
 
@@ -310,8 +295,10 @@ impl ClosingBrackets {
         };
         let broken = |calls: &dyn Format<'a, JavaFormatContext<'a>>,
                       f: &mut JavaFormatter<'_, 'a>| {
+            // The line of the call is measured also where the code after it
+            // starts a line of its own.
             let calls = group(&calls).with_group_id(Some(self.group)).expand_alone();
-            write_moved_in(&calls, moved_in, f);
+            write_moved_in(&calls.fits_last_line(true), moved_in, f);
         };
         let flat_call = format_with(|f| write!(f, [head, group(call).measure_flat()]));
         let flat_call = format_with(|f| broken(&flat_call, f));
