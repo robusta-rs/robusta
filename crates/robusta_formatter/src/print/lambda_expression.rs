@@ -365,6 +365,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
         // The body goes one level past the signatures after the first.
         let indents_body = starts_own_line || !aligns_signatures;
 
+        let signatures_id = f.state().group_id("lambda-signatures");
         let format_lambda_signatures = format_with(|f| {
             let join_signatures = format_with(|f| {
                 let mut is_first_in_chain = true;
@@ -439,7 +440,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
                 }
             });
 
-            group(&join_signatures).fmt(f);
+            group(&join_signatures).with_group_id(Some(signatures_id)).fmt(f);
         });
 
         let format_tail_body_inner = format_body(tail, self.options.cache_mode);
@@ -486,15 +487,26 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
             } else if is_grouped_call_arg_layout {
                 // An own-line comment in the chain breaks the body below the
                 // last `->` and puts the closing `)` on its own line, as an
-                // ungrouped argument would.
+                // ungrouped argument would. A block opens after the last `->`,
+                // so there the `)` does so only where the signatures break: a
+                // block comment before a lambda may join it on one line.
                 if should_expand_grouped_tail {
+                    let line_break_before_close = format_with(|f| {
+                        if body_on_separate_line {
+                            soft_line_break().fmt(f);
+                        } else {
+                            if_group_breaks(&hard_line_break().without_expand_parent())
+                                .with_group_id(Some(signatures_id))
+                                .fmt(f);
+                        }
+                    });
                     write!(
                         f,
                         [group(&format_args!(
                             indent_if_group_breaks(&format_tail_body, group_id),
-                            self.options.closes_call().then_some(soft_line_break())
+                            self.options.closes_call().then_some(line_break_before_close)
                         ))
-                        .should_expand(true)]
+                        .should_expand(body_on_separate_line)]
                     );
                 } else if body_on_separate_line {
                     write_body_below_when_broken(&format_tail_body_inner, self.options, f);
