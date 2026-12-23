@@ -980,11 +980,8 @@ enum E { ALL(line -> new AuditLine(line.sku(), line.quantity(), line.unitPrice()
         executor.submit(context, order ->
           process(order.number(), order.customer())
         );
-        executor.submit(
-          (Task) order -> process(
-            order.number(),
-            order.customer()
-          )
+        executor.submit((Task) order ->
+          process(order.number(), order.customer())
         );
         return orders
           .map(order -> labelFor(

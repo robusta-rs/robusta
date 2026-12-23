@@ -144,6 +144,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for FormatLambdaExpression<'a, '_> {
 
         if body_takes_layouts(lambda, f) {
             write_body_by_layouts(lambda, expression, self.options, None, f);
+            write_line_break_before_close(self.options, f);
         } else {
             write_body_below_when_broken(&format_body, self.options, f);
         }
@@ -227,6 +228,22 @@ fn write_body_by_layouts<'a>(
         line_break.fmt(f);
     }
     indent_if_group_breaks(&format_body, group_id).fmt(f);
+}
+
+/// Writes the line break between a body that takes the layouts and the closing
+/// `)` of a last call argument. That `)` follows the last line of a direct call
+/// beside the `->`.
+fn write_line_break_before_close(
+    options: FormatLambdaExpressionOptions,
+    f: &mut JavaFormatter<'_, '_>,
+) {
+    let Some(placement) = options.placement.filter(|_| options.closes_call()) else { return };
+    let line_break = soft_line_break();
+    if placement.opens_beside {
+        if_group_breaks(&line_break).with_group_id(Some(placement.groups.body)).fmt(f);
+    } else {
+        line_break.fmt(f);
+    }
 }
 
 enum LambdaLayout<'a, 'b> {
@@ -465,6 +482,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
                 } else {
                     body.fmt(f);
                 }
+                write_line_break_before_close(self.options, f);
             } else if is_grouped_call_arg_layout {
                 // An own-line comment in the chain breaks the body below the
                 // last `->` and puts the closing `)` on its own line, as an
