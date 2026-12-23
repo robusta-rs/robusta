@@ -79,12 +79,24 @@ impl<'source> Suppressions<'source> {
             return false;
         };
         let mut matched = false;
+        // A finding uses one comment: the range that silences it, or else the last line comment.
+        let mut used_comment = None;
         for interval in self.intervals.find(offset, end) {
             let suppression = &self.entries[interval.val];
-            if suppression.silences(rule_id, offset) {
-                suppression.used.set(true);
-                matched = true;
+            if !suppression.silences(rule_id, offset) {
+                continue;
             }
+            matched = true;
+            match suppression.directive.origin {
+                SuppressionOrigin::Annotation(_) => suppression.used.set(true),
+                SuppressionOrigin::Comment(comment) => {
+                    let is_range = comment.kind == LintDirectiveKind::Disable;
+                    used_comment = used_comment.max(Some((is_range, interval.val)));
+                }
+            }
+        }
+        if let Some((_, index)) = used_comment {
+            self.entries[index].used.set(true);
         }
         matched
     }
@@ -180,6 +192,7 @@ pub struct CommentRemoval<'source> {
 
 #[derive(Debug, Clone, Copy)]
 pub struct RuleComment<'source> {
+    pub kind: LintDirectiveKind,
     pub span: Span,
     pub rules: Span,
     pub removal: Option<CommentRemoval<'source>>,
@@ -252,7 +265,6 @@ impl SuppressedRule<'_> {
 
 /// A lint directive comment and what it targets.
 struct DirectiveComment<'source> {
-    kind: LintDirectiveKind,
     comment: RuleComment<'source>,
     /// Each listed rule once, with its first name's span, or `None` with the
     /// comment's span for every rule when it lists none.
@@ -281,6 +293,7 @@ fn parse_directive_comment(source: &str, comment: Comment) -> Option<DirectiveCo
     let start = content.end - rest.len() as u32;
     let rules_start = start + (rest.len() - rest.trim_start().len()) as u32;
     let rule_comment = RuleComment {
+        kind,
         span: comment.span,
         rules: Span::new(rules_start, rules_start + names.len() as u32),
         removal: if explanation.is_empty() {
@@ -307,7 +320,7 @@ fn parse_directive_comment(source: &str, comment: Comment) -> Option<DirectiveCo
     if targets.is_empty() {
         targets.push((None, comment.span));
     }
-    Some(DirectiveComment { kind, comment: rule_comment, targets })
+    Some(DirectiveComment { comment: rule_comment, targets })
 }
 
 // Adapted from https://github.com/oxc-project/oxc/blob/3db9f297b8aeaf6e7eccff1ba82c348d4c49af7a/crates/oxc_linter/src/disable_directives.rs
@@ -326,7 +339,7 @@ impl<'source> RangeBuilder<'source> {
     #[expect(clippy::cast_possible_truncation)]
     fn add(&mut self, source: &str, directive: &DirectiveComment<'source>) {
         let span = directive.comment.span;
-        let scope = match directive.kind {
+        let scope = match directive.comment.kind {
             LintDirectiveKind::DisableLine => line_span(source, span.start),
             // A multiline block comment's own line is its first, and its next line follows its last.
             LintDirectiveKind::DisableNextLine => {
@@ -520,7 +533,8 @@ mod tests {
     use robusta_span::Span;
 
     use super::{
-        Directive, RuleComment, SuppressedRule, Suppression, SuppressionOrigin, Suppressions,
+        Directive, LintDirectiveKind, RuleComment, SuppressedRule, Suppression, SuppressionOrigin,
+        Suppressions,
     };
     use crate::{
         FixKind, LintOptions, Linter, Rule, RuleConfiguration, RuleId, apply_fixes,
@@ -555,6 +569,7 @@ mod tests {
                     101 - u32::try_from(index).unwrap(),
                 );
                 let origin = SuppressionOrigin::Comment(RuleComment {
+                    kind: LintDirectiveKind::DisableLine,
                     span: scope,
                     rules: scope,
                     removal: None,
@@ -572,22 +587,16 @@ mod tests {
         for offset in (0..=101).chain([u32::MAX - 2, u32::MAX - 1, u32::MAX]) {
             for rule in ["a", "b", "unmatched"] {
                 let rule_id = RuleId::new(rule);
-                let expected = suppressions
-                    .entries
-                    .iter()
-                    .map(|entry| {
-                        entry.used.set(false);
-                        entry.scope.start <= offset
-                            && offset < entry.scope.end
-                            && entry.directive.rule.matches(rule_id)
-                    })
-                    .collect::<Vec<_>>();
-                assert_eq!(suppressions.contains(rule_id, offset), expected.contains(&true));
-                assert_eq!(
-                    suppressions.entries.iter().map(|entry| entry.used.get()).collect::<Vec<_>>(),
-                    expected,
-                    "{rule} at {offset}",
-                );
+                // Only the last line comment that matches is used.
+                let expected = suppressions.entries.iter().rposition(|entry| {
+                    entry.scope.start <= offset
+                        && offset < entry.scope.end
+                        && entry.directive.rule.matches(rule_id)
+                });
+                assert_eq!(suppressions.contains(rule_id, offset), expected.is_some());
+                for (index, entry) in suppressions.entries.iter().enumerate() {
+                    assert_eq!(entry.used.take(), expected == Some(index), "{rule} at {offset}");
+                }
             }
         }
         let empty = Suppressions::from_entries(Vec::new());
@@ -818,8 +827,16 @@ mod tests {
         }
     }
 
-    /// Each case lists range comments, with `long` and `static public` fields between
-    /// them, the lines whose findings are reported, and the lines of unused comments.
+    /// Asserts, for a class with `lines` in its body, the lines whose findings are
+    /// reported and the lines of unused comments.
+    fn assert_comments(lines: &[&str], findings: &[usize], unused: &[usize]) {
+        let source = format!("class A {{\n{}\n}}\n", lines.join("\n"));
+        assert_eq!(finding_lines(&source), findings, "{source}");
+        let audited = audit(&source, &RULES);
+        let audited = audited.iter().map(|diagnostic| line_of(&source, diagnostic.span().start));
+        assert_eq!(audited.collect::<Vec<_>>(), unused, "{source}");
+    }
+
     #[test]
     fn overlapping_ranges_end_for_each_rule() {
         const LONG: &str = "long a = 1l;";
@@ -844,13 +861,42 @@ mod tests {
             (&[DISABLE_LONG, LONG, ENABLE, ENABLE_LONG], &[], &[5]),
         ];
         for (lines, findings, unused) in cases {
-            let source = format!("class A {{\n{}\n}}\n", lines.join("\n"));
-            assert_eq!(finding_lines(&source), findings, "{source}");
-            let audited = audit(&source, &RULES);
-            let audited =
-                audited.iter().map(|diagnostic| line_of(&source, diagnostic.span().start));
-            assert_eq!(audited.collect::<Vec<_>>(), unused, "{source}");
+            assert_comments(lines, findings, unused);
         }
+    }
+
+    #[test]
+    fn a_finding_uses_one_comment() {
+        const LONG: &str = "long a = 1l;";
+        const LONG_LINE: &str = "long a = 1l; // robusta-disable-line";
+        const LONG_LINE_LONG: &str = "long a = 1l; // robusta-disable-line uppercase-long-suffix";
+        const BOTH_LINE: &str = "static public long a = 1l; // robusta-disable-line";
+        const BOTH_LINE_LONG: &str =
+            "static public long a = 1l; // robusta-disable-line uppercase-long-suffix";
+        const NEXT_LINE: &str = "// robusta-disable-next-line";
+        const NEXT_LINE_LONG: &str = "// robusta-disable-next-line uppercase-long-suffix";
+        const DISABLE: &str = "// robusta-disable";
+        const DISABLE_LONG: &str = "// robusta-disable uppercase-long-suffix";
+        const ENABLE_LONG: &str = "// robusta-enable uppercase-long-suffix";
+        let cases: [(&[&str], &[usize]); 9] = [
+            // A line comment is unused where a range silences its finding.
+            (&[DISABLE_LONG, LONG_LINE_LONG], &[3]),
+            (&[DISABLE, LONG_LINE], &[3]),
+            (&[DISABLE_LONG, NEXT_LINE_LONG, LONG], &[3]),
+            (&[DISABLE_LONG, NEXT_LINE, LONG], &[3]),
+            // It is used for a finding outside the range.
+            (&[DISABLE_LONG, BOTH_LINE], &[]),
+            (&[DISABLE_LONG, LONG, ENABLE_LONG, LONG_LINE_LONG], &[]),
+            // Of two line comments, the last is used.
+            (&[NEXT_LINE_LONG, LONG_LINE_LONG], &[2]),
+            (&[NEXT_LINE_LONG, LONG_LINE], &[2]),
+            (&[NEXT_LINE, BOTH_LINE_LONG], &[]),
+        ];
+        for (lines, unused) in cases {
+            assert_comments(lines, &[], unused);
+        }
+        let source = format!("class A {{\n{DISABLE_LONG}\n{LONG_LINE_LONG}\n}}\n");
+        assert_eq!(prune(&source), format!("class A {{\n{DISABLE_LONG}\n{LONG}\n}}\n"));
     }
 
     #[test]
