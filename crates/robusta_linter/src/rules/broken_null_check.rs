@@ -1,32 +1,3 @@
-//! `x == null && x.m()` — a null comparison whose short-circuited operand
-//! dereferences the value that comparison just proved null.
-//!
-//! `&&` evaluates its right operand only when the left one is true, so
-//! `x == null && x.m()` reaches `x.m()` in exactly the state that makes it
-//! throw, and skips it whenever `x` is usable. The dual `x != null || x.m()`
-//! is the same defect through `||`. Either way the operand is dead: it throws
-//! or it never runs, so the defect holds at any frequency and needs no corpus
-//! evidence.
-//!
-//! Report-only, deliberately. Two different one-token edits repair the
-//! canonical shape — swapping the connective (`&&` to `||`) and swapping the
-//! comparison (`==` to `!=`) — and they mean different things. Which one is
-//! intended depends on whether the author wanted a guard or a disjunction,
-//! which the rule cannot know, so it names both in its help text rather than
-//! choosing one.
-//!
-//! Identity is the resolved symbol, not the spelling: a comparison and a
-//! dereference that merely share a name are two different values under
-//! shadowing, and the rule stays silent there.
-//!
-//! Unboxing calls a method on the wrapper, so it is a dereference too. The rule
-//! has no type inference, so it sees unboxing only where declarations and casts
-//! show it: the variable is declared with, or cast to, a `java.lang` wrapper
-//! type, and it is a primitive cast's operand, a conditional's condition, or an
-//! array index, or the operator decides alone, or the other operand is a
-//! literal, a primitive-valued operator, or a variable declared with a
-//! primitive or wrapper type.
-
 use robusta_allocator::GetAddress;
 use robusta_ast::{AstKind, BinaryExpression, ClassType, Expression, IdentifierReference, Type};
 use robusta_diagnostics::RobustaDiagnostic;
@@ -81,13 +52,13 @@ declare_robusta_lint! {
         rule: BROKEN_NULL_CHECK,
         summary: "Reports a null comparison whose short-circuited operand dereferences the value just proved null.",
         category: Correctness,
+        // Changing the comparison or the connective repairs the code, with different results.
         fix: RuleFixMeta::None,
         node_types: [BinaryExpression],
     }
 }
 
-/// One matched defect: the guard, the dereference it fails to guard, and the
-/// name both resolve to.
+/// A dereference that runs only when `name` is null.
 struct BrokenGuard<'a> {
     name: &'a str,
     dereference: Span,
@@ -97,10 +68,7 @@ impl Rule for BrokenNullCheck {
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
         let AstKind::BinaryExpression(binary) = node.kind() else { return };
 
-        // The connective decides which comparison is the broken one. `&&`
-        // reaches its right operand only when the left is true, so `== null`
-        // is the guard that inverts; `||` reaches it only when the left is
-        // false, so `!= null` is.
+        // `x == null && x.m()` or `x != null || x.m()`
         let comparison = match binary.op {
             BinaryOp::And => BinaryOp::Eq,
             BinaryOp::Or => BinaryOp::NotEq,
@@ -124,9 +92,7 @@ impl Rule for BrokenNullCheck {
     }
 }
 
-/// The short-circuiting chain one operand hangs off: its connective, the
-/// comparison that inverts under that connective, and the visited link of the
-/// chain.
+/// A chain of `op`, the comparison that is wrong in it, and the link being visited.
 #[derive(Clone, Copy)]
 struct Chain {
     op: BinaryOp,
@@ -135,9 +101,7 @@ struct Chain {
 }
 
 impl Chain {
-    /// The span of the whole chain: the outermost expression the visited link
-    /// belongs to through parentheses and further links with the same
-    /// connective, which may extend it on either side.
+    /// The span of the whole chain, through parentheses.
     fn span(self, context: &LintContext<'_, '_, '_>) -> Span {
         let nodes = context.nodes();
         let mut span = nodes.kind(self.node).span();
@@ -153,11 +117,7 @@ impl Chain {
 }
 
 /// The first null comparison in `guard` whose value `operand` dereferences.
-///
-/// `a && x == null && x.m()` parses left-associatively, so the guard for one
-/// operand can be any earlier conjunct rather than only the adjacent one; the
-/// chain is walked for that reason. Each candidate is tested against `operand`
-/// as it is found, so no conjunct list is built.
+/// It can be any earlier operand, as in `x == null && a && x.m()`.
 fn broken_guard<'a>(
     guard: &'a Expression<'a>,
     chain: Chain,
@@ -176,10 +136,7 @@ fn broken_guard<'a>(
 
     let name = null_compared_name(binary)?;
     let symbol = local_or_parameter(name, context)?;
-    // A chain that assigns the compared value anywhere, not just in the
-    // guarded operand, is not reported. `s == null && (s = t).isEmpty() &&
-    // s.isEmpty()` reassigns `s` in an intermediate conjunct, so the value the
-    // last one dereferences need not be the one the guard compared.
+    // The chain may assign the name: `s == null && (s = t).isEmpty() && s.isEmpty()`
     if is_written_within(chain.span(context), symbol, context) {
         return None;
     }
@@ -187,10 +144,8 @@ fn broken_guard<'a>(
     Some(BrokenGuard { name: name.name, dereference })
 }
 
-/// The simple name compared against `null` by `comparison`, in either operand
-/// order. A dotted name is refused: only its first name is resolved
-/// file-locally, so `a.b == null` and `a.b.c()` cannot be shown to be the same
-/// value.
+/// The simple name `comparison` compares to `null`. Only the first name of
+/// `a.b` is resolved, so a dotted name is refused.
 fn null_compared_name<'a>(
     comparison: &'a BinaryExpression<'a>,
 ) -> Option<&'a IdentifierReference<'a>> {
@@ -245,11 +200,8 @@ fn references_within<'a>(
         .map(|reference| (reference.node_id(), reference.kind()))
 }
 
-/// The span of the dereference the name at `node_id` is the target of, or
-/// `None` when the name merely stands for its own value: the whole access, or
-/// the name itself when it is declared with a wrapper type
-/// (`declared_wrapper`), or cast to one, and the operator it is an operand of
-/// unboxes it (JLS 5.1.8).
+/// The span of the access that dereferences the name at `node_id`, or of the
+/// name itself where it is unboxed (JLS 5.1.8).
 fn dereference_at(
     node_id: NodeId,
     declared_wrapper: bool,
@@ -610,9 +562,6 @@ mod tests {
 
     #[test]
     fn declines_when_the_dereferenced_name_is_a_different_symbol_of_the_same_spelling() {
-        // The inner `s` is the anonymous class's own local, not the parameter
-        // the guard compared. Matching on spelling would report this; matching
-        // on the resolved symbol does not.
         tester().passes(
             "class A { boolean f(String s) { return s == null && new B() { \
              boolean g() { String s = \"\"; return s.isEmpty(); } }.g(); } }",
@@ -666,11 +615,6 @@ mod tests {
 
     #[test]
     fn declines_a_field_guard_shadowed_by_a_same_named_parameter() {
-        // Reduced from trino's `EnforceSingleRowOperator.addInput`, the only
-        // textual match for this rule's shape in either private corpus:
-        // `this.page` is the field and `page` is the parameter, so the
-        // dereference is of a different value than the one compared. Matching
-        // on spelling would report this correct code.
         tester().passes(
             "class A { Object page; void f(Object page) { \
              if (this.page != null || page.hashCode() > 1) { return; } } }",
@@ -684,8 +628,7 @@ mod tests {
 
     #[test]
     fn declines_a_non_short_circuiting_operator() {
-        // `&` evaluates both operands regardless, so the guard never had a
-        // short-circuit to invert.
+        // `&` evaluates both operands.
         tester().passes("class A { boolean f(String s) { return (s == null) & s.isEmpty(); } }");
     }
 
