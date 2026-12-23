@@ -517,7 +517,8 @@ impl<'a> Printer<'a> {
         stack.push(TagKind::Group, args.with_print_mode(layout.mode));
         let mut measure = FitsMeasurer::new(queue, stack, indent_stack, self);
         measure.group_break_ahead = layout.mode.is_expanded();
-        measure.line_before = Some(measure.line_past_indention());
+        measure.line_before = (layout.content == ContentLayout::NarrowLine)
+            .then(|| measure.line_past_indention(true));
         measure.layout = Some(layout);
         let fits = measure.fits(&mut AllPredicate);
         measure.finish();
@@ -1409,8 +1410,9 @@ struct FitsMeasurer<'a, 'print> {
     content: Option<ContentLayout>,
     /// The width of the line before `layout`'s group, or before its nested
     /// group once the walk meets it, from the end of the line's indention.
-    /// `None` where that group is expanded, which allows only one of the
-    /// layouts that the width orders, or keeps their order.
+    /// `None` in a layout that does not compare it, and where that group is
+    /// expanded, which allows only one of the layouts that the width orders,
+    /// or keeps their order.
     line_before: Option<usize>,
     /// The column up to which the part that [orders the layouts](Tag::StartOrdersLayouts)
     /// is no wider than `line_before`, while the walk is inside it.
@@ -1925,8 +1927,12 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     if nested.mode().is_flat() && !group.mode().is_flat() {
                         return Ok(Fits::No);
                     }
-                    let is_ordered = group.mode().is_flat() && !group.keeps_order();
-                    self.line_before = is_ordered.then(|| self.line_past_indention());
+                    let is_ordered = group.mode().is_flat()
+                        && !group.keeps_order()
+                        && matches!(nested.layout, Some((_, ContentLayout::NarrowLine)));
+                    // Broken, the group that nests this one starts a new line.
+                    let is_printed = self.layout.is_some_and(|layout| layout.mode.is_flat());
+                    self.line_before = is_ordered.then(|| self.line_past_indention(is_printed));
                     self.group_break_ahead = nested.layout.is_some() && nested.mode().is_expanded();
                     self.break_ahead_depth = 0;
                     if let Some(id) = group.id() {
@@ -2209,11 +2215,22 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             .is_some_and(|layout| layout.content_after(id) == Some(ContentLayout::NarrowLine))
     }
 
-    /// The width of the line so far, from the end of its indention.
-    fn line_past_indention(&self) -> usize {
+    /// The width of the line so far, from the end of its indention. On the line
+    /// the printer is on, with `is_printed`, that ends where the text starts:
+    /// a comment's last line can start with white space of its own.
+    // PERF: Out of line to keep the walk over the elements small.
+    #[inline(never)]
+    fn line_past_indention(&self, is_printed: bool) -> usize {
+        let indent_width = self.options().indent_width();
         let indention = self.state.line_indent.indention;
-        let indention =
-            indention.width(&self.printer.state.prefix_nodes, self.options().indent_width());
+        let mut indention = indention.width(&self.printer.state.prefix_nodes, indent_width);
+        if is_printed {
+            let printed = self.printer.state.buffer.as_str();
+            let printed = printed.rsplit(['\n', '\r']).next().unwrap_or_default();
+            let text = printed.trim_start_matches([' ', '\t']);
+            let white_space = &printed[..printed.len() - text.len()];
+            indention = indention.max(text_width(white_space, indent_width) as usize);
+        }
         self.state.line_width.saturating_sub(indention)
     }
 
