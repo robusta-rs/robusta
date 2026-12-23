@@ -32,7 +32,7 @@ pub struct JavaFormatContext<'a> {
     /// no other node can consume it. Set before formatting that code, taken by its `write`.
     assignment_layout: Option<(Span, AssignmentLikeLayout)>,
     /// One-shot handoff of an argument list's options to its grouped lambda, keyed by the lambda's
-    /// span, across the passes of the argument and the parentheses around the lambda.
+    /// span, across the passes of the argument and the casts and parentheses around the lambda.
     lambda_options: Option<(Span, FormatLambdaExpressionOptions)>,
     /// Handoff to the arguments of a direct call, keyed by the call's span. The
     /// last one is taken first, as the call's receiver can hold such calls too.

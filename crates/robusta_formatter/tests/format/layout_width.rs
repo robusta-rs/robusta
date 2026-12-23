@@ -2623,19 +2623,51 @@ fn cast_arguments_group_as_their_operand() {
 }
 
 #[test]
-fn a_cast_lambda_argument_with_an_expression_body_takes_a_line_of_its_own() {
-    // Its body on one line, then beside its `->`, breaking.
-    let source = "class C { void f() { run((Runnable) () -> order.isOpenNow() && ready); \
-                  run((Runnable) () -> first.isOpenAndReady(secondArgument, thirdArgumentOfIt)); \
-                  run((Supplier<int[]>) () -> new int[] {firstValueOfIt, secondValueOfIt, third}); } }";
+fn a_wrapped_lambda_argument_with_an_expression_body_is_placed_as_the_lambda_is() {
+    // Under a cast, in parentheses, and in both.
+    let source = "class C { void f() {
+run((Runnable) () -> order.isOpenNow() && ready);
+run((Runnable) () -> order.isOpenNowAndReadyForTheCustomer() && ready);
+run((() -> order.isOpenNowAndReadyForTheCustomer() && ready));
+run(((Runnable) (() -> order.isOpenNowAndReadyForTheCustomer() && ready)));
+run((Runnable) () -> first.isOpenAndReady(secondArgument, thirdArgumentOfIt));
+run((() -> first.isOpenAndReady(secondArgument, thirdArgumentOfIt, fourth)));
+run(context, (Runnable) () -> first.isOpenAndReady(secondArgument, thirdArgumentOfIt));
+run((Supplier<int[]>) () -> new int[] {firstValueOfIt, secondValueOfIt, third});
+run((Merger<Order>) first -> second -> first.isOpenNowAndReady() && second.isReady());
+run((Function<Order, Region>) (order, customer) -> order.isOpenNowAndReady());
+run((Runnable) /* later */ () -> order.isOpenNowAndReadyForTheCustomer() && ready);
+} }";
     let options = Options { line_width: line_width(50), ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
       void f() {
-        run(
-          (Runnable) () -> order.isOpenNow() && ready
+        run((Runnable) () ->
+          order.isOpenNow() && ready
         );
+        run((Runnable) () ->
+          order.isOpenNowAndReadyForTheCustomer()
+          && ready
+        );
+        run((() ->
+          order.isOpenNowAndReadyForTheCustomer()
+          && ready
+        ));
+        run(((Runnable) (() ->
+          order.isOpenNowAndReadyForTheCustomer()
+          && ready
+        )));
+        run((Runnable) () -> first.isOpenAndReady(
+          secondArgument,
+          thirdArgumentOfIt
+        ));
+        run((() -> first.isOpenAndReady(
+          secondArgument,
+          thirdArgumentOfIt,
+          fourth
+        )));
         run(
+          context,
           (Runnable) () -> first.isOpenAndReady(
             secondArgument,
             thirdArgumentOfIt
@@ -2647,6 +2679,21 @@ fn a_cast_lambda_argument_with_an_expression_body_takes_a_line_of_its_own() {
             secondValueOfIt,
             third,
           }
+        );
+        run((Merger<Order>) first -> second ->
+          first.isOpenNowAndReady()
+          && second.isReady()
+        );
+        run(
+          (Function<Order, Region>) (
+            order,
+            customer
+          ) -> order.isOpenNowAndReady()
+        );
+        run(
+          (Runnable) /* later */ () ->
+            order.isOpenNowAndReadyForTheCustomer()
+            && ready
         );
       }
     }
@@ -2707,10 +2754,9 @@ run((() -> order.isOpenNowAndReadyForTheCustomer() && ready));
           }),
           (ready ? 1 : 2)
         );
-        run(
-          (() ->
-            order.isOpenNowAndReadyForTheCustomer() && ready)
-        );
+        run((() ->
+          order.isOpenNowAndReadyForTheCustomer() && ready
+        ));
       }
     }
     "#);

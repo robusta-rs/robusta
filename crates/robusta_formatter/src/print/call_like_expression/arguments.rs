@@ -46,7 +46,8 @@ pub trait Argument<'a>: AstNodeListElement + Sized {
         f: &JavaFormatter<'_, 'a>,
     ) -> Option<GroupedCallArgumentLayout>;
 
-    /// The argument as a lambda, read through its parentheses.
+    /// The argument as a lambda, read through its parentheses, and a lambda
+    /// with an expression body through its casts too.
     fn as_lambda<'e>(argument: &'e Self) -> Option<&'e LambdaExpression<'a>>;
 
     fn is_direct_call(argument: &Self) -> bool;
@@ -79,6 +80,9 @@ impl<'a> Argument<'a> for Expression<'a> {
     fn as_lambda<'e>(argument: &'e Self) -> Option<&'e LambdaExpression<'a>> {
         match argument.without_parentheses() {
             Expression::Lambda(lambda) => Some(lambda),
+            Expression::Cast(cast) => {
+                Self::as_lambda(&cast.operand).filter(|lambda| lambda.body.is_expression())
+            }
             _ => None,
         }
     }
@@ -511,10 +515,16 @@ pub fn can_group_expression_argument(argument: &Expression<'_>, f: &JavaFormatte
             .init
             .as_ref()
             .is_some_and(|init| can_group_array_argument(init.span, init.elements.is_empty(), f)),
-        Expression::Cast(cast) => can_group_wrapped_argument(&cast.operand, f),
+        // The arguments format a lambda with an expression body again for the
+        // call's line, with the casts around it, whose comments print once.
+        Expression::Cast(cast) => {
+            can_group_expression_argument(&cast.operand, f)
+                && Expression::as_lambda(argument)
+                    .is_none_or(|lambda| !has_comment_around(argument, lambda.span, f))
+        }
         Expression::Parenthesized(parenthesized) => {
             !has_comment_in_parentheses(argument, f)
-                && can_group_wrapped_argument(&parenthesized.expression, f)
+                && can_group_expression_argument(&parenthesized.expression, f)
         }
         // A lambda's place follows where its body starts, not the body's kind,
         // and a chain is placed as one lambda.
@@ -525,19 +535,16 @@ pub fn can_group_expression_argument(argument: &Expression<'_>, f: &JavaFormatte
     }
 }
 
-/// Checks if an argument under a cast or in parentheses benefits from grouping
-/// as its `operand` does. The arguments place a lambda with an expression body
-/// on the call's line only where it is the argument itself, so a wrapped one
-/// takes a line of its own.
-fn can_group_wrapped_argument(operand: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    !matches!(operand, Expression::Lambda(lambda) if lambda.body.is_expression())
-        && can_group_expression_argument(operand, f)
-}
-
 /// Whether a comment sits between the parentheses around `argument` and the
 /// expression they hold.
 fn has_comment_in_parentheses(argument: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    let (outer, inner) = (argument.span(), argument.without_parentheses().span());
+    has_comment_around(argument, argument.without_parentheses().span(), f)
+}
+
+/// Whether a comment sits inside `argument`, before or after the expression at
+/// `inner` that it wraps.
+fn has_comment_around(argument: &Expression<'_>, inner: Span, f: &JavaFormatter<'_, '_>) -> bool {
+    let outer = argument.span();
     f.comments().has_comment_in_span(Span::new(outer.start, inner.start))
         || f.comments().has_comment_in_span(Span::new(inner.end, outer.end))
 }
@@ -1085,16 +1092,10 @@ impl LambdaPlacement {
                 ]
             );
         });
-        // The `)` starts its line but where it follows that of a direct call
-        // beside the `->` on the call's line.
+        // On the call's line, the lambda writes the break before the `)`, as
+        // its own parentheses close on that line too.
         let line_break = soft_line_break();
-        let line_before_close = format_with(|f| {
-            if self.opens_beside {
-                self.groups.write(&format_with(|_| {}), &line_break, f);
-            } else {
-                line_break.fmt(f);
-            }
-        });
+        let line_before_close = if_group_breaks(&line_break).with_group_id(Some(placement));
         write!(
             f,
             [
