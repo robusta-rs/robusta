@@ -5595,8 +5595,7 @@ fn an_unbraced_loop_body_follows_the_closing_brackets_of_its_header() {
           customer.region(),
           today,
           carrier
-        ))
-          ship(order);
+        )) ship(order);
         while (
           customerIsShippableForTheRegionOfTheOrder
         ) ship(order);
@@ -5606,6 +5605,96 @@ fn an_unbraced_loop_body_follows_the_closing_brackets_of_its_header() {
       }
     }
     ");
+}
+
+#[test]
+fn an_unbraced_body_follows_the_closing_brackets_of_an_enhanced_for() {
+    let source = "class A { void m() { \
+                  for (Order order : customer.region().ordersFor(today, carrier)) ship(order); \
+                  for (Order order : (List<Order>) ordersFor(customer.region(), today, carrier)) ship(order); \
+                  for (final Map<Customer, List<Invoice>> invoices : invoicesFor(customer.region(), today)) send(invoices); \
+                  for (String region : new String[] {\"north\", \"east\", \"south\", \"west\"}) ship(region); \
+                  for (String region : new String[] {\"north\", \"east\", \"south\", \"west\"}.clone()) ship(region); \
+                  for (Order order :\n// ready\nordersFor(customer)) ship(order); \
+                  for (Order order :\n// ready\nordersFor(customer.region(), today, carrier)) ship(order); \
+                  for (Order order : ordersFor(customer.region(), today) /* ready */) ship(order); \
+                  for (Order order : ordersFor(customer.region(), today, carrier) /* ready */) ship(order); \
+                  for (String region : new String[] // ready\n {north, east}) ship(region); \
+                  for (// ready\nOrder order : ordersFor(customer.region(), today, carrier)) ship(order); \
+                  for (Order order : ordersForTheRegionOfTheCustomer) ship(order); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        for (Order order : customer
+            .region()
+            .ordersFor(today, carrier))
+          ship(order);
+        for (Order order :
+            (List<Order>) ordersFor(
+              customer.region(),
+              today,
+              carrier
+            )) ship(order);
+        for (final Map<Customer, List<Invoice>>
+            invoices : invoicesFor(
+              customer.region(),
+              today
+            )) send(invoices);
+        for (String region : new String[] {
+          "north",
+          "east",
+          "south",
+          "west",
+        }) ship(region);
+        for (String region : new String[] {
+          "north",
+          "east",
+          "south",
+          "west",
+        }.clone()) ship(region);
+        for (Order order :
+            // ready
+            ordersFor(customer))
+          ship(order);
+        for (Order order :
+            // ready
+            ordersFor(
+              customer.region(),
+              today,
+              carrier
+            )) ship(order);
+        for (Order order : ordersFor(
+          customer.region(),
+          today
+        ) /* ready */)
+          ship(order);
+        for (Order order : ordersFor(
+          customer.region(),
+          today,
+          carrier
+        ) /* ready */)
+          ship(order);
+        for (String region :
+            new String[] // ready
+              {north, east})
+          ship(region);
+        for ( // ready
+          Order order : ordersFor(
+            customer.region(),
+            today,
+            carrier
+          )
+        )
+          ship(order);
+        for (Order order :
+            ordersForTheRegionOfTheCustomer)
+          ship(order);
+      }
+    }
+    "#);
+    check_contract_at_widths_and_modes(source);
 }
 
 #[test]
@@ -5991,6 +6080,47 @@ fn closing_brackets_that_start_a_line_keep_the_question_mark_after_them() {
             )
             ? ship(order)
             : hold(order)) {}
+      }
+    }
+    ");
+}
+
+#[test]
+fn an_array_creations_closing_brace_keeps_the_code_after_it() {
+    let source = "class A { void m() { \
+                  key = new Object[] {customer.region(), order.region(), today}.hashCode() + suffix + region; \
+                  ready = new Object[] {customer.region(), order.region(), today} == regions ? paid : open; \
+                  ready = new Object[] {customer.region(), order.region(), today} == regions ? ship(order) : hold(order); \
+                  ready = new Object[] // ready\n {customer.region(), today} == regions ? ship(order) : hold(order); } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        key = new Object[] {
+            customer.region(),
+            order.region(),
+            today,
+          }.hashCode()
+          + suffix
+          + region;
+        ready = new Object[] {
+          customer.region(),
+          order.region(),
+          today,
+        } == regions ? paid : open;
+        ready = new Object[] {
+            customer.region(),
+            order.region(),
+            today,
+          } == regions
+          ? ship(order)
+          : hold(order);
+        ready = new Object[] // ready
+          {customer.region(), today} == regions
+          ? ship(order)
+          : hold(order);
       }
     }
     ");

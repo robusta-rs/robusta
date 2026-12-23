@@ -1,13 +1,13 @@
 InventoryLedger.java:
   file size: 17473 # 17.47 kB
-  sys allocs: 136
+  sys allocs: 137
   sys reallocs: 17
-  sys deallocs: 135
+  sys deallocs: 136
   sys alloc bytes: 33012 # 33.01 kB
   sys peak growth: 18549 # 18.55 kB
-  arena allocs: 553
+  arena allocs: 574
   arena reallocs: 3
-  arena size: 515928 # 515.93 kB
+  arena size: 518040 # 518.04 kB
 
 RetryPolicy.java:
   file size: 5348 # 5.35 kB

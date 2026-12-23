@@ -79,6 +79,7 @@ use robusta_formatter_core::{
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::UnaryOp;
 use robusta_syntax::unicode_escape::SourceBytes;
+use std::cell::Cell;
 
 pub trait FormatWrite<'a> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>);
@@ -859,46 +860,17 @@ pub fn format_header_condition<'ast>(
     }
     let has_trailing_comment =
         f.comments().all_comments_in_range(condition_span.end, close_end).next().is_some();
-    let last_operand = (!has_trailing_comment)
-        .then(|| last_operand_that_closes_on_own_line(condition, f))
-        .flatten()
-        .map(|span| (span, f.state().group_id("header_condition_operand")));
-    let enclosing = f.context_mut().replace_last_condition_operand(last_operand);
-    // A cast's closing brackets start their line only where its operand
-    // breaks, so the cast groups its operand with the header's group.
-    let closes = !has_trailing_comment && closes_on_own_line(condition, f);
-    let cast = closes
-        .then(|| innermost_cast(condition.inner()))
-        .flatten()
-        .map(|span| (span, ClosingBrackets::new(f.state().group_id("header_condition"))));
-    let enclosing_cast = f.context_mut().replace_closing_brackets_group(cast);
-    // The leading comments are formatted apart, so their breaks do not count
-    // as the condition's.
-    let leading = f.format_to_vec(|f| {
-        format_node_leading_comments(condition.parent(), condition_span.start, f);
-    });
-    let formatted = f
-        .format_to_vec(|f| format_content_without_comments_after(condition, condition_span.end, f));
+    let HeaderExpression { leading, formatted, mut id, mut closing_brackets } =
+        HeaderExpression::new(condition, condition_span.end, has_trailing_comment, f);
     let can_break = may_break(&formatted);
     let breaks_before =
         wrapped_text_block_start(condition.inner(), f) == Some(condition_span.start);
-    // An operand that did not take the group leaves no brackets to follow.
-    let untaken = f.context_mut().replace_last_condition_operand(enclosing);
-    let last_operand = last_operand.filter(|_| untaken.is_none()).map(|(_, id)| id);
-    let untaken = f.context_mut().replace_closing_brackets_group(enclosing_cast);
-    let cast = cast.filter(|_| untaken.is_none()).map(|(_, brackets)| brackets.group);
-    let closes = cast.is_none() && (closes || (!has_trailing_comment && !can_break));
-    let id = closes.then(|| f.state().group_id("header_condition"));
-    let leading = format_once(move |f| {
-        for element in leading {
-            f.write_element(element);
-        }
-    });
-    let formatted = format_once(move |f| {
-        for element in formatted {
-            f.write_element(element);
-        }
-    });
+    if !can_break && !has_trailing_comment && closing_brackets.is_none() {
+        id = Some(f.state().group_id("header_condition"));
+        closing_brackets = id;
+    }
+    let leading = format_once(|f| f.write_elements(leading));
+    let formatted = format_once(|f| f.write_elements(formatted));
     if can_break || breaks_before {
         // Only the condition's own breaks, not a leading comment's, put its
         // closing brackets on their line.
@@ -914,7 +886,62 @@ pub fn format_header_condition<'ast>(
         let content = format_once(|f| write!(f, [leading, formatted, trailing]));
         write!(f, [group(&soft_block_indent(&content)).with_group_id(id), ")"]);
     }
-    id.or(cast).or(last_operand)
+    closing_brackets
+}
+
+/// The expression before a header's `)`, formatted, and what tells the body
+/// after the header where the `)` starts its line after nothing but closing
+/// brackets.
+struct HeaderExpression<'a> {
+    /// The comments before the expression, formatted apart, so their breaks do
+    /// not count as the expression's.
+    leading: Vec<'a, FormatElement<'a>>,
+    /// The expression without the comments before it.
+    formatted: Vec<'a, FormatElement<'a>>,
+    /// The id for the group around `formatted`, where that group is
+    /// `closing_brackets`.
+    id: Option<GroupId>,
+    /// The group that breaks where the `)` starts its line after nothing but
+    /// closing brackets: the one around the expression, around a cast's
+    /// operand, or around the last operand of a binary expression.
+    closing_brackets: Option<GroupId>,
+}
+
+impl<'a> HeaderExpression<'a> {
+    /// Formats `expression` up to `end`. `has_trailing_comment` tells whether
+    /// a comment comes between it and the `)`.
+    fn new(
+        expression: &AstNode<'_, 'a, Expression<'a>>,
+        end: u32,
+        has_trailing_comment: bool,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) -> Self {
+        let last_operand = (!has_trailing_comment)
+            .then(|| last_operand_that_closes_on_own_line(expression, f))
+            .flatten()
+            .map(|span| (span, f.state().group_id("header_expression_operand")));
+        let enclosing = f.context_mut().replace_last_condition_operand(last_operand);
+        // A cast's closing brackets start their line only where its operand
+        // breaks, so the cast groups its operand with the header's group.
+        let closes = !has_trailing_comment && closes_on_own_line(expression, f);
+        let cast = closes
+            .then(|| innermost_cast(expression.inner()))
+            .flatten()
+            .map(|span| (span, ClosingBrackets::new(f.state().group_id("header_expression"))));
+        let enclosing_cast = f.context_mut().replace_closing_brackets_group(cast);
+        let leading = f.format_to_vec(|f| {
+            format_node_leading_comments(expression.parent(), expression.span().start, f);
+        });
+        let formatted =
+            f.format_to_vec(|f| format_content_without_comments_after(expression, end, f));
+        // An operand that did not take the group leaves no brackets to follow.
+        let untaken = f.context_mut().replace_last_condition_operand(enclosing);
+        let last_operand = last_operand.filter(|_| untaken.is_none()).map(|(_, id)| id);
+        let untaken = f.context_mut().replace_closing_brackets_group(enclosing_cast);
+        let cast = cast.filter(|_| untaken.is_none()).map(|(_, brackets)| brackets.group);
+        let id = (closes && cast.is_none()).then(|| f.state().group_id("header_expression"));
+        Self { leading, formatted, id, closing_brackets: id.or(cast).or(last_operand) }
+    }
 }
 
 /// The span of the last operand of a binary `condition` when it ends with
@@ -1081,8 +1108,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                 &[]
             };
         FormatLeadingComments::Comments(statement_comments).fmt(f);
+        let closing_brackets = Cell::new(None);
         let head = format_once(|f| {
             let iterable_span = node.iterable.span();
+            let close_end = f.comments().position_after_character(iterable_span.end, b')');
             let name_break =
                 format_header_variable_type(&declaration.modifiers(), &declaration.ty(), f);
             let name = format_once(|f| {
@@ -1103,7 +1132,17 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                 let iterable = format_once(|f| {
                     let after_iterable = Span::empty(iterable_span.end);
                     let end = end_before_postfix_comment(&node.iterable, after_iterable, false, f);
-                    format_content_without_comments_after(&self.iterable(), end, f);
+                    let comments = f.comments();
+                    let has_trailing_comment = comments
+                        .all_comments_in_range(iterable_span.end, close_end)
+                        .next()
+                        .is_some();
+                    let iterable =
+                        HeaderExpression::new(&self.iterable(), end, has_trailing_comment, f);
+                    closing_brackets.set(iterable.closing_brackets);
+                    f.write_elements(iterable.leading);
+                    let formatted = format_once(|f| f.write_elements(iterable.formatted));
+                    group(&formatted).with_group_id(iterable.id).fmt(f);
                 });
                 // The iterable takes the layouts of an assignment's right side.
                 // On the next line it is a wrapped line of the `for`
@@ -1164,18 +1203,20 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
             .fmt(f);
             // The head is ungrouped, so a line suffix from these comments
             // flushes at the boundary before the `)`.
-            let close_end = f.comments().position_after_character(iterable_span.end, b')');
             format_trailing_comments(Span::new(node.span.start, close_end), iterable_span, 0)
                 .fmt(f);
         });
         let content = format_once(|f| {
             write!(f, ["for", space(), "("]);
-            if format_after_opening_paren_comment(f, node.declaration.span.start, &head) {
-                ")".fmt(f);
-            } else {
-                write!(f, [head, line_suffix_boundary(), ")"]);
-            }
-            FormatStatementBody::new(&self.body()).fmt(f);
+            let closing_brackets =
+                if format_after_opening_paren_comment(f, node.declaration.span.start, &head) {
+                    ")".fmt(f);
+                    None
+                } else {
+                    write!(f, [head, line_suffix_boundary(), ")"]);
+                    closing_brackets.get()
+                };
+            FormatStatementBody::new(&self.body()).after_closing_brackets(closing_brackets).fmt(f);
         });
         group(&content).fmt(f);
     }
