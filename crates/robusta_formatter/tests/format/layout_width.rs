@@ -4510,6 +4510,177 @@ fn an_operator_after_a_call_stays_only_where_it_fits_before_code_that_takes_its_
 }
 
 #[test]
+fn code_after_a_chain_of_one_call_whose_head_ends_with_other_code_follows_its_closing_brackets() {
+    // An array element, a name in parentheses, or an empty argument list
+    // before the call leaves the code after the call's own closing brackets
+    // where it is after a name. Where the operator takes its own line, so does
+    // the conditional after it.
+    let source = "class A { void m() { \
+                  return orders[order.index()].reduce(order.customer(), order.region(), order.total()) > limit ? SHIP : HOLD; \
+                  return orders[order.index()].reduce(order.customer(), order.region(), order.total()) > limit ? SHIP_IT_TO_THEM : HOLD_IT_BACK; \
+                  return orders[order.index()].reduce(order.customer(), order.region(), order.total()) ? SHIP_IT_TO_THE_CUSTOMER : HOLD_IT_BACK; \
+                  return orders[order.indexOfTheCustomerInTotal()].reduce(order.customer(), order.region()) > limit ? SHIP : HOLD; \
+                  return (orders).reduce(order.customer(), order.region(), order.total()) > limit ? SHIP : HOLD; \
+                  return new Total().reduce(order.customer(), order.region(), order.total()) > limit && ready ? SHIP : HOLD; \
+                  return orders[order.index()].at(order.x()) > limit ? SHIP : HOLD; \
+                  return orders[order.index()].size() > limitOfIt ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return orders[order.index()].reduce(
+          order.customer(),
+          order.region(),
+          order.total()
+        ) > limit ? SHIP : HOLD;
+        return orders[order.index()].reduce(
+            order.customer(),
+            order.region(),
+            order.total()
+          ) > limit
+          ? SHIP_IT_TO_THEM
+          : HOLD_IT_BACK;
+        return orders[order.index()].reduce(
+            order.customer(),
+            order.region(),
+            order.total()
+          )
+          ? SHIP_IT_TO_THE_CUSTOMER
+          : HOLD_IT_BACK;
+        return orders[
+          order.indexOfTheCustomerInTotal()
+        ].reduce(
+          order.customer(),
+          order.region()
+        ) > limit ? SHIP : HOLD;
+        return (orders).reduce(
+          order.customer(),
+          order.region(),
+          order.total()
+        ) > limit ? SHIP : HOLD;
+        return new Total().reduce(
+            order.customer(),
+            order.region(),
+            order.total()
+          ) > limit && ready
+          ? SHIP
+          : HOLD;
+        return orders[order.index()].at(
+          order.x()
+        ) > limit ? SHIP : HOLD;
+        return orders[order.index()].size()
+            > limitOfIt
+          ? SHIP
+          : HOLD;
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_right_operand_after_closing_brackets_stays_whole_before_a_conditional() {
+    // The conditional takes its own line rather than break the operand before
+    // it.
+    let source = "class A { void m() { \
+                  return orders[a].at(order.xxxx(), order.y()) instanceof Total t ? SHIP : HOLD; \
+                  return new Or(a).at(order.xxxx(), order.y()) == Or.sort(a, b) ? SHIP : HOLD; \
+                  return orders.at(o -> { go(); }) instanceof Total t ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(34), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return orders[a].at(
+            order.xxxx(),
+            order.y()
+          ) instanceof Total t
+          ? SHIP
+          : HOLD;
+        return new Or(a).at(
+            order.xxxx(),
+            order.y()
+          ) == Or.sort(a, b)
+          ? SHIP
+          : HOLD;
+        return orders.at(o -> {
+            go();
+          }) instanceof Total t
+          ? SHIP
+          : HOLD;
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_line_comment_in_a_conditional_after_a_call_breaks_before_both_operators() {
+    let source = "class A { void m() {\n\
+                  return ready ? SHIP // c\n: HOLD;\n\
+                  return isShippable(order.customer()) ? SHIP // c\n: HOLD;\n\
+                  return orders.at(order.x()) ? SHIP :\n// c\nHOLD;\n\
+                  return orders[order.index()].at(order.x()) > limit ? SHIP // c\n: HOLD;\n\
+                  submit(true, isShippable(order.customer()) ? SHIP // c\n: HOLD); } }";
+    assert_snapshot!(format_stable(source), @"
+    class A {
+      void m() {
+        return ready
+          ? SHIP // c
+          : HOLD;
+        return isShippable(order.customer())
+          ? SHIP // c
+          : HOLD;
+        return orders.at(order.x())
+          ? SHIP
+          // c
+          : HOLD;
+        return orders[order.index()].at(order.x()) > limit
+          ? SHIP // c
+          : HOLD;
+        submit(
+          true,
+          isShippable(order.customer())
+            ? SHIP // c
+            : HOLD
+        );
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_comment_in_a_type_pattern_after_a_block_lambda_settles_on_the_second_pass() {
+    let source = "class A { void m() { \
+                  return new Or().any(o -> { return o; }) instanceof Total /* c */t ? SHIP : HOLD; } }";
+    let options =
+        Options { line_width: line_width(32), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        return new Or().any(o -> {
+              return o;
+            })
+            instanceof Total
+              /* c */ t
+          ? SHIP
+          : HOLD;
+      }
+    }
+    ---------- Not idempotent (second pass) ----------
+    class A {
+      void m() {
+        return new Or().any(o -> {
+            return o;
+          }) instanceof Total
+              /* c */ t
+          ? SHIP
+          : HOLD;
+      }
+    }
+    ");
+}
+
+#[test]
 fn an_unbraced_body_follows_the_closing_brackets_of_a_binary_condition() {
     let source = "class A { void m() { \
                   if (ready && isShippable(order.customer(), order.region())) return ship(order); \

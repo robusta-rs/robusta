@@ -712,6 +712,8 @@ impl OperatorLine {
     /// the line before and `dedents`, the operand's own wrapped lines indent
     /// from that line, so a `dedent` takes back the indent that the operator
     /// lines add. Otherwise they keep that indent, past the operator lines.
+    /// After closing brackets, the layouts around are measured with `operand`
+    /// flat, so it never breaks to keep the code after it on its line.
     pub fn write_operator_and_operand<'a>(
         self,
         operator: &'static str,
@@ -755,10 +757,10 @@ impl OperatorLine {
                 let joined = space();
                 let own_line = soft_line_break_or_space();
                 write_after_brackets(brackets, operator_line, &joined, &own_line, f);
-                write!(f, [operator, space(), operand]);
+                write!(f, [operator, space(), group(&operand).measure_flat()]);
             }
             Self::AfterBrackets { brackets, operator_line, .. } => {
-                let Some(operand) = f.intern(operand) else { return };
+                let Some(operand) = f.intern(&group(&operand).measure_flat()) else { return };
                 let operand = format_with(|f| f.write_element(operand.clone()));
                 let joined =
                     format_with(|f| write!(f, [space(), operator, space(), dedent(&operand)]));

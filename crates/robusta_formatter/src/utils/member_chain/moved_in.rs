@@ -358,16 +358,25 @@ pub fn one_call_after_brackets<'a>(
 
 /// The [operand before a small operator](operand_before_small_operator)
 /// whose closing brackets keep that operator on their line where they break.
-/// They start that line whenever the operand breaks, or end the head of a
-/// [chain of two calls](two_call_chain), which breaks inside them where the
-/// operator stays. Another chain that can break between its calls instead
-/// does not tell.
 pub fn operand_that_keeps_its_operator<'a, 'b>(
     expression: &AstNode<'b, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> Option<AstNode<'b, 'a, Expression<'a>>> {
     operand_before_small_operator(expression, f)
-        .filter(|left| closes_on_own_line(left, f) || two_call_chain(left, f).is_some())
+        .filter(|left| keeps_code_after_closing_brackets(left, f))
+}
+
+/// Whether `expression` tells which of the layouts of the code after it keep
+/// that code on the line of its closing brackets. They start that line
+/// whenever it breaks, or it is a chain whose [last call follows those of its
+/// head](call_follows_closing_brackets), which chooses whether they break.
+/// Another chain that can break between its calls instead does not tell.
+pub fn keeps_code_after_closing_brackets<'a>(
+    expression: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> bool {
+    closes_on_own_line(expression, f)
+        || (call_follows_closing_brackets(expression, f) && can_close_on_own_line(expression, f))
 }
 
 /// The span of the chain of two calls, which `expression` is or a prefix

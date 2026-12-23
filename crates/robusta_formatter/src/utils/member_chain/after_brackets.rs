@@ -122,8 +122,8 @@ pub fn write_after_brackets_where_it_fits<'a>(
         cast_line,
     });
     // A chain takes the group of its closing brackets, with the layouts that
-    // break them.
-    let chain_brackets = chain.filter(|_| keeps_operator.is_none()).map(|chain| {
+    // break them. An operator after the chain shares it.
+    let chain_brackets = chain.map(|chain| {
         let group = f.state().group_id("operand_brackets");
         (chain, ClosingBrackets { group, layouts })
     });
@@ -138,6 +138,7 @@ pub fn write_after_brackets_where_it_fits<'a>(
     let Some(code) = f.intern(&code) else { return };
     let Some(tail) = f.intern(tail) else { return };
     let breaks = code.will_break();
+    let tail_breaks = tail.will_break();
     let code = format_with(|f| f.write_element(code.clone()));
     let tail = format_with(|f| f.write_element(tail.clone()));
     // Writes the groups that tell the layouts apart, of which those in
@@ -231,23 +232,29 @@ pub fn write_after_brackets_where_it_fits<'a>(
         write!(f, [layout([None; 2]), group(&code).first_operand(), own_lines]);
     });
     // Writes a layout that keeps the brackets flat, with a conditional on the
-    // line of the code only where it follows a chain's last call's brackets.
-    let flat_brackets = |breaking: Option<GroupId>, after_last_call: bool| {
+    // line of the code only where a chain's last call breaks and it follows the
+    // call's brackets.
+    let flat_brackets = |breaking: Option<GroupId>, last_call: Option<GroupId>| {
         format_with(move |f| {
             let code = group(&code).should_expand(true).first_operand();
             let code = code.fits_last_line(chain.is_some());
             write!(f, [layout([breaking, None]), code]);
-            match after {
-                CodeAfterBrackets::Conditional if !after_last_call => write!(f, [own_lines]),
-                _ => indent.write(&group(&tail), f),
+            let joined = format_with(|f| indent.write(&group(&tail), f));
+            match (after, last_call) {
+                (CodeAfterBrackets::Conditional, Some(brackets)) => {
+                    write_after_brackets(brackets, None, &joined, &own_lines, f);
+                }
+                (CodeAfterBrackets::Conditional, None) => own_lines.fmt(f),
+                (CodeAfterBrackets::Operator { .. }, _) => joined.fmt(f),
             }
         })
     };
     // A chain of two calls breaks between them only where each fits on a line.
-    let between_calls = flat_brackets(None, false);
-    let flat_brackets = flat_brackets(flat, chain.is_some());
+    let between_calls = flat_brackets(None, None);
+    let flat_brackets = flat_brackets(flat, chain_brackets.map(|(_, brackets)| brackets.group));
     let layouts: [(bool, &dyn Format<'a, JavaFormatContext<'a>>); 9] = [
-        (!breaks, &one_line),
+        // A comment that breaks the tail puts its operators on their own lines.
+        (!breaks && !tail_breaks, &one_line),
         (!breaks, &code_line),
         (!breaks && two_calls.is_some(), &between_calls),
         (!breaks && flat.is_some(), &flat_brackets),
@@ -261,7 +268,7 @@ pub fn write_after_brackets_where_it_fits<'a>(
     for (_, layout) in layouts.into_iter().filter(|(applies, _)| *applies) {
         variants.push(best_fitting_variant(f, |f| layout.fmt(f)));
     }
-    if breaks {
+    if breaks || tail_breaks {
         write!(f, [expand_parent()]);
     }
     // SAFETY: The last two layouts always apply, and best fitting requires

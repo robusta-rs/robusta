@@ -14,9 +14,9 @@ pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{
     ClosingBrackets, MovedInBrackets, MovedInOperand, call_follows_closing_brackets,
     can_close_on_own_line, closes_on_own_line, closing_brackets_owner, innermost_cast,
-    last_call_chain, lined_up_chain, operand_that_keeps_its_operator, two_call_chain,
-    write_closing_brackets_group, write_moved_in_brackets, write_moved_in_cast_operand,
-    write_moved_in_operand,
+    keeps_code_after_closing_brackets, last_call_chain, lined_up_chain,
+    operand_that_keeps_its_operator, write_closing_brackets_group, write_moved_in_brackets,
+    write_moved_in_cast_operand, write_moved_in_operand,
 };
 
 use crate::JavaLabels;
