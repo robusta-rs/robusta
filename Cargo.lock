@@ -753,14 +753,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad"
 
 [[package]]
-name = "markdown"
-version = "1.0.0"
-source = "git+https://github.com/wooorm/markdown-rs?rev=ccc6ed01ea1ca7b21a610cd6b6c92e3135ded15e#ccc6ed01ea1ca7b21a610cd6b6c92e3135ded15e"
-dependencies = [
- "unicode-id",
-]
-
-[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1093,6 +1085,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
+name = "robusta-commonmark-java"
+version = "0.22.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "fb5f74226940cdc9851f3501f4d787abbda0eca6e37d5b6efc6042bbd29abed9"
+dependencies = [
+ "indexmap",
+ "regex",
+ "rustc-hash",
+ "typed-arena",
+ "unicode-general-category",
+]
+
+[[package]]
 name = "robusta_allocator"
 version = "0.0.0"
 dependencies = [
@@ -1274,7 +1279,7 @@ dependencies = [
  "cow-utils",
  "fast-glob",
  "insta",
- "markdown",
+ "robusta-commonmark-java",
  "robusta_allocator",
  "robusta_ast",
  "robusta_ast_visit",
@@ -1313,7 +1318,7 @@ name = "robusta_javadoc"
 version = "0.0.0"
 dependencies = [
  "cow-utils",
- "markdown",
+ "robusta-commonmark-java",
  "robusta_ast",
  "robusta_lexer",
  "robusta_span",
@@ -1759,6 +1764,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "typed-arena"
+version = "2.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6af6ae20167a9ece4bcb41af5b80f8a1f1df981f6391189ce00fd257af04126a"
+
+[[package]]
 name = "ucd-trie"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1769,12 +1780,6 @@ name = "unicode-general-category"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
-
-[[package]]
-name = "unicode-id"
-version = "0.3.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "70ba288e709927c043cbe476718d37be306be53fb1fafecd0dbe36d072be2580"
 
 [[package]]
 name = "unicode-ident"

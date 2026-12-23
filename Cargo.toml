@@ -171,7 +171,6 @@ insta = "1.48.0" # Snapshot testing
 itertools = "0.16.0" # Iterator utilities
 itoa = "1.0.18" # Integer to string
 lazy-regex = "3.6.0" # Lazy regex compilation
-markdown = "1.0.0" # Markdown parsing
 memchr = "2.8.2" # Fast byte searching
 mimalloc-safe = "0.2.0" # Fast allocator
 oxc_index = { version = "5.0.0", features = ["nonmax"] } # Type-safe indices
@@ -184,6 +183,7 @@ project-root = "0.2.2" # Project root detection
 quickcheck = "1.1.0" # Property-based testing
 rand = "0.10.2" # Random number generation
 rayon = "1.12.0" # Data parallelism
+robusta-commonmark-java = "=0.22.0" # Markdown parsing, in the version the latest JDK includes
 rust-lapper = "2.0.0" # Interval tree
 saphyr = "0.4.0" # YAML parser
 schemars = { package = "oxc-schemars", version = "0.9.1" } # JSON schema generation
@@ -197,10 +197,6 @@ textwrap = "0.16.2" # Text wrapping
 unicode-general-category = "1.1.0" # Unicode general categories
 unicode-width = "0.2" # Unicode display width
 walkdir = "3.0.0" # Directory traversal
-
-[patch.crates-io]
-# This patch has the fix for a panic on a list item that ends in unclosed code, see wooorm/markdown-rs#267
-markdown = { git = "https://github.com/wooorm/markdown-rs", rev = "ccc6ed01ea1ca7b21a610cd6b6c92e3135ded15e" }
 
 [profile.dev]
 # Disabling debug info speeds up local and CI builds,

@@ -9,7 +9,8 @@
     "allocator-api2",
     "org.apache.maven.resolver:maven-resolver-api",
     "org.apache.maven:maven-core",
-    "org.apache.maven:maven-plugin-api"
+    "org.apache.maven:maven-plugin-api",
+    "robusta-commonmark-java"
   ],
   "packageRules": [
     {

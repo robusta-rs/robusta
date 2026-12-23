@@ -1,13 +1,16 @@
 use std::{borrow::Cow, ops::Range};
 
-use markdown::mdast::Node;
+use robusta_commonmark_java::{
+    Arena,
+    node::{Node, NodeData},
+};
 use robusta_syntax::identifier::{identifier_name, is_horizontal_whitespace_char};
 
 use crate::html::{
     HtmlBlock, block_tag_at, find_block_tag, preformatted_end, starts_preformatted,
     starts_with_block_element,
 };
-use crate::markdown::{code_text, is_delimiter_row, sections, span};
+use crate::markdown::{Tree, children, is_delimiter_row, sections};
 use crate::parser::javadoc_tag::{Tag, parse_tags, type_parameter_tag_len};
 use crate::{Javadoc, JavadocKind};
 
@@ -348,9 +351,9 @@ pub fn literal_regions(document: Javadoc<'_>) -> Vec<String> {
 }
 
 /// Parse Markdown `content` with its code and literal regions.
-fn parse_markdown_ranges(content: &str) -> (Option<MarkdownParse>, Vec<Range<usize>>) {
+fn parse_markdown_ranges(content: &str) -> (MarkdownParse, Vec<Range<usize>>) {
     let markdown = parse_markdown(content);
-    let code = markdown.as_ref().map_or(&[][..], |markdown| &markdown.literal_ranges);
+    let code = &markdown.literal_ranges[..];
     let mut ranges = verbatim_ranges(&mut Cow::Borrowed(content), JavadocKind::Markdown, code);
     // The scan steps over `@param <T>` even inside code.
     ranges.extend_from_slice(code);
@@ -377,13 +380,15 @@ fn normalized_content(document: Javadoc<'_>) -> (String, bool) {
 /// javadoc reads the description and each block tag in `tags` as separate Markdown, each to the
 /// end of its last non-empty line, so each section's blocks come from its own `markdown` parse,
 /// and the empty lines after one are outside every block. `markdown` parses all of `content`.
-fn markdown_blocks(content: &str, mut markdown: Option<MarkdownParse>, tags: &[Tag]) -> Vec<Block> {
+fn markdown_blocks(content: &str, markdown: MarkdownParse, tags: &[Tag]) -> Vec<Block> {
+    let mut markdown = Some(markdown);
     let sections = sections(content, tags)
         .into_iter()
         .map(|section| {
             let text = &content[section.clone()];
-            let markdown =
-                if section.len() == content.len() { markdown.take() } else { parse_markdown(text) };
+            let markdown = markdown
+                .take_if(|_| section.len() == content.len())
+                .unwrap_or_else(|| parse_markdown(text));
             // Whitespace after the last text is text only in code.
             let text_end =
                 text.trim_end_matches(|ch| ch == '\n' || is_horizontal_whitespace_char(ch));
@@ -404,38 +409,31 @@ fn markdown_blocks(content: &str, mut markdown: Option<MarkdownParse>, tags: &[T
         let (section, text_end, markdown) = &sections[index];
         // A block tag's line starts before its section, at the spaces before the `@`.
         let (start, end) = (line_start.saturating_sub(section.start), line_end - section.start);
-        let reflowable = markdown
-            .as_ref()
-            .is_some_and(|markdown| range_contains_line(&markdown.ranges.reflowable, start, end));
+        let reflowable = range_contains_line(&markdown.ranges.reflowable, start, end);
         if line_start > section.end {
             builder.blank();
         } else if reflowable {
             if block_tag_start(content, line_start, line_end, &[]).is_some() {
                 trim_trailing_whitespace(&mut builder.blocks, section_end);
-                builder.begin_markdown_tag(markdown.as_ref());
+                builder.begin_markdown_tag(markdown);
             }
             section_end = None;
             builder.append_normal(line);
             builder.physical_space();
         } else if index > 0 && line_start <= section.start {
             // A block tag opens its flow even where its paragraph keeps its lines as written.
-            builder.begin_markdown_tag(markdown.as_ref());
+            builder.begin_markdown_tag(markdown);
             builder.append_verbatim(&content[section.start..line_end]);
             builder.flush();
             section_end = Some(builder.blocks.len() - 1);
-        } else if let Some(markdown) = markdown
-            && (line.trim_matches(is_horizontal_whitespace_char).is_empty()
-                && !range_contains_line(&markdown.ranges.preserved, start, end)
-                || line_start > *text_end
-                    && !range_contains_line(&markdown.literal_ranges, start, end))
+        } else if line.trim_matches(is_horizontal_whitespace_char).is_empty()
+            && !range_contains_line(&markdown.ranges.preserved, start, end)
+            || line_start > *text_end && !range_contains_line(&markdown.literal_ranges, start, end)
         {
             builder.blank();
         } else {
             builder.flush();
-            section_end = markdown
-                .as_ref()
-                .filter(|markdown| !markdown.holds_code(end))
-                .map(|_| builder.blocks.len());
+            section_end = (!markdown.holds_code(end)).then_some(builder.blocks.len());
             builder.blocks.push(Block::PreservedLine(line.to_string()));
         }
         line_start = line_end.saturating_add(1);
@@ -459,7 +457,7 @@ fn trim_trailing_whitespace(blocks: &mut [Block], index: Option<usize>) {
 /// Whether the last line of Markdown `content` is code, so that its trailing
 /// whitespace is code text.
 pub fn ends_in_code(content: &str) -> bool {
-    parse_markdown(content).is_some_and(|markdown| markdown.holds_code(content.len()))
+    parse_markdown(content).holds_code(content.len())
 }
 
 #[derive(Default)]
@@ -468,6 +466,7 @@ struct MarkdownRanges {
     preserved: Vec<Range<usize>>,
 }
 
+#[derive(Default)]
 struct MarkdownParse {
     ranges: MarkdownRanges,
     literal_ranges: Vec<Range<usize>>,
@@ -483,64 +482,49 @@ impl MarkdownParse {
     }
 }
 
-fn parse_markdown(content: &str) -> Option<MarkdownParse> {
-    let Node::Root(root) = crate::markdown::parse(content)? else {
-        return None;
+fn parse_markdown(content: &str) -> MarkdownParse {
+    let arena = Arena::new();
+    let tree = Tree::parse(&arena, content);
+    let mut markdown = MarkdownParse {
+        ends_in_list_or_code: tree.root().get_last_child().is_some_and(|last| {
+            last.as_list_block().is_some()
+                || last.as_fenced_code_block().is_some()
+                || last.as_indented_code_block().is_some()
+        }),
+        ..MarkdownParse::default()
     };
-    let mut ranges = MarkdownRanges::default();
-    let (mut literal_ranges, mut code) = (Vec::new(), Vec::new());
-    for (index, node) in root.children.iter().enumerate() {
-        let position = node.position()?;
-        let range = position.start.offset..position.end.offset;
-        if let Some(reflow_start) =
-            markdown_reflow_start(node, root.children.get(index + 1), content)
-        {
+    for node in children(tree.root()) {
+        collect_markdown_literal_ranges(&tree, node, &mut markdown);
+        // Text whose lines the definition before it holds is preserved with it, as a new line
+        // break could make its start the definition's title.
+        let Some(range) = tree.span(node) else { continue };
+        if let Some(reflow_start) = markdown_reflow_start(node, &content[range.clone()]) {
             let reflow_start = range.start + reflow_start;
             if reflow_start > range.start {
-                ranges.preserved.push(range.start..reflow_start);
+                markdown.ranges.preserved.push(range.start..reflow_start);
             }
             if reflow_start < range.end {
-                ranges.reflowable.push(reflow_start..range.end);
+                markdown.ranges.reflowable.push(reflow_start..range.end);
             }
         } else {
-            ranges.preserved.push(range);
+            markdown.ranges.preserved.push(range);
         }
-        collect_markdown_literal_ranges(node, &mut literal_ranges, &mut code)?;
     }
-    let code = code.iter().filter_map(|range| code_text(content, range)).collect();
-    let ends_in_list_or_code = matches!(root.children.last(), Some(Node::List(_) | Node::Code(_)));
-    Some(MarkdownParse { ranges, literal_ranges, code, ends_in_list_or_code })
+    markdown
 }
 
-/// Where the text of the top-level Markdown `node`, followed by the block `next`, starts to
-/// reflow, dropping the indentation of its lines, or `None` when every line keeps its spacing.
+/// Where the top-level Markdown `node` with the text `source` starts to reflow, dropping the
+/// indentation of its lines, or `None` when every line keeps its spacing.
 ///
-/// A line after the first that could be a delimiter row keeps the paragraph as written, as
-/// whether it makes a table depends on the reader and on the lines around it.
-pub fn markdown_reflow_start(node: &Node, next: Option<&Node>, content: &str) -> Option<usize> {
-    let Node::Paragraph(paragraph) = node else {
-        return None;
-    };
-    let range = span(node)?;
-    let source = &content[range.clone()];
-    (paragraph.children.iter().all(|child| matches!(child, Node::Text(_)))
+/// A line after the first that could be a delimiter row keeps the paragraph as written, as it
+/// makes a table where the text before it fills one line.
+pub fn markdown_reflow_start(node: &Node<'_>, source: &str) -> Option<usize> {
+    (node.as_paragraph().is_some()
+        && children(node)
+            .all(|child| matches!(child.data(), NodeData::Text(_) | NodeData::SoftLineBreak(_)))
         && !source.contains("{@")
-        && !source.split('\n').skip(1).any(is_delimiter_row)
-        && !next.is_some_and(|next| starts_with_delimiter_row(next, range.end, content)))
+        && !source.split('\n').skip(1).any(is_delimiter_row))
     .then(|| indented_marker_prefix_len(source))
-}
-
-/// Whether `next`, the block after a paragraph ending at `end`, is a table on the next line whose
-/// head row could be a delimiter row. A line joined from the paragraph could then head a table
-/// with that row, as `|:-:| ]: b` would before `-|-`.
-fn starts_with_delimiter_row(next: &Node, end: usize, content: &str) -> bool {
-    let Node::Table(_) = next else {
-        return false;
-    };
-    span(next).is_some_and(|range| {
-        content[end..range.start].matches('\n').count() == 1
-            && is_delimiter_row(content[range.start..].split('\n').next().unwrap_or_default())
-    })
 }
 
 fn indented_marker_prefix_len(source: &str) -> usize {
@@ -560,26 +544,16 @@ fn indented_marker_prefix_len(source: &str) -> usize {
         .sum()
 }
 
-fn collect_markdown_literal_ranges(
-    node: &Node,
-    ranges: &mut Vec<Range<usize>>,
-    blocks: &mut Vec<Range<usize>>,
-) -> Option<()> {
-    if matches!(node, Node::Code(_) | Node::InlineCode(_)) {
-        let position = node.position()?;
-        let range = position.start.offset..position.end.offset;
-        if matches!(node, Node::Code(_)) {
-            blocks.push(range.clone());
-        }
-        ranges.push(range);
-        return Some(());
+fn collect_markdown_literal_ranges(tree: &Tree<'_>, node: &Node<'_>, markdown: &mut MarkdownParse) {
+    if let NodeData::FencedCodeBlock(_) | NodeData::IndentedCodeBlock(_) | NodeData::Code(_) =
+        node.data()
+    {
+        markdown.literal_ranges.extend(tree.span(node));
+        markdown.code.extend(tree.code_text(node));
     }
-    if let Some(children) = node.children() {
-        for child in children {
-            collect_markdown_literal_ranges(child, ranges, blocks)?;
-        }
+    for child in children(node) {
+        collect_markdown_literal_ranges(tree, child, markdown);
     }
-    Some(())
 }
 
 fn range_contains_line(ranges: &[Range<usize>], line_start: usize, line_end: usize) -> bool {
@@ -627,10 +601,9 @@ impl Builder {
     }
 
     /// Open the block tag whose section of a Markdown comment parses to `markdown`.
-    fn begin_markdown_tag(&mut self, markdown: Option<&MarkdownParse>) {
+    fn begin_markdown_tag(&mut self, markdown: &MarkdownParse) {
         self.begin_tag();
-        self.ensure_flow().ends_in_list_or_code =
-            markdown.is_some_and(|markdown| markdown.ends_in_list_or_code);
+        self.ensure_flow().ends_in_list_or_code = markdown.ends_in_list_or_code;
     }
 
     fn ensure_flow(&mut self) -> &mut Flow {
@@ -1249,7 +1222,7 @@ mod tests {
         assert_eq!(preserved("- a\n\n      code\t"), ["- a", "", "      code\t"]);
         assert_eq!(preserved("> ```\n> b  "), ["> ```", "> b  "]);
         assert_eq!(preserved("```\nb  \n```  "), ["```", "b  ", "```"]);
-        assert_eq!(preserved("a\n\n    code\n      "), ["    code", ""]);
+        assert_eq!(preserved("a\n\n    code\n      "), ["    code"]);
         assert_eq!(preserved("# h  \n@param x y\n\n    code  "), ["# h", "    code  "]);
         assert_eq!(preserved("- a  \n\n\n\n@param x y"), ["- a"]);
         assert_eq!(preserved("1. ```\n   b\n\n\n@param x y"), ["1. ```", "   b"]);

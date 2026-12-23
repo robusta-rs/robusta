@@ -1536,6 +1536,23 @@ fn markdown_javadoc_preserves_an_indented_marker_after_a_link_definition() {
     ");
 }
 
+/// A line that ends right after the quoted text would make it the title of the definition.
+#[test]
+fn markdown_javadoc_keeps_the_lines_of_quoted_text_after_a_link_definition() {
+    let options = Options {
+        line_width: line_width(40),
+        javadoc: Some(JavadocOptions::default()),
+        ..Options::default()
+    };
+    let source = concat!(
+        "/// [a]: https://example.com\n",
+        "/// \"Quoted text of a certain length\" and more\n",
+        "/// after it\n",
+        "class A {}\n",
+    );
+    assert_eq!(fmt_with_options(source, &options), source);
+}
+
 #[test]
 fn javadoc_keeps_indivisible_hazard_runs_even_when_they_exceed_the_width() {
     let options = Options {
@@ -2455,10 +2472,10 @@ fn markdown_description_ending_in_a_container_keeps_one_blank_line_before_block_
       /// @param x the value
       void c(int x) {}
 
-      /// 0001. a
+      /// 1. a
       /// 	c
-      /// 0001. ```
-      ///       ```
+      /// 2. ```
+      ///    ```
       ///
       /// @param x the value
       void d(int x) {}
@@ -3934,10 +3951,10 @@ fn markdown_comment(text: &str) -> String {
 fn markdown_ordered_lists_normalize_before_closing_empty_fences() {
     let options = settings(JavadocOptions::default());
     for (body, expected) in [
-        ("- 01.\n* 01. ```java", "- 1.\n* 1. ```java\n     ```"),
-        ("- 1.\n* 01. ```java", "- 1.\n* 1. ```java\n     ```"),
-        ("  - 01.\n* ~j\n\n  01. ```java", "  - 1.\n* ~j\n\n  1. ```java\n     ```"),
-        ("  - 01.\n*\n  01. ```java", "  - 1.\n*\n  1. ```java\n     ```"),
+        ("- 01.\n* 01. ```java", "- 1.\n\n* 1. ```java\n     ```"),
+        ("- 1.\n* 01. ```java", "- 1.\n\n* 1. ```java\n     ```"),
+        ("  - 01.\n* ~j\n\n  01. ```java", "  - 1.\n\n* ~j\n\n  1. ```java\n     ```"),
+        ("  - 01.\n*\n  01. ```java", "  - 1.\n\n*\n  1. ```java\n     ```"),
     ] {
         let source = format!("{}class Example {{}}\n", markdown_comment(body));
         assert_eq!(

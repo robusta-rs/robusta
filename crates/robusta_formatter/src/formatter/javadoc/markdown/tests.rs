@@ -117,7 +117,6 @@ fn a_list_that_interrupts_a_paragraph_starts_after_a_blank_line() {
     // A `>` indented as paragraph text is not a blank quote line.
     assert_eq!(normalized("Text\n\t>\n- a"), "Text\n\t>\n\n- a");
     assert_eq!(normalized("Text\n    >\n1) a"), "Text\n    >\n\n1. a");
-    // After a list, markdown-rs reads these lines as lists, and javadoc does not.
     for kept in [
         "- a\n\nText\n2)  b\n    1) c",
         "- x\n\n  - a\n\n  Text\n  2) b",
@@ -155,11 +154,41 @@ fn tables_are_padded_to_their_column_widths() {
     );
     assert_eq!(normalized("a | b\n--|--\n1 | 2"), "| a   | b   |\n| --- | --- |\n| 1   | 2   |");
     assert_eq!(normalized("- | a |\n  |---|\n  |bb|"), "- | a   |\n  | --- |\n  | bb  |");
+    assert_eq!(
+        normalized("|a||b|\n|-|-|-|\n||x||\n|y|"),
+        concat!(
+            "| a   |     | b   |\n",
+            "| --- | --- | --- |\n",
+            "|     | x   |     |\n",
+            "| y   |     |     |",
+        )
+    );
+}
+
+/// javadoc reads the text as the definition's title where a line ends right after its quote.
+#[test]
+fn text_that_starts_as_the_title_of_the_definition_before_it_is_kept_as_written() {
+    for kept in [
+        "[a]: b\n\"c\" *d*",
+        "[a]: b\n(c\n*d*\n\n- e",
+        "- [a]: b\n  'c' *d*",
+        "[a]: b\n'c\n===",
+        "[a]: b\n\"|c|\n|-|-|\n|d|e|\n|f|",
+        "[a]: b\n\"|c|\n|-|-|",
+    ] {
+        assert_kept(kept);
+    }
 }
 
 #[test]
 fn tables_javadoc_reads_differently_are_kept_as_written() {
-    for kept in ["| a |\n|---|\n| 1 | 2 |", "| {@code a|b} |\n|---|---|", "Text\n| a |\n|---|"] {
+    for kept in [
+        "| a |\n|---|\n| 1 | 2 |",
+        "| a |\n|-|-|",
+        "| {@code a|b} |\n|---|---|",
+        "Text\n| a |\n|---|",
+        "[a]: b\n| c | d |\n|---|",
+    ] {
         assert_kept(kept);
     }
 }
@@ -400,11 +429,8 @@ fn indented_code_keeps_blank_lines_within_one_block() {
     for gap in ["\n", "\n\n", "\n   \n", "\n       \n", "\n\n\n"] {
         for (prefix, continuation) in [("-     ", "      "), ("1.     ", "       ")] {
             let source = format!("{prefix}raw{gap}{continuation}continuation");
-            let inner_gap = gap
-                .split('\n')
-                .map(|line| line.get(prefix.len()..).unwrap_or(""))
-                .collect::<Vec<_>>()
-                .join("\n");
+            // javadoc drops the spaces of a blank line in a list item.
+            let inner_gap = "\n".repeat(gap.matches('\n').count());
             let indent = " ".repeat(prefix.len() - 4);
             let value = format!("raw{inner_gap}continuation")
                 .split('\n')
@@ -500,6 +526,9 @@ fn a_fence_open_at_a_section_end_closes_after_its_last_non_empty_line() {
         ("```text\nb\n> ", "```text\nb\n> \n```"),
         ("```text\nb\u{a0}", "```text\nb\u{a0}\n```"),
         ("> ```\n>", "> ```\n>\n> ```"),
+        // The blank line also makes the list loose.
+        ("- ```\n  b\n\n- c", "- ```\n  b\n\n  ```\n\n- c"),
+        ("> - ```\n>   b\n>\n> - c", "> - ```\n>   b\n>\n>   ```\n>\n> - c"),
         ("- ```\n  ", "- ```\n  \n  ```"),
     ] {
         assert_eq!(normalized(source), expected, "{source:?}");
@@ -609,7 +638,7 @@ fn indented_code_preserves_section_ends_and_list_tightness() {
     );
     assert_eq!(
         normalized("-     raw\n      continuation\n      \t"),
-        "- ```\n  raw\n  continuation\n  ```"
+        "- ```\n  raw\n  continuation\n  ```\n      \t"
     );
     assert_eq!(
         normalized("-     raw\n      continuation \n\n  prose"),

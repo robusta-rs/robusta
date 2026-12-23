@@ -152,12 +152,11 @@ fn markdown_java_fences_their_container_closes_after_blank_lines_normalize_on_th
 /// closes before the blank line that separates them.
 #[test]
 fn markdown_java_fences_open_at_the_end_of_the_description_close_before_the_block_tags() {
-    // The tab line would join the first item under a narrower marker, so the list keeps its own.
     let source =
         "/// 0001. a\n/// \tc\n/// 0001. ```\n/// @param x y\nclass A {\n  void m(int x) {}\n}\n";
     assert_eq!(
         format_stable_with_options(source, &options()),
-        "/// 0001. a\n/// \tc\n/// 0001. ```\n///       ```\n///\n/// @param x y\nclass A {\n  void m(int x) {}\n}\n"
+        "/// 1. a\n/// \tc\n/// 2. ```\n///    ```\n///\n/// @param x y\nclass A {\n  void m(int x) {}\n}\n"
     );
 }
 
