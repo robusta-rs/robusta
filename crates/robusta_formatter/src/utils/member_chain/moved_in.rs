@@ -198,8 +198,11 @@ pub struct MovedInOperand {
     pub span: Span,
     /// How far the brackets move in: as far as the operator lines indent.
     pub indent: OperatorIndent,
+    /// How far they move in where the code after them stays on their line: as
+    /// far as the lines of the code around that code indent.
+    pub around: OperatorIndent,
     /// The group that breaks in the layout that keeps the code after the
-    /// brackets on their line, where they do not move in.
+    /// brackets on their line.
     pub joined: Option<GroupId>,
     /// The layouts that decide whether the brackets break, where the code
     /// after them chooses among layouts.
@@ -210,6 +213,13 @@ pub struct MovedInOperand {
 }
 
 impl MovedInOperand {
+    /// The operand at `span`, whose brackets move in by `indent` before code
+    /// that takes its own line in every layout.
+    pub const fn new(span: Span, indent: OperatorIndent) -> Self {
+        let around = OperatorIndent::NONE;
+        Self { span, indent, around, joined: None, layouts: None, cast_line: None }
+    }
+
     /// Writes `content`, which ends with the brackets, with its lines after
     /// the first moved in.
     pub fn write<'a>(
@@ -237,8 +247,10 @@ impl MovedInOperand {
             None => content.fmt(f),
         });
         let moved_in = format_with(|f| self.indent.write(&lined_up, f));
+        let content = format_with(|f| self.around.write(&content, f));
         // Where a chain's head stays flat, the code after the chain follows its
-        // last call's own brackets, which stay as after a name.
+        // last call's own brackets, which move in no further than where that
+        // code stays on their line.
         if let Some(layouts) = self.layouts {
             let layouts = BracketsLayouts { joined_operator: None, ..layouts };
             layouts.write(&content, &content, &moved_in, f);

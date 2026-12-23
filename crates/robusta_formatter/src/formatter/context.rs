@@ -235,6 +235,12 @@ impl<'a> JavaFormatContext<'a> {
         self.moved_in_operand.take_if(|moved_in| moved_in.span == span)
     }
 
+    /// The [`Self::moved_in_operand`] that the expression at `span` starts
+    /// with, not one whose arguments hold that expression.
+    pub(crate) fn moved_in_operand_in(&self, span: Span) -> Option<MovedInOperand> {
+        self.moved_in_operand.filter(|moved_in| span.contains_inclusive(moved_in.span))
+    }
+
     /// How the arguments of the call at `span`, or the array initializer
     /// there, move in where they break.
     pub(crate) fn moved_in_brackets(&self, span: Span) -> Option<MovedInBrackets> {

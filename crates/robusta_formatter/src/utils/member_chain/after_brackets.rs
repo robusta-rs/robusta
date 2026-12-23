@@ -18,15 +18,24 @@ pub enum CodeAfterBrackets {
     /// whose operators take their own lines wherever the test breaks.
     Conditional,
     /// A binary operator and its right side, in a group of their own, which
-    /// indent as far as the operator lines do.
-    Operator(OperatorIndent),
+    /// indent as far as the operator lines do. The code `around` takes its
+    /// own line after them in every layout, so brackets that keep the operator
+    /// on their line move in as far as it indents.
+    Operator { indent: OperatorIndent, around: OperatorIndent },
 }
 
 impl CodeAfterBrackets {
     const fn indent(self) -> OperatorIndent {
         match self {
             Self::Conditional => OperatorIndent::INDENT,
-            Self::Operator(indent) => indent,
+            Self::Operator { indent, .. } => indent,
+        }
+    }
+
+    const fn around(self) -> OperatorIndent {
+        match self {
+            Self::Conditional => OperatorIndent::NONE,
+            Self::Operator { around, .. } => around,
         }
     }
 }
@@ -102,6 +111,7 @@ pub fn write_after_brackets_where_it_fits<'a>(
             .as_ref()
             .map_or(chain_moves_in.unwrap_or(operand.span()), GetSpan::span),
         indent,
+        around: after.around(),
         joined: Some(joined),
         layouts,
         cast_line,
@@ -147,7 +157,7 @@ pub fn write_after_brackets_where_it_fits<'a>(
     // Where the line breaks after a cast's `)`, no layout fits, so the last
     // one keeps the operator after the broken brackets where it fits there.
     let last_lines = format_with(|f| match (after, cast_line, chain_brackets) {
-        (CodeAfterBrackets::Operator(_), Some(line), Some((_, brackets))) => {
+        (CodeAfterBrackets::Operator { .. }, Some(line), Some((_, brackets))) => {
             let joined = format_with(|f| indent.write(&group(&tail), f));
             let joined =
                 format_with(|f| write_after_brackets(brackets.group, None, &joined, &own_lines, f));
@@ -309,6 +319,7 @@ impl ClosingBrackets {
         let joined = format_with(|f| broken(&joined, f));
         let flat = format_with(|f| write!(f, [group(head).measure_flat(), call]));
         let flat = format_with(|f| Self::new(self.group).write(&flat, false, f));
+        let flat = format_with(|f| write_moved_in(&flat, moved_in, f));
         let chain = format_with(|f| layouts.write(&joined, &flat, other, f));
         match layouts.flat_call {
             Some(id) => write!(

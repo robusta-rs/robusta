@@ -247,11 +247,18 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
         if matches!(operand, Expression::Binary(_) | Expression::Instanceof(_)) {
             f.context_mut().set_operators_around(operand.span(), self.indent);
         }
-        if self.stays_after_brackets_where_it_fits(&left, line, f) {
+        // Where the code around these operands takes its own line in every
+        // layout, their operator still chooses for the brackets, which move in
+        // at least as far as that code indents.
+        let around = f.context().moved_in_operand_in(left.span());
+        if around.is_none_or(|around| around.joined.is_none())
+            && self.stays_after_brackets_where_it_fits(&left, line, f)
+        {
             let tail = format_once(|f| {
                 write_operator_and_right(self.innermost, OperatorLine::Break, None, false, f);
             });
-            let after = CodeAfterBrackets::Operator(self.indent);
+            let around = around.map_or(OperatorIndent::NONE, |moved_in| moved_in.indent);
+            let after = CodeAfterBrackets::Operator { indent: self.indent, around };
             write_after_brackets_where_it_fits(&left, &left, &tail, after, f);
             return;
         }
@@ -276,13 +283,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
         let own = (self.indent.indents() && matches!(line, OperatorLine::OwnLine { .. }))
             .then(|| first_operand_with_closing_brackets(&left, f))
             .flatten()
-            .map(|operand| MovedInOperand {
-                span: operand.span(),
-                indent: self.indent,
-                joined: None,
-                layouts: None,
-                cast_line: None,
-            });
+            .map(|operand| MovedInOperand::new(operand.span(), self.indent));
         let moved_in = own.or(handed);
         // A conditional whose `?` can stay after the brackets tells them
         // which of its layouts keeps it there.
@@ -350,8 +351,8 @@ impl<'a> Operands<'a, '_> {
     /// a call, or an operator, that stays after the closing brackets that end
     /// `operand` only where they fit there, and otherwise take their own line
     /// with the brackets moved in, where nothing around these operands
-    /// chooses for the brackets. After bare brackets the operator keeps its
-    /// column either way.
+    /// chooses among layouts for the brackets. After bare brackets the
+    /// operator keeps its column either way.
     fn stays_after_brackets_where_it_fits(
         &self,
         operand: &AstNode<'_, 'a, Expression<'a>>,
@@ -359,7 +360,7 @@ impl<'a> Operands<'a, '_> {
         f: &JavaFormatter<'_, 'a>,
     ) -> bool {
         let binary = self.innermost;
-        if binary.has_comment_before_right(f) || f.context().moved_in_operand.is_some() {
+        if binary.has_comment_before_right(f) {
             return false;
         }
         match line {
