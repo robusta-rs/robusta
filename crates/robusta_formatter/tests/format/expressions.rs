@@ -601,6 +601,42 @@ fn a_direct_call_opens_on_the_operator_line_where_its_arguments_are_wider_than_t
 }
 
 #[test]
+fn a_direct_call_is_compared_with_its_line_without_the_white_space_before_a_comments_last_line() {
+    // The arguments take one column more than each line through the operator.
+    let source = r"class A { void m() {
+    /* a
+                    b */ x = labelOfTheOrder(order, zone);
+    /* a
+     * b */ x = labelOfAllTheOpenOrders(orders, zones);
+    /* a
+                    b */ x = () -> labelOfAllTheOpenOrders(customer, regions);
+} }";
+    let options = design_example_options();
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        /* a
+                        b */ x = labelOfTheOrder(
+          order,
+          zone
+        );
+        /* a
+         * b */ x = labelOfAllTheOpenOrders(
+          orders,
+          zones
+        );
+        /* a
+                        b */ x =
+          () -> labelOfAllTheOpenOrders(
+            customer,
+            regions
+          );
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_direct_call_that_is_the_only_argument_starts_on_the_line_of_the_outer_call() {
     let source = r#"class A { A() { super(new Converters(localDateConverter, bigDecimalConverter)); } Object m() {
     builder.addBlockTag(JavadocBlockTag.createParamBlockTag(name, text));
