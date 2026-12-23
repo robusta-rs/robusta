@@ -5,8 +5,7 @@ use std::time::{Duration, Instant};
 
 use rustc_hash::FxHashMap;
 
-/// One rule's accumulated cost: total time inside its `run`, and how many
-/// nodes it was dispatched to.
+/// The time spent in one rule's `run`, and its number of calls.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct RuleTimingStat {
     pub duration: Duration,
@@ -19,11 +18,6 @@ impl RuleTimingStat {
         self.calls += other.calls;
     }
 
-    /// Run `body`, adding its wall time and one call to this rule's totals.
-    ///
-    /// Two clock reads and two additions against a stack slot the caller
-    /// already holds: this is the whole per-invocation cost of timing, and it
-    /// exists only in the timed monomorphization of the dispatch loop.
     #[inline]
     pub(crate) fn time<F>(&mut self, body: F)
     where
@@ -36,7 +30,6 @@ impl RuleTimingStat {
     }
 }
 
-/// One rule's totals, flattened for a consumer that reports them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuleTimingRecord {
     pub rule_name: &'static str,
@@ -54,11 +47,7 @@ impl RuleTimingRecord {
     }
 }
 
-/// The run-wide destination every traversal folds its per-rule totals into.
-///
-/// The lock is taken once per traversal rather than once per rule invocation,
-/// which is what lets files be linted in parallel without the store becoming
-/// the thing being measured.
+/// Each rule's totals over a run, locked once per lint pass.
 #[derive(Debug, Default)]
 pub struct RuleTimingStore {
     timings: Mutex<FxHashMap<&'static str, RuleTimingStat>>,
@@ -69,7 +58,7 @@ impl RuleTimingStore {
         Self::default()
     }
 
-    /// Add one traversal's totals to the run's.
+    /// Add one lint pass's totals.
     ///
     /// # Panics
     ///
@@ -108,12 +97,7 @@ impl RuleTimingStore {
     }
 }
 
-/// One traversal's scratch space: a [`RuleTimingStat`] per enabled rule,
-/// indexed by the rule's position in the enabled set.
-///
-/// Indexing by position is the point — the dispatch loop already has that
-/// index, so recording a measurement is an array write rather than a hash
-/// lookup, and the rule's identity is resolved once at merge time.
+/// One lint pass's totals, by each rule's index in the enabled rules.
 #[derive(Debug)]
 pub struct RuleTimings {
     stats: Vec<RuleTimingStat>,
@@ -124,14 +108,12 @@ impl RuleTimings {
         Self { stats: vec![RuleTimingStat::default(); rules] }
     }
 
-    /// The slot for the rule at `index` in the enabled set.
     #[inline]
     pub fn stat(&mut self, index: usize) -> &mut RuleTimingStat {
         &mut self.stats[index]
     }
 
-    /// Fold these totals into `store`, naming each rule from `rules` in the
-    /// same order the slots were indexed.
+    /// Add these totals to `store`, for `rules` in index order.
     pub fn merge_into<I>(self, store: &RuleTimingStore, rules: I)
     where
         I: IntoIterator<Item = &'static str>,
@@ -159,8 +141,6 @@ mod tests {
         )
     }
 
-    /// Every traversal that ran a rule adds to the same total, which is what
-    /// makes a run's table describe the run rather than its last file.
     #[test]
     fn merging_accumulates_duration_and_calls_per_rule() {
         let store = RuleTimingStore::new();
@@ -175,8 +155,6 @@ mod tests {
         );
     }
 
-    /// A rule that was enabled but never dispatched is still reported: "this
-    /// rule cost nothing" is an answer, and silence is not.
     #[test]
     fn rules_that_never_ran_are_reported_with_zero_calls() {
         let store = RuleTimingStore::new();
@@ -193,8 +171,6 @@ mod tests {
         assert_eq!(collected[1].duration, Duration::ZERO);
     }
 
-    /// Ties are broken by name so the table is deterministic across runs, and
-    /// an empty merge never touches the lock.
     #[test]
     fn equal_durations_sort_by_rule_and_empty_merges_are_skipped() {
         let store = RuleTimingStore::new();
