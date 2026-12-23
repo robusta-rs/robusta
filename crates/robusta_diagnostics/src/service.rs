@@ -12,8 +12,7 @@ use crate::{
 ///
 /// The caller hands over one [`FileReport`] at a time, in the order its output
 /// is written, and writes what [`report`](Self::report) and
-/// [`finish`](Self::finish) return: a file the tool could not process reports
-/// on standard error, and the rest of the run on the report's own stream.
+/// [`finish`](Self::finish) return.
 pub struct DiagnosticService {
     reporter: Box<dyn DiagnosticReporter>,
 

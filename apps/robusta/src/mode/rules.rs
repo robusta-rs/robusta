@@ -5,7 +5,7 @@ use robusta_diagnostics::Output;
 use robusta_linter::LintFilter;
 
 use crate::command::ConfigOptions;
-use crate::output_formatter::ReportFormat;
+use crate::output_formatter::OutputFormatter;
 use crate::result::CliRunResult;
 use crate::walk::{SelectionFeatures, config_for_input};
 
@@ -13,14 +13,14 @@ pub fn run_rules(
     out: &mut Output,
     options: &ConfigOptions,
     filters: &[LintFilter],
-    reporter: ReportFormat,
+    output_formatter: &OutputFormatter,
 ) -> CliRunResult {
     let Ok(config) = config_for_input(out, options, Path::new("."), SelectionFeatures::LINT) else {
         return CliRunResult::ConfigResolutionFailed;
     };
     let config = config.lint.with_filters(filters).build(Path::new(""));
     let enabled = config.rules().iter().map(|rule| rule.rule().id()).collect();
-    if let Some(output) = reporter.all_rules(&enabled) {
+    if let Some(output) = output_formatter.all_rules(&enabled) {
         out.stdout(&output);
     }
     CliRunResult::RulesListed

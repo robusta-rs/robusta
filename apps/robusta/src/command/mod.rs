@@ -12,7 +12,7 @@ use std::{
 use bpaf::{Bpaf, OptionParser, Parser};
 use robusta_diagnostics::Output;
 
-use crate::output_formatter::{BufferedFormat, ColorChoice, ReportFormat};
+use crate::output_formatter::{ColorChoice, OutputFormat};
 use crate::result::CliRunResult;
 
 pub use self::{
@@ -48,7 +48,7 @@ fn change_output() -> impl Parser<ChangeOutput> {
     bpaf::construct!([diff, list_different]).fallback(ChangeOutput::Default)
 }
 
-fn reporter() -> impl Parser<ReportFormat> {
+fn reporter() -> impl Parser<OutputFormat> {
     bpaf::long("reporter")
         .help("Report format: default, json, checkstyle, github, gitlab, azure-devops, unix, agent, sarif, stylish, or junit. If omitted, use agent under a coding agent, github in GitHub Actions, or default elsewhere.")
         .argument("FORMAT")
@@ -56,13 +56,13 @@ fn reporter() -> impl Parser<ReportFormat> {
 }
 
 #[expect(clippy::unnecessary_wraps, reason = "bpaf fallback callbacks return a Result")]
-fn default_reporter() -> Result<ReportFormat, Infallible> {
+fn default_reporter() -> Result<OutputFormat, Infallible> {
     if crate::agent_detection::is_agent() {
-        Ok(ReportFormat::Buffered(BufferedFormat::Agent))
+        Ok(OutputFormat::Agent)
     } else if env::var_os("GITHUB_ACTIONS").is_some_and(|value| value == "true") {
-        Ok(ReportFormat::Buffered(BufferedFormat::Github))
+        Ok(OutputFormat::Github)
     } else {
-        Ok(ReportFormat::Default)
+        Ok(OutputFormat::Default)
     }
 }
 
@@ -161,7 +161,7 @@ pub struct CheckCommand {
     #[bpaf(external(report_unused_suppressions))]
     pub report_unused_suppressions: ReportUnusedSuppressions,
     #[bpaf(external)]
-    pub reporter: ReportFormat,
+    pub reporter: OutputFormat,
     #[bpaf(external(debug_options))]
     pub debug: DebugOptions,
     #[bpaf(external)]
@@ -188,7 +188,7 @@ pub struct FormatCommand {
     #[bpaf(external(change_output))]
     pub output: ChangeOutput,
     #[bpaf(external)]
-    pub reporter: ReportFormat,
+    pub reporter: OutputFormat,
     #[bpaf(external(debug_options))]
     pub debug: DebugOptions,
     #[bpaf(external)]
@@ -223,7 +223,7 @@ pub struct LintCommand {
     #[bpaf(external(report_unused_suppressions))]
     pub report_unused_suppressions: ReportUnusedSuppressions,
     #[bpaf(external)]
-    pub reporter: ReportFormat,
+    pub reporter: OutputFormat,
     #[bpaf(external(debug_options))]
     pub debug: DebugOptions,
     #[bpaf(external)]

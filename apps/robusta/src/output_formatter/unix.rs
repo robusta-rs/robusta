@@ -1,20 +1,37 @@
-use robusta_diagnostics::{FileReport, Info, Severity};
+use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info, Severity};
 
-use super::run_infos;
+use super::{InternalFormatter, plural};
 
-pub(super) fn render(reports: &[&FileReport]) -> String {
-    let mut out = String::new();
-    let mut total = 0;
-    for info in run_infos(reports) {
-        unix_finding(&mut out, &info);
-        total += 1;
+#[derive(Debug)]
+pub(super) struct UnixOutputFormatter;
+
+impl InternalFormatter for UnixOutputFormatter {
+    fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        Box::new(UnixReporter::default())
     }
-    if total > 0 {
-        out.push('\n');
-        out.push_str(&total.to_string());
-        out.push_str(if total == 1 { " problem\n" } else { " problems\n" });
+}
+
+#[derive(Default)]
+struct UnixReporter {
+    total: usize,
+}
+
+impl DiagnosticReporter for UnixReporter {
+    fn finish(&mut self, _: &DiagnosticResult) -> Option<String> {
+        match self.total {
+            0 => None,
+            total => Some(format!("\n{total} problem{}\n", plural(total))),
+        }
     }
-    out
+
+    fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        let mut out = String::new();
+        for info in report.infos() {
+            unix_finding(&mut out, &info);
+            self.total += 1;
+        }
+        Some(out)
+    }
 }
 
 fn unix_finding(out: &mut String, info: &Info) {
@@ -54,7 +71,7 @@ fn unix_escape_message(value: &str, out: &mut String) {
 #[cfg(test)]
 mod tests {
     use super::super::format_diagnostic;
-    use super::super::test_support::{DEMO_RULE, RULELESS, finding, report_with};
+    use super::super::test_support::{DEMO_RULE, RULELESS, finding, render, report_with};
     use super::*;
 
     #[test]
@@ -67,7 +84,7 @@ mod tests {
                 finding(RULELESS, Severity::Error, "bare", 4, 9),
             ],
         );
-        insta::assert_snapshot!(render(&[&report]), @r"
+        insta::assert_snapshot!(render(UnixReporter::default(), vec![report]), @r"
         src/C.java:1:1: file is not formatted; run `robusta format --fix` [Error/format]
         src/C.java:2:5: Expected ':' but found ]\nnext [Warning/demo]
         src/C.java:4:9: bare [Error]
@@ -79,10 +96,10 @@ mod tests {
     #[test]
     fn clean_report_is_empty_and_single_problem_is_singular() {
         let clean = report_with("src/Clean.java", Vec::new());
-        assert_eq!(render(&[&clean]), "");
+        assert_eq!(render(UnixReporter::default(), vec![clean]), "");
 
         let dirty = report_with("src/Dirty.java", vec![format_diagnostic()]);
-        assert!(render(&[&dirty]).ends_with("\n1 problem\n"));
+        assert!(render(UnixReporter::default(), vec![dirty]).ends_with("\n1 problem\n"));
     }
 
     /// This format's total counts emitted records rather than severities, so
@@ -94,7 +111,7 @@ mod tests {
             "src/C.java",
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
-        insta::assert_snapshot!(render(&[&report]), @r###"
+        insta::assert_snapshot!(render(UnixReporter::default(), vec![report]), @r###"
         src/C.java:2:5: consider this [Advice/demo]
 
         1 problem

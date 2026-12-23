@@ -3,8 +3,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use robusta_diagnostics::{
-    DiagnosticReporter, DiagnosticResult, DiagnosticService, Error, FileReport, Info,
-    RobustaDiagnostic, Severity,
+    DiagnosticReporter, DiagnosticService, Error, FileReport, RobustaDiagnostic, Severity,
 };
 use robusta_linter::{RuleId, RuleTimingRecord};
 use robusta_span::Span;
@@ -18,6 +17,7 @@ mod azure_devops;
 mod checkstyle;
 mod color;
 mod default;
+mod diff;
 mod github;
 mod gitlab;
 mod json;
@@ -28,7 +28,7 @@ mod unix;
 mod xml_utils;
 
 pub use self::color::{ColorChoice, ColorPolicy, StreamStyle};
-pub use self::default::DefaultReporter;
+pub use self::diff::print_unified_diff;
 pub use self::json::get_all_rules_json;
 
 /// The code of [`format_diagnostic`], which no rule has.
@@ -40,113 +40,67 @@ pub fn format_diagnostic() -> RobustaDiagnostic {
         .with_error_code(FORMAT_RULE_ID)
 }
 
-/// Every reportable item in the run, file by file.
-fn run_infos<'report>(reports: &'report [&FileReport]) -> impl Iterator<Item = Info> + 'report {
-    reports.iter().flat_map(|report| report.infos())
-}
-
-/// A report format that buffers the whole run into one document.
-///
-/// Most of these are machine formats, but the class is not "machine": what its
-/// members share is that the run produces exactly one document, written when
-/// the run ends. `stylish` is written for a person to read and belongs here all
-/// the same.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BufferedFormat {
-    /// oxlint's JSON: the diagnostics and the numbers of the run.
-    Json,
-    /// Checkstyle XML, consumable by Checkstyle-aware CI plugins.
-    Checkstyle,
-    /// GitHub Actions workflow commands, rendered as inline annotations.
-    Github,
-    /// GitLab Code Quality report JSON.
-    Gitlab,
-    /// Azure Pipelines logging commands, rendered as source annotations.
-    AzureDevOps,
-    /// ESLint-compatible, grep-friendly line output with a problem count.
-    Unix,
-    /// Compact one-line findings for automated coding agents.
-    Agent,
-    /// SARIF 2.1.0, consumable by code-scanning platforms.
-    Sarif,
-    /// ESLint's `stylish` layout: an aligned block per file, for a person.
-    Stylish,
-    /// JUnit XML, consumable by CI test-result readers.
-    JUnit,
-}
-
-impl BufferedFormat {
-    /// Whether the format writes CI workflow commands, lines a CI log shows as
-    /// they are among the run's other output.
-    const fn is_workflow_command(self) -> bool {
-        matches!(self, Self::Github | Self::AzureDevOps)
-    }
-}
-
-/// Buffering reporter for one selected report format.
-pub struct BufferedReporter {
-    format: BufferedFormat,
-    /// The stream the document goes to.
-    stream: ReportStream,
-    color: bool,
-    reports: Vec<FileReport>,
-}
-
-impl BufferedReporter {
-    pub const fn new(format: BufferedFormat, stream: ReportStream, color: bool) -> Self {
-        Self { format, stream, color, reports: Vec::new() }
-    }
-}
-
-impl DiagnosticReporter for BufferedReporter {
-    /// The document, or for `json` the diagnostics that
-    /// [`ReportFormat::closing_output`] completes. The workflow-command
-    /// formats, whose lines a CI log shows as they are, close with the default
-    /// reporter's totals; every other format carries its own totals inside the
-    /// bytes a consumer parses.
-    fn finish(&mut self, result: &DiagnosticResult) -> Option<String> {
-        let mut output = render(self.format, &self.reports, self.color);
-        if self.format.is_workflow_command() {
-            output.push_str(&default::get_diagnostic_result_output(result));
-        }
-        Some(output)
+/// An interface for the different report formats, which [`OutputFormatter`]
+/// manages.
+trait InternalFormatter {
+    /// The list `lint --rules` prints.
+    fn all_rules(&self, _enabled: &FxHashSet<RuleId>) -> Option<String> {
+        None
     }
 
-    /// Keep the report for the document. A file the tool could not process
-    /// is also reported on standard error as it happens, unless the document
-    /// already goes there.
-    fn render_errors(&mut self, report: FileReport) -> Option<String> {
-        use std::fmt::Write;
+    /// What the format closes a run with, after its reporter's own output.
+    fn execution_summary(&self, _summary: &ExecutionSummary) -> Option<String> {
+        None
+    }
 
-        let failure = (report.is_failure() && self.stream == ReportStream::Stdout).then(|| {
-            let mut lines = String::new();
-            for failure in report.diagnostics() {
-                writeln!(lines, "Error: {failure}").expect("writing to a String");
+    /// The reporter the run's diagnostic service renders through.
+    fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter>;
+}
+
+/// The report format selected by `--reporter`.
+pub struct OutputFormatter {
+    internal: Box<dyn InternalFormatter>,
+}
+
+impl OutputFormatter {
+    /// A formatter styled for the report's stream and for standard error, where
+    /// the default format draws a file the tool could not process.
+    pub fn new(format: OutputFormat, report: &StreamStyle, failure: &StreamStyle) -> Self {
+        Self { internal: Self::get_internal_formatter(format, report, failure) }
+    }
+
+    fn get_internal_formatter(
+        format: OutputFormat,
+        report: &StreamStyle,
+        failure: &StreamStyle,
+    ) -> Box<dyn InternalFormatter> {
+        match format {
+            OutputFormat::Default => {
+                Box::new(default::DefaultOutputFormatter::new(report, failure))
             }
-            lines
-        });
-        self.reports.push(report);
-        failure
+            OutputFormat::Json => Box::<json::JsonOutputFormatter>::default(),
+            OutputFormat::Checkstyle => Box::new(checkstyle::CheckstyleOutputFormatter),
+            OutputFormat::Github => Box::new(github::GithubOutputFormatter),
+            OutputFormat::Gitlab => Box::new(gitlab::GitlabOutputFormatter),
+            OutputFormat::AzureDevOps => Box::new(azure_devops::AzureDevOpsOutputFormatter),
+            OutputFormat::Unix => Box::new(unix::UnixOutputFormatter),
+            OutputFormat::Agent => Box::new(agent::AgentOutputFormatter),
+            OutputFormat::Sarif => Box::new(sarif::SarifOutputFormatter),
+            OutputFormat::Stylish => Box::new(stylish::StylishOutputFormatter::new(report)),
+            OutputFormat::JUnit => Box::new(junit::JUnitOutputFormatter),
+        }
     }
-}
 
-/// Render the buffered reports in the selected format.
-///
-/// `color` reaches only the formats a person reads; a machine document is never
-/// colored.
-fn render(format: BufferedFormat, reports: &[FileReport], color: bool) -> String {
-    let reported: Vec<&FileReport> = reports.iter().collect();
-    match format {
-        BufferedFormat::Json => json::render(&reported),
-        BufferedFormat::Checkstyle => checkstyle::render(&reported),
-        BufferedFormat::Github => github::render(&reported),
-        BufferedFormat::Gitlab => gitlab::render(&reported),
-        BufferedFormat::AzureDevOps => azure_devops::render(&reported),
-        BufferedFormat::Unix => unix::render(&reported),
-        BufferedFormat::Agent => agent::render(&reported),
-        BufferedFormat::Sarif => sarif::render(&reported),
-        BufferedFormat::Stylish => stylish::render(&reported, color),
-        BufferedFormat::JUnit => junit::render(&reported),
+    pub fn all_rules(&self, enabled: &FxHashSet<RuleId>) -> Option<String> {
+        self.internal.all_rules(enabled)
+    }
+
+    pub fn execution_summary(&self, summary: &ExecutionSummary) -> Option<String> {
+        self.internal.execution_summary(summary)
+    }
+
+    pub fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        self.internal.get_diagnostic_reporter()
     }
 }
 
@@ -208,8 +162,8 @@ impl ReportStream {
 ///
 /// `rule_timings` is the one clause that is not a single line. It is `Some`
 /// only when `--debug=timings` collected measurements, and reaches only the
-/// streaming human reporter: the buffered formats write one document, and a
-/// timing table is neither part of that document nor a finding it could carry.
+/// default report: a timing table is neither part of a machine format nor a
+/// finding it could carry.
 #[derive(Debug, Clone)]
 pub struct ExecutionSummary {
     pub elapsed: Duration,
@@ -234,75 +188,6 @@ impl ExecutionSummary {
             }
         }
     }
-
-    pub fn render(&self) -> String {
-        let mut rendered = self.format_execution_summary();
-        if let Some(timings) = self.rule_timings.as_deref().filter(|timings| !timings.is_empty()) {
-            rendered.push_str("\n\n");
-            rendered.push_str(&render_rule_timings(timings));
-        }
-        rendered
-    }
-}
-
-/// The per-rule timing table `--debug=timings` closes a run with.
-///
-/// Column widths are measured from the rows, so the table stays aligned
-/// whatever the longest rule ID is, and the relative share is computed against
-/// the measured total rather than the run's wall time: rules are one part of a
-/// run, and a share of the whole would read as though they were all of it.
-fn render_rule_timings(timings: &[RuleTimingRecord]) -> String {
-    use std::fmt::Write;
-
-    const RULE: &str = "Rule";
-    const TIME: &str = "Time (ms)";
-    const RELATIVE: &str = "Relative";
-    const CALLS: &str = "Calls";
-
-    let rule_width =
-        timings.iter().map(|record| record.rule.as_str().len()).max().unwrap_or(0).max(RULE.len());
-    let calls_width = timings
-        .iter()
-        .map(|record| record.calls.to_string().len())
-        .max()
-        .unwrap_or(0)
-        .max(CALLS.len());
-    let total = timings.iter().map(|record| millis(record.duration)).sum::<f64>();
-
-    let mut table = String::from("Rule timings:\n");
-    let time_width = TIME.len();
-    let relative_width = RELATIVE.len();
-    writeln!(
-        table,
-        "{RULE:<rule_width$}  {TIME:>time_width$}  {RELATIVE:>relative_width$}  \
-         {CALLS:>calls_width$}"
-    )
-    .expect("writing to a String");
-    writeln!(
-        table,
-        "{:-<rule_width$}  {:-<time_width$}  {:-<relative_width$}  {:-<calls_width$}",
-        "", "", "", "",
-    )
-    .expect("writing to a String");
-    for record in timings {
-        let elapsed = millis(record.duration);
-        let relative = if total > 0.0 { elapsed / total * 100.0 } else { 0.0 };
-        writeln!(
-            table,
-            "{:<rule_width$}  {elapsed:>time_width$.3}  {relative:>7.1}%  {:>calls_width$}",
-            record.rule.as_str(),
-            record.calls,
-        )
-        .expect("writing to a String");
-    }
-    // The caller's line writer supplies the final newline.
-    table.pop();
-    table
-}
-
-/// A duration in milliseconds, the unit the timing table reports.
-fn millis(duration: Duration) -> f64 {
-    duration.as_secs_f64() * 1000.0
 }
 
 /// The suffix English pluralizes a counted noun with for every count but one.
@@ -322,84 +207,63 @@ fn format_elapsed(elapsed: Duration) -> String {
 
 /// The report output selected by `--reporter`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReportFormat {
-    /// Stream each diagnostic as its file is processed.
+pub enum OutputFormat {
+    /// Each diagnostic with its source, for a person.
     Default,
-    /// Buffer the whole run into one document.
-    Buffered(BufferedFormat),
+    /// oxlint's JSON: the diagnostics and the numbers of the run.
+    Json,
+    /// Checkstyle XML, consumable by Checkstyle-aware CI plugins.
+    Checkstyle,
+    /// GitHub Actions workflow commands, rendered as inline annotations.
+    Github,
+    /// GitLab Code Quality report JSON.
+    Gitlab,
+    /// Azure Pipelines logging commands, rendered as source annotations.
+    AzureDevOps,
+    /// ESLint-compatible, grep-friendly line output with a problem count.
+    Unix,
+    /// Compact one-line findings for automated coding agents.
+    Agent,
+    /// SARIF 2.1.0, consumable by code-scanning platforms.
+    Sarif,
+    /// ESLint's `stylish` layout: an aligned block per file, for a person.
+    Stylish,
+    /// JUnit XML, consumable by CI test-result readers.
+    JUnit,
 }
 
 /// Every `--reporter` spelling, in the order help text and errors list them.
 /// Parsing and the rejection message read the same table, so a format cannot be
 /// accepted without being offered.
-const REPORT_FORMATS: [(&str, ReportFormat); 11] = [
-    ("default", ReportFormat::Default),
-    ("json", ReportFormat::Buffered(BufferedFormat::Json)),
-    ("checkstyle", ReportFormat::Buffered(BufferedFormat::Checkstyle)),
-    ("github", ReportFormat::Buffered(BufferedFormat::Github)),
-    ("gitlab", ReportFormat::Buffered(BufferedFormat::Gitlab)),
-    ("azure-devops", ReportFormat::Buffered(BufferedFormat::AzureDevOps)),
-    ("unix", ReportFormat::Buffered(BufferedFormat::Unix)),
-    ("agent", ReportFormat::Buffered(BufferedFormat::Agent)),
-    ("sarif", ReportFormat::Buffered(BufferedFormat::Sarif)),
-    ("stylish", ReportFormat::Buffered(BufferedFormat::Stylish)),
-    ("junit", ReportFormat::Buffered(BufferedFormat::JUnit)),
+const REPORT_FORMATS: [(&str, OutputFormat); 11] = [
+    ("default", OutputFormat::Default),
+    ("json", OutputFormat::Json),
+    ("checkstyle", OutputFormat::Checkstyle),
+    ("github", OutputFormat::Github),
+    ("gitlab", OutputFormat::Gitlab),
+    ("azure-devops", OutputFormat::AzureDevOps),
+    ("unix", OutputFormat::Unix),
+    ("agent", OutputFormat::Agent),
+    ("sarif", OutputFormat::Sarif),
+    ("stylish", OutputFormat::Stylish),
+    ("junit", OutputFormat::JUnit),
 ];
 
-impl ReportFormat {
-    pub fn all_rules(self, enabled: &FxHashSet<RuleId>) -> Option<String> {
-        match self {
-            Self::Default => Some(DefaultReporter::all_rules(enabled)),
-            Self::Buffered(BufferedFormat::Json) => Some(json::get_all_rules_json()),
-            Self::Buffered(BufferedFormat::Agent) => Some(agent::all_rules(enabled)),
-            Self::Buffered(_) => None,
-        }
-    }
-
-    /// What a run closes with: the reporter's `finished` output, then the
-    /// execution summary for the default and workflow-command formats. The
-    /// `json` document holds both. A run that processed no file has no
-    /// `finished` output, unless it reports a deleted file's allowances.
-    pub fn closing_output(
-        self,
-        finished: Option<String>,
-        summary: &ExecutionSummary,
-    ) -> Option<String> {
-        let summary = match self {
-            Self::Default => summary.render(),
-            Self::Buffered(BufferedFormat::Json) => {
-                return Some(json::render_document(finished.as_deref(), summary));
-            }
-            Self::Buffered(format) if format.is_workflow_command() => {
-                summary.format_execution_summary()
-            }
-            Self::Buffered(_) => return finished,
-        };
-        Some(format!("{}{summary}\n", finished.unwrap_or_default()))
-    }
-
-    /// The buffered format, or `None` for streaming default output.
-    pub const fn buffered(self) -> Option<BufferedFormat> {
-        match self {
-            ReportFormat::Default => None,
-            ReportFormat::Buffered(format) => Some(format),
-        }
-    }
-
+impl OutputFormat {
     /// Attach the display path to a file's [`format_diagnostic`], and the
     /// source where the format draws it.
     ///
-    /// A buffered report outlives its file and draws no source, and a label at
-    /// the start of the file is placed without it. So a file whose only
-    /// reported diagnostic is this one, `--quiet` having left out its
-    /// warnings, keeps no copy of its source.
+    /// Only the default format draws source, and a label at the start of the
+    /// file is placed without it. So a file whose only reported diagnostic is
+    /// this one, `--quiet` having left out its warnings, keeps no copy of its
+    /// source.
     pub fn wrap_format_diagnostic(
         self,
         display_path: &Path,
         source: &str,
         format: RobustaDiagnostic,
     ) -> Error {
-        let source = if self.buffered().is_some() { "" } else { source };
+        let source = if self == Self::Default { source } else { "" };
         format.with_source_code(DiagnosticService::named_source(display_path, source))
     }
 
@@ -412,7 +276,7 @@ impl ReportFormat {
     }
 }
 
-impl FromStr for ReportFormat {
+impl FromStr for OutputFormat {
     type Err = String;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
@@ -525,7 +389,7 @@ fn unlabeled(message: impl Into<String>) -> RobustaDiagnostic {
 
 #[cfg(test)]
 mod tests {
-    use robusta_linter::RuleId;
+    use robusta_diagnostics::Info;
     use robusta_span::Span;
 
     use super::test_support::position;
@@ -533,26 +397,26 @@ mod tests {
 
     #[test]
     fn report_format_parses_known_values_and_rejects_others() {
-        assert_eq!("json".parse(), Ok(ReportFormat::Buffered(BufferedFormat::Json)));
-        assert_eq!("checkstyle".parse(), Ok(ReportFormat::Buffered(BufferedFormat::Checkstyle)));
-        assert_eq!("github".parse(), Ok(ReportFormat::Buffered(BufferedFormat::Github)));
-        assert_eq!("gitlab".parse(), Ok(ReportFormat::Buffered(BufferedFormat::Gitlab)));
-        assert_eq!("azure-devops".parse(), Ok(ReportFormat::Buffered(BufferedFormat::AzureDevOps)));
-        assert_eq!("unix".parse(), Ok(ReportFormat::Buffered(BufferedFormat::Unix)));
-        assert_eq!("agent".parse(), Ok(ReportFormat::Buffered(BufferedFormat::Agent)));
-        assert_eq!("sarif".parse(), Ok(ReportFormat::Buffered(BufferedFormat::Sarif)));
-        assert_eq!("stylish".parse(), Ok(ReportFormat::Buffered(BufferedFormat::Stylish)));
-        assert_eq!("junit".parse(), Ok(ReportFormat::Buffered(BufferedFormat::JUnit)));
-        assert_eq!("default".parse(), Ok(ReportFormat::Default));
-        assert!("human".parse::<ReportFormat>().is_err());
-        assert!("Stylish".parse::<ReportFormat>().is_err());
+        assert_eq!("json".parse(), Ok(OutputFormat::Json));
+        assert_eq!("checkstyle".parse(), Ok(OutputFormat::Checkstyle));
+        assert_eq!("github".parse(), Ok(OutputFormat::Github));
+        assert_eq!("gitlab".parse(), Ok(OutputFormat::Gitlab));
+        assert_eq!("azure-devops".parse(), Ok(OutputFormat::AzureDevOps));
+        assert_eq!("unix".parse(), Ok(OutputFormat::Unix));
+        assert_eq!("agent".parse(), Ok(OutputFormat::Agent));
+        assert_eq!("sarif".parse(), Ok(OutputFormat::Sarif));
+        assert_eq!("stylish".parse(), Ok(OutputFormat::Stylish));
+        assert_eq!("junit".parse(), Ok(OutputFormat::JUnit));
+        assert_eq!("default".parse(), Ok(OutputFormat::Default));
+        assert!("human".parse::<OutputFormat>().is_err());
+        assert!("Stylish".parse::<OutputFormat>().is_err());
     }
 
     /// Every accepted spelling is offered back on rejection, and every format
     /// can name itself for a message that has to identify one.
     #[test]
     fn every_report_format_is_offered_and_can_name_itself() {
-        let rejected = "human".parse::<ReportFormat>().expect_err("`human` is not a reporter");
+        let rejected = "human".parse::<OutputFormat>().expect_err("`human` is not a reporter");
         for (name, format) in REPORT_FORMATS {
             assert!(rejected.contains(name), "`{name}` is missing from `{rejected}`");
             assert_eq!(format.name(), name);
@@ -569,77 +433,16 @@ mod tests {
             threads: 12,
             rule_timings: None,
         };
-        assert_eq!(summary.render(), "Finished in 5ms on 1 file with 10 rules using 12 threads.");
+        assert_eq!(
+            summary.format_execution_summary(),
+            "Finished in 5ms on 1 file with 10 rules using 12 threads."
+        );
 
         let unknown_rules = ExecutionSummary { files: 5, rules: None, ..summary };
-        assert_eq!(unknown_rules.render(), "Finished in 5ms on 5 files using 12 threads.");
-    }
-
-    fn timing(rule: &'static str, micros: u64, calls: u64) -> RuleTimingRecord {
-        RuleTimingRecord { rule: RuleId::new(rule), duration: Duration::from_micros(micros), calls }
-    }
-
-    /// The table closes the same line the summary opens, is aligned to its own
-    /// longest row, and states each rule's share of the measured total rather
-    /// than of the run.
-    #[test]
-    fn the_timing_table_follows_the_summary_and_sizes_its_columns_to_its_rows() {
-        let summary = ExecutionSummary {
-            elapsed: Duration::from_millis(5),
-            files: 2,
-            rules: Some(2),
-            threads: 4,
-            rule_timings: Some(vec![
-                timing("a-very-long-rule-name", 1500, 12_345),
-                timing("short", 500, 7),
-            ]),
-        };
-
-        insta::assert_snapshot!(summary.render(), @r"
-        Finished in 5ms on 2 files with 2 rules using 4 threads.
-
-        Rule timings:
-        Rule                   Time (ms)  Relative  Calls
-        ---------------------  ---------  --------  -----
-        a-very-long-rule-name      1.500     75.0%  12345
-        short                      0.500     25.0%      7
-        ");
-    }
-
-    /// A run that measured nothing prints no table: an empty one would say the
-    /// rules were free rather than that none ran.
-    #[test]
-    fn an_empty_timing_table_is_not_printed() {
-        let summary = ExecutionSummary {
-            elapsed: Duration::from_millis(5),
-            files: 1,
-            rules: Some(0),
-            threads: 1,
-            rule_timings: Some(Vec::new()),
-        };
-        assert_eq!(summary.render(), "Finished in 5ms on 1 file with 0 rules using 1 threads.");
-    }
-
-    /// Rules that were dispatched but measured below the clock's resolution
-    /// still get a row, and the shares stay at zero rather than dividing by it.
-    #[test]
-    fn a_zero_duration_table_reports_zero_shares() {
-        let summary = ExecutionSummary {
-            elapsed: Duration::from_millis(5),
-            files: 1,
-            rules: Some(1),
-            threads: 1,
-            rule_timings: Some(vec![timing("idle", 0, 0)]),
-        };
-
-        insta::assert_snapshot!(summary.render(), @r"
-        Finished in 5ms on 1 file with 1 rules using 1 threads.
-
-        Rule timings:
-        Rule  Time (ms)  Relative  Calls
-        ----  ---------  --------  -----
-        idle      0.000      0.0%      0
-        ");
+        assert_eq!(
+            unknown_rules.format_execution_summary(),
+            "Finished in 5ms on 5 files using 12 threads."
+        );
     }
 
     #[test]
@@ -694,16 +497,14 @@ mod tests {
         assert!(report.is_none());
     }
 
-    /// The default reporter draws the source of an unformatted file. A buffered
-    /// report keeps no copy of it, even where `--quiet` leaves out the warnings
+    /// The default format draws the source of an unformatted file. Any other
+    /// keeps no copy of it, even where `--quiet` leaves out the warnings
     /// that point into it.
     #[test]
     fn an_unformatted_file_is_an_error_at_its_start() {
         let path = Path::new("A.java");
         let source = "class A { int value; }";
-        for (reporter, kept) in
-            [(ReportFormat::Default, source), (ReportFormat::Buffered(BufferedFormat::Json), "")]
-        {
+        for (reporter, kept) in [(OutputFormat::Default, source), (OutputFormat::Json, "")] {
             let format = reporter.wrap_format_diagnostic(path, source, format_diagnostic());
             let warning = RobustaDiagnostic::warning("unused", Span::new(14, 19));
             let mut report = file_report(path, source, Some(format), vec![warning], None)
@@ -741,7 +542,8 @@ mod test_support {
     use std::sync::Arc;
 
     use robusta_diagnostics::{
-        DiagnosticService, FileReport, InfoPosition, RobustaDiagnostic, Severity,
+        DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, InfoPosition,
+        RobustaDiagnostic, Severity,
     };
     use robusta_span::Span;
 
@@ -764,6 +566,17 @@ mod test_support {
             .map(|diagnostic| diagnostic.with_source_code(Arc::clone(&source)))
             .collect();
         FileReport::new(path, diagnostics)
+    }
+
+    /// What `reporter` writes for a run of these files.
+    pub(super) fn render(
+        mut reporter: impl DiagnosticReporter,
+        reports: Vec<FileReport>,
+    ) -> String {
+        let mut output: String =
+            reports.into_iter().filter_map(|report| reporter.render_errors(report)).collect();
+        output.extend(reporter.finish(&DiagnosticResult::default()));
+        output
     }
 
     pub(super) fn position(line: usize, column: usize) -> InfoPosition {

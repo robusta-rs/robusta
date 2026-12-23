@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use robusta_diagnostics::{FileReport, Info, Severity};
+use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info, Severity};
 
-use super::to_pretty_document;
+use super::{InternalFormatter, to_pretty_document};
 use crate::walk;
 
 #[derive(Serialize)]
@@ -29,14 +29,37 @@ struct GitlabLines {
     end: usize,
 }
 
-pub(super) fn render(reports: &[&FileReport]) -> String {
+#[derive(Debug)]
+pub(super) struct GitlabOutputFormatter;
+
+impl InternalFormatter for GitlabOutputFormatter {
+    fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        Box::new(GitlabReporter::default())
+    }
+}
+
+/// Holds the run's reports, since the document is written whole.
+#[derive(Default)]
+struct GitlabReporter {
+    reports: Vec<FileReport>,
+}
+
+impl DiagnosticReporter for GitlabReporter {
+    fn finish(&mut self, _: &DiagnosticResult) -> Option<String> {
+        Some(render(&self.reports))
+    }
+
+    fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        self.reports.push(report);
+        None
+    }
+}
+
+fn render(reports: &[FileReport]) -> String {
     render_from_repository_root(reports, repository_prefix().as_deref())
 }
 
-fn render_from_repository_root(
-    reports: &[&FileReport],
-    repository_prefix: Option<&Path>,
-) -> String {
+fn render_from_repository_root(reports: &[FileReport], repository_prefix: Option<&Path>) -> String {
     let mut findings = Vec::new();
     for report in reports {
         // Resolve the path once per file, not per finding.
@@ -148,7 +171,7 @@ mod tests {
                 finding(RULELESS, Severity::Error, "Expected ':' but found ]", 4, 9),
             ],
         );
-        insta::assert_snapshot!(render_from_repository_root(&[&report], None), @r#"
+        insta::assert_snapshot!(render_from_repository_root(&[report], None), @r#"
         [
           {
             "description": "file is not formatted; run `robusta format --fix`",
@@ -203,8 +226,9 @@ mod tests {
                 finding(UNDESCRIBED_RULE, Severity::Warning, "same message", 2, 11),
             ],
         );
+        let reports = [report];
         let fingerprints = || {
-            let rendered = render_from_repository_root(&[&report], None);
+            let rendered = render_from_repository_root(&reports, None);
             let json: serde_json::Value = serde_json::from_str(&rendered).unwrap();
             json.as_array()
                 .unwrap()
@@ -223,7 +247,7 @@ mod tests {
     #[test]
     fn clean_report_is_an_empty_array() {
         let report = report_with("src/Clean.java", Vec::new());
-        assert_eq!(render_from_repository_root(&[&report], None), "[]\n");
+        assert_eq!(render_from_repository_root(&[report], None), "[]\n");
     }
 
     #[test]
@@ -231,21 +255,21 @@ mod tests {
         let report =
             report_with("src/C.java", vec![finding(DEMO_RULE, Severity::Warning, "msg", 2, 5)]);
         let rendered =
-            render_from_repository_root(&[&report], Some(&PathBuf::from("modules").join("core")));
+            render_from_repository_root(&[report], Some(&PathBuf::from("modules").join("core")));
 
         assert!(rendered.contains(r#""path": "modules/core/src/C.java""#), "{rendered}");
         let resolved = report_with(
             "modules/core/src/C.java",
             vec![finding(DEMO_RULE, Severity::Warning, "msg", 2, 5)],
         );
-        assert_eq!(rendered, render_from_repository_root(&[&resolved], None));
+        assert_eq!(rendered, render_from_repository_root(&[resolved], None));
     }
 
     #[test]
     fn an_absolute_path_is_reported_as_it_stands() {
         let absolute = if cfg!(windows) { r"C:/repo/src/C.java" } else { "/repo/src/C.java" };
         let report = report_with(absolute, vec![format_diagnostic()]);
-        let rendered = render_from_repository_root(&[&report], Some(Path::new("modules/core")));
+        let rendered = render_from_repository_root(&[report], Some(Path::new("modules/core")));
 
         assert!(rendered.contains(&format!(r#""path": "{absolute}""#)), "{rendered}");
     }
@@ -287,7 +311,7 @@ mod tests {
             "src/C.java",
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
-        let rendered = render_from_repository_root(&[&report], None);
+        let rendered = render_from_repository_root(&[report], None);
         assert!(rendered.contains("\"severity\": \"minor\""), "got: {rendered}");
     }
 }
