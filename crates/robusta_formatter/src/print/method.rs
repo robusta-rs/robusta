@@ -332,14 +332,14 @@ where
             ty.fmt(f);
         }
         let rest = format_once(|f| {
-            if result_comment_conflicts {
-                line_suffix_boundary().fmt(f);
-            }
             let opening_comment =
                 (line_comment_conflicts && !keeps_documentation).then_some(&has_opening_comment);
             header_end = format_name_through_throws(f, signature, opening_comment);
         });
         let name = format_once(|f| {
+            if result_comment_conflicts {
+                line_suffix_boundary().fmt(f);
+            }
             format_name_after_type_with_indent(name_start, &rest, name_break, true, f);
         });
         // The name continues the line of the return type's moved type arguments

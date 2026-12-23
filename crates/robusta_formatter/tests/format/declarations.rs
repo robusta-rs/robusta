@@ -1189,6 +1189,19 @@ fn a_commented_return_type_keeps_the_generic_header_comment_outside_its_argument
 }
 
 #[test]
+fn a_block_comment_before_the_generic_header_comment_keeps_the_return_type_whole() {
+    let source = "class Box { <T extends Comparable<T>, R> /* middle */ // header\n\
+                  Item<T> run( // inside\n) {} }";
+    for javadoc in [None, Some(JavadocOptions::default())] {
+        let options = Options { line_width: line_width(29), javadoc, ..Options::default() };
+        let output = format_stable_with_options(source, &options);
+        assert!(output.contains("> /* middle */ Item<T> // header\n"), "{output}");
+        assert!(output.contains("run( // inside\n"), "{output}");
+    }
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn a_line_comment_after_a_parameter_can_follow_a_commented_generic_header() {
     let source = "class Box { <T extends Comparable<T>, R> // header\n\
                   void run(int value // inside\n) {} }";

@@ -700,11 +700,16 @@ fn format_separated_name<'a>(
         comments_before_break(id, double, &comments, &after_break, &after).fmt(f);
         return None;
     }
+    if !line_end.is_empty() {
+        // A line comment does not count toward the width of the type's line.
+        FormatTrailingComments::Comments(line_end).fmt(f);
+        wrapped_indent(double, &format_args!(hard_line_break(), name)).fmt(f);
+        return None;
+    }
     let mut name_group = None;
     let separator = format_once(|f| match first {
         // A space before the comment's hard break would only affect fitting.
         Some(first) if first.preceded_by_newline() => {}
-        _ if f.comments().has_leading_own_line_comment(name_start) => space().fmt(f),
         _ => {
             let id = f.state().group_id("separated_name");
             let line = soft_line_break_or_space();
