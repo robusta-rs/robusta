@@ -1,0 +1,55 @@
+# Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/.github/workflows/autofix.yml
+name: autofix.ci # For security reasons, the workflow in which the autofix.ci action is used must be named "autofix.ci".
+
+permissions: {}
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.ref_name != 'main' }}
+
+jobs:
+  autofix:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
+
+      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
+        with:
+          restore-cache: true
+          cache-key: warm
+          tools: just,cargo-shear@1.13.1
+          components: rustfmt
+        # Both are part of the cache's key. Match "Test Linux" in `ci.yml`, which saves the `warm` cache.
+        # Only for this step, so that a compiler warning does not stop `cargo check` below, and with it the fixes.
+        env:
+          CARGO_BUILD_WARNINGS: deny
+          RUST_BACKTRACE: 1
+
+      # `just fmt` formats `jvm/` through Gradle. Restore the cache which "Test Linux" saves on `main`.
+      - name: Cache Gradle dependencies
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: basic
+          cache-read-only: true
+
+      - name: cargo-shear
+        id: shear
+        shell: bash
+        run: |
+          if ! cargo shear --fix --check-test-targets --deny-warnings --format=github; then
+            echo "shear=true" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Check and update lock file
+        run: cargo check --all-features --all-targets
+        if: ${{ steps.shear.outputs.shear == 'true' }}
+
+      - run: just fmt
+
+      - uses: autofix-ci/action@c5b2d67aa2274e7b5a18224e8171550871fc7e4a # v1.3.4
+        with:
+          fail-fast: false
