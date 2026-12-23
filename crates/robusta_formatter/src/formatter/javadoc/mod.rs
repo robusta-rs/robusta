@@ -387,7 +387,7 @@ fn is_empty_paragraph_or_blank(block: &Block) -> bool {
 
 /// Whether `flow` is a `<p>` with no text, such as one before a list.
 fn is_empty_paragraph(flow: &Flow) -> bool {
-    flow.html_start() == Some(HtmlBlock::Paragraph) && flow.atoms().len() == 1
+    flow.bare_start_tag() == Some(HtmlBlock::Paragraph)
 }
 
 fn is_empty_block(block: &Block) -> bool {
@@ -410,7 +410,7 @@ fn edit_description_paragraphs(blocks: &mut [Block], kind: JavadocKind, options:
             continue;
         }
         // Skip the `<p>` atom; a `<p>` joined to its word keeps its case.
-        let first = if paragraph { flow.atoms()[0].ends_with('>').then_some(1) } else { Some(0) };
+        let first = if paragraph { flow.starts_with_bare_tag().then_some(1) } else { Some(0) };
         let starts_verbatim = flow.starts_verbatim();
         let ends_verbatim = flow.ends_verbatim();
         let atoms = flow.atoms_mut();

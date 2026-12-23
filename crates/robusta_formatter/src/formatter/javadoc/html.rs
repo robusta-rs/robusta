@@ -1,6 +1,8 @@
 use robusta_javadoc::{Block, Flow, FlowKind, HtmlBlock, block_tag_at};
 use robusta_syntax::identifier::is_horizontal_whitespace_char;
 
+use super::is_empty_paragraph;
+
 /// The line break before a unit.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Break {
@@ -94,11 +96,15 @@ impl Layout {
         let starts_verbatim = flow.starts_verbatim();
         let block_element = self.paragraph_html_tags && flow.starts_with_block_element();
         let opens_tag = flow.tag_name().is_some();
-        let mut line_starts = flow.line_starts().to_vec();
-        let mut atoms = flow.into_atoms();
         if !self.paragraph_html_tags && (opens_tag || start.is_some()) {
             self.emit_empty_paragraph();
         }
+        if is_empty_paragraph(&flow) {
+            self.empty_paragraph.get_or_insert(flow.into_atoms());
+            return;
+        }
+        let mut line_starts = flow.line_starts().to_vec();
+        let mut atoms = flow.into_atoms();
         if opens_tag {
             self.lists.clear();
             self.in_tag = true;
@@ -120,11 +126,6 @@ impl Layout {
         if start == Some(HtmlBlock::Paragraph) {
             let (tag, rest) = split_tag(&atoms[0]);
             let (tag, rest) = (tag.to_string(), rest.to_string());
-            if rest.is_empty() && atoms.len() == 1 {
-                // An empty paragraph, such as `<p>` before a list.
-                self.empty_paragraph.get_or_insert(atoms);
-                return;
-            }
             if self.paragraph_html_tags
                 && (self.units.is_empty() || block_element)
                 && !rest.starts_with('@')
