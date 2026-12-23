@@ -12,6 +12,7 @@ use super::super::format_config::{
     LineEndingConfig, LineWrappingStyleConfig, SeparateTagGroupsConfig,
 };
 use super::ValidatedOptions;
+use super::validate::is_identifier;
 use crate::config_loader::ConfigError;
 
 /// Convert `FormatConfig` into `Options` for `robusta_formatter`.
@@ -200,43 +201,14 @@ fn import_group_matchers(config: &ImportGroupConfig) -> &[String] {
 }
 
 fn parse_import_matcher(raw: &str, path: Option<&Path>) -> Result<ImportMatcher, ConfigError> {
-    if raw.is_empty() {
-        return Err(import_group_error(path, "import group matcher must not be empty"));
-    }
-
     if raw == "*" {
         return Ok(ImportMatcher::All);
     }
 
-    if raw.starts_with('<') || raw.ends_with('>') {
+    if !raw.split('.').all(is_identifier) {
         return Err(import_group_error(
             path,
             format!("import group {raw:?} is not a dotted package prefix or `*`"),
-        ));
-    }
-    if raw.contains('*')
-        || raw.contains('/')
-        || raw.contains('\\')
-        || raw.contains('[')
-        || raw.contains(']')
-        || raw.contains('?')
-    {
-        return Err(import_group_error(
-            path,
-            format!("import group {raw:?} uses unsupported glob/path syntax"),
-        ));
-    }
-    if raw.starts_with('.') || raw.ends_with('.') || raw.contains("..") {
-        return Err(import_group_error(
-            path,
-            format!("import group {raw:?} is not a dotted package prefix"),
-        ));
-    }
-    if raw.split('.').any(|segment| segment.is_empty() || segment.chars().any(char::is_whitespace))
-    {
-        return Err(import_group_error(
-            path,
-            format!("import group {raw:?} is not a dotted package prefix"),
         ));
     }
 

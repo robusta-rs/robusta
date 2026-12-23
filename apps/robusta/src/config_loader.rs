@@ -1036,12 +1036,41 @@ format:
     }
 
     #[test]
-    fn parse_options_rejects_import_section_matchers() {
-        for matcher in ["<module>", "<static>"] {
-            let source = format!("format:\n  import-order:\n    groups:\n      - {matcher:?}\n");
-            let error = parse_options(&source).expect_err("section matchers should fail");
+    fn parse_options_rejects_import_groups_no_import_matches() {
+        for group in [
+            "",
+            "<module>",
+            "<static>",
+            "java.**",
+            "com/acme",
+            "com.",
+            "com..acme",
+            "com. acme",
+            "com.my-app",
+            "com.a;",
+            "1a",
+            "com.class",
+            "com.enum",
+        ] {
+            let error =
+                parse_options(&format!("format:\n  import-order:\n    groups: [{group:?}]\n"))
+                    .expect_err("a group that is no name should fail");
+            let message = error.to_string();
+            let expected = format!("import group {group:?} is not a dotted package prefix or `*`");
+            assert!(message.contains(&expected), "{message}");
+        }
+    }
 
-            assert!(error.to_string().contains("is not a dotted package prefix or `*`"));
+    #[test]
+    fn parse_options_accepts_contextual_keywords_and_non_ascii_import_groups() {
+        for group in ["com.record", "com.module.x", "com.sealed", "com.é"] {
+            let options =
+                parse_options(&format!("format:\n  import-order:\n    groups: [{group:?}]\n"))
+                    .expect("a name should parse");
+            assert_eq!(
+                options.import_order.groups[0].matchers,
+                [ImportMatcher::Prefix(group.to_string())]
+            );
         }
     }
 
@@ -1127,21 +1156,6 @@ format:
                 ImportGroup { matchers: vec![ImportMatcher::Prefix("javax".to_string())] },
             ]
         );
-    }
-
-    #[test]
-    fn parse_options_rejects_unsupported_import_matchers() {
-        let error = parse_options(
-            r#"
-format:
-  import-order:
-    groups:
-      - "java.**"
-"#,
-        )
-        .expect_err("unsupported import matchers should fail");
-
-        assert!(error.to_string().contains("unsupported glob/path syntax"));
     }
 
     #[test]
