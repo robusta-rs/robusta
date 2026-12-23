@@ -2950,6 +2950,85 @@ fn comments_before_the_lambdas_and_body_of_a_chain_are_stable() {
 }
 
 #[test]
+fn a_block_comment_ending_the_line_of_an_arrow_joins_the_next_lambda_of_a_grouped_chain() {
+    let source = "class A { void f() {
+register(first -> /* c */
+second -> { combine(first, second); });
+register(first -> /** */
+second -> { combine(first, second); });
+register(first -> /**  x */
+second -> { combine(first, second); });
+register(first -> /** @return x */
+second -> { combine(first, second); });
+register(first -> /* c */
+second -> {});
+register(first -> /* c */
+(int x, // d
+int y) -> { combine(first, x, y); });
+register(first -> // c
+second -> { combine(first, second); });
+} }";
+    for width in 30..=100 {
+        for javadoc in [None, Some(JavadocOptions::default())] {
+            let options = Options {
+                line_width: crate::fixtures::line_width(width),
+                javadoc,
+                ..Options::default()
+            };
+            check_formatter_contract_with_options(source, &options)
+                .unwrap_or_else(|error| panic!("{width}: {error}"));
+        }
+    }
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void f() {
+        register(first -> /* c */ second -> {
+          combine(first, second);
+        });
+        register(first -> /** */ second -> {
+          combine(first, second);
+        });
+        register(first -> /**  x */ second -> {
+          combine(first, second);
+        });
+        register(first -> /** @return x */ second -> {
+          combine(first, second);
+        });
+        register(first -> /* c */ second -> {});
+        register(first ->
+          /* c */
+          (int x, int y) -> { // d
+            combine(first, x, y);
+          }
+        );
+        register(first ->
+          // c
+          second -> {
+            combine(first, second);
+          }
+        );
+      }
+    }
+    ");
+
+    // The joined comment does not break the calls around the chain either.
+    let source = "class A { void f() {
+register(outer(first -> /* c */
+second -> {}));
+} }";
+    let options = Options { line_width: crate::fixtures::line_width(50), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void f() {
+        register(
+          outer(first -> /* c */ second -> {})
+        );
+      }
+    }
+    ");
+}
+
+#[test]
 fn multiline_block_comments_around_a_lambda_chain_assignment_are_stable() {
     let source = "class A { void f() {\n h = /* a\n  b */ x /* a\n  b */ -> y -> x + y;\n} }\n";
     check_formatter_contract_with_options(source, &Options::default()).unwrap();
