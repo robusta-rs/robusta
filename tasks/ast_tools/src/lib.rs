@@ -40,6 +40,9 @@ const AST_MACROS_CRATE_PATH: &str = "crates/robusta_ast_macros";
 /// Path to `robusta_ast_visit` crate.
 const AST_VISIT_CRATE_PATH: &str = "crates/robusta_ast_visit";
 
+/// Path to write AST changes filter list to.
+const AST_CHANGES_WATCH_LIST_PATH: &str = ".github/generated/ast_changes_watch_list.yml";
+
 /// Derives (for use with `#[generate_derive]`).
 const DERIVES: &[&(dyn Derive + Sync)] = &[
     &derives::DeriveDummy,
@@ -156,8 +159,11 @@ fn generate_updated_proc_macro(runners: &[GeneratorOrDerive]) -> io::Result<RawO
 /// Returns an error if the AST sources cannot be read, an output cannot be
 /// formatted, or an output cannot be written.
 pub fn write_generated(workspace_root: &Path) -> io::Result<()> {
-    let schema = parse::parse_files(&find::source_paths(workspace_root), workspace_root)?;
-    for output in generate(schema)? {
+    let (crate_paths, source_paths) = find::find_crates_and_files(workspace_root);
+    let schema = parse::parse_files(&source_paths, workspace_root)?;
+    let mut outputs = generate(schema)?;
+    outputs.push(RawOutput::yaml_watch_list(&outputs, crate_paths));
+    for output in outputs {
         output.write_to_file(workspace_root)?;
     }
     Ok(())
@@ -177,11 +183,11 @@ mod tests {
         schema::{Def, StructDef, Visibility},
     };
 
-    use super::{Schema, find::source_paths, generate, utils::snake_case, workspace_root};
+    use super::{Schema, find::find_crates_and_files, generate, utils::snake_case, workspace_root};
 
     fn schema() -> Schema {
         let root = workspace_root();
-        parse_files(&source_paths(&root), &root).expect("AST sources should parse")
+        parse_files(&find_crates_and_files(&root).1, &root).expect("AST sources should parse")
     }
 
     #[test]
