@@ -37,10 +37,10 @@ pub enum Tag {
     StartPrefix(Prefix),
     EndPrefix,
 
-    /// Reduces the indention of the specified content either by one level or to the root, depending on the mode.
+    /// Reduces the indention of the specified content by one level.
     /// Reverse operation of `Indent` and can be used to *undo* an `Align` for nested content.
-    StartDedent(DedentMode),
-    EndDedent(DedentMode),
+    StartDedent,
+    EndDedent,
 
     /// Creates a logical group where its content is either consistently printed:
     /// * on a single line: Omitting `LineMode::Soft` line breaks and printing spaces for `LineMode::SoftOrSpace`
@@ -82,12 +82,6 @@ pub enum Tag {
     /// layouts of the group with this id. See [Group::with_tries_layouts].
     StartOrdersLayouts(GroupId, u32),
     EndOrdersLayouts(GroupId),
-
-    /// Marks the current indention as the root that [LineMode::Literal](super::LineMode::Literal)
-    /// line breaks and [DedentMode::Root] dedents return to.
-    /// See [crate::builders::mark_as_root] for documentation.
-    StartMarkAsRoot,
-    EndMarkAsRoot,
 }
 
 // `Tag` must fit next to the tag of [crate::FormatElement] (see the size assertion in `format_element/mod.rs`),
@@ -107,7 +101,7 @@ impl Tag {
                 | Tag::StartAlignToColumn
                 | Tag::StartIndentFromLine(_)
                 | Tag::StartPrefix(_)
-                | Tag::StartDedent(_)
+                | Tag::StartDedent
                 | Tag::StartGroup { .. }
                 | Tag::StartConditionalContent(_)
                 | Tag::StartIndentIfGroupBreaks(_)
@@ -116,7 +110,6 @@ impl Tag {
                 | Tag::StartLineSuffix
                 | Tag::StartLabelled(_)
                 | Tag::StartOrdersLayouts(..)
-                | Tag::StartMarkAsRoot
         )
     }
 
@@ -129,9 +122,9 @@ impl Tag {
         use Tag::{
             EndAlign, EndAlignToColumn, EndConditionalContent, EndDedent, EndEntry, EndFill,
             EndGroup, EndIndent, EndIndentFromLine, EndIndentIfGroupBreaks, EndLineSuffix,
-            EndMarkAsRoot, EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent,
-            StartDedent, StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
-            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot, StartPrefix,
+            EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent, StartDedent,
+            StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
+            StartIndentIfGroupBreaks, StartLineSuffix, StartPrefix,
         };
 
         match self {
@@ -140,7 +133,7 @@ impl Tag {
             StartAlignToColumn | EndAlignToColumn => TagKind::AlignToColumn,
             StartIndentFromLine(_) | EndIndentFromLine => TagKind::IndentFromLine,
             StartPrefix(_) | EndPrefix => TagKind::Prefix,
-            StartDedent(_) | EndDedent(_) => TagKind::Dedent,
+            StartDedent | EndDedent => TagKind::Dedent,
             StartGroup(_) | EndGroup => TagKind::Group,
             StartConditionalContent(_) | EndConditionalContent => TagKind::ConditionalContent,
             StartIndentIfGroupBreaks(_) | EndIndentIfGroupBreaks(_) => TagKind::IndentIfGroupBreaks,
@@ -149,7 +142,6 @@ impl Tag {
             StartLineSuffix | EndLineSuffix => TagKind::LineSuffix,
             Tag::StartLabelled(_) | Tag::EndLabelled => TagKind::Labelled,
             Tag::StartOrdersLayouts(..) | Tag::EndOrdersLayouts(_) => TagKind::OrdersLayouts,
-            StartMarkAsRoot | EndMarkAsRoot => TagKind::MarkAsRoot,
         }
     }
 }
@@ -173,7 +165,6 @@ pub enum TagKind {
     LineSuffix,
     Labelled,
     OrdersLayouts,
-    MarkAsRoot,
 }
 
 #[derive(Debug, Copy, Default, Clone, Eq, PartialEq)]
@@ -453,15 +444,6 @@ impl Group {
     pub fn id(&self) -> Option<GroupId> {
         self.id
     }
-}
-
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-pub enum DedentMode {
-    /// Reduces the indent by a level (if the current indent is > 0)
-    Level,
-
-    /// Reduces the indent to the root
-    Root,
 }
 
 #[derive(Debug, Clone, Eq, PartialEq)]

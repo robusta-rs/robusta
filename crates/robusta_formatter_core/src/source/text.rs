@@ -54,11 +54,6 @@ impl<'a> SourceText<'a> {
         self.text.as_bytes()[position as usize..].iter().copied()
     }
 
-    /// Get bytes from start to position in reverse
-    pub fn bytes_to(&self, position: u32) -> impl ExactSizeIterator<Item = u8> {
-        self.text.as_bytes()[..position as usize].iter().copied().rev()
-    }
-
     /// Get bytes between two positions
     pub fn bytes_range(&self, start: u32, end: u32) -> &'a [u8] {
         &self.text.as_bytes()[start as usize..end as usize]
@@ -70,20 +65,6 @@ impl<'a> SourceText<'a> {
         self.bytes_from(position)
             .find(|byte| !byte.is_ascii_whitespace())
             .is_some_and(|b| b == expected_byte)
-    }
-
-    // Byte range operations
-    /// Check if byte range contains specific byte
-    pub fn bytes_contain(&self, start: u32, end: u32, byte: u8) -> bool {
-        self.bytes_range(start, end).contains(&byte)
-    }
-
-    /// Check if all bytes in range match predicate
-    pub fn all_bytes_match<F>(&self, start: u32, end: u32, predicate: F) -> bool
-    where
-        F: Fn(u8) -> bool,
-    {
-        self.bytes_range(start, end).iter().all(|&b| predicate(b))
     }
 }
 

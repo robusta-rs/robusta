@@ -12,7 +12,7 @@ use crate::{
     LabelId,
     format_element::{
         LineMode, PrintMode, TextWidth, ThinStr,
-        tag::{self, Condition, DedentMode, GroupMode, Tag},
+        tag::{self, Condition, GroupMode, Tag},
     },
 };
 
@@ -74,28 +74,6 @@ pub fn exact_line_breaks(count: usize) -> Line {
     let count = u32::try_from(count).expect("line break count must fit in u32");
     let count = std::num::NonZeroU32::new(count).expect("line break count must be >= 1");
     Line::new(LineMode::ExactLineBreaks(count))
-}
-
-/// A forced line break that starts the next line at the marked root indention (Prettier's `literalline`).
-///
-/// Unlike [hard_line_break]:
-/// - pending whitespace on the current line materializes as-is (never dropped)
-/// - the newline always prints, even on an empty line
-/// - the next line starts at the [mark_as_root] indention (column 0 when unmarked)
-///   instead of the current indention
-///
-/// Used for verbatim multi-line content whose line structure is built element by element
-/// (e.g. YAML block scalars). For verbatim content held as ONE string,
-/// a multiline [text] already prints its embedded newlines with these semantics.
-///
-/// Known divergence from Prettier:
-/// a [hard_line_break] directly after a literal line is absorbed by
-/// the printer's "only print a newline if the line isn't already empty" rule
-/// (the root indention stays pending until content claims it, so the line counts as empty).
-/// Use [empty_line] when the extra structural newline is required, it prints exactly one newline in this state.
-#[inline]
-pub const fn literal_line_break() -> Line {
-    Line::new(LineMode::Literal)
 }
 
 #[derive(Copy, Clone, Eq, PartialEq)]
@@ -264,7 +242,7 @@ impl std::fmt::Debug for Token {
 /// Creates a text from a dynamic string and a range of the input source
 pub fn text(text: &str) -> Text<'_> {
     debug_assert_no_cr_line_break(text);
-    Text { text, width: None, expand_parent: true }
+    Text { text, width: None }
 }
 
 /// Creates a text from a dynamic string that contains no whitespace characters
@@ -273,27 +251,13 @@ pub fn text_without_whitespace(text: &str) -> Text<'_> {
         text.as_bytes().iter().all(|&b| !b.is_ascii_whitespace()),
         "The content '{text}' contains whitespace characters but text must not contain any whitespace characters."
     );
-    Text { text, width: Some(TextWidth::from_non_whitespace_str(text)), expand_parent: true }
+    Text { text, width: Some(TextWidth::from_non_whitespace_str(text)) }
 }
 
 #[derive(Eq, PartialEq)]
 pub struct Text<'a> {
-    #[expect(clippy::struct_field_names)] // Keep the name the same as it is in the original source
     text: &'a str,
     width: Option<TextWidth>,
-    expand_parent: bool,
-}
-
-impl Text<'_> {
-    /// Prints embedded newlines literally but does NOT force enclosing groups to expand
-    /// (Prettier's `replaceEndOfLine(..., literallineWithoutBreakParent)`).
-    ///
-    /// Fits measurement still only counts the first line, and each newline resets the line width.
-    #[must_use]
-    pub fn without_expand_parent(mut self) -> Self {
-        self.expand_parent = false;
-        self
-    }
 }
 
 impl<'a, C> Format<'a, C> for Text<'a>
@@ -305,7 +269,6 @@ where
         let width = self
             .width
             .unwrap_or_else(|| TextWidth::from_text(self.text, f.options().indent_width()));
-        let width = if self.expand_parent { width } else { width.without_expand_parent() };
         f.write_element(FormatElement::Text { text: ThinStr::new(self.text), width });
     }
 }
@@ -539,63 +502,19 @@ pub fn dedent<'ast, C, Content>(content: &Content) -> Dedent<'_, 'ast, C>
 where
     Content: Format<'ast, C>,
 {
-    Dedent { content: Argument::new(content), mode: DedentMode::Level }
-}
-
-/// Resets the indention so that the content prints at the [mark_as_root] indention,
-/// or at the start of the line when no `mark_as_root` is active (Prettier's `dedentToRoot`).
-#[inline]
-pub fn dedent_to_root<'ast, C, Content>(content: &Content) -> Dedent<'_, 'ast, C>
-where
-    Content: Format<'ast, C>,
-{
-    Dedent { content: Argument::new(content), mode: DedentMode::Root }
-}
-
-/// Marks the current indention as the root that [literal_line_break] and [dedent_to_root]
-/// inside `content` return to (Prettier's `markAsRoot`).
-///
-/// Without an enclosing `mark_as_root`, the root is column 0.
-/// e.g. YAML block scalars wrap each line boundary in `mark_as_root(&literal_line_break())`
-/// so continuation lines keep the block's base indention.
-#[inline]
-pub fn mark_as_root<'ast, C, Content>(content: &Content) -> MarkAsRoot<'_, 'ast, C>
-where
-    Content: Format<'ast, C>,
-{
-    MarkAsRoot { content: Argument::new(content) }
-}
-
-#[derive(Copy, Clone)]
-pub struct MarkAsRoot<'a, 'ast, C> {
-    content: Argument<'a, 'ast, C>,
-}
-
-impl<'ast, C> Format<'ast, C> for MarkAsRoot<'_, 'ast, C> {
-    fn fmt(&self, f: &mut Formatter<'_, 'ast, C>) {
-        f.write_element(FormatElement::Tag(Tag::StartMarkAsRoot));
-        Arguments::from(&self.content).fmt(f);
-        f.write_element(FormatElement::Tag(Tag::EndMarkAsRoot));
-    }
-}
-
-impl<C> std::fmt::Debug for MarkAsRoot<'_, '_, C> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_tuple("MarkAsRoot").field(&"{{content}}").finish()
-    }
+    Dedent { content: Argument::new(content) }
 }
 
 #[derive(Copy, Clone)]
 pub struct Dedent<'a, 'ast, C> {
     content: Argument<'a, 'ast, C>,
-    mode: DedentMode,
 }
 
 impl<'ast, C> Format<'ast, C> for Dedent<'_, 'ast, C> {
     fn fmt(&self, f: &mut Formatter<'_, 'ast, C>) {
-        f.write_element(FormatElement::Tag(StartDedent(self.mode)));
+        f.write_element(FormatElement::Tag(StartDedent));
         Arguments::from(&self.content).fmt(f);
-        f.write_element(FormatElement::Tag(EndDedent(self.mode)));
+        f.write_element(FormatElement::Tag(EndDedent));
     }
 }
 
@@ -789,14 +708,6 @@ pub fn soft_block_indent<'ast, C>(content: &impl Format<'ast, C>) -> BlockIndent
     BlockIndent { content: Argument::new(content), mode: IndentMode::Soft }
 }
 
-/// Conditionally adds spaces around the content if its enclosing group fits within a single line.
-pub fn soft_block_indent_with_maybe_space<'ast, C>(
-    content: &impl Format<'ast, C>,
-    should_add_space: bool,
-) -> BlockIndent<'_, 'ast, C> {
-    if should_add_space { soft_space_or_block_indent(content) } else { soft_block_indent(content) }
-}
-
 /// If the enclosing `Group` doesn't fit on a single line, inserts a line break and indent.
 /// Otherwise, just inserts a space.
 #[inline]
@@ -804,13 +715,6 @@ pub fn soft_line_indent_or_space<'ast, C>(
     content: &impl Format<'ast, C>,
 ) -> BlockIndent<'_, 'ast, C> {
     BlockIndent { content: Argument::new(content), mode: IndentMode::SoftLineOrSpace }
-}
-
-/// Adds spaces around the content if its enclosing group fits on a line, otherwise indents the content and separates it by line breaks.
-pub fn soft_space_or_block_indent<'ast, C>(
-    content: &impl Format<'ast, C>,
-) -> BlockIndent<'_, 'ast, C> {
-    BlockIndent { content: Argument::new(content), mode: IndentMode::SoftSpace }
 }
 
 #[derive(Copy, Clone)]
@@ -823,7 +727,6 @@ pub struct BlockIndent<'fmt, 'ast, C> {
 enum IndentMode {
     Soft,
     Block,
-    SoftSpace,
     SoftLineOrSpace,
 }
 
@@ -840,7 +743,7 @@ impl<'ast, C> Format<'ast, C> for BlockIndent<'_, 'ast, C> {
                 let line = hard_line_break();
                 line.fmt(f);
             }
-            IndentMode::SoftLineOrSpace | IndentMode::SoftSpace => {
+            IndentMode::SoftLineOrSpace => {
                 let line = soft_line_break_or_space();
                 line.fmt(f);
             }
@@ -867,10 +770,6 @@ impl<'ast, C> Format<'ast, C> for BlockIndent<'_, 'ast, C> {
                 let line = hard_line_break();
                 line.fmt(f);
             }
-            IndentMode::SoftSpace => {
-                let line = soft_line_break_or_space();
-                line.fmt(f);
-            }
             IndentMode::SoftLineOrSpace => (),
         }
     }
@@ -882,7 +781,6 @@ impl<C> std::fmt::Debug for BlockIndent<'_, '_, C> {
             IndentMode::Soft => "SoftBlockIndent",
             IndentMode::Block => "HardBlockIndent",
             IndentMode::SoftLineOrSpace => "SoftLineIndentOrSpace",
-            IndentMode::SoftSpace => "SoftSpaceBlockIndent",
         };
 
         f.debug_tuple(name).field(&"{{content}}").finish()
