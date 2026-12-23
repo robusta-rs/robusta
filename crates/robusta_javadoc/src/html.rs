@@ -47,16 +47,51 @@ pub fn find_block_tag(text: &str) -> Option<(HtmlBlock, usize, usize)> {
 const LISTS: &[&str] = &["ul", "ol", "dl"];
 const HEADINGS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6"];
 
-/// The block-level HTML tag at `start`, with its end offset.
-pub fn block_tag_at(text: &str, start: usize) -> Option<(HtmlBlock, usize)> {
-    let rest = text.get(start..)?.strip_prefix('<')?;
+/// The elements other than `<p>` whose start tag closes an open `<p>`.
+/// See <https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody>.
+#[rustfmt::skip]
+const BLOCK_ELEMENTS: &[&str] = &[
+    "address", "article", "aside", "blockquote", "center", "dd", "details", "dialog", "dir", "div",
+    "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5",
+    "h6", "header", "hgroup", "hr", "li", "listing", "main", "menu", "nav", "ol", "plaintext",
+    "pre", "search", "section", "summary", "table", "ul", "xmp",
+];
+
+/// Whether `text` starts with an opening or closing tag that leaves a `<p>`
+/// before it empty. With `after_paragraph_tag`, a `</p>` belongs to that `<p>`.
+pub fn starts_with_block_element(text: &str, after_paragraph_tag: bool) -> bool {
+    let Some((closing, name, after_name)) = split_tag_name(text) else {
+        return false;
+    };
+    let ends_paragraph = closing && !after_paragraph_tag && is_one_of(name, &["p"]);
+    (ends_paragraph || is_one_of(name, BLOCK_ELEMENTS))
+        && after_name
+            .bytes()
+            .next()
+            .is_none_or(|byte| matches!(byte, b'>' | b'/') || byte.is_ascii_whitespace())
+}
+
+/// Split the tag at the start of `text` into whether it is a closing tag, its
+/// name, and the text after the name.
+fn split_tag_name(text: &str) -> Option<(bool, &str, &str)> {
+    let rest = text.strip_prefix('<')?;
     let (closing, rest) = match rest.strip_prefix('/') {
         Some(rest) => (true, rest),
         None => (false, rest),
     };
     let name_len = rest.bytes().take_while(u8::is_ascii_alphanumeric).count();
-    let name = &rest[..name_len];
-    let named = |names: &[&str]| names.iter().any(|candidate| name.eq_ignore_ascii_case(candidate));
+    let (name, after_name) = rest.split_at(name_len);
+    Some((closing, name, after_name))
+}
+
+fn is_one_of(name: &str, names: &[&str]) -> bool {
+    names.iter().any(|candidate| name.eq_ignore_ascii_case(candidate))
+}
+
+/// The block-level HTML tag at `start`, with its end offset.
+pub fn block_tag_at(text: &str, start: usize) -> Option<(HtmlBlock, usize)> {
+    let (closing, name, after_name) = split_tag_name(text.get(start..)?)?;
+    let named = |names: &[&str]| is_one_of(name, names);
     let block = match closing {
         false if named(&["p"]) => HtmlBlock::Paragraph,
         false if named(LISTS) => HtmlBlock::List,
@@ -67,7 +102,6 @@ pub fn block_tag_at(text: &str, start: usize) -> Option<(HtmlBlock, usize)> {
         _ if named(&["blockquote"]) => HtmlBlock::Blockquote,
         _ => return None,
     };
-    let after_name = &rest[name_len..];
     if after_name.starts_with('_') {
         return None;
     }

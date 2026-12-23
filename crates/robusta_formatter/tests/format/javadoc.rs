@@ -1786,6 +1786,20 @@ fn description_with_dot_summary_ends_at_inserted_paragraph_tags() {
         fmt_with_options(source, &options),
         "/**\n * Returns the label.\n *\n * <p>It is never null\n */\nclass A {}\n"
     );
+    // No `<p>` precedes block HTML, so the summary runs on into it.
+    for tag in ["", "<p>"] {
+        let source = format!("/**\n * Before\n *\n * {tag}<div>\n * inside\n */\nclass A {{}}\n");
+        assert_eq!(
+            fmt_with_options(&source, &options),
+            "/**\n * Before\n *\n * <div> inside.\n */\nclass A {}\n"
+        );
+    }
+    // This `<p>` stays, as its paragraph starts with text.
+    let source = "/**\n * Before\n *\n * <p>@text <div>inside\n */\nclass A {}\n";
+    assert_eq!(
+        fmt_with_options(source, &options),
+        "/**\n * Before.\n *\n * <p>@text <div>inside\n */\nclass A {}\n"
+    );
 }
 
 #[test]
@@ -3331,6 +3345,10 @@ fn paragraph_html_tags_never_precede_block_html() {
         "<pre>code</pre>",
         "<blockquote>quote</blockquote>",
         "<h2>Heading</h2>",
+        "<div class=\"note\">text</div>",
+        "</div>",
+        "<hr>",
+        "<HR/>",
     ] {
         let source = format!(
             "class A {{\n/**\n * Summary.\n *\n * {block}\n * <p>\n * {block}\n */\nint value;\n}}\n"
@@ -3339,6 +3357,63 @@ fn paragraph_html_tags_never_precede_block_html() {
         assert_eq!(formatted.matches(block.split('>').next().unwrap()).count(), 2, "{formatted}");
         assert!(!formatted.contains("<p>"), "{formatted}");
     }
+}
+
+#[test]
+fn paragraph_html_tags_leave_the_lines_of_other_block_elements() {
+    let source = concat!(
+        "class A {\n",
+        "/**\n",
+        " * First.\n",
+        " *\n",
+        " * <div>div text</div>\n",
+        " * <p><hr>\n",
+        " *\n",
+        " * After rule.\n",
+        " *\n",
+        " * </p>\n",
+        " * <p></p>\n",
+        " *\n",
+        " * <b>Bold</b> text.\n",
+        " * <ul><li>one <p><div>nested</div></ul>\n",
+        " *\n",
+        " * @param value data <p> <section>more</section>\n",
+        " */\n",
+        "void f(int value) {}\n",
+        "}\n",
+    );
+    let options = settings(JavadocOptions { paragraph_html_tags: true, ..Default::default() });
+
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      /**
+       * First.
+       *
+       * <div>div text</div>
+       *
+       * <hr>
+       *
+       * <p>After rule.
+       *
+       * </p>
+       *
+       * <p></p>
+       *
+       * <p><b>Bold</b> text.
+       *
+       * <ul>
+       *   <li>one
+       *
+       *       <div>nested</div>
+       * </ul>
+       *
+       * @param value data
+       *
+       *     <section>more</section>
+       */
+      void f(int value) {}
+    }
+    ");
 }
 
 #[test]

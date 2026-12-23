@@ -3,7 +3,10 @@ use std::{borrow::Cow, ops::Range};
 use markdown::mdast::Node;
 use robusta_syntax::identifier::{identifier_name, is_horizontal_whitespace_char};
 
-use crate::html::{HtmlBlock, block_tag_at, find_block_tag, preformatted_end, starts_preformatted};
+use crate::html::{
+    HtmlBlock, block_tag_at, find_block_tag, preformatted_end, starts_preformatted,
+    starts_with_block_element,
+};
 use crate::markdown::{code_text, is_delimiter_row, sections, span};
 use crate::parser::javadoc_tag::{Tag, parse_tags, type_parameter_tag_len};
 use crate::{Javadoc, JavadocKind};
@@ -92,6 +95,18 @@ impl Flow {
     /// The block-level HTML tag that ends this flow.
     pub fn html_end(&self) -> Option<HtmlBlock> {
         self.html_end
+    }
+
+    /// Whether the text of this paragraph, after any `<p>`, starts with the
+    /// tag of a block-level HTML element.
+    pub fn starts_with_block_element(&self) -> bool {
+        let Some(first) = self.atoms.first() else { return false };
+        let after_paragraph_tag = self.html_start == Some(HtmlBlock::Paragraph);
+        // A `<p>` shares its atom with a word that starts with `@`.
+        let bare_tag = block_tag_at(first, 0).is_some_and(|(_, end)| end == first.len());
+        self.atoms
+            .get(usize::from(after_paragraph_tag && bare_tag))
+            .is_some_and(|atom| starts_with_block_element(atom, after_paragraph_tag))
     }
 
     /// Whether the first atom begins with code or literal text.
