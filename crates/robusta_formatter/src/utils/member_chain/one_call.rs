@@ -1,10 +1,9 @@
-use super::groups::{will_break, write_group};
+use super::groups::{Group, will_break, write_group};
 use super::moved_in::write_moved_in;
 use super::{MemberChain, write_closing_brackets_group};
 use crate::JavaLabels;
 use crate::formatter::prelude::*;
 use robusta_formatter_core::{LabelId, write};
-use robusta_span::GetSpan;
 
 impl<'a> MemberChain<'_, 'a> {
     /// Write a chain of one call that
@@ -24,14 +23,14 @@ impl<'a> MemberChain<'_, 'a> {
         // Where an operator after the chain takes its own line, the closing
         // brackets that end the chain move in with the lines inside them. A
         // call on its own line lines up with that operator already.
-        let moved_in = f.context_mut().take_moved_in_operand(self.root().span());
+        let moved_in = self.moved_in_operand;
         let holds_head = self.head_is_name(f);
         let brackets = self.brackets.filter(|brackets| brackets.layouts.is_some() && !holds_head);
         // Where brackets move in, or the code after the chain chooses among
         // layouts, the call is written for more than one of its lines, so it
         // is formatted ahead, after the head.
-        let interned =
-            (moved_in.is_some() || brackets.is_some()).then(|| (f.intern(head), f.intern(call)));
+        let interned = (moved_in.is_some() || brackets.is_some())
+            .then(|| (Group::new(&head, f), Group::new(&call, f)));
         // A call that breaks does not fit on one line.
         let brackets =
             brackets.filter(|_| !interned.as_ref().is_some_and(|(_, call)| will_break(call)));

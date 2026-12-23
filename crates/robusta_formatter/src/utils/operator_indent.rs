@@ -34,9 +34,9 @@ impl OperatorIndent {
         self.levels > 0 || self.operator_line.is_some()
     }
 
-    /// The indent of the operators past the calls of a chain that is their
-    /// first operand, whose lines indent once.
-    pub const fn past_chain_calls(self) -> Self {
+    /// The indent of the operators past the lines of their first operand that
+    /// indent once, as a chain's calls do.
+    pub const fn past_indented_lines(self) -> Self {
         match self.levels {
             0 => Self::NONE,
             levels => Self { levels: levels - 1, ..self },

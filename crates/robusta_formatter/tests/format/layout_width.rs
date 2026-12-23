@@ -4143,6 +4143,121 @@ fn a_conditional_stays_after_the_closing_brackets_of_the_last_call_of_a_chain() 
 }
 
 #[test]
+fn closing_brackets_of_the_last_call_of_a_chain_line_up_with_an_operator_nested_in_another() {
+    // An operand's own operator indents past the chain's calls, so the
+    // brackets before it move in with the lines inside them, and the comments
+    // before the call stay, and break no arguments that fit. After a break
+    // after a cast's `)`, the calls indent past the cast already. Where only
+    // the last call breaks, its brackets move in from the chain's first line.
+    let source = "class A { void m() { \
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitFor(order.region()) && ready; \
+                  return -orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitFor(order.region()) && ready; \
+                  return (int) orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitFor(order.region()) && ready; \
+                  return (ShippableOrderPolicyHolders) orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitFor(order.region()) && ready; \
+                  return (ShippableOrderPolicyHolders) orders.pending().each(order -> { ship(order); }) > limitFor(order.region()) ? SHIP : HOLD; \
+                  return orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitFor(order.region()) && ready ? SHIP : HOLD; \
+                  boolean isLate = orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitFor(order.region()) && ready; \
+                  boolean isLateForTheCustomerOfTheOrder = orders.stream().filter(order -> order.isOpen()).anyMatch(order -> order.isLateForTheCustomerOfIt()) > limitFor(order.region()) && ready; \
+                  return orders.pending().each(order -> { ship(order); }) > limitFor(order.region()); \
+                  return orders.pending().each(order -> { ship(order); }) > limitFor(order.region()) && ready; \
+                  return orders.stream().sorted() /* by date */\n.totalFor(order.customer(), order.region(), a) > limitFor(order.region()) && ready; \
+                  return orders.stream().sorted()\n// by date\n.totalFor(order.customer(), order.region(), a) > limitFor(order.region()) && ready; \
+                  return orders.stream().sorted()\n// by date\n.sum(a, b) > limitFor(order.region()) && ready; } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+              order.isLateForTheCustomerOfIt()
+            )
+            > limitFor(order.region()) && ready;
+        return -orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+              order.isLateForTheCustomerOfIt()
+            )
+            > limitFor(order.region()) && ready;
+        return (int) orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+              order.isLateForTheCustomerOfIt()
+            )
+            > limitFor(order.region()) && ready;
+        return (ShippableOrderPolicyHolders)
+          orders.stream()
+            .filter(order -> order.isOpen())
+            .anyMatch(order ->
+              order.isLateForTheCustomerOfIt()
+            )
+            > limitFor(order.region()) && ready;
+        return (ShippableOrderPolicyHolders)
+          orders.pending().each(order -> {
+              ship(order);
+            })
+            > limitFor(order.region())
+          ? SHIP
+          : HOLD;
+        return orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+                order.isLateForTheCustomerOfIt()
+              )
+              > limitFor(order.region())
+            && ready
+          ? SHIP
+          : HOLD;
+        boolean isLate = orders.stream()
+          .filter(order -> order.isOpen())
+          .anyMatch(order ->
+              order.isLateForTheCustomerOfIt()
+            )
+            > limitFor(order.region()) && ready;
+        boolean isLateForTheCustomerOfTheOrder =
+          orders.stream()
+            .filter(order -> order.isOpen())
+            .anyMatch(order ->
+              order.isLateForTheCustomerOfIt()
+            )
+            > limitFor(order.region()) && ready;
+        return orders.pending().each(order -> {
+            ship(order);
+          })
+          > limitFor(order.region());
+        return orders.pending().each(order -> {
+              ship(order);
+            })
+            > limitFor(order.region()) && ready;
+        return orders.stream()
+          .sorted() /* by date */
+          .totalFor(
+              order.customer(),
+              order.region(),
+              a
+            )
+            > limitFor(order.region()) && ready;
+        return orders.stream()
+          .sorted()
+          // by date
+          .totalFor(
+              order.customer(),
+              order.region(),
+              a
+            )
+            > limitFor(order.region()) && ready;
+        return orders.stream()
+          .sorted()
+          // by date
+          .sum(a, b) > limitFor(order.region())
+          && ready;
+      }
+    }
+    ");
+}
+
+#[test]
 fn an_operator_after_a_call_on_the_closing_brackets_line_stays_only_where_it_fits() {
     // A call after the brackets keeps the operator and its small right side
     // on their line only where they fit there; otherwise the operator takes

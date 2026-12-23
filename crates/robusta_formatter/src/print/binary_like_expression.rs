@@ -334,7 +334,7 @@ impl<'a> Operands<'a, '_> {
         if binary.is_right_small() && !binary.has_same_kind_neighbor() {
             if self.indent.indents() && can_close_on_own_line(operand, f) {
                 let lines_up = lined_up_chain(operand, f).is_some();
-                let indent = if lines_up { self.indent.past_chain_calls() } else { self.indent };
+                let indent = if lines_up { self.indent.past_indented_lines() } else { self.indent };
                 if indent.indents() {
                     let operator_line = indent.operator_line();
                     let brackets = brackets(operand);
