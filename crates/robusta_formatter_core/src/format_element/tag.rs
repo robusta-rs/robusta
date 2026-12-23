@@ -56,9 +56,8 @@ pub enum Tag {
     EndConditionalContent,
 
     /// Optimized version of [Tag::StartConditionalContent] for the case where some content
-    /// should be indented if the specified group breaks. A count aligns by that many
-    /// columns instead of taking one indent level.
-    StartIndentIfGroupBreaks(GroupId, Option<NonZeroU8>),
+    /// should be indented if the specified group breaks.
+    StartIndentIfGroupBreaks(GroupId),
     EndIndentIfGroupBreaks(GroupId),
 
     /// Concatenates multiple elements together with a given separator printed in either
@@ -111,7 +110,7 @@ impl Tag {
                 | Tag::StartDedent(_)
                 | Tag::StartGroup { .. }
                 | Tag::StartConditionalContent(_)
-                | Tag::StartIndentIfGroupBreaks(..)
+                | Tag::StartIndentIfGroupBreaks(_)
                 | Tag::StartFill
                 | Tag::StartEntry
                 | Tag::StartLineSuffix
@@ -144,9 +143,7 @@ impl Tag {
             StartDedent(_) | EndDedent(_) => TagKind::Dedent,
             StartGroup(_) | EndGroup => TagKind::Group,
             StartConditionalContent(_) | EndConditionalContent => TagKind::ConditionalContent,
-            StartIndentIfGroupBreaks(..) | EndIndentIfGroupBreaks(_) => {
-                TagKind::IndentIfGroupBreaks
-            }
+            StartIndentIfGroupBreaks(_) | EndIndentIfGroupBreaks(_) => TagKind::IndentIfGroupBreaks,
             StartFill | EndFill => TagKind::Fill,
             StartEntry | EndEntry => TagKind::Entry,
             StartLineSuffix | EndLineSuffix => TagKind::LineSuffix,

@@ -15,8 +15,6 @@ pub enum IndentStyle {
 }
 
 impl IndentStyle {
-    pub const DEFAULT_SPACES: u8 = 2;
-
     /// Returns `true` if this is an [IndentStyle::Tab].
     pub const fn is_tab(self) -> bool {
         matches!(self, IndentStyle::Tab)
@@ -52,11 +50,6 @@ impl LineEnding {
     /// Returns `true` if this is a [LineEnding::Lf].
     pub const fn is_line_feed(self) -> bool {
         matches!(self, LineEnding::Lf)
-    }
-
-    /// Returns `true` if this is a [LineEnding::Crlf].
-    pub const fn is_carriage_return_line_feed(self) -> bool {
-        matches!(self, LineEnding::Crlf)
     }
 
     /// Returns `true` if this is a [LineEnding::Cr].

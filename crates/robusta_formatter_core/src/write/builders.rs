@@ -1172,43 +1172,18 @@ pub fn indent_if_group_breaks<'a, 'ast, C, Content>(
 where
     Content: Format<'ast, C>,
 {
-    IndentIfGroupBreaks { group_id, content: Argument::new(content), align: None }
-}
-
-/// Aligns by `count` columns if the group with the specified id breaks.
-///
-/// The alignment counterpart of [`indent_if_group_breaks`], for a continuation
-/// whose width is set independently of the structural indent step.
-///
-/// # Panics
-///
-/// Panics if `count` is `0`.
-#[inline]
-pub fn align_if_group_breaks<'a, 'ast, C, Content>(
-    count: u8,
-    content: &'a Content,
-    group_id: GroupId,
-) -> IndentIfGroupBreaks<'a, 'ast, C>
-where
-    Content: Format<'ast, C>,
-{
-    IndentIfGroupBreaks {
-        group_id,
-        content: Argument::new(content),
-        align: Some(NonZeroU8::new(count).expect("Alignment count must be a non-zero number.")),
-    }
+    IndentIfGroupBreaks { group_id, content: Argument::new(content) }
 }
 
 #[derive(Copy, Clone)]
 pub struct IndentIfGroupBreaks<'a, 'ast, C> {
     content: Argument<'a, 'ast, C>,
     group_id: GroupId,
-    align: Option<NonZeroU8>,
 }
 
 impl<'ast, C> Format<'ast, C> for IndentIfGroupBreaks<'_, 'ast, C> {
     fn fmt(&self, f: &mut Formatter<'_, 'ast, C>) {
-        f.write_element(FormatElement::Tag(StartIndentIfGroupBreaks(self.group_id, self.align)));
+        f.write_element(FormatElement::Tag(StartIndentIfGroupBreaks(self.group_id)));
         Arguments::from(&self.content).fmt(f);
         f.write_element(FormatElement::Tag(EndIndentIfGroupBreaks(self.group_id)));
     }
