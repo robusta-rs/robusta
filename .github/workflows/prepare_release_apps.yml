@@ -63,3 +63,4 @@ jobs:
           base: main
           body-path: ./target/ROBUSTA_CHANGELOG
           assignees: ThomasRopke
+          labels: run-robusta-ecosystem-ci
