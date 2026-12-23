@@ -1745,6 +1745,57 @@ fn block_comments_ending_a_type_line_move_past_the_break_before_the_name() {
     ");
 }
 
+/// A line comment ending the type's line does not count toward its width.
+#[test]
+fn a_line_comment_ending_a_type_line_keeps_a_fitting_type_whole() {
+    let source = "class A { Map<String, List<Order>> // by name\n orders = load(); \
+                  Map<String, List<Order>> // by name\n load() {} \
+                  void f(Map<String, List<Order>> // by name\n orders) { \
+                  for (Map<String, Order> // by name\n orders : all) {} \
+                  Map<String, List<Order>> // by name\n first, second; } }";
+    let options = Options { line_width: line_width(30), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      Map<String, List<Order>> // by name
+        orders = load();
+
+      Map<String, List<Order>> // by name
+          load() {}
+
+      void f(
+        Map<String, List<Order>> // by name
+          orders
+      ) {
+        for (Map<String, Order> // by name
+            orders : all) {}
+        Map<String, List<Order>> // by name
+          first,
+          second;
+      }
+    }
+    ");
+}
+
+/// A blank line after a line comment ending the type's line goes, as one before
+/// the name does. One between the comments leading the name stays.
+#[test]
+fn a_line_comment_ending_a_type_line_drops_the_blank_line_after_it() {
+    let source = "class A { Order // placed\n\n // by hand\n\n // or online\n order; \
+                  Order // placed\n\n last() {} }";
+    assert_snapshot!(format_stable(source), @"
+    class A {
+      Order // placed
+        // by hand
+
+        // or online
+        order;
+
+      Order // placed
+          last() {}
+    }
+    ");
+}
+
 #[test]
 fn names_break_from_their_type_only_when_they_do_not_fit() {
     let source = "class A { void f(LongTypeName longVariableName, int fits) { \
