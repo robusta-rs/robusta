@@ -359,7 +359,7 @@ impl ReportFormat {
     /// What a run closes with: the reporter's `finished` output, then the
     /// execution summary for the default and workflow-command formats. The
     /// `json` document holds both. A run that processed no file has no
-    /// `finished` output.
+    /// `finished` output, unless it reports a deleted file's allowances.
     pub fn closing_output(
         self,
         finished: Option<String>,
@@ -498,16 +498,24 @@ pub fn tool_failure_report(display_path: &Path, message: &str) -> FileReport {
     FileReport::new(display_path, diagnostics).with_failure()
 }
 
-/// Build a report for baseline allowances one file no longer needs.
+/// Add the baseline allowances a file no longer needs to its `report`.
 ///
 /// An allowance belongs to a file and a rule rather than to a place in the
 /// file, so like a tool failure each diagnostic has no label and names the
 /// path in its message.
-pub fn stale_allowance_report(display_path: &Path, stale: &[baseline::Stale]) -> FileReport {
-    let diagnostics =
-        stale.iter().map(|stale| unlabeled(stale.message()).with_error_code(stale.rule)).collect();
-    let diagnostics = DiagnosticService::wrap_diagnostics(display_path, "", diagnostics);
-    FileReport::new(display_path, diagnostics)
+pub fn with_stale_allowances(
+    report: Option<FileReport>,
+    record: &baseline::FileRecord,
+) -> FileReport {
+    let display_path = Path::new(&record.key);
+    let diagnostics = record
+        .stale
+        .iter()
+        .map(|stale| unlabeled(stale.message(&record.key)).with_error_code(stale.rule))
+        .collect();
+    let mut report = report.unwrap_or_else(|| FileReport::new(display_path, Vec::new()));
+    report.add_diagnostics(DiagnosticService::wrap_diagnostics(display_path, "", diagnostics));
+    report
 }
 
 /// An error about a whole file rather than a place in it.

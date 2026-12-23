@@ -6,8 +6,11 @@ use std::path::{Component, Path, PathBuf};
 
 use robusta_diagnostics::Severity;
 use robusta_linter::{LintDiagnostic, UNUSED_SUPPRESSION_ID, rules};
+use rustc_hash::FxHashSet;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
+
+use crate::walk::SelectedFile;
 
 pub const FILE_NAME: &str = "robusta-suppressions.json";
 
@@ -79,78 +82,67 @@ impl Baseline {
         });
         let exceeded =
             found.keys().filter(|rule| allowance(rule).is_some() && !covered(rule)).count();
-        Some(FileRecord { key, found, exceeded })
+        let stale = allowed
+            .into_iter()
+            .flatten()
+            .map(|(&rule, &allowed)| (rule, allowed, found.get(rule).copied().unwrap_or(0)))
+            .filter(|(_, allowed, found)| found < allowed)
+            .map(|(rule, allowed, found)| Stale { rule, allowed, found: Some(found) })
+            .collect();
+        Some(FileRecord { key, found, exceeded, stale })
     }
 
-    /// Find obsolete allowances and the contents to write, once every file has
-    /// reported.
-    ///
-    /// Pruning also checks for deleted files within the run's scope.
-    /// Incomplete runs report obsolete allowances without writing.
-    pub fn settle<E>(
-        &self,
-        records: Vec<FileRecord>,
-        mut in_scope: impl FnMut(&Path) -> Result<bool, E>,
-        complete: bool,
-    ) -> Result<Settlement, E> {
-        let records: BTreeMap<_, _> =
-            records.into_iter().map(|record| (record.key.clone(), record)).collect();
-        let mut stale = Vec::new();
-        for (key, allowed) in &self.allowances {
-            if let Some(record) = records.get(key) {
-                for (&rule, &allowed) in allowed {
-                    let found = record.found.get(rule).copied().unwrap_or(0);
-                    if found < allowed {
-                        stale.push(Stale { key: key.clone(), rule, allowed, found: Some(found) });
-                    }
-                }
-            } else if self.mode == Mode::Prune
-                && self.is_deleted(key)
-                && in_scope(&self.root.join(key))?
-            {
-                stale.extend(allowed.iter().map(|(&rule, &allowed)| Stale {
-                    key: key.clone(),
-                    rule,
-                    allowed,
-                    found: None,
-                }));
-            }
+    /// The deleted files the baseline still names, in path order, or none unless
+    /// the run prunes, since no other mode checks their allowances. The
+    /// `selected` files exist, so only the others are looked up on disk.
+    pub fn deleted_files(&self, selected: &[SelectedFile]) -> Vec<(PathBuf, FileRecord)> {
+        if self.mode != Mode::Prune {
+            return Vec::new();
         }
-        let exceeded = records.values().map(|record| record.exceeded).sum();
+        let selected: FxHashSet<_> = selected.iter().map(|file| file.path.as_path()).collect();
+        let mut deleted: Vec<_> = self
+            .allowances
+            .iter()
+            .map(|(key, allowed)| (self.root.join(key), key, allowed))
+            .filter(|(path, ..)| !selected.contains(path.as_path()) && is_deleted(path))
+            .map(|(path, key, allowed)| {
+                let stale = allowed
+                    .iter()
+                    .map(|(&rule, &allowed)| Stale { rule, allowed, found: None })
+                    .collect();
+                (path, FileRecord { key: key.clone(), found: BTreeMap::new(), exceeded: 0, stale })
+            })
+            .collect();
+        // Keys sort as text, which differs from path order around a `/`.
+        deleted.sort_by(|(left, _), (right, _)| left.cmp(right));
+        deleted
+    }
 
+    /// Find the contents to write, once every file has reported. An incomplete
+    /// run writes nothing.
+    pub fn settle(&self, records: Vec<FileRecord>, complete: bool) -> Settlement {
+        let exceeded = records.iter().map(|record| record.exceeded).sum();
+        if !complete || self.mode == Mode::Enforce {
+            return Settlement { exceeded, update: None };
+        }
         let mut next = self.allowances.clone();
-        match self.mode {
-            Mode::SuppressAll if complete => {
-                for record in records.values() {
-                    if record.found.is_empty() {
-                        next.remove(&record.key);
-                    } else {
-                        next.insert(record.key.clone(), record.found.clone());
-                    }
-                }
-                stale.clear();
+        for FileRecord { key, found, .. } in records {
+            let counts: BTreeMap<_, _> = if self.mode == Mode::Prune {
+                let allowed = self.allowances[&key].iter();
+                allowed
+                    .filter_map(|(&rule, &allowed)| Some((rule, allowed.min(*found.get(rule)?))))
+                    .collect()
+            } else {
+                found
+            };
+            if counts.is_empty() {
+                next.remove(&key);
+            } else {
+                next.insert(key, counts);
             }
-            Mode::Prune if complete => {
-                for obsolete in std::mem::take(&mut stale) {
-                    let Some(allowed) = next.get_mut(&obsolete.key) else { continue };
-                    match obsolete.found {
-                        Some(found) if found > 0 => {
-                            allowed.insert(obsolete.rule, found);
-                        }
-                        _ => {
-                            allowed.remove(obsolete.rule);
-                        }
-                    }
-                    if allowed.is_empty() {
-                        next.remove(&obsolete.key);
-                    }
-                }
-            }
-            Mode::Enforce | Mode::Prune | Mode::SuppressAll => {}
         }
         let changed = if self.file_exists { next != self.allowances } else { !next.is_empty() };
-        let update = (complete && changed).then_some(next);
-        Ok(Settlement { stale, exceeded, update })
+        Settlement { exceeded, update: changed.then_some(next) }
     }
 
     /// Replace the file with `allowances`.
@@ -175,27 +167,27 @@ impl Baseline {
         }
         (!segments.is_empty()).then(|| segments.join("/"))
     }
-
-    /// Whether `key` is provably gone. A permission error is not proof.
-    fn is_deleted(&self, key: &str) -> bool {
-        std::fs::symlink_metadata(self.root.join(key))
-            .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
-    }
 }
 
-/// What one analyzed file contributes to the run's verdict on the baseline.
+/// Whether `path` is provably gone. A permission error is not proof.
+fn is_deleted(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
+}
+
+/// What one analyzed or deleted file contributes to the run's verdict on the
+/// baseline.
 pub struct FileRecord {
-    key: String,
+    pub key: String,
     /// Error findings per rule after inline suppressions, before the baseline.
     found: BTreeMap<&'static str, usize>,
     /// Rules with an allowance this file exceeded.
     exceeded: usize,
+    /// The file's obsolete allowances.
+    pub stale: Vec<Stale>,
 }
 
 /// The run's verdict on the baseline.
 pub struct Settlement {
-    /// Obsolete allowances the run did not prune, ordered by file.
-    pub stale: Vec<Stale>,
     /// File and rule pairs reported in full because they exceed an allowance.
     pub exceeded: usize,
     /// The allowances to write, when the run changed them.
@@ -204,7 +196,6 @@ pub struct Settlement {
 
 /// One allowance larger than the errors that remain.
 pub struct Stale {
-    pub key: String,
     pub rule: &'static str,
     allowed: usize,
     /// The errors that remain, or `None` when the file no longer exists.
@@ -212,8 +203,9 @@ pub struct Stale {
 }
 
 impl Stale {
-    pub fn message(&self) -> String {
-        let Self { key, allowed, .. } = self;
+    /// The message for the file `key` names.
+    pub fn message(&self, key: &str) -> String {
+        let Self { allowed, .. } = self;
         let errors = if *allowed == 1 { "error" } else { "errors" };
         let remaining = match self.found {
             None => "the file no longer exists".to_string(),
