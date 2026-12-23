@@ -1774,6 +1774,79 @@ fn description_with_dot_summary_ends_where_javadoc_ends_it() {
 }
 
 #[test]
+fn javadoc_keeps_paragraphs_that_are_only_an_at_word() {
+    let source = concat!(
+        "/**\n",
+        " * Before\n",
+        " *\n",
+        " * <p>@foo\n",
+        " *\n",
+        " * next paragraph\n",
+        " *\n",
+        " * <p>\n",
+        " *\n",
+        " * after an empty tag\n",
+        " *\n",
+        " * <p>@foo{@code bar} joined<br> text\n",
+        " *\n",
+        " * <p>@foo<b> bold</b>\n",
+        " *\n",
+        " * <p>@foo\n",
+        " *\n",
+        " * <p><div>block</div>\n",
+        " */\n",
+        "class A {}\n",
+    );
+
+    assert_snapshot!(fmt_with_options(source, &settings(JavadocOptions::default())), @"
+    /**
+     * Before
+     *
+     * <p>@foo
+     *
+     * next paragraph
+     *
+     * <p>after an empty tag
+     *
+     * <p>@foo{@code bar} joined<br> text
+     *
+     * <p>@foo<b> bold</b>
+     *
+     * <p>@foo
+     *
+     * <p><div>block</div>
+     */
+    class A {}
+    ");
+    let options = settings(JavadocOptions {
+        capitalize_descriptions: true,
+        description_with_dot: DescriptionWithDot::Always,
+        paragraph_html_tags: true,
+        ..Default::default()
+    });
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * Before.
+     *
+     * <p>@foo.
+     *
+     * <p>Next paragraph.
+     *
+     * <p>After an empty tag.
+     *
+     * <p>@foo{@code bar} joined<br> text.
+     *
+     * <p>@foo<b> bold</b>
+     *
+     * <p>@foo.
+     *
+     * <div>block</div>
+     */
+    class A {}
+    ");
+}
+
+#[test]
 fn description_with_dot_summary_ends_at_inserted_paragraph_tags() {
     let source = "/**\n * Returns the label\n *\n * It is never null\n */\nclass A {}\n";
     let options = settings(JavadocOptions {

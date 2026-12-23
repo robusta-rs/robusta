@@ -97,15 +97,27 @@ impl Flow {
         self.html_end
     }
 
+    /// Whether the first atom is only the block-level HTML tag that starts this
+    /// flow. A tag shares its atom with a word that starts with `@`.
+    pub fn starts_with_bare_tag(&self) -> bool {
+        self.html_start.is_some()
+            && self
+                .atoms
+                .first()
+                .is_some_and(|atom| block_tag_at(atom, 0).is_some_and(|(_, end)| end == atom.len()))
+    }
+
+    /// The block-level HTML tag that is the only content of this flow.
+    pub fn bare_start_tag(&self) -> Option<HtmlBlock> {
+        self.html_start.filter(|_| self.atoms.len() == 1 && self.starts_with_bare_tag())
+    }
+
     /// Whether the text of this paragraph, after any `<p>`, starts with the
     /// tag of a block-level HTML element.
     pub fn starts_with_block_element(&self) -> bool {
-        let Some(first) = self.atoms.first() else { return false };
         let after_paragraph_tag = self.html_start == Some(HtmlBlock::Paragraph);
-        // A `<p>` shares its atom with a word that starts with `@`.
-        let bare_tag = block_tag_at(first, 0).is_some_and(|(_, end)| end == first.len());
         self.atoms
-            .get(usize::from(after_paragraph_tag && bare_tag))
+            .get(usize::from(after_paragraph_tag && self.starts_with_bare_tag()))
             .is_some_and(|atom| starts_with_block_element(atom, after_paragraph_tag))
     }
 
@@ -139,7 +151,7 @@ impl Flow {
         if text.is_empty() {
             return;
         }
-        let after_start_tag = self.atoms.len() == 1 && self.html_start.is_some();
+        let after_start_tag = self.bare_start_tag().is_some();
         if self.atoms.is_empty() {
             self.starts_verbatim = verbatim;
             self.atoms.push(text.to_string());
@@ -692,7 +704,7 @@ impl Builder {
 
     /// The block HTML tag that is the only content of the current flow.
     fn bare_start_tag(&self) -> Option<HtmlBlock> {
-        self.current.as_ref().filter(|flow| flow.atoms.len() == 1)?.html_start
+        self.current.as_ref()?.bare_start_tag()
     }
 
     fn flush(&mut self) {
