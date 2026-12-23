@@ -287,6 +287,26 @@ class Names {
             .passes("import java.util.List; // robusta-disable-line\nclass A {}");
     }
 
+    #[test]
+    fn reports_imports_beside_comments_that_suppress_nothing() {
+        for source in [
+            "// robusta-disable unused-import\nimport java.util.List;\nimport java.util.Map;\n\
+             // robusta-enable unused-import\nclass A {}",
+            "import java.util.List; // robusta-disable-next-line unused-import\n\
+             import java.util.Map;\nclass A {}",
+            "/* robusta-disable-next-line */ import java.util.List;\nimport java.util.Map;\n\
+             class A {}",
+        ] {
+            let report = Tester::new(&UNUSED_IMPORT).reports(source);
+            for name in ["List", "Map"] {
+                assert!(
+                    report.contains(&format!("imported name `{name}` is never used")),
+                    "{report}"
+                );
+            }
+        }
+    }
+
     // --- Javadoc references keep the import ------------------------------
 
     #[test]

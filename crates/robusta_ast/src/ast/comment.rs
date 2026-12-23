@@ -169,47 +169,26 @@ impl Comment {
     }
 }
 
-/// What a lint directive comment does.
+/// The line a lint directive comment silences.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LintDirectiveKind {
-    /// `robusta-disable`, which starts a range.
-    Disable,
     /// `robusta-disable-line`.
     DisableLine,
     /// `robusta-disable-next-line`.
     DisableNextLine,
-    /// `robusta-enable`, which ends a range.
-    Enable,
 }
 
-// Adapted from https://github.com/oxc-project/oxc/blob/3db9f297b8aeaf6e7eccff1ba82c348d4c49af7a/crates/oxc_linter/src/disable_directives.rs
 /// Recognizes a lint directive at the start of a trimmed comment body.
 /// Returns its kind and the text after the directive name.
 ///
 /// A directive name ends the text or is followed by whitespace, so
-/// `robusta-disablefoo` is not a directive.
+/// `robusta-disable-lines` is not a directive.
 pub fn parse_lint_directive(content: &str) -> Option<(LintDirectiveKind, &str)> {
-    fn is_directive_end(text: &str) -> bool {
-        text.is_empty() || text.starts_with(char::is_whitespace)
-    }
-
-    let rest = content.strip_prefix("robusta-")?;
-    if let Some(rest) = rest.strip_prefix("disable") {
-        if let Some(rest) = rest.strip_prefix("-next-line")
-            && is_directive_end(rest)
-        {
-            return Some((LintDirectiveKind::DisableNextLine, rest));
-        } else if let Some(rest) = rest.strip_prefix("-line")
-            && is_directive_end(rest)
-        {
-            return Some((LintDirectiveKind::DisableLine, rest));
-        } else if is_directive_end(rest) {
-            return Some((LintDirectiveKind::Disable, rest));
-        }
-    } else if let Some(rest) = rest.strip_prefix("enable")
-        && is_directive_end(rest)
-    {
-        return Some((LintDirectiveKind::Enable, rest));
-    }
-    None
+    let rest = content.strip_prefix("robusta-disable-")?;
+    let (kind, rest) = if let Some(rest) = rest.strip_prefix("next-line") {
+        (LintDirectiveKind::DisableNextLine, rest)
+    } else {
+        (LintDirectiveKind::DisableLine, rest.strip_prefix("line")?)
+    };
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some((kind, rest))
 }

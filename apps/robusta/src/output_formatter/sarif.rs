@@ -351,9 +351,8 @@ fn unused_suppression_descriptor() -> SarifReportingDescriptor {
         name: UNUSED_SUPPRESSION_RULE_ID,
         short_description: sarif_message("Reports suppressions that silence no finding."),
         full_description: sarif_message(
-            "Reports `robusta:` names in `@SuppressWarnings` and `robusta-disable` comments that \
-             silence no finding, and `robusta-enable` comments without a matching \
-             `robusta-disable`.",
+            "Reports `robusta:` names in `@SuppressWarnings` and `robusta-disable-line` or \
+             `robusta-disable-next-line` comments that silence no finding.",
         ),
         help: sarif_message("Remove the unused suppression."),
         help_uri: None,
