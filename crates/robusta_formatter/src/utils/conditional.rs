@@ -16,8 +16,8 @@ use crate::source_text;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::is_header_condition;
 use crate::utils::member_chain::{
-    ClosingBrackets, CodeAfterBrackets, MovedInOperand, closes_on_own_line, last_call_chain,
-    operand_that_keeps_its_operator, two_call_chain, write_after_brackets,
+    ClosingBrackets, CodeAfterBrackets, MovedInOperand, keeps_code_after_closing_brackets,
+    last_call_chain, operand_that_keeps_its_operator, write_after_brackets,
     write_after_brackets_where_it_fits, write_moved_in_operand,
 };
 use crate::utils::operator_indent::OperatorIndent;
@@ -202,16 +202,15 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
         );
     }
 
-    /// Whether the conditional can stay whole on the line of closing brackets
-    /// that end its test, the head of a test that is a [chain of two
-    /// calls](two_call_chain), or its test's first operand before an operator
-    /// that stays there too: an `&&` in place of the `?` would stay there,
-    /// and both branches are small expressions on one line.
+    /// Whether the conditional can stay whole on the line of [closing
+    /// brackets](keeps_code_after_closing_brackets) of its test, or of its
+    /// test's first operand before an operator that stays there too: an `&&`
+    /// in place of the `?` would stay there, and both branches are small
+    /// expressions on one line.
     fn stays_after_test(&self, f: &JavaFormatter<'_, 'a>) -> bool {
         let condition = self.condition();
         self.can_stay_after_test(f)
-            && (closes_on_own_line(&condition, f)
-                || two_call_chain(&condition, f).is_some()
+            && (keeps_code_after_closing_brackets(&condition, f)
                 || operand_that_keeps_its_operator(&condition, f).is_some())
     }
 
