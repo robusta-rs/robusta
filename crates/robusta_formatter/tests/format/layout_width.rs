@@ -4301,6 +4301,125 @@ fn an_operator_after_a_call_on_moved_in_closing_brackets_stays_only_where_it_fit
 }
 
 #[test]
+fn an_operator_after_a_call_stays_only_where_it_fits_before_code_that_takes_its_own_line() {
+    // The `?` or `&&` takes its own line in every layout, as a branch or its
+    // right side is not small. The operator before it stays after the call
+    // only where it fits, with the brackets lined up with the line after it.
+    // So do the brackets of a chain's last call where its head stays flat.
+    // Operands inside a chain's lambda do not line up with an operator after
+    // the chain.
+    let source = "class A { void m() { \
+                  return linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCusto ? ship(order.customer(), x) : HOLD; \
+                  return linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustom ? ship(order.customer(), x) : HOLD; \
+                  return linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCusto && isReady(order.customer(), x, y); \
+                  return linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustom && isReady(order.customer(), x, y); \
+                  return new Total(order.customer(), order.region()).value(order.x(), order.y()) > limitForTheRegion && isReady(order.customer(), x, y); \
+                  return (int) linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX && isReady(order.customer(), x, y); \
+                  return linesOf(order.customer(), order.region()).size() > limit && ready ? SHIP : HOLD; \
+                  return linesOf(order.customer(), order.region()).size() > limitForTheRegionOf && ready ? SHIP : HOLD; \
+                  return linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX && ready ? SHIP : HOLD; \
+                  return orders[order.index()].reduce(order.customer(), order.region()) > limit && isReady(order.customer(), x, y); \
+                  return linesOf(order.customer()).at(order.region(), order.total()) > limit && ready ? ship(order.customer(), x) : HOLD; \
+                  return orders.stream().filter(o -> linesOf(order.customer(), order.region()).size() > limitForTheRegionOfTheCustomerX).anyMatch(o -> o.isLate()) && isReady(order.customer(), x, y); \
+                  return orders.stream().filter(o -> linesOf(order.customer(), order.region()).size() > limit).anyMatch(o -> o.isLate()) && isReady(order.customer(), x, y); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return linesOf(
+            order.customer(),
+            order.region()
+          ).size() > limitForTheRegionOfTheCusto
+          ? ship(order.customer(), x)
+          : HOLD;
+        return linesOf(
+              order.customer(),
+              order.region()
+            ).size()
+            > limitForTheRegionOfTheCustom
+          ? ship(order.customer(), x)
+          : HOLD;
+        return linesOf(
+            order.customer(),
+            order.region()
+          ).size() > limitForTheRegionOfTheCusto
+          && isReady(order.customer(), x, y);
+        return linesOf(
+              order.customer(),
+              order.region()
+            ).size()
+            > limitForTheRegionOfTheCustom
+          && isReady(order.customer(), x, y);
+        return new Total(
+              order.customer(),
+              order.region()
+            ).value(order.x(), order.y())
+            > limitForTheRegion
+          && isReady(order.customer(), x, y);
+        return (int) linesOf(
+              order.customer(),
+              order.region()
+            ).size()
+            > limitForTheRegionOfTheCustomerX
+          && isReady(order.customer(), x, y);
+        return linesOf(
+            order.customer(),
+            order.region()
+          ).size() > limit && ready
+          ? SHIP
+          : HOLD;
+        return linesOf(
+              order.customer(),
+              order.region()
+            ).size() > limitForTheRegionOf
+            && ready
+          ? SHIP
+          : HOLD;
+        return linesOf(
+                order.customer(),
+                order.region()
+              ).size()
+              > limitForTheRegionOfTheCustomerX
+            && ready
+          ? SHIP
+          : HOLD;
+        return orders[order.index()].reduce(
+            order.customer(),
+            order.region()
+          ) > limit
+          && isReady(order.customer(), x, y);
+        return linesOf(order.customer()).at(
+            order.region(),
+            order.total()
+          ) > limit && ready
+          ? ship(order.customer(), x)
+          : HOLD;
+        return orders.stream()
+          .filter(
+            o -> linesOf(
+                order.customer(),
+                order.region()
+              ).size()
+              > limitForTheRegionOfTheCustomerX
+          )
+          .anyMatch(o -> o.isLate())
+          && isReady(order.customer(), x, y);
+        return orders.stream()
+          .filter(
+            o -> linesOf(
+              order.customer(),
+              order.region()
+            ).size() > limit
+          )
+          .anyMatch(o -> o.isLate())
+          && isReady(order.customer(), x, y);
+      }
+    }
+    ");
+}
+
+#[test]
 fn an_unbraced_body_follows_the_closing_brackets_of_a_binary_condition() {
     let source = "class A { void m() { \
                   if (ready && isShippable(order.customer(), order.region())) return ship(order); \

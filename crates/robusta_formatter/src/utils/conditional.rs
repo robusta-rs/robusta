@@ -187,13 +187,7 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
                 {
                     // The `?` takes its own line, so the closing brackets
                     // that end the test move in to line up with it.
-                    let moved_in = MovedInOperand {
-                        span: operand.span(),
-                        indent: OperatorIndent::INDENT,
-                        joined: None,
-                        layouts: None,
-                        cast_line: None,
-                    };
+                    let moved_in = MovedInOperand::new(operand.span(), OperatorIndent::INDENT);
                     let test = group(&test).first_operand();
                     write_moved_in_operand(&self.condition(), &test, moved_in, f);
                     write!(f, [indent(&tail)]);
