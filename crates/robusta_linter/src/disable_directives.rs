@@ -1,7 +1,7 @@
-use std::{borrow::Cow, cell::Cell, collections::hash_map::Entry};
+use std::{borrow::Cow, cell::Cell};
 
 use rust_lapper::{Interval, Lapper};
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 
 use robusta_ast::{
     Annotation, AstKind, Comment, CommentKind, ElementValue, LintDirectiveKind, StringLiteral,
@@ -31,34 +31,26 @@ pub const UNUSED_SUPPRESSION_ID: RuleId = RuleId::new("unused-suppression");
 pub struct Suppressions<'source> {
     entries: Vec<Suppression<'source>>,
     intervals: Lapper<u32, usize>,
-    /// `robusta-enable` comments, or rules one lists, that end no range.
-    unused_enables: Vec<Directive<'source>>,
 }
 
 impl<'source> Suppressions<'source> {
     pub(crate) fn new(semantic: &Semantic<'source>) -> Self {
         let source = semantic.source_text();
-        let mut ranges = RangeBuilder::default();
-        for comment in semantic.comments() {
-            if let Some(directive) = parse_directive_comment(source, *comment) {
-                ranges.add(source, &directive);
-            }
-        }
-        let mut entries = ranges.entries;
+        let mut entries = semantic
+            .comments()
+            .iter()
+            .flat_map(|comment| parse_comment_suppression(source, *comment))
+            .collect::<Vec<_>>();
         for node in semantic.nodes().iter() {
             if let AstKind::Annotation(annotation) = node.kind() {
                 entries.extend(parse_annotation_suppression(semantic, node, annotation));
             }
         }
-        let mut suppressions = Self::from_entries(entries);
-        suppressions.unused_enables = ranges.unused_enables;
-        suppressions
+        Self::from_entries(entries)
     }
 
     fn from_entries(mut entries: Vec<Suppression<'source>>) -> Self {
-        entries.sort_by_key(|suppression| {
-            (suppression.directive.span.start, suppression.directive.span.end)
-        });
+        entries.sort_by_key(|suppression| (suppression.directive.start, suppression.directive.end));
         let intervals = Lapper::new(
             entries
                 .iter()
@@ -70,7 +62,7 @@ impl<'source> Suppressions<'source> {
                 })
                 .collect(),
         );
-        Self { entries, intervals, unused_enables: Vec::new() }
+        Self { entries, intervals }
     }
 
     pub(crate) fn contains(&self, rule_id: RuleId, offset: u32) -> bool {
@@ -79,67 +71,61 @@ impl<'source> Suppressions<'source> {
             return false;
         };
         let mut matched = false;
-        // A finding uses one comment: the range that silences it, or else the last line comment.
+        // Of the comments that silence a finding, only the last is used.
         let mut used_comment = None;
         for interval in self.intervals.find(offset, end) {
             let suppression = &self.entries[interval.val];
-            if !suppression.silences(rule_id, offset) {
+            if !suppression.rule.matches(rule_id) {
                 continue;
             }
             matched = true;
-            match suppression.directive.origin {
+            match suppression.origin {
                 SuppressionOrigin::Annotation(_) => suppression.used.set(true),
-                SuppressionOrigin::Comment(comment) => {
-                    let is_range = comment.kind == LintDirectiveKind::Disable;
-                    used_comment = used_comment.max(Some((is_range, interval.val)));
+                SuppressionOrigin::Comment(_) => {
+                    used_comment = used_comment.max(Some(interval.val));
                 }
             }
         }
-        if let Some((_, index)) = used_comment {
+        if let Some(index) = used_comment {
             self.entries[index].used.set(true);
         }
         matched
     }
 
-    /// Diagnostics for unused suppressions and enables, with removal fixes where possible.
+    /// Diagnostics for unused suppressions, with removal fixes where possible.
     pub(crate) fn unused_diagnostics(
         &self,
         semantic: &Semantic<'_>,
         severity: Severity,
     ) -> Vec<LintDiagnostic> {
-        let mut unused = self
+        let unused = self
             .entries
             .iter()
-            .filter(|suppression| !suppression.used.get())
-            .map(|suppression| &suppression.directive)
-            // `"all"` is shared with other tools.
-            .filter(|directive| {
-                !matches!(
-                    (&directive.rule, directive.origin),
-                    (SuppressedRule::All, SuppressionOrigin::Annotation(_))
-                )
+            .filter(|suppression| {
+                !suppression.used.get()
+                    // `"all"` is shared with other tools.
+                    && !matches!(
+                        (&suppression.rule, suppression.origin),
+                        (SuppressedRule::All, SuppressionOrigin::Annotation(_))
+                    )
             })
             .collect::<Vec<_>>();
-        let first_enable = unused.len();
-        unused.extend(&self.unused_enables);
         let edits = suppression_pruner::removal_edits(semantic, &unused);
         unused
             .into_iter()
             .zip(edits)
-            .enumerate()
-            .map(|(index, (directive, fix))| {
-                let (message, help) = if index < first_enable {
-                    (directive.rule.unused_disable_message(), "Remove this unused suppression.")
-                } else {
-                    (directive.rule.unused_enable_message(), "Remove this unused enable comment.")
+            .map(|(suppression, fix)| {
+                let message = match &suppression.rule {
+                    SuppressedRule::All => "unused suppression".to_string(),
+                    SuppressedRule::Rule(rule) => format!("unused suppression for rule `{rule}`"),
                 };
                 LintDiagnostic {
                     rule_id: UNUSED_SUPPRESSION_ID,
-                    diagnostic: RobustaDiagnostic::warning(message, directive.span)
+                    diagnostic: RobustaDiagnostic::warning(message, suppression.directive)
                         .with_severity(severity)
                         .with_error_code(UNUSED_SUPPRESSION_ID.as_str())
-                        .with_help(help),
-                    span: directive.span,
+                        .with_help("Remove this unused suppression."),
+                    span: suppression.directive,
                     fix,
                 }
             })
@@ -148,32 +134,12 @@ impl<'source> Suppressions<'source> {
 }
 
 #[derive(Debug)]
-struct Suppression<'source> {
+pub struct Suppression<'source> {
     scope: Span,
-    directive: Directive<'source>,
-    /// The rules whose range ended before `scope` does, with the offset that ended each.
-    ended_rules: FxHashMap<&'source str, u32>,
-    used: Cell<bool>,
-}
-
-impl<'source> Suppression<'source> {
-    fn new(scope: Span, directive: Directive<'source>) -> Self {
-        Self { scope, directive, ended_rules: FxHashMap::default(), used: Cell::new(false) }
-    }
-
-    /// Whether this silences `rule_id` at `offset`, an offset in its scope.
-    fn silences(&self, rule_id: RuleId, offset: u32) -> bool {
-        self.directive.rule.matches(rule_id)
-            && self.ended_rules.get(rule_id.as_str()).is_none_or(|&end| offset < end)
-    }
-}
-
-/// A rule an annotation or comment lists, or the whole comment when it lists none.
-#[derive(Debug)]
-pub struct Directive<'source> {
-    pub span: Span,
+    pub directive: Span,
     rule: SuppressedRule<'source>,
     pub origin: SuppressionOrigin<'source>,
+    used: Cell<bool>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -182,7 +148,7 @@ pub enum SuppressionOrigin<'source> {
     Comment(RuleComment<'source>),
 }
 
-/// A directive comment's removal span and the explanation it keeps.
+/// A suppression comment's removal span and the explanation it keeps.
 #[derive(Debug, Clone, Copy)]
 pub struct CommentRemoval<'source> {
     pub span: Span,
@@ -192,7 +158,6 @@ pub struct CommentRemoval<'source> {
 
 #[derive(Debug, Clone, Copy)]
 pub struct RuleComment<'source> {
-    pub kind: LintDirectiveKind,
     pub span: Span,
     pub rules: Span,
     pub removal: Option<CommentRemoval<'source>>,
@@ -239,22 +204,6 @@ impl SuppressedRule<'_> {
         }
     }
 
-    fn unused_disable_message(&self) -> String {
-        match self {
-            Self::All => "unused suppression".to_string(),
-            Self::Rule(rule) => format!("unused suppression for rule `{rule}`"),
-        }
-    }
-
-    fn unused_enable_message(&self) -> String {
-        match self {
-            Self::All => "unused `robusta-enable` (no matching `robusta-disable`)".to_string(),
-            Self::Rule(rule) => {
-                format!("unused `robusta-enable` (no matching `robusta-disable` for rule `{rule}`)")
-            }
-        }
-    }
-
     fn into_owned(self) -> SuppressedRule<'static> {
         match self {
             Self::All => SuppressedRule::All,
@@ -263,37 +212,26 @@ impl SuppressedRule<'_> {
     }
 }
 
-/// A lint directive comment and what it targets.
-struct DirectiveComment<'source> {
-    comment: RuleComment<'source>,
-    /// Each listed rule once, with its first name's span, or `None` with the
-    /// comment's span for every rule when it lists none.
-    targets: Vec<(Option<&'source str>, Span)>,
-}
-
-impl<'source> DirectiveComment<'source> {
-    fn directive(&self, target: Option<&'source str>, span: Span) -> Directive<'source> {
-        Directive {
-            span,
-            rule: target
-                .map_or(SuppressedRule::All, |rule| SuppressedRule::Rule(Cow::Borrowed(rule))),
-            origin: SuppressionOrigin::Comment(self.comment),
-        }
-    }
-}
-
 #[expect(clippy::cast_possible_truncation)]
-fn parse_directive_comment(source: &str, comment: Comment) -> Option<DirectiveComment<'_>> {
+fn parse_comment_suppression(source: &str, comment: Comment) -> Vec<Suppression<'_>> {
     let content = comment.content_span(source);
     let text = content.source_text(source).trim_start();
-    let (kind, rest) = parse_lint_directive(text)?;
+    let Some((kind, rest)) = parse_lint_directive(text) else {
+        return Vec::new();
+    };
+    let scope = match kind {
+        LintDirectiveKind::DisableLine => line_span(source, comment.span.start),
+        LintDirectiveKind::DisableNextLine => match next_line_span(source, comment) {
+            Some(scope) => scope,
+            None => return Vec::new(),
+        },
+    };
     let (names, explanation) = rest.split_once("--").unwrap_or((rest, ""));
     let names = names.trim();
     let explanation = explanation.trim();
     let start = content.end - rest.len() as u32;
     let rules_start = start + (rest.len() - rest.trim_start().len()) as u32;
     let rule_comment = RuleComment {
-        kind,
         span: comment.span,
         rules: Span::new(rules_start, rules_start + names.len() as u32),
         removal: if explanation.is_empty() {
@@ -310,103 +248,37 @@ fn parse_directive_comment(source: &str, comment: Comment) -> Option<DirectiveCo
             None
         },
     };
+    let suppression = |rule, directive| Suppression {
+        scope,
+        directive,
+        rule,
+        origin: SuppressionOrigin::Comment(rule_comment),
+        used: Cell::new(false),
+    };
+    let rules = rule_comment.rule_names(source);
+    if rules.is_empty() {
+        return vec![suppression(SuppressedRule::All, comment.span)];
+    }
     let mut seen = FxHashSet::default();
-    let mut targets = rule_comment
-        .rule_names(source)
+    rules
         .into_iter()
         .filter(|&(rule, _)| seen.insert(rule))
-        .map(|(rule, span)| (Some(rule), span))
-        .collect::<Vec<_>>();
-    if targets.is_empty() {
-        targets.push((None, comment.span));
-    }
-    Some(DirectiveComment { comment: rule_comment, targets })
+        .map(|(rule, span)| suppression(SuppressedRule::Rule(Cow::Borrowed(rule)), span))
+        .collect()
 }
 
-// Adapted from https://github.com/oxc-project/oxc/blob/3db9f297b8aeaf6e7eccff1ba82c348d4c49af7a/crates/oxc_linter/src/disable_directives.rs
-/// Builds comment suppressions in source order, ending the range of each
-/// `robusta-disable` rule by rule. At most one range is open for a rule.
-#[derive(Default)]
-struct RangeBuilder<'source> {
-    entries: Vec<Suppression<'source>>,
-    /// The index into `entries` of each open range, by the rule it silences,
-    /// or `None` for a disable that listed no rule.
-    open: FxHashMap<Option<&'source str>, usize>,
-    unused_enables: Vec<Directive<'source>>,
-}
-
-impl<'source> RangeBuilder<'source> {
-    #[expect(clippy::cast_possible_truncation)]
-    fn add(&mut self, source: &str, directive: &DirectiveComment<'source>) {
-        let span = directive.comment.span;
-        let scope = match directive.comment.kind {
-            LintDirectiveKind::DisableLine => line_span(source, span.start),
-            // A multiline block comment's own line is its first, and its next line follows its last.
-            LintDirectiveKind::DisableNextLine => {
-                let line_end = line_content_end(source, span.end);
-                let terminator = terminator_len(source, line_end as usize);
-                let next_start = line_end + terminator as u32;
-                if terminator == 0 {
-                    Span::new(next_start, next_start)
-                } else {
-                    line_span(source, next_start)
-                }
-            }
-            // A range runs to the end of the file unless a later range comment ends it.
-            // A disable takes over the open ranges of its rules, so only the last
-            // disable before a finding is used.
-            LintDirectiveKind::Disable => {
-                for &(target, name) in &directive.targets {
-                    self.end_ranges(target, span.start);
-                    self.open.insert(target, self.entries.len());
-                    let scope = Span::new(span.end, source.len() as u32);
-                    self.entries.push(Suppression::new(scope, directive.directive(target, name)));
-                }
-                return;
-            }
-            LintDirectiveKind::Enable => {
-                for &(target, name) in &directive.targets {
-                    if !self.end_ranges(target, span.start) {
-                        self.unused_enables.push(directive.directive(target, name));
-                    }
-                }
-                return;
-            }
-        };
-        self.entries.extend(
-            directive
-                .targets
-                .iter()
-                .map(|&(target, name)| Suppression::new(scope, directive.directive(target, name))),
-        );
+/// The line after a comment on lines of its own, which is empty at the end of
+/// the file. `None` when the comment shares a line, as formatting can then
+/// move the next line away.
+#[expect(clippy::cast_possible_truncation)]
+fn next_line_span(source: &str, comment: Comment) -> Option<Span> {
+    let line_end = line_content_end(source, comment.span.end);
+    let after = Span::new(comment.span.end, line_end).source_text(source);
+    if !comment.preceded_by_newline() || !after.bytes().all(is_horizontal_whitespace) {
+        return None;
     }
-
-    /// Ends the open range of `target`, or every open range for `None`, at `offset`.
-    /// Returns `false` if none is open.
-    fn end_ranges(&mut self, target: Option<&'source str>, offset: u32) -> bool {
-        let Some(rule) = target else {
-            let ended = !self.open.is_empty();
-            for (_, index) in self.open.drain() {
-                self.entries[index].scope.end = offset;
-            }
-            return ended;
-        };
-        if let Some(index) = self.open.remove(&target) {
-            self.entries[index].scope.end = offset;
-            return true;
-        }
-        // A range that lists no rule stays open for the other rules.
-        let Some(&index) = self.open.get(&None) else {
-            return false;
-        };
-        match self.entries[index].ended_rules.entry(rule) {
-            Entry::Vacant(entry) => {
-                entry.insert(offset);
-                true
-            }
-            Entry::Occupied(_) => false,
-        }
-    }
+    let next_start = line_end + terminator_len(source, line_end as usize) as u32;
+    Some(Span::new(next_start, line_content_end(source, next_start)))
 }
 
 /// Whether deleting `span` would put two non-whitespace characters side by side.
@@ -432,9 +304,12 @@ fn parse_annotation_suppression<'source>(
     };
     suppressed_rules(annotation)
         .into_iter()
-        .map(|(rule, span)| {
-            let origin = SuppressionOrigin::Annotation(annotation);
-            Suppression::new(scope, Directive { span, rule, origin })
+        .map(|(rule, directive)| Suppression {
+            scope,
+            directive,
+            rule,
+            origin: SuppressionOrigin::Annotation(annotation),
+            used: Cell::new(false),
         })
         .collect()
 }
@@ -526,16 +401,15 @@ fn annotated_declaration_span(kind: AstKind<'_>) -> Option<Span> {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use cow_utils::CowUtils;
     use robusta_allocator::Allocator;
     use robusta_diagnostics::Severity;
     use robusta_semantic::SemanticBuilder;
     use robusta_span::Span;
 
-    use super::{
-        Directive, LintDirectiveKind, RuleComment, SuppressedRule, Suppression, SuppressionOrigin,
-        Suppressions,
-    };
+    use super::{RuleComment, SuppressedRule, Suppression, SuppressionOrigin, Suppressions};
     use crate::{
         FixKind, LintOptions, Linter, Rule, RuleConfiguration, RuleId, apply_fixes,
         rules::{self, MODIFIER_ORDER, REDUNDANT_SEMICOLONS, UPPERCASE_LONG_SUFFIX},
@@ -562,19 +436,20 @@ mod tests {
             .into_iter()
             .flat_map(|scope| rules.clone().map(|rule| (scope, rule)))
             .enumerate()
-            .map(|(index, (scope, rule))| {
+            .map(|(index, (scope, rule))| Suppression {
+                scope,
                 // Reverse directive order so it differs from scope order.
-                let span = Span::new(
+                directive: Span::new(
                     100 - u32::try_from(index).unwrap(),
                     101 - u32::try_from(index).unwrap(),
-                );
-                let origin = SuppressionOrigin::Comment(RuleComment {
-                    kind: LintDirectiveKind::DisableLine,
+                ),
+                rule,
+                origin: SuppressionOrigin::Comment(RuleComment {
                     span: scope,
                     rules: scope,
                     removal: None,
-                });
-                Suppression::new(scope, Directive { span, rule, origin })
+                }),
+                used: Cell::new(false),
             })
             .collect();
         let suppressions = Suppressions::from_entries(entries);
@@ -582,16 +457,16 @@ mod tests {
             suppressions
                 .entries
                 .windows(2)
-                .all(|pair| pair[0].directive.span.start < pair[1].directive.span.start)
+                .all(|pair| pair[0].directive.start < pair[1].directive.start)
         );
         for offset in (0..=101).chain([u32::MAX - 2, u32::MAX - 1, u32::MAX]) {
             for rule in ["a", "b", "unmatched"] {
                 let rule_id = RuleId::new(rule);
-                // Only the last line comment that matches is used.
+                // Only the last comment that matches is used.
                 let expected = suppressions.entries.iter().rposition(|entry| {
                     entry.scope.start <= offset
                         && offset < entry.scope.end
-                        && entry.directive.rule.matches(rule_id)
+                        && entry.rule.matches(rule_id)
                 });
                 assert_eq!(suppressions.contains(rule_id, offset), expected.is_some());
                 for (index, entry) in suppressions.entries.iter().enumerate() {
@@ -768,242 +643,35 @@ mod tests {
         diagnostics.iter().map(|diagnostic| diagnostic.rule_id().as_str()).collect()
     }
 
-    /// The lines of `source` whose findings `lint` reports, counted from 1.
-    fn finding_lines(source: &str) -> Vec<usize> {
-        lint(source).iter().map(|diagnostic| line_of(source, diagnostic.span().start)).collect()
-    }
-
-    fn line_of(source: &str, offset: u32) -> usize {
-        source[..offset as usize].matches('\n').count() + 1
-    }
-
     #[test]
-    fn a_range_silences_the_rules_it_lists_until_an_enable_ends_it() {
-        let source = concat!(
-            "class A {\n",
-            "// robusta-disable uppercase-long-suffix -- Generated values.\n",
-            "long a = 1l;\n",
-            "static public int b;\n",
-            "// robusta-enable uppercase-long-suffix\n",
-            "long c = 2l;\n",
-            "}\n",
-        );
-        assert_eq!(rule_ids(&lint(source)), ["modifier-order", "uppercase-long-suffix"]);
-        assert_eq!(finding_lines(source), [4, 6]);
-    }
-
-    #[test]
-    fn a_range_that_lists_no_rule_silences_every_rule_to_the_end_of_the_file() {
-        let source = concat!(
-            "class A {\n",
-            "long a = 1l;\n",
-            "/* robusta-disable */\n",
-            "static public int b;\n",
-            "long c = 2l;;\n",
-            "}\n",
-        );
-        assert_eq!(finding_lines(source), [2]);
-        // A directive name is a whole word.
-        let typo = source.cow_replace("robusta-disable", "robusta-disablex");
-        assert_eq!(finding_lines(&typo), [2, 4, 5, 5]);
-    }
-
-    #[test]
-    fn an_enable_ends_the_range_of_each_rule_it_lists_or_of_every_rule() {
-        const RULE: &str = " uppercase-long-suffix";
-        for (disable, enable) in [("", ""), (RULE, RULE), ("", RULE), (RULE, "")] {
-            let source = format!(
-                "class A {{\n// robusta-disable{disable}\nlong a = 1l;\n// robusta-enable{enable}\nlong b = 2l;\n}}\n"
-            );
-            assert_eq!(finding_lines(&source), [5], "{source}");
-            assert!(audit(&source, &RULES).is_empty(), "{source}");
-        }
-        // The other rules stay silenced.
-        for disable in ["", " modifier-order, uppercase-long-suffix"] {
-            let source = format!(
-                "class A {{\n// robusta-disable{disable}\n// robusta-enable modifier-order\nstatic public long a = 1l;\n}}\n"
-            );
-            assert_eq!(rule_ids(&lint(&source)), ["modifier-order"], "{source}");
-        }
-    }
-
-    /// Asserts, for a class with `lines` in its body, the lines whose findings are
-    /// reported and the lines of unused comments.
-    fn assert_comments(lines: &[&str], findings: &[usize], unused: &[usize]) {
-        let source = format!("class A {{\n{}\n}}\n", lines.join("\n"));
-        assert_eq!(finding_lines(&source), findings, "{source}");
-        let audited = audit(&source, &RULES);
-        let audited = audited.iter().map(|diagnostic| line_of(&source, diagnostic.span().start));
-        assert_eq!(audited.collect::<Vec<_>>(), unused, "{source}");
-    }
-
-    #[test]
-    fn overlapping_ranges_end_for_each_rule() {
-        const LONG: &str = "long a = 1l;";
-        const BOTH: &str = "static public long a = 1l;";
-        const DISABLE: &str = "// robusta-disable";
-        const DISABLE_LONG: &str = "// robusta-disable uppercase-long-suffix";
-        const ENABLE: &str = "// robusta-enable";
-        const ENABLE_LONG: &str = "// robusta-enable uppercase-long-suffix";
-        let cases: [(&[&str], &[usize], &[usize]); 9] = [
-            // An enable that lists a rule ends its range by name and in a bare comment.
-            (&[DISABLE, BOTH, DISABLE_LONG, LONG, ENABLE_LONG, BOTH], &[7], &[]),
-            (&[DISABLE_LONG, LONG, DISABLE, LONG, ENABLE_LONG, LONG], &[7], &[]),
-            // Only the last disable before a finding is used.
-            (&[DISABLE_LONG, DISABLE, LONG, ENABLE_LONG, LONG], &[6], &[2]),
-            (&[DISABLE_LONG, DISABLE_LONG, LONG, ENABLE], &[], &[2]),
-            (&[DISABLE_LONG, LONG, DISABLE_LONG, ENABLE], &[], &[4]),
-            // A range can start again, by name or in a bare comment.
-            (&[DISABLE, LONG, ENABLE_LONG, LONG, DISABLE, LONG], &[5], &[]),
-            (&[DISABLE, BOTH, ENABLE_LONG, LONG, DISABLE_LONG, LONG, ENABLE, LONG], &[5, 9], &[]),
-            // An enable is unused once an earlier one has ended the range.
-            (&[DISABLE, LONG, ENABLE_LONG, ENABLE_LONG, ENABLE], &[], &[5]),
-            (&[DISABLE_LONG, LONG, ENABLE, ENABLE_LONG], &[], &[5]),
-        ];
-        for (lines, findings, unused) in cases {
-            assert_comments(lines, findings, unused);
-        }
-    }
-
-    #[test]
-    fn a_finding_uses_one_comment() {
-        const LONG: &str = "long a = 1l;";
-        const LONG_LINE: &str = "long a = 1l; // robusta-disable-line";
-        const LONG_LINE_LONG: &str = "long a = 1l; // robusta-disable-line uppercase-long-suffix";
-        const BOTH_LINE: &str = "static public long a = 1l; // robusta-disable-line";
-        const BOTH_LINE_LONG: &str =
-            "static public long a = 1l; // robusta-disable-line uppercase-long-suffix";
+    fn only_the_last_comment_that_silences_a_finding_is_used() {
         const NEXT_LINE: &str = "// robusta-disable-next-line";
-        const NEXT_LINE_LONG: &str = "// robusta-disable-next-line uppercase-long-suffix";
-        const DISABLE: &str = "// robusta-disable";
-        const DISABLE_LONG: &str = "// robusta-disable uppercase-long-suffix";
-        const ENABLE_LONG: &str = "// robusta-enable uppercase-long-suffix";
-        let cases: [(&[&str], &[usize]); 9] = [
-            // A line comment is unused where a range silences its finding.
-            (&[DISABLE_LONG, LONG_LINE_LONG], &[3]),
-            (&[DISABLE, LONG_LINE], &[3]),
-            (&[DISABLE_LONG, NEXT_LINE_LONG, LONG], &[3]),
-            (&[DISABLE_LONG, NEXT_LINE, LONG], &[3]),
-            // It is used for a finding outside the range.
-            (&[DISABLE_LONG, BOTH_LINE], &[]),
-            (&[DISABLE_LONG, LONG, ENABLE_LONG, LONG_LINE_LONG], &[]),
-            // Of two line comments, the last is used.
-            (&[NEXT_LINE_LONG, LONG_LINE_LONG], &[2]),
-            (&[NEXT_LINE_LONG, LONG_LINE], &[2]),
-            (&[NEXT_LINE, BOTH_LINE_LONG], &[]),
-        ];
-        for (lines, unused) in cases {
-            assert_comments(lines, &[], unused);
+        const LINE: &str = "// robusta-disable-line";
+        const LONG: &str = " uppercase-long-suffix";
+        for (next_line, field, line, unused) in [
+            (LONG, "long a = 1l;", LONG, 1),
+            (LONG, "long a = 1l;", "", 1),
+            // Each comment silences one of the two findings.
+            ("", "static public long a = 1l;", LONG, 0),
+        ] {
+            let field = format!("{field} {LINE}{line}\n}}\n");
+            let source = format!("class A {{\n{NEXT_LINE}{next_line}\n{field}");
+            assert!(lint(&source).is_empty(), "{source}");
+            assert_eq!(audit(&source, &RULES).len(), unused, "{source}");
+            let pruned = if unused == 0 { source.clone() } else { format!("class A {{\n{field}") };
+            assert_eq!(prune(&source), pruned, "{source}");
         }
-        let source = format!("class A {{\n{DISABLE_LONG}\n{LONG_LINE_LONG}\n}}\n");
-        assert_eq!(prune(&source), format!("class A {{\n{DISABLE_LONG}\n{LONG}\n}}\n"));
     }
 
     #[test]
     fn a_rule_listed_twice_in_a_comment_counts_once() {
-        let source = concat!(
-            "class A {\n",
-            "// robusta-disable uppercase-long-suffix, uppercase-long-suffix\n",
-            "long a = 1l;\n",
-            "// robusta-enable uppercase-long-suffix, uppercase-long-suffix\n",
-            "}\n",
-        );
-        assert!(audit(source, &RULES).is_empty());
-
-        // An unused one is reported once, and the fix removes both names.
-        for kind in ["disable", "disable-line", "disable-next-line", "enable"] {
+        for kind in ["disable-line", "disable-next-line"] {
             let source = format!(
                 "class A {{\n// robusta-{kind} modifier-order, modifier-order\nint a;\n}}\n"
             );
             assert_eq!(audit(&source, &RULES).len(), 1, "{source}");
             assert_eq!(prune(&source), "class A {\nint a;\n}\n", "{source}");
         }
-    }
-
-    #[test]
-    fn unused_ranges_and_enables_are_reported() {
-        let source = concat!(
-            "class A {\n",
-            "// robusta-disable modifier-order\n",
-            "long a = 1l; // robusta-disable-line uppercase-long-suffix\n",
-            "// robusta-enable modifier-order, redundant-semicolons\n",
-            "// robusta-enable\n",
-            "}\n",
-        );
-        assert_eq!(
-            messages(&audit(source, &RULES)),
-            [
-                "unused suppression for rule `modifier-order`",
-                "unused `robusta-enable` (no matching `robusta-disable` for rule `redundant-semicolons`)",
-                "unused `robusta-enable` (no matching `robusta-disable`)",
-            ]
-        );
-        // An enable is unused once the fix has deleted its disable.
-        let pruned = prune(source);
-        assert_eq!(
-            pruned,
-            concat!(
-                "class A {\n",
-                "long a = 1l; // robusta-disable-line uppercase-long-suffix\n",
-                "// robusta-enable modifier-order\n",
-                "}\n",
-            )
-        );
-        assert_eq!(
-            prune(&pruned),
-            "class A {\nlong a = 1l; // robusta-disable-line uppercase-long-suffix\n}\n"
-        );
-    }
-
-    #[test]
-    fn unused_enables_are_removed_as_unused_disables_are() {
-        for (enable, pruned) in [
-            ("// robusta-enable uppercase-long-sufix\n", ""),
-            ("// robusta-enable -- retained reason\n", "// retained reason\n"),
-            ("/* robusta-enable modifier-order -- why */\n", "/* why */\n"),
-            // Both removals leave the line empty, and neither deletes another comment.
-            ("@SuppressWarnings(\"robusta:modifier-order\") // robusta-enable\n", ""),
-            // Deleting the comment would join `int` and `b`.
-            ("int/* robusta-enable */b;\n", "int/* robusta-enable */b;\n"),
-            (
-                "// robusta-enable -- robusta-disable-next-line\n",
-                "// robusta-enable -- robusta-disable-next-line\n",
-            ),
-        ] {
-            let class = |enable: &str| format!("class A {{\n{enable}int c;\n}}\n");
-            assert_eq!(prune(&class(enable)), class(pruned), "{enable}");
-        }
-        // A rule whose range the enable ends stays.
-        let source = concat!(
-            "class A {\n",
-            "// robusta-disable uppercase-long-suffix\n",
-            "long a = 1l;\n",
-            "// robusta-enable modifier-order, uppercase-long-suffix -- why\n",
-            "}\n",
-        );
-        assert_eq!(prune(source), source.cow_replace("modifier-order, ", ""));
-    }
-
-    #[test]
-    fn an_enable_ends_every_range_that_was_open_for_its_rule() {
-        let source = concat!(
-            "class A {\n",
-            "// robusta-disable uppercase-long-suffix\n",
-            "long a = 1l;\n",
-            "// robusta-disable uppercase-long-suffix\n",
-            "long b = 2l;\n",
-            "// robusta-enable uppercase-long-suffix\n",
-            "long c = 3l;\n",
-            "// robusta-enable uppercase-long-suffix\n",
-            "}\n",
-        );
-        assert_eq!(finding_lines(source), [7]);
-        assert_eq!(
-            messages(&audit(source, &RULES)),
-            [
-                "unused `robusta-enable` (no matching `robusta-disable` for rule `uppercase-long-suffix`)"
-            ]
-        );
     }
 
     #[test]
@@ -1188,9 +856,13 @@ mod tests {
             let source = format!("class A {{ static public long value = 1l; {comment}\n}}");
             assert!(lint(&source).is_empty(), "{comment}");
         }
-        let source =
-            "class A {\n// robusta-disable-next-line -- reason\nstatic public long value = 1l;\n}";
-        assert!(lint(source).is_empty());
+        for source in [
+            "class A {\n// robusta-disable-next-line -- reason\nstatic public long value = 1l;\n}",
+            "// robusta-disable-next-line\nfinal public class A {}",
+            "\u{feff}// robusta-disable-next-line\nfinal public class A {}",
+        ] {
+            assert!(lint(source).is_empty(), "{source:?}");
+        }
     }
 
     #[test]
@@ -1198,15 +870,16 @@ mod tests {
         for source in [
             "class A {\n// robusta-disable-next-line\n\nstatic public long value = 1l;\n}",
             "class A {\n// robusta-disable-line\nstatic public long value = 1l;\n}",
-            "class A { static public long value = 1l; } // robusta-disable-next-line",
+            "class A { static public long value = 1l; }\n// robusta-disable-next-line",
             "class A {\n/* robusta-disable-next-line */\n\nstatic public long value = 1l;\n}",
-            "class A { static public long value = 1l; } /* robusta-disable-next-line */",
+            "class A { static public long value = 1l; }\n/* robusta-disable-next-line */",
         ] {
             assert_eq!(
                 rule_ids(&lint(source)),
                 ["modifier-order", "uppercase-long-suffix"],
                 "{source}"
             );
+            assert_eq!(messages(&audit(source, &RULES)), ["unused suppression"], "{source}");
         }
     }
 
@@ -1219,19 +892,12 @@ mod tests {
                 "static public long first = 1l;\n",
                 "static public long second = 2l; /* robusta-disable-line uppercase-long-suffix */\n",
                 "/* robusta-disable-line modifier-order */ static public long third = 3l;\n",
-                "/* robusta-disable-next-line */ static public long fourth = 4l;\n",
-                "static public long fifth = 5l;\n",
                 "}\n",
             )
             .cow_replace('\n', ending);
             assert_eq!(
                 rule_ids(&lint(&source)),
-                [
-                    "modifier-order",
-                    "uppercase-long-suffix",
-                    "modifier-order",
-                    "uppercase-long-suffix"
-                ],
+                ["modifier-order", "uppercase-long-suffix"],
                 "{ending:?}"
             );
         }
@@ -1251,24 +917,52 @@ mod tests {
                 "   -- reason */\n",
                 "/* robusta-disable-line\n",
                 "*/ static public long third = 3l;\n",
-                "/* robusta-disable-next-line\n",
-                "*/ static public long fourth = 4l;\n",
-                "static public long fifth = 5l;\n",
                 "}\n",
             )
             .cow_replace('\n', ending);
             assert_eq!(
                 rule_ids(&lint(&source)),
-                [
-                    "modifier-order",
-                    "modifier-order",
-                    "uppercase-long-suffix",
-                    "modifier-order",
-                    "uppercase-long-suffix"
-                ],
+                ["modifier-order", "modifier-order", "uppercase-long-suffix"],
                 "{ending:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_next_line_comment_that_shares_a_line_is_an_ordinary_comment() {
+        for comment in [
+            "int a; // robusta-disable-next-line uppercase-long-suffix -- reason",
+            "int a; /* robusta-disable-next-line */",
+            "int a; /* robusta-disable-next-line\n*/",
+            "/* robusta-disable-next-line */ int a;",
+            "/* robusta-disable-next-line\n*/ int a;",
+            "/* note */ // robusta-disable-next-line",
+            "/* robusta-disable-next-line */ // note",
+        ] {
+            for ending in ["\n", "\r\n", "\r"] {
+                let source = format!("class A {{\n{comment}\nlong b = 1l;\n}}\n")
+                    .cow_replace('\n', ending)
+                    .into_owned();
+                assert_eq!(rule_ids(&lint(&source)), ["uppercase-long-suffix"], "{source:?}");
+                assert!(audit(&source, &RULES).is_empty(), "{source:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn range_comments_are_ordinary_comments() {
+        let source = concat!(
+            "class A {\n",
+            "// robusta-disable\n",
+            "long a = 1l;\n",
+            "// robusta-enable\n",
+            "/* robusta-disable uppercase-long-suffix */\n",
+            "long b = 1l;\n",
+            "/* robusta-enable uppercase-long-suffix -- reason */\n",
+            "}\n",
+        );
+        assert_eq!(rule_ids(&lint(source)), ["uppercase-long-suffix"; 2]);
+        assert!(audit(source, &RULES).is_empty());
     }
 
     #[test]
