@@ -1425,6 +1425,7 @@ version = "0.0.0"
 dependencies = [
  "robusta_allocator",
  "robusta_ast_macros",
+ "rustc-hash",
 ]
 
 [[package]]
