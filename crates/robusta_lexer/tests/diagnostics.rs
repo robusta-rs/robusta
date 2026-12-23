@@ -3,7 +3,7 @@
 
 use robusta_ast::CommentKind;
 use robusta_lexer::{
-    MAX_LEN, Token,
+    Token,
     TokenKind::{self, *},
     tokenize,
 };
@@ -368,7 +368,7 @@ fn text_blocks_never_flagged() {
 fn source_too_long() {
     // `vec![0; n]` allocates zeroed pages without writing 4 GiB, and the
     // length guard rejects the source before any byte is read.
-    let bytes = vec![0u8; MAX_LEN + 1];
+    let bytes = vec![0u8; robusta_lexer::MAX_LEN + 1];
     // SAFETY: a slice consisting entirely of zeros is valid UTF-8.
     let source = unsafe { std::str::from_utf8_unchecked(&bytes) };
     let result = tokenize(source);

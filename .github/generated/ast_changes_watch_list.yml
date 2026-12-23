@@ -1,0 +1,21 @@
+# Auto-generated code, DO NOT EDIT DIRECTLY!
+# To edit this generated file you have to edit `tasks/ast_tools/src/output/yaml.rs`.
+
+src:
+  - '.github/generated/ast_changes_watch_list.yml'
+  - '.github/workflows/ci.yml'
+  - '.rustfmt.toml'
+  - 'Cargo.lock'
+  - 'Cargo.toml'
+  - 'crates/robusta_ast/src/**/*.rs'
+  - 'crates/robusta_ast_macros/src/generated/derived_traits.rs'
+  - 'crates/robusta_ast_macros/src/generated/enums.rs'
+  - 'crates/robusta_ast_macros/src/generated/structs.rs'
+  - 'crates/robusta_ast_macros/src/lib.rs'
+  - 'crates/robusta_ast_visit/src/generated/visit.rs'
+  - 'crates/robusta_formatter/src/ast_nodes/generated/ast_nodes.rs'
+  - 'crates/robusta_formatter/src/ast_nodes/generated/format.rs'
+  - 'crates/robusta_span/src/**/*.rs'
+  - 'crates/robusta_syntax/src/**/*.rs'
+  - 'rust-toolchain.toml'
+  - 'tasks/ast_tools/src/**'

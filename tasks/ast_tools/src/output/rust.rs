@@ -21,7 +21,7 @@ pub fn print_rust(code: &str, generator_path: &str) -> io::Result<String> {
         .map_err(|error| invalid(format!("generated code does not parse: {error}\n{code}")))?;
     let code = prettyplease::unparse(&file);
     let code = COMMENT_REGEX.replace_all(&code, CommentReplacer).to_string();
-    rust_fmt(&add_header(&code, generator_path))
+    rust_fmt(&add_header(&code, generator_path, "//"))
 }
 
 /// Format Rust code with the workspace's pinned `rustfmt` and settings.

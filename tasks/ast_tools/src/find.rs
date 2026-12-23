@@ -1,6 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/tasks/ast_tools/src/find.rs
 
-//! Finding source files containing AST types via `cargo metadata`.
+//! Finding crates and source files containing AST types via `cargo metadata`.
 
 use std::{
     fs,
@@ -34,7 +34,7 @@ const AST_PRIORITY_PATHS: &[&str] = &[
     "ast/comment.rs",
 ];
 
-/// Find all source files containing AST types, as paths relative to `workspace_root`.
+/// Find all crates and source files containing AST types.
 ///
 /// Runs `cargo metadata` to find all workspace crates that depend on `robusta_ast_macros`,
 /// then finds all `.rs` files in their `src` directories (excluding `src/generated`).
@@ -43,7 +43,14 @@ const AST_PRIORITY_PATHS: &[&str] = &[
 ///
 /// Panics if `cargo metadata` fails, or a crate's source files cannot be listed.
 #[must_use]
-pub fn source_paths(workspace_root: &Path) -> Vec<String> {
+pub fn find_crates_and_files(
+    workspace_root: &Path,
+) -> (
+    // Crate paths, relative to `workspace_root`
+    Vec<String>,
+    // File paths of `.rs` files in these crates, relative to `workspace_root`
+    Vec<String>,
+) {
     let output = Command::new("cargo")
         .args(["metadata", "--format-version", "1", "--no-deps"])
         .current_dir(workspace_root)
@@ -64,7 +71,8 @@ pub fn source_paths(workspace_root: &Path) -> Vec<String> {
 
     let packages = metadata["packages"].as_array().expect("Missing packages in cargo metadata");
 
-    // Get all `.rs` files in crates that depend on `robusta_ast_macros`
+    // Get paths of crates that depend on `robusta_ast_macros`, and all `.rs` files in those crates
+    let mut crate_paths = Vec::new();
     let mut file_paths = Vec::new();
 
     for package in packages {
@@ -84,7 +92,14 @@ pub fn source_paths(workspace_root: &Path) -> Vec<String> {
         let src_dir = crate_absolute_path.join("src");
         assert!(src_dir.is_dir(), "`src` directory not found");
         find_rs_files(&src_dir, &root_path, true, &mut file_paths);
+
+        let crate_path = path_to_normalized_string(
+            crate_absolute_path.strip_prefix(&root_path).expect("Crate path not in workspace"),
+        );
+        crate_paths.push(crate_path);
     }
+
+    crate_paths.sort_unstable();
 
     // Sort file paths: `robusta_ast` crate first (with priority paths at the top),
     // then remaining files alphabetically.
@@ -99,7 +114,7 @@ pub fn source_paths(workspace_root: &Path) -> Vec<String> {
     }
     file_paths.sort_unstable_by(|a, b| rank(a).cmp(&rank(b)));
 
-    file_paths
+    (crate_paths, file_paths)
 }
 
 /// Recursively find all `.rs` files in a directory.
