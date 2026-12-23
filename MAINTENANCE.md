@@ -11,7 +11,8 @@ In no specific order:
 
 ### Release Robusta
 
-- Run `cargo release-oxc update --changelog --release robusta` with [cargo-release-oxc](https://github.com/oxc-project/cargo-release-oxc), then `cargo check` to update `Cargo.lock`, and open a pull request with `target/ROBUSTA_CHANGELOG` as its description
+- Run [Prepare Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/prepare_release_apps.yml), which opens the release pull request with [cargo-release-oxc](https://github.com/oxc-project/cargo-release-oxc)
+  - Runs automatically every Saturday at 4am UTC
   - Bumps the version in the files `oxc_release.toml` lists and writes their `CHANGELOG.md`, grouped by `cliff.toml`
   - The CLI, the Gradle plugin, and the Maven coordinates all read the version in `apps/robusta/Cargo.toml`
 - Merge the pull request, which runs [Release CLI](https://github.com/robusta-rs/robusta/actions/workflows/release_cli.yml)
