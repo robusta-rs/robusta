@@ -76,7 +76,7 @@ jobs:
         run: cargo build --locked --bin robusta --bin robusta_plugin_fake
 
       # Runs in the job that saves the Linux Gradle cache, so that the cache holds
-      # the released Robusta binary which only this check resolves.
+      # the released Robusta binary which only this check and `autofix.yml` resolve.
       - name: Check Java formatting and lint
         if: ${{ !cancelled() && steps.checkout.outcome == 'success' && runner.os == 'Linux' && runner.arch == 'X64' }}
         working-directory: jvm
@@ -262,7 +262,7 @@ jobs:
 
   test-32bit:
     if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
-    name: Test 32-bit (ARMv7) # armv7-unknown-linux-gnueabihf is a 32-bit target
+    name: Test 32-bit # armv7-unknown-linux-gnueabihf is a 32-bit target
     runs-on: ubuntu-latest
     steps:
       - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
@@ -281,11 +281,9 @@ jobs:
       - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
       - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
         with:
-          components: clippy rustfmt
+          components: clippy
           save-cache: ${{ github.ref_name == 'main' }}
           cache-key: clippy
-      - name: Check formatting
-        run: cargo fmt --all -- --check
       - run: cargo lint
       # Catch lints which only fire with `debug_assertions` off (i.e. release mode),
       # e.g. code becoming unused when a `#[cfg(debug_assertions)]` block vanishes.
@@ -297,7 +295,7 @@ jobs:
         run: cargo clippy --all-features --profile dev-no-debug-assertions
 
   doc:
-    name: Docs
+    name: Doc
     runs-on: ubuntu-latest
     env:
       TOOLCHAIN: nightly-2026-09-30
@@ -314,21 +312,6 @@ jobs:
           save-if: ${{ github.ref_name == 'main' }}
       # https://github.com/rust-lang/rust/issues/146895
       - run: RUSTDOCFLAGS='-D warnings' cargo +"${TOOLCHAIN}" doc --no-deps --document-private-items --all-features -Zrustdoc-mergeable-info
-
-  unused-deps:
-    name: Unused dependencies
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-
-      - name: Install cargo-shear
-        uses: taiki-e/install-action@43aecc8d72668fbcfe75c31400bc4f890f1c5853 # v2
-        with:
-          tool: cargo-shear@1.13.1
-
-      - name: Check for unused dependencies
-        run: cargo shear --check-test-targets --deny-warnings --format=github
 
   conformance:
     name: Conformance
