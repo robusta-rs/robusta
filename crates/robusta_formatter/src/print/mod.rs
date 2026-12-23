@@ -65,7 +65,9 @@ use crate::utils::expression::{
     end_before_postfix_comment, has_comment_around, moved_postfix_comments,
 };
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::member_chain::{ClosingBrackets, closes_on_own_line, innermost_cast};
+use crate::utils::member_chain::{
+    ClosingBrackets, closes_on_own_line, innermost_cast_or_assignment,
+};
 use crate::utils::statement_body::{
     FormatStatementBody, StatementContinuation, format_continuation_keyword,
     write_comments_after_unbraced_body, write_comments_before_call_opener,
@@ -921,7 +923,8 @@ struct HeaderExpression<'a> {
     id: Option<GroupId>,
     /// The group that breaks where the `)` starts its line after nothing but
     /// closing brackets: the one around the expression, around a cast's
-    /// operand, or around the last operand of a binary expression.
+    /// operand or an assignment's value, or around the last operand of a binary
+    /// expression.
     closing_brackets: Option<GroupId>,
 }
 
@@ -939,14 +942,14 @@ impl<'a> HeaderExpression<'a> {
             .flatten()
             .map(|span| (span, f.state().group_id("header_expression_operand")));
         let enclosing = f.context_mut().replace_last_condition_operand(last_operand);
-        // A cast's closing brackets start their line only where its operand
-        // breaks, so the cast groups its operand with the header's group.
+        // The closing brackets of a cast or an assignment start their line only
+        // where its operand or its value breaks, so it groups that code with the
+        // header's group.
         let closes = !has_trailing_comment && closes_on_own_line(expression, f);
-        let cast = closes
-            .then(|| innermost_cast(expression.inner()))
-            .flatten()
-            .map(|span| (span, ClosingBrackets::new(f.state().group_id("header_expression"))));
-        let enclosing_cast = f.context_mut().replace_closing_brackets_group(cast);
+        let owner = closes.then(|| innermost_cast_or_assignment(expression.inner())).flatten().map(
+            |owner| (owner.span(), ClosingBrackets::new(f.state().group_id("header_expression"))),
+        );
+        let enclosing_owner = f.context_mut().replace_closing_brackets_group(owner);
         let leading = f.format_to_vec(|f| {
             format_node_leading_comments(expression.parent(), expression.span().start, f);
         });
@@ -955,10 +958,10 @@ impl<'a> HeaderExpression<'a> {
         // An operand that did not take the group leaves no brackets to follow.
         let untaken = f.context_mut().replace_last_condition_operand(enclosing);
         let last_operand = last_operand.filter(|_| untaken.is_none()).map(|(_, id)| id);
-        let untaken = f.context_mut().replace_closing_brackets_group(enclosing_cast);
-        let cast = cast.filter(|_| untaken.is_none()).map(|(_, brackets)| brackets.group);
-        let id = (closes && cast.is_none()).then(|| f.state().group_id("header_expression"));
-        Self { leading, formatted, id, closing_brackets: id.or(cast).or(last_operand) }
+        let untaken = f.context_mut().replace_closing_brackets_group(enclosing_owner);
+        let owner = owner.filter(|_| untaken.is_none()).map(|(_, brackets)| brackets.group);
+        let id = (closes && owner.is_none()).then(|| f.state().group_id("header_expression"));
+        Self { leading, formatted, id, closing_brackets: id.or(owner).or(last_operand) }
     }
 }
 
