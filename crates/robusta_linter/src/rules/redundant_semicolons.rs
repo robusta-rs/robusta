@@ -1,9 +1,14 @@
 use robusta_ast::AstKind;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
+use robusta_span::Span;
 
 use crate::utils::{follows_documentation, removal_span};
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+
+fn redundant_semicolons_diagnostic(span: Span) -> RobustaDiagnostic {
+    RobustaDiagnostic::warning("redundant semicolon", span).with_help("Remove this semicolon.")
+}
 
 declare_robusta_lint! {
     /// Removes empty declarations and empty statements in statement lists.
@@ -44,11 +49,9 @@ impl Rule for RedundantSemicolons {
             return;
         }
 
-        context.diagnostic_with_fix(
-            RobustaDiagnostic::warning("redundant semicolon", span)
-                .with_help("Remove this semicolon."),
-            |fixer| fixer.delete_range(removal_span(fixer.source_text(), span)),
-        );
+        context.diagnostic_with_fix(redundant_semicolons_diagnostic(span), |fixer| {
+            fixer.delete_range(removal_span(fixer.source_text(), span))
+        });
     }
 }
 

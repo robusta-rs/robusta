@@ -37,6 +37,30 @@ use robusta_syntax::operator::BinaryOp;
 
 use crate::{LintContext, Rule, RuleFixMeta, utils::names_java_lang_type};
 
+fn broken_null_check_diagnostic(name: &str, op: BinaryOp, dereference: Span) -> RobustaDiagnostic {
+    let help = if op == BinaryOp::And {
+        format!(
+            "`&&` evaluates its right operand only when the left one is true, so `{name}` is \
+             null exactly when it is dereferenced. Either the comparison should be \
+             `!= null` or the connective should be `||`."
+        )
+    } else {
+        format!(
+            "`||` evaluates its right operand only when the left one is false, so `{name}` is \
+             null exactly when it is dereferenced. Either the comparison should be \
+             `== null` or the connective should be `&&`."
+        )
+    };
+    RobustaDiagnostic::warning(
+        format!(
+            "`{name}` is compared to null, then dereferenced in the operand that runs \
+             only when that comparison holds"
+        ),
+        dereference,
+    )
+    .with_help(help)
+}
+
 declare_robusta_lint! {
     /// Reports `x == null && x.m()` and `x != null || x.m()` for a local
     /// variable or parameter `x` that the chain does not assign, where
@@ -92,31 +116,11 @@ impl Rule for BrokenNullCheck {
             return;
         };
 
-        let name = broken.name;
-        let help = if binary.op == BinaryOp::And {
-            format!(
-                "`&&` evaluates its right operand only when the left one is true, so `{name}` is \
-                 null exactly when it is dereferenced. Either the comparison should be \
-                 `!= null` or the connective should be `||`."
-            )
-        } else {
-            format!(
-                "`||` evaluates its right operand only when the left one is false, so `{name}` is \
-                 null exactly when it is dereferenced. Either the comparison should be \
-                 `== null` or the connective should be `&&`."
-            )
-        };
-
-        context.diagnostic(
-            RobustaDiagnostic::warning(
-                format!(
-                    "`{name}` is compared to null, then dereferenced in the operand that runs \
-                     only when that comparison holds"
-                ),
-                broken.dereference,
-            )
-            .with_help(help),
-        );
+        context.diagnostic(broken_null_check_diagnostic(
+            broken.name,
+            binary.op,
+            broken.dereference,
+        ));
     }
 }
 
