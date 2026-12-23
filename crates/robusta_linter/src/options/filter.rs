@@ -1,5 +1,5 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/crates/oxc_linter/src/options/filter.rs
-use crate::{Rule, RuleCategory, RuleId, RuleSeverityConfig, rules};
+use crate::{Rule, RuleCategory, RuleSeverityConfig, rules};
 
 /// Enables, disables, and sets the severity of lint rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub enum LintFilterKind {
     /// Every registered rule.
     All,
     Category(RuleCategory),
-    Rule(RuleId),
+    Rule(&'static str),
 }
 
 impl LintFilterKind {
@@ -52,17 +52,14 @@ impl LintFilterKind {
         if let Some(category) = RuleCategory::from_name(name) {
             return Some(Self::Category(category));
         }
-        rules::builtin_rules()
-            .iter()
-            .find(|rule| rule.id().as_str() == name)
-            .map(|rule| Self::Rule(rule.id()))
+        rules::find_builtin_rule(name).map(|rule| Self::Rule(rule.name()))
     }
 
     pub(crate) fn matches(self, rule: &dyn Rule) -> bool {
         match self {
             Self::All => true,
             Self::Category(category) => rule.meta().category == category,
-            Self::Rule(id) => rule.id() == id,
+            Self::Rule(name) => rule.name() == name,
         }
     }
 }
@@ -77,8 +74,8 @@ mod tests {
         assert_eq!(LintFilterKind::from_name("all"), Some(LintFilterKind::All));
         for rule in rules::builtin_rules() {
             assert_eq!(
-                LintFilterKind::from_name(rule.id().as_str()),
-                Some(LintFilterKind::Rule(rule.id()))
+                LintFilterKind::from_name(rule.name()),
+                Some(LintFilterKind::Rule(rule.name()))
             );
         }
         for category in RuleCategory::ALL {
@@ -96,13 +93,13 @@ mod tests {
     fn a_filter_matches_exactly_the_rules_it_names() {
         let rule = *rules::builtin_rules().first().expect("the registry has rules");
         assert!(LintFilterKind::All.matches(rule));
-        assert!(LintFilterKind::Rule(rule.id()).matches(rule));
+        assert!(LintFilterKind::Rule(rule.name()).matches(rule));
         assert!(LintFilterKind::Category(rule.meta().category).matches(rule));
         assert!(
             !rules::builtin_rules()
                 .iter()
-                .filter(|other| other.id() != rule.id())
-                .any(|other| LintFilterKind::Rule(rule.id()).matches(*other))
+                .filter(|other| other.name() != rule.name())
+                .any(|other| LintFilterKind::Rule(rule.name()).matches(*other))
         );
     }
 }

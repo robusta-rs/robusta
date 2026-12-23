@@ -196,7 +196,7 @@ mod tests {
             .build(Path::new(""))
             .rules()
             .iter()
-            .map(|configured| (configured.rule().id().as_str(), configured.severity()))
+            .map(|configured| (configured.rule().name(), configured.severity()))
             .collect()
     }
 
@@ -483,11 +483,11 @@ lint:
         let configured = lint.rules();
 
         assert_eq!(configured.len(), 3);
-        assert_eq!(configured[0].rule().id(), rules::REDUNDANT_SEMICOLONS_ID);
+        assert_eq!(configured[0].rule().name(), "redundant-semicolons");
         assert_eq!(configured[0].severity(), Severity::Error);
-        assert_eq!(configured[1].rule().id(), rules::UPPERCASE_LONG_SUFFIX_ID);
+        assert_eq!(configured[1].rule().name(), "uppercase-long-suffix");
         assert_eq!(configured[1].severity(), Severity::Warning);
-        assert_eq!(configured[2].rule().id(), rules::MODIFIER_ORDER_ID);
+        assert_eq!(configured[2].rule().name(), "modifier-order");
         assert_eq!(configured[2].severity(), Severity::Warning);
 
         let source = "class A { ;; static public long value = 10l; }";
@@ -602,7 +602,7 @@ lint:
         let correctness = rules::builtin_rules()
             .iter()
             .filter(|rule| rule.meta().category == RuleCategory::Correctness)
-            .map(|rule| rule.id().as_str())
+            .map(|rule| rule.name())
             .collect::<Vec<_>>();
         let omitted = parse_config("").expect("empty config should parse");
         let disabled = correctness.iter().fold("lint:\n  rules:\n".to_owned(), |config, rule| {
@@ -633,9 +633,9 @@ lint:
             let expected = match category {
                 RuleCategory::Correctness => Severity::Error,
                 RuleCategory::Pedantic | RuleCategory::Style => Severity::Warning,
-                RuleCategory::Suspicious => panic!("{} should not run", configured.rule().id()),
+                RuleCategory::Suspicious => panic!("{} should not run", configured.rule().name()),
             };
-            assert_eq!(configured.severity(), expected, "{}", configured.rule().id());
+            assert_eq!(configured.severity(), expected, "{}", configured.rule().name());
             categories.push(category);
         }
 

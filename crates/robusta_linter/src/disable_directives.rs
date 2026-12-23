@@ -16,7 +16,7 @@ use robusta_syntax::{
 };
 
 use crate::{
-    LintDiagnostic, RuleId, suppression_pruner,
+    LintDiagnostic, suppression_pruner,
     utils::{has_type_binding, names_java_lang_type, removal_span},
 };
 
@@ -24,7 +24,7 @@ const SUPPRESS_WARNINGS: &str = "SuppressWarnings";
 const ROBUSTA_RULE_PREFIX: &str = "robusta:";
 
 /// Stable diagnostic identity for suppression hygiene findings.
-pub const UNUSED_SUPPRESSION_ID: RuleId = RuleId::new("unused-suppression");
+pub const UNUSED_SUPPRESSION_ID: &str = "unused-suppression";
 
 /// Source suppressions indexed once for a lint run.
 #[derive(Debug)]
@@ -65,7 +65,7 @@ impl<'source> Suppressions<'source> {
         Self { entries, intervals }
     }
 
-    pub(crate) fn contains(&self, rule_id: RuleId, offset: u32) -> bool {
+    pub(crate) fn contains(&self, rule_name: &str, offset: u32) -> bool {
         // No half-open u32 scope contains u32::MAX.
         let Some(end) = offset.checked_add(1) else {
             return false;
@@ -75,7 +75,7 @@ impl<'source> Suppressions<'source> {
         let mut used_comment = None;
         for interval in self.intervals.find(offset, end) {
             let suppression = &self.entries[interval.val];
-            if !suppression.rule.matches(rule_id) {
+            if !suppression.rule.matches(rule_name) {
                 continue;
             }
             matched = true;
@@ -120,10 +120,9 @@ impl<'source> Suppressions<'source> {
                     SuppressedRule::Rule(rule) => format!("unused suppression for rule `{rule}`"),
                 };
                 LintDiagnostic {
-                    rule_id: UNUSED_SUPPRESSION_ID,
                     diagnostic: RobustaDiagnostic::warning(message, suppression.directive)
                         .with_severity(severity)
-                        .with_error_code(UNUSED_SUPPRESSION_ID.as_str())
+                        .with_error_code(UNUSED_SUPPRESSION_ID)
                         .with_help("Remove this unused suppression."),
                     span: suppression.directive,
                     fix,
@@ -197,10 +196,10 @@ enum SuppressedRule<'source> {
 }
 
 impl SuppressedRule<'_> {
-    fn matches(&self, rule_id: RuleId) -> bool {
+    fn matches(&self, rule_name: &str) -> bool {
         match self {
             Self::All => true,
-            Self::Rule(rule) => rule == rule_id.as_str(),
+            Self::Rule(rule) => rule == rule_name,
         }
     }
 
@@ -411,7 +410,7 @@ mod tests {
 
     use super::{RuleComment, SuppressedRule, Suppression, SuppressionOrigin, Suppressions};
     use crate::{
-        FixKind, LintOptions, Linter, Rule, RuleConfiguration, RuleId, apply_fixes,
+        FixKind, LintOptions, Linter, Rule, RuleConfiguration, apply_fixes,
         rules::{self, MODIFIER_ORDER, REDUNDANT_SEMICOLONS, UPPERCASE_LONG_SUFFIX},
     };
 
@@ -461,22 +460,21 @@ mod tests {
         );
         for offset in (0..=101).chain([u32::MAX - 2, u32::MAX - 1, u32::MAX]) {
             for rule in ["a", "b", "unmatched"] {
-                let rule_id = RuleId::new(rule);
                 // Only the last comment that matches is used.
                 let expected = suppressions.entries.iter().rposition(|entry| {
                     entry.scope.start <= offset
                         && offset < entry.scope.end
-                        && entry.rule.matches(rule_id)
+                        && entry.rule.matches(rule)
                 });
-                assert_eq!(suppressions.contains(rule_id, offset), expected.is_some());
+                assert_eq!(suppressions.contains(rule, offset), expected.is_some());
                 for (index, entry) in suppressions.entries.iter().enumerate() {
                     assert_eq!(entry.used.take(), expected == Some(index), "{rule} at {offset}");
                 }
             }
         }
         let empty = Suppressions::from_entries(Vec::new());
-        assert!(!empty.contains(RuleId::new("a"), 0));
-        assert!(!empty.contains(RuleId::new("a"), u32::MAX));
+        assert!(!empty.contains("a", 0));
+        assert!(!empty.contains("a", u32::MAX));
     }
 
     #[test]
@@ -609,7 +607,9 @@ mod tests {
                 },
             )
             .into_iter()
-            .filter(|diagnostic| diagnostic.rule_id() == super::UNUSED_SUPPRESSION_ID)
+            .filter(|diagnostic| {
+                diagnostic.diagnostic().code.as_deref() == Some(super::UNUSED_SUPPRESSION_ID)
+            })
             .collect()
     }
 
@@ -640,7 +640,10 @@ mod tests {
     }
 
     fn rule_ids(diagnostics: &[crate::LintDiagnostic]) -> Vec<&str> {
-        diagnostics.iter().map(|diagnostic| diagnostic.rule_id().as_str()).collect()
+        diagnostics
+            .iter()
+            .filter_map(|diagnostic| diagnostic.diagnostic().code.as_deref())
+            .collect()
     }
 
     #[test]

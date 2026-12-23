@@ -28,8 +28,7 @@ pub use disable_directives::UNUSED_SUPPRESSION_ID;
 pub use fixer::{Fix, FixError, FixKind, FixResult, apply_fixes, apply_safe_fixes};
 pub use options::{LintFilter, LintFilterKind, LintOptions, RuleSeverityConfig};
 pub use rule::{
-    DeclaredRule, LintDiagnostic, Rule, RuleCategory, RuleConfiguration, RuleFixMeta, RuleId,
-    RuleMeta,
+    DeclaredRule, LintDiagnostic, Rule, RuleCategory, RuleConfiguration, RuleFixMeta, RuleMeta,
 };
 pub use timing::{RuleTimingRecord, RuleTimingStore};
 
@@ -128,7 +127,7 @@ impl Linter {
                 let meta = configured.rule().meta();
                 let mut context = LintContext {
                     host: ContextHost { semantic, suppressions, diagnostics: &mut diagnostics },
-                    rule_id: meta.id,
+                    rule_name: meta.name,
                     fix_capabilities: meta.fix,
                     severity: configured.severity(),
                 };
@@ -146,7 +145,7 @@ impl Linter {
         if TIMINGS {
             measurements.expect("the timed dispatch loop allocates its measurements").merge_into(
                 timings.expect("the timed dispatch loop is selected by a timing store"),
-                self.rules.iter().map(|configured| configured.rule().id()),
+                self.rules.iter().map(|configured| configured.rule().name()),
             );
         }
         diagnostics
@@ -220,7 +219,7 @@ public final class Example {
                         suppressions: &suppressions,
                         diagnostics: &mut diagnostics,
                     },
-                    rule_id: meta.id,
+                    rule_name: meta.name,
                     fix_capabilities: meta.fix,
                     severity: configured.severity(),
                 };
@@ -248,12 +247,13 @@ public final class Example {
 
         assert_eq!(format!("{bucketed:#?}"), format!("{full:#?}"));
 
-        let mut reported: Vec<_> =
-            bucketed.iter().map(|diagnostic| diagnostic.rule_id().as_str()).collect();
+        let mut reported: Vec<_> = bucketed
+            .iter()
+            .filter_map(|diagnostic| diagnostic.diagnostic().code.as_deref())
+            .collect();
         reported.sort_unstable();
         reported.dedup();
-        let mut declared: Vec<_> =
-            rules::builtin_rules().iter().map(|rule| rule.id().as_str()).collect();
+        let mut declared: Vec<_> = rules::builtin_rules().iter().map(|rule| rule.name()).collect();
         declared.sort_unstable();
         assert_eq!(reported, declared, "fixture must trigger every built-in rule");
     }

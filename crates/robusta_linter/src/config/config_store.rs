@@ -6,7 +6,7 @@ use std::{
 use robusta_config::GlobSet;
 use rustc_hash::FxHashMap;
 
-use crate::{Linter, Rule, RuleConfiguration, RuleId, rules};
+use crate::{Linter, Rule, RuleConfiguration, rules};
 
 /// One `overrides` entry, with its rule values resolved.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -14,7 +14,7 @@ pub struct ResolvedOverride {
     pub files: GlobSet,
     pub exclude_files: GlobSet,
     /// Rule values in registry order; `None` turns the rule off.
-    pub rules: Vec<(RuleId, Option<RuleConfiguration>)>,
+    pub rules: Vec<(&'static str, Option<RuleConfiguration>)>,
 }
 
 impl ResolvedOverride {
@@ -79,11 +79,12 @@ impl Config {
         let linter = overridden.entry(matching).or_insert_with_key(|matching| {
             let mut values = rules::builtin_rules()
                 .iter()
-                .map(|rule| (rule.id(), rule_entry(base_rules, *rule).cloned()))
+                .map(|rule| (rule.name(), rule_entry(base_rules, *rule).cloned()))
                 .collect::<Vec<_>>();
             for &index in matching {
-                for (id, value) in &overrides[index].rules {
-                    if let Some((_, configured)) = values.iter_mut().find(|(rule, _)| rule == id) {
+                for (name, value) in &overrides[index].rules {
+                    if let Some((_, configured)) = values.iter_mut().find(|(rule, _)| rule == name)
+                    {
                         *configured = value.clone().map(|value| (value, true));
                     }
                 }
@@ -102,7 +103,7 @@ pub(super) fn rule_entry<'a>(
     rules: &'a [(RuleConfiguration, bool)],
     rule: &dyn Rule,
 ) -> Option<&'a (RuleConfiguration, bool)> {
-    rules.iter().find(|(configured, _)| configured.rule().id() == rule.id())
+    rules.iter().find(|(configured, _)| configured.rule().name() == rule.name())
 }
 
 #[cfg(test)]
@@ -143,7 +144,7 @@ mod tests {
             .apply_overrides(Path::new("A.java"))
             .rules()
             .iter()
-            .map(|rule| (rule.rule().id().as_str(), rule.severity()))
+            .map(|rule| (rule.rule().name(), rule.severity()))
             .collect::<Vec<_>>();
 
         assert_eq!(

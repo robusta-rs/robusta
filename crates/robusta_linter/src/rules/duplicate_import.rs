@@ -16,7 +16,6 @@ declare_robusta_lint! {
     /// and module imports are reported too. Two imports from one package are
     /// not repeats, because Java cannot combine them into one.
     DuplicateImport {
-        id: DUPLICATE_IMPORT_ID,
         rule: DUPLICATE_IMPORT,
         summary: "Reports imports repeated later in the file.",
         category: Correctness,
@@ -205,7 +204,9 @@ mod tests {
         let source = "import java.util.List;\nimport java.util.Map;\nimport java.util.List;\n\
                       import java.util.Map;\nclass A { List<String> all; }\n";
         let diagnostics = lint_with_unused_import(source);
-        let count = |rule| diagnostics.iter().filter(|d| d.rule_id().as_str() == rule).count();
+        let count = |rule| {
+            diagnostics.iter().filter(|d| d.diagnostic().code.as_deref() == Some(rule)).count()
+        };
         assert_eq!((count("duplicate-import"), count("unused-import")), (2, 2));
         let fixed = apply_safe_fixes(source, &diagnostics).unwrap();
         assert_eq!(fixed.code, "import java.util.List;\nclass A { List<String> all; }\n");

@@ -18,7 +18,6 @@ const SARIF_VERSION: &str = "2.1.0";
 const SARIF_SCHEMA: &str =
     "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json";
 const INFORMATION_URI: &str = "https://robusta.rs";
-const UNUSED_SUPPRESSION_RULE_ID: &str = UNUSED_SUPPRESSION_ID.as_str();
 const SYNTHETIC_ARTIFACT_RULE_ID: &str = "RBS0001";
 const EXECUTION_NOTIFICATION_ID: &str = "RBS0999";
 
@@ -256,7 +255,7 @@ impl SarifBuilder {
         let descriptor = match rule_id {
             FORMAT_RULE_ID => format_rule_descriptor(),
             SYNTHETIC_ARTIFACT_RULE_ID => synthetic_artifact_rule_descriptor(),
-            UNUSED_SUPPRESSION_RULE_ID => unused_suppression_descriptor(),
+            UNUSED_SUPPRESSION_ID => unused_suppression_descriptor(),
             _ => rule_descriptor(rules::find_builtin_rule(rule_id)?),
         };
         let index = self.rules.len();
@@ -339,7 +338,7 @@ fn render(reports: &[FileReport]) -> String {
 
 fn rule_descriptor(rule: &dyn Rule) -> SarifReportingDescriptor {
     let meta = rule.meta();
-    let id = meta.id.as_str();
+    let id = meta.name;
     SarifReportingDescriptor {
         id,
         name: id,
@@ -373,8 +372,8 @@ fn format_rule_descriptor() -> SarifReportingDescriptor {
 
 fn unused_suppression_descriptor() -> SarifReportingDescriptor {
     SarifReportingDescriptor {
-        id: UNUSED_SUPPRESSION_RULE_ID,
-        name: UNUSED_SUPPRESSION_RULE_ID,
+        id: UNUSED_SUPPRESSION_ID,
+        name: UNUSED_SUPPRESSION_ID,
         short_description: sarif_message("Reports suppressions that silence no finding."),
         full_description: sarif_message(
             "Reports `robusta:` names in `@SuppressWarnings` and `robusta-disable-line` or \
@@ -780,9 +779,9 @@ mod tests {
 
     #[test]
     fn every_code_has_the_texts_github_requires() {
-        let codes = rules::builtin_rules().iter().map(|rule| rule.id().as_str()).chain([
+        let codes = rules::builtin_rules().iter().map(|rule| rule.name()).chain([
             FORMAT_RULE_ID,
-            UNUSED_SUPPRESSION_RULE_ID,
+            UNUSED_SUPPRESSION_ID,
             RULELESS,
         ]);
         let findings = codes.map(|code| finding(code, Severity::Error, "msg", 1, 1)).collect();

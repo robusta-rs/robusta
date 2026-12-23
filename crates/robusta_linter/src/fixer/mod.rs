@@ -160,11 +160,10 @@ mod tests {
     use robusta_diagnostics::RobustaDiagnostic;
 
     use super::*;
-    use crate::{LintDiagnostic, RuleId};
+    use crate::LintDiagnostic;
 
     fn lint_diagnostic(fix: Fix) -> LintDiagnostic {
         LintDiagnostic {
-            rule_id: RuleId::new("test-rule"),
             diagnostic: RobustaDiagnostic::warning("test", fix.span),
             span: fix.span,
             fix: Some(fix),

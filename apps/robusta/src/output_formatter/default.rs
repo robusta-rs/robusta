@@ -3,7 +3,7 @@ use std::{fmt::Write, time::Duration};
 use robusta_diagnostics::{
     Diagnostic, DiagnosticReporter, DiagnosticResult, FileReport, GraphicalReportHandler,
 };
-use robusta_linter::{RuleId, RuleTimingRecord, table::RuleTable};
+use robusta_linter::{RuleTimingRecord, table::RuleTable};
 use rustc_hash::FxHashSet;
 
 use crate::output_formatter::{ExecutionSummary, InternalFormatter, StreamStyle, plural};
@@ -23,7 +23,7 @@ impl DefaultOutputFormatter {
 
 impl InternalFormatter for DefaultOutputFormatter {
     // Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/apps/oxlint/src/output_formatter/default.rs
-    fn all_rules(&self, enabled: &FxHashSet<RuleId>) -> Option<String> {
+    fn all_rules(&self, enabled: &FxHashSet<&str>) -> Option<String> {
         let mut output = String::new();
         let table = RuleTable::default();
         for section in &table.sections {
@@ -63,7 +63,7 @@ fn render_rule_timings(timings: &[RuleTimingRecord]) -> String {
     const CALLS: &str = "Calls";
 
     let rule_width =
-        timings.iter().map(|record| record.rule.as_str().len()).max().unwrap_or(0).max(RULE.len());
+        timings.iter().map(|record| record.rule_name.len()).max().unwrap_or(0).max(RULE.len());
     let calls_width = timings
         .iter()
         .map(|record| record.calls.to_string().len())
@@ -93,8 +93,7 @@ fn render_rule_timings(timings: &[RuleTimingRecord]) -> String {
         writeln!(
             table,
             "{:<rule_width$}  {elapsed:>time_width$.3}  {relative:>7.1}%  {:>calls_width$}",
-            record.rule.as_str(),
-            record.calls,
+            record.rule_name, record.calls,
         )
         .expect("writing to a String");
     }
@@ -181,7 +180,7 @@ mod diagnostic_tests {
         DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, GraphicalTheme,
         RobustaDiagnostic, labeled_span, primary_labeled_span,
     };
-    use robusta_linter::{RuleId, RuleTimingRecord};
+    use robusta_linter::RuleTimingRecord;
     use robusta_span::Span;
 
     use super::{DefaultOutputFormatter, DefaultReporter};
@@ -365,8 +364,8 @@ mod diagnostic_tests {
             .expect("the default format closes with the summary")
     }
 
-    fn timing(rule: &'static str, micros: u64, calls: u64) -> RuleTimingRecord {
-        RuleTimingRecord { rule: RuleId::new(rule), duration: Duration::from_micros(micros), calls }
+    fn timing(rule_name: &'static str, micros: u64, calls: u64) -> RuleTimingRecord {
+        RuleTimingRecord { rule_name, duration: Duration::from_micros(micros), calls }
     }
 
     /// The table closes the same line the summary opens, is aligned to its own

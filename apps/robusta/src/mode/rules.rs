@@ -19,7 +19,7 @@ pub fn run_rules(
         return CliRunResult::ConfigResolutionFailed;
     };
     let config = config.lint.with_filters(filters).build(Path::new(""));
-    let enabled = config.rules().iter().map(|rule| rule.rule().id()).collect();
+    let enabled = config.rules().iter().map(|rule| rule.rule().name()).collect();
     if let Some(output) = output_formatter.all_rules(&enabled) {
         out.stdout(&output);
     }

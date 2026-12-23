@@ -6,7 +6,7 @@ use robusta_semantic::Semantic;
 
 use crate::WEBSITE_BASE_RULES_URL;
 use crate::fixer::{Fix, FixKind, RuleFix, RuleFixer};
-use crate::rule::{LintDiagnostic, RuleFixMeta, RuleId};
+use crate::rule::{LintDiagnostic, RuleFixMeta};
 use crate::utils::deletes_comment;
 
 mod host;
@@ -15,7 +15,7 @@ pub use host::ContextHost;
 /// Read-only file and tree state plus the diagnostic sink for one rule visit.
 pub struct LintContext<'ast, 'nodes, 'diagnostics> {
     pub(crate) host: ContextHost<'ast, 'nodes, 'diagnostics>,
-    pub(crate) rule_id: RuleId,
+    pub(crate) rule_name: &'static str,
     /// What the running rule declared it can fix. Every edit reported through
     /// this context is checked against it.
     pub(crate) fix_capabilities: RuleFixMeta,
@@ -86,13 +86,13 @@ impl<'ast> LintContext<'ast, '_, '_> {
         debug_assert!(
             kind.is_some(),
             "rule `{}` emitted a fix of no kind; report it without one instead",
-            self.rule_id,
+            self.rule_name,
         );
         debug_assert!(
             self.fix_capabilities.supports_fix(kind),
             "Rule `{}` does not support this fix kind. Did you forget to update `fix:` in \
              declare_robusta_lint?\n\tSupported fix kinds: {}\n\tAttempted fix kind: {}",
-            self.rule_id,
+            self.rule_name,
             self.fix_capabilities.fix_kind().as_str(),
             kind.as_str(),
         );
@@ -102,14 +102,14 @@ impl<'ast> LintContext<'ast, '_, '_> {
 
     fn push(&mut self, diagnostic: RobustaDiagnostic, fix: Option<Fix>) {
         let span = diagnostic.primary_span();
-        if self.host.suppressions.contains(self.rule_id, span.start) {
+        if self.host.suppressions.contains(self.rule_name, span.start) {
             return;
         }
         let diagnostic = diagnostic
             .with_severity(self.severity)
-            .with_error_code(self.rule_id.as_str())
-            .with_url(format!("{WEBSITE_BASE_RULES_URL}/{}", self.rule_id));
-        self.host.diagnostics.push(LintDiagnostic { rule_id: self.rule_id, diagnostic, span, fix });
+            .with_error_code(self.rule_name)
+            .with_url(format!("{WEBSITE_BASE_RULES_URL}/{}", self.rule_name));
+        self.host.diagnostics.push(LintDiagnostic { diagnostic, span, fix });
     }
 }
 
@@ -137,7 +137,7 @@ mod tests {
                 suppressions: &suppressions,
                 diagnostics: &mut diagnostics,
             },
-            rule_id: RuleId::new("test-rule"),
+            rule_name: "test-rule",
             fix_capabilities: declared,
             severity: Severity::Warning,
         };

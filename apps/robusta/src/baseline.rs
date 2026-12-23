@@ -5,7 +5,7 @@ use std::marker::PhantomData;
 use std::path::{Component, Path, PathBuf};
 
 use robusta_diagnostics::Severity;
-use robusta_linter::{LintDiagnostic, UNUSED_SUPPRESSION_ID, rules};
+use robusta_linter::{LintDiagnostic, Rule, rules};
 use rustc_hash::FxHashSet;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -71,15 +71,13 @@ impl Baseline {
             return None;
         }
         let mut found = BTreeMap::<&'static str, usize>::new();
-        for diagnostic in diagnostics.iter().filter(|diagnostic| is_baselined(diagnostic)) {
-            *found.entry(diagnostic.rule_id().as_str()).or_default() += 1;
+        for rule in diagnostics.iter().filter_map(baselined_rule) {
+            *found.entry(rule).or_default() += 1;
         }
         let allowance = |rule| allowed.and_then(|allowed| allowed.get(rule)).copied();
         let covered =
             |rule| self.mode == Mode::SuppressAll || found[rule] <= allowance(rule).unwrap_or(0);
-        diagnostics.retain(|diagnostic| {
-            !is_baselined(diagnostic) || !covered(diagnostic.rule_id().as_str())
-        });
+        diagnostics.retain(|diagnostic| !baselined_rule(diagnostic).is_some_and(covered));
         let exceeded =
             found.keys().filter(|rule| allowance(rule).is_some() && !covered(rule)).count();
         let stale = allowed
@@ -220,10 +218,13 @@ impl Stale {
     }
 }
 
-/// Whether the baseline governs a finding: an error that is not suppression hygiene.
-fn is_baselined(diagnostic: &LintDiagnostic) -> bool {
-    diagnostic.diagnostic().severity == Severity::Error
-        && diagnostic.rule_id() != UNUSED_SUPPRESSION_ID
+/// The rule whose allowance governs a finding: any rule's error, and no unused suppression.
+fn baselined_rule(diagnostic: &LintDiagnostic) -> Option<&'static str> {
+    let diagnostic = diagnostic.diagnostic();
+    if diagnostic.severity != Severity::Error {
+        return None;
+    }
+    rules::find_builtin_rule(diagnostic.code.as_deref()?).map(Rule::name)
 }
 
 /// Whether `segment` can be one `/`-separated part of a key on this host.
@@ -289,11 +290,7 @@ fn parse(bytes: &[u8]) -> Result<Allowances, String> {
         }
         let mut allowed = BTreeMap::new();
         for (rule, Count { count }) in entries.0 {
-            let Some(rule) = rules::builtin_rules()
-                .iter()
-                .map(|builtin| builtin.id().as_str())
-                .find(|id| *id == rule)
-            else {
+            let Some(rule) = rules::find_builtin_rule(&rule).map(Rule::name) else {
                 return Err(format!("`{key}`: `{rule}` is not a rule ID"));
             };
             if count == 0 {

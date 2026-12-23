@@ -2,7 +2,7 @@ use std::{fmt, path::Path};
 
 use robusta_diagnostics::Severity;
 
-use crate::{LintFilter, Rule, RuleCategory, RuleConfiguration, RuleId, RuleSeverityConfig, rules};
+use crate::{LintFilter, Rule, RuleCategory, RuleConfiguration, RuleSeverityConfig, rules};
 
 use super::{
     Config, LintConfigFile, LintOverride, LintRules, OptionsConfig, RuleConfig, RunOptions,
@@ -59,7 +59,7 @@ impl ConfigStoreBuilder {
         }
         let mut rules = Vec::new();
         for rule in rules::builtin_rules() {
-            let config = rule_configs.remove(rule.id().as_str()).unwrap_or_else(|| {
+            let config = rule_configs.remove(rule.name()).unwrap_or_else(|| {
                 let category = rule.meta().category;
                 RuleConfig::Severity(
                     categories
@@ -133,7 +133,7 @@ impl ConfigStoreBuilder {
                 .map(|rule| {
                     let entry = rule_entry(&self.rules, *rule)
                         .map(|(configured, enabled)| (configured, *enabled));
-                    (rule.id().as_str().to_string(), rule_config(entry))
+                    (rule.name().to_string(), rule_config(entry))
                 })
                 .collect(),
         );
@@ -148,9 +148,9 @@ impl ConfigStoreBuilder {
                     resolved
                         .rules
                         .iter()
-                        .map(|(id, value)| {
+                        .map(|(name, value)| {
                             let entry = value.as_ref().map(|configured| (configured, true));
-                            (id.as_str().to_string(), rule_config(entry))
+                            ((*name).to_string(), rule_config(entry))
                         })
                         .collect(),
                 ),
@@ -175,9 +175,9 @@ fn resolve_override(config: LintOverride) -> Result<ResolvedOverride, ConfigBuil
     let LintOverride { files, exclude_files, rules: mut rule_configs } = config;
     let mut rules = Vec::new();
     for rule in rules::builtin_rules() {
-        if let Some(config) = rule_configs.remove(rule.id().as_str()) {
+        if let Some(config) = rule_configs.remove(rule.name()) {
             let (configured, enabled) = configure_rule(*rule, config)?;
-            rules.push((rule.id(), enabled.then_some(configured)));
+            rules.push((rule.name(), enabled.then_some(configured)));
         }
     }
     reject_unknown_rules(&rule_configs)?;
@@ -202,11 +202,11 @@ fn configure_rule(
         RuleConfig::WithSettings(severity, settings) => (severity, Some(settings)),
     };
     if settings.is_some() && !rule.has_config() {
-        return Err(ConfigBuilderError::UnexpectedSettings(rule.id()));
+        return Err(ConfigBuilderError::UnexpectedSettings(rule.name()));
     }
     let value = settings.map_or(serde_json::Value::Null, serde_json::Value::Object);
     let configured = RuleConfiguration::configured(rule, value, Severity::Warning)
-        .map_err(|error| ConfigBuilderError::InvalidSettings { rule: rule.id(), error })?;
+        .map_err(|error| ConfigBuilderError::InvalidSettings { rule: rule.name(), error })?;
     Ok(match severity.severity() {
         Some(severity) => (configured.with_severity(severity), true),
         None => (configured, false),
@@ -235,9 +235,9 @@ pub enum ConfigBuilderError {
     UnknownCategory(String),
     UnknownRule(String),
     /// Settings for a rule that takes none.
-    UnexpectedSettings(RuleId),
+    UnexpectedSettings(&'static str),
     InvalidSettings {
-        rule: RuleId,
+        rule: &'static str,
         error: serde_json::Error,
     },
 }
@@ -248,9 +248,9 @@ impl fmt::Display for ConfigBuilderError {
             Self::UnknownCategory(category) => write!(f, "unknown category {category:?}"),
             Self::UnknownRule(rule) => write!(f, "unknown rule {rule:?}"),
             Self::UnexpectedSettings(rule) => {
-                write!(f, "rule {:?} has no settings", rule.as_str())
+                write!(f, "rule {rule:?} has no settings")
             }
-            Self::InvalidSettings { rule, error } => write!(f, "rule {:?}: {error}", rule.as_str()),
+            Self::InvalidSettings { rule, error } => write!(f, "rule {rule:?}: {error}"),
         }
     }
 }
@@ -288,7 +288,7 @@ mod tests {
             .build(std::path::Path::new(""))
             .rules()
             .iter()
-            .map(|configured| (configured.rule().id().as_str(), configured.severity()))
+            .map(|configured| (configured.rule().name(), configured.severity()))
             .collect()
     }
 
@@ -373,7 +373,7 @@ mod tests {
             let expected = builtin
                 .iter()
                 .filter(|rule| rule.meta().category == category)
-                .map(|rule| (rule.id().as_str(), Severity::Warning))
+                .map(|rule| (rule.name(), Severity::Warning))
                 .collect::<Vec<_>>();
             assert_eq!(selected, expected, "{} selected the wrong rules", category.as_str());
         }
@@ -384,8 +384,7 @@ mod tests {
     #[test]
     fn filters_preserve_the_registry_order_of_the_enabled_set() {
         let lint = ConfigStoreBuilder::default();
-        let registry =
-            rules::builtin_rules().iter().map(|rule| rule.id().as_str()).collect::<Vec<_>>();
+        let registry = rules::builtin_rules().iter().map(|rule| rule.name()).collect::<Vec<_>>();
 
         let forward = filtered(&lint, &[deny("all")]);
         let piecemeal =
