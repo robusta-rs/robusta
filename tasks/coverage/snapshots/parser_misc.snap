@@ -1,7 +1,7 @@
 parser_misc Summary:
 AST Parsed     : 25/25 (100.00%)
 Positive Passed: 25/25 (100.00%)
-Negative Passed: 188/188 (100.00%)
+Negative Passed: 189/189 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -499,6 +499,35 @@ Negative Passed: 188/188 (100.00%)
  1 | class A { java.util.List<> xs; }
    :                          ^
    `----
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-diff3.java:2:1]
+ 1 | class DiffMarkersDiff3 {
+ 2 | <<<<<<< HEAD
+   : ^^^|^^^
+   :    `-- between this marker and `|||||||` is the code that we're merging into
+ 3 |     int ours;
+ 4 | ||||||| base
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the base code (what the two refs diverged from)
+ 5 | <<<<<<<<< ours
+   `----
+    ,-[misc/fail/diff-markers-diff3.java:10:1]
+  9 | >>>>>>>>> theirs
+ 10 | =======
+    : ^^^|^^^
+    :    `-- between this marker and `>>>>>>>` is the incoming code
+ 11 |     int theirs;
+ 12 | >>>>>>> branch
+    : ^^^|^^^
+    :    `-- this marker concludes the conflict region
+ 13 | }
+    `----
+  help: Conflict markers indicate that a merge was started but could not be completed due to merge conflicts.
+        To resolve a conflict, keep only the code you want and then delete the lines containing conflict markers.
+        If you're having merge conflicts after pulling new code, the top section is the code you already had and the bottom section is the remote code.
+        If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
+        If you have nested conflicts, resolve the outermost conflict first.
 
   x encountered a Git conflict marker
    ,-[misc/fail/diff-markers-parameter-list.java:3:1]
