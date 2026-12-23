@@ -120,6 +120,17 @@ impl FileReport {
         self.found.iter().flatten().copied().chain(diagnostics.into_iter().flatten())
     }
 
+    /// Add diagnostics that a preview's fixes do not affect, so the run counts
+    /// them in either case.
+    pub fn add_diagnostics(&mut self, diagnostics: Vec<Error>) {
+        if let Some(found) = &mut self.found {
+            found.extend(
+                diagnostics.iter().map(|diagnostic| diagnostic.severity().unwrap_or_default()),
+            );
+        }
+        self.diagnostics.extend(diagnostics);
+    }
+
     /// Keep only the diagnostics `keep` accepts.
     pub fn retain_diagnostics(&mut self, keep: impl FnMut(&Error) -> bool) {
         self.diagnostics.retain(keep);

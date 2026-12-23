@@ -146,6 +146,124 @@ fn an_obsolete_allowance_fails_until_it_is_pruned() {
 }
 
 #[test]
+fn an_obsolete_allowance_is_reported_at_its_files_place() {
+    let temp = project("class A {}\n");
+    temp.write("B.java", "class B {\n  static public long b = 2l;\n}\n");
+    temp.write("C.java", "class C {\n  long c = 3l;\n}\n");
+    let two = serde_json::json!({ "uppercase-long-suffix": { "count": 2 } });
+    temp.write(BASELINE, &serde_json::json!({ "A.java": two, "B.java": two }).to_string());
+
+    let stylish = robusta_in_dir(&["lint", "--reporter", "stylish"], &temp.dir);
+    assert_eq!(stylish.status.code(), Some(1), "{}", stderr(&stylish));
+    insta::assert_snapshot!(stdout(&stylish), @"
+
+    A.java
+      0:0  error  A.java: robusta-suppressions.json allows 2 errors, but none remain; lower the allowance with `--prune-suppressions`  uppercase-long-suffix
+
+    B.java
+      0:0  error  B.java: robusta-suppressions.json allows 2 errors, but only 1 remains; lower the allowance with `--prune-suppressions`  uppercase-long-suffix
+      2:3  warning  modifiers are not in the canonical order  modifier-order
+
+    C.java
+      2:13  error  use uppercase `L` for the long literal suffix  uppercase-long-suffix
+
+    ✖ 4 problems (3 errors, 1 warning)
+    ");
+
+    let junit = robusta_in_dir(&["lint", "--reporter", "junit"], &temp.dir);
+    let junit = stdout(&junit);
+    assert_eq!(junit.matches("<testsuite name=\"B.java\" tests=\"2\"").count(), 1, "{junit}");
+
+    for reporter in ["default", "json"] {
+        let output = robusta_in_dir(&["lint", "--reporter", reporter], &temp.dir);
+        assert_eq!(output.status.code(), Some(1), "{reporter}: {}", stderr(&output));
+        let report = stdout(&output);
+        let places = ["A.java: robusta", "canonical order", "B.java: robusta", "uppercase `L`"]
+            .map(|text| report.find(text).unwrap_or_else(|| panic!("{reporter}: {report}")));
+        assert!(places.is_sorted(), "{reporter}: {report}");
+    }
+}
+
+/// Whether an update clears an obsolete allowance is known only once every file
+/// is processed, and the report still goes through the files in path order.
+#[test]
+fn an_incomplete_update_reports_obsolete_allowances_in_path_order() {
+    let temp = project("class A {\n  static public long a = 1l;\n}\n");
+    temp.write("b/B.java", "class B {}\n");
+    temp.write("b/Broken.java", "class Broken { int ; }\n");
+    temp.write("b-c/C.java", "class C {\n  static public int c;\n}\n");
+    let two = serde_json::json!({ "uppercase-long-suffix": { "count": 2 } });
+    let baseline = serde_json::json!({
+        "A.java": two,
+        "b/B.java": two,
+        "b/Deleted.java": two,
+        "b-c/Deleted.java": two,
+        "z/Deleted.java": two,
+    });
+    temp.write(BASELINE, &baseline.to_string());
+
+    let report = |flag: &str| {
+        let output = robusta_in_dir(&["lint", "--reporter", "unix", flag], &temp.dir);
+        assert_eq!(output.status.code(), Some(1), "{flag}: {}", stdout(&output));
+        assert_eq!(
+            stderr(&output),
+            "robusta-suppressions.json: not updated, because the run did not complete\n"
+        );
+        stdout(&output)
+    };
+    insta::assert_snapshot!(report("--prune-suppressions"), @"
+    A.java:2:3: modifiers are not in the canonical order [Warning/modifier-order]
+    A.java:0:0: A.java: robusta-suppressions.json allows 2 errors, but only 1 remains; lower the allowance with `--prune-suppressions` [Error/uppercase-long-suffix]
+    b/B.java:0:0: b/B.java: robusta-suppressions.json allows 2 errors, but none remain; lower the allowance with `--prune-suppressions` [Error/uppercase-long-suffix]
+    b/Broken.java:1:20: expected a member name [Error]
+    b/Deleted.java:0:0: b/Deleted.java: robusta-suppressions.json allows 2 errors, but the file no longer exists; lower the allowance with `--prune-suppressions` [Error/uppercase-long-suffix]
+    b-c/C.java:2:3: modifiers are not in the canonical order [Warning/modifier-order]
+    b-c/Deleted.java:0:0: b-c/Deleted.java: robusta-suppressions.json allows 2 errors, but the file no longer exists; lower the allowance with `--prune-suppressions` [Error/uppercase-long-suffix]
+    z/Deleted.java:0:0: z/Deleted.java: robusta-suppressions.json allows 2 errors, but the file no longer exists; lower the allowance with `--prune-suppressions` [Error/uppercase-long-suffix]
+
+    8 problems
+    ");
+    insta::assert_snapshot!(report("--suppress-all"), @"
+    A.java:2:3: modifiers are not in the canonical order [Warning/modifier-order]
+    A.java:0:0: A.java: robusta-suppressions.json allows 2 errors, but only 1 remains; lower the allowance with `--prune-suppressions` [Error/uppercase-long-suffix]
+    b/B.java:0:0: b/B.java: robusta-suppressions.json allows 2 errors, but none remain; lower the allowance with `--prune-suppressions` [Error/uppercase-long-suffix]
+    b/Broken.java:1:20: expected a member name [Error]
+    b-c/C.java:2:3: modifiers are not in the canonical order [Warning/modifier-order]
+
+    5 problems
+    ");
+
+    std::fs::remove_file(temp.dir.join("b/Broken.java")).unwrap();
+    let prune = robusta_in_dir(&["lint", "--reporter", "unix", "--prune-suppressions"], &temp.dir);
+    assert_eq!(prune.status.code(), Some(0), "{}", stderr(&prune));
+    insta::assert_snapshot!(stdout(&prune), @"
+    A.java:2:3: modifiers are not in the canonical order [Warning/modifier-order]
+    b-c/C.java:2:3: modifiers are not in the canonical order [Warning/modifier-order]
+
+    2 problems
+    ");
+}
+
+/// A preview counts the errors its fixes would remove and the obsolete
+/// allowance of the same file.
+#[test]
+fn a_preview_counts_an_obsolete_allowance_beside_the_errors_it_fixes() {
+    let temp = TempProject::new();
+    temp.write(
+        "robusta.yaml",
+        "lint:\n  rules:\n    uppercase-long-suffix: deny\n    unused-local-variable: deny\n",
+    );
+    temp.write("A.java", "class A {\n  long a = 1l;\n}\n");
+    temp.write(BASELINE, "{\"A.java\":{\"unused-local-variable\":{\"count\":1}}}");
+
+    let output = robusta_in_dir(&["lint", "--diff"], &temp.dir);
+
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(stderr(&output).contains("allows 1 error, but none remain"), "{}", stderr(&output));
+    assert!(stderr(&output).contains("Found 0 warnings and 2 errors."), "{}", stderr(&output));
+}
+
+#[test]
 fn fixes_apply_to_baselined_findings_and_prune_the_baseline() {
     let temp = project(TWO_ERRORS);
     temp.write(BASELINE, TWO_ALLOWED);
@@ -648,12 +766,16 @@ fn empty_pruning_does_not_write_after_a_scope_configuration_failure() {
         })
         .to_string();
         temp.write(BASELINE, &original);
-        let output = robusta_in_dir(
-            &[command, "--prune-suppressions", "--no-error-on-unmatched-pattern"],
-            &temp.dir,
-        );
+        let args = [command, "--prune-suppressions", "--no-error-on-unmatched-pattern"];
+        let output = robusta_in_dir(&args, &temp.dir);
         assert_eq!(output.status.code(), Some(2), "{command}: {}", stderr(&output));
         assert!(stderr(&output).contains("not-an-option"), "{}", stderr(&output));
+        assert!(stdout(&output).contains("Found 0 warnings and 1 error."), "{}", stdout(&output));
+        for reporter in ["default", "unix", "json", "junit"] {
+            let args = [&args[..], &["--reporter", reporter]].concat();
+            let report = stdout(&robusta_in_dir(&args, &temp.dir));
+            assert!(report.contains("Deleted.java: robusta"), "{command}/{reporter}: {report}");
+        }
         assert_eq!(read(&baseline_path(&temp)), original);
     }
 }

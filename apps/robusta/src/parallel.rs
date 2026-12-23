@@ -89,8 +89,8 @@ pub fn thread_count() -> usize {
 /// which costs more than a small file's processing.
 const BATCH_SIZE: usize = 64;
 
-/// Run `work` over `files` on the worker pool, and hand each result to
-/// `receive` on the calling thread in input order.
+/// Run `work` over `files` on the worker pool, and hand each file and its
+/// result to `receive` on the calling thread in input order.
 ///
 /// A result is received once it, every result before it, and the rest of its
 /// worker's batch are ready, so the calling thread writes output while the
@@ -100,12 +100,12 @@ where
     I: Sync,
     T: Send,
     F: Fn(&I) -> T + Sync + Send,
-    R: FnMut(T),
+    R: FnMut(&I, T),
 {
     // One file, such as standard input, has no later file to overlap its
     // output with, so it runs on the pool without a receiving thread.
     if let [file] = files {
-        receive(rayon::scope(|_| work(file)));
+        receive(file, rayon::scope(|_| work(file)));
         return;
     }
     let (sender, receiver) = mpsc::channel::<Vec<(usize, T)>>();
@@ -133,7 +133,7 @@ where
         for (index, result) in receiver.into_iter().flatten() {
             pending[index] = Some(result);
             while let Some(result) = pending.get_mut(next).and_then(Option::take) {
-                receive(result);
+                receive(&files[next], result);
                 next += 1;
             }
         }
@@ -168,7 +168,7 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_micros(64 - file));
                 file
             },
-            |file| received.push(file),
+            |_, file| received.push(file),
         );
 
         assert_eq!(received, files);

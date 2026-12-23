@@ -1,7 +1,9 @@
 use std::fmt;
 use std::io::{self, Read};
-use std::path::Path;
+use std::iter::Peekable;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
+use std::vec;
 
 use robusta_allocator::{Allocator, AllocatorPool};
 use robusta_diagnostics::{
@@ -296,19 +298,87 @@ impl FileRun<'_> {
 struct RunReport {
     service: DiagnosticService,
     report_stream: ReportStream,
+    /// Whether the run updates the baseline once every file is processed.
+    updates_baseline: bool,
     fault: Option<Fault>,
     baseline_records: Vec<baseline::FileRecord>,
+    /// The deleted files the baseline still names, in path order, until a file
+    /// after them is absorbed.
+    deleted: Peekable<vec::IntoIter<(PathBuf, baseline::FileRecord)>>,
+    /// The outcomes from the first obsolete allowance on, until the run knows
+    /// whether to report it.
+    held: Vec<(Buffer, FileOutcome)>,
 }
 
 impl RunReport {
+    /// Whether the run updates the baseline instead of reporting its obsolete
+    /// allowances, unless a later file fails.
+    const fn will_update_baseline(&self) -> bool {
+        self.updates_baseline && self.fault.is_none()
+    }
+
+    /// Take the outcome of one file, after those of the deleted files before
+    /// it.
+    fn absorb(
+        &mut self,
+        out: &mut Output,
+        file: &SelectedFile,
+        buffer: Buffer,
+        outcome: FileOutcome,
+    ) {
+        self.absorb_deleted(out, Some(&file.path));
+        self.absorb_outcome(out, buffer, outcome);
+    }
+
+    /// Take the outcomes of the deleted files before `path`, or of all that
+    /// remain.
+    fn absorb_deleted(&mut self, out: &mut Output, path: Option<&Path>) {
+        while let Some((_, record)) =
+            self.deleted.next_if(|(deleted, _)| path.is_none_or(|path| deleted.as_path() < path))
+        {
+            let outcome = FileOutcome { report: None, fault: None, baseline: Some(record) };
+            self.absorb_outcome(out, Buffer::default(), outcome);
+        }
+    }
+
+    /// Write one outcome, or hold it from the first obsolete allowance on while
+    /// a later file decides whether that allowance is reported.
+    fn absorb_outcome(&mut self, out: &mut Output, buffer: Buffer, outcome: FileOutcome) {
+        if let Some(file_fault) = outcome.fault {
+            self.fault = Some(self.fault.map_or(file_fault, |first| first.merge(file_fault)));
+        }
+        let is_obsolete = |record: &baseline::FileRecord| !record.stale.is_empty();
+        if self.will_update_baseline()
+            && (!self.held.is_empty() || outcome.baseline.as_ref().is_some_and(is_obsolete))
+        {
+            self.held.push((buffer, outcome));
+            return;
+        }
+        self.write_held(out);
+        self.write(out, &buffer, outcome);
+    }
+
+    fn write_held(&mut self, out: &mut Output) {
+        for (buffer, outcome) in std::mem::take(&mut self.held) {
+            self.write(out, &buffer, outcome);
+        }
+    }
+
     /// Write one file's output: its rendered diagnostics, on standard error
     /// for a file the tool could not process, and what processing it wrote.
-    fn absorb(&mut self, out: &mut Output, buffer: &Buffer, outcome: FileOutcome) {
-        let stream = match &outcome.report {
+    fn write(&mut self, out: &mut Output, buffer: &Buffer, outcome: FileOutcome) {
+        let FileOutcome { mut report, baseline, .. } = outcome;
+        if let Some(record) = &baseline
+            && !record.stale.is_empty()
+            && !self.will_update_baseline()
+        {
+            report = Some(output_formatter::with_stale_allowances(report, record));
+        }
+        let stream = match &report {
             Some(report) if report.is_failure() => ReportStream::Stderr,
             _ => self.report_stream,
         };
-        let rendered = outcome.report.and_then(|report| self.service.report(report));
+        let rendered = report.and_then(|report| self.service.report(report));
         let rendered = rendered.as_deref().unwrap_or_default();
         // Standard output, written first, carries the diagnostics before the
         // file's other output, and standard error after it.
@@ -322,10 +392,7 @@ impl RunReport {
                 out.report("", rendered);
             }
         }
-        if let Some(file_fault) = outcome.fault {
-            self.fault = Some(self.fault.map_or(file_fault, |first| first.merge(file_fault)));
-        }
-        self.baseline_records.extend(outcome.baseline);
+        self.baseline_records.extend(baseline);
     }
 }
 
@@ -436,7 +503,7 @@ impl CliRunner {
         } else {
             ReportStream::Stdout
         };
-        let report_no_files = |out: &mut Output| {
+        let report_no_files = |out: &mut Output, finished: Option<String>| {
             let summary = ExecutionSummary {
                 elapsed: started.elapsed(),
                 files: 0,
@@ -444,7 +511,7 @@ impl CliRunner {
                 threads: thread_count,
                 rule_timings: None,
             };
-            if let Some(report) = reporter.closing_output(None, &summary) {
+            if let Some(report) = reporter.closing_output(finished, &summary) {
                 report_stream.write(out, &report);
             }
         };
@@ -454,7 +521,7 @@ impl CliRunner {
                 out.stdout(source);
             }
             if stdin.is_some() || execution.baseline() != Some(baseline::Mode::Prune) {
-                report_no_files(out);
+                report_no_files(out, None);
                 return CliRunResult::NoFilesSelected;
             }
         }
@@ -466,6 +533,16 @@ impl CliRunner {
                 return CliRunResult::InvalidSuppressionBaseline;
             }
         };
+
+        let mut fault = None;
+        let mut deleted =
+            baseline.as_ref().map_or_default(|baseline| baseline.deleted_files(&files));
+        deleted.retain(|(path, _)| {
+            scope.lints(out, path).unwrap_or_else(|()| {
+                fault = Some(Fault::Tool);
+                false
+            })
+        });
 
         // Without a store, rule dispatch reads no clock.
         let rule_timings = debug.contains(command::DebugOption::Timings).then(RuleTimingStore::new);
@@ -486,8 +563,17 @@ impl CliRunner {
             .with_quiet(warning_options.quiet)
             .with_silent(warning_options.silent)
             .with_max_warnings(warning_options.max_warnings);
-        let mut totals =
-            RunReport { service, report_stream, fault: None, baseline_records: Vec::new() };
+        let mut totals = RunReport {
+            service,
+            report_stream,
+            updates_baseline: execution
+                .baseline()
+                .is_some_and(|mode| mode != baseline::Mode::Enforce),
+            fault,
+            baseline_records: Vec::new(),
+            deleted: deleted.into_iter().peekable(),
+            held: Vec::new(),
+        };
         parallel::for_each_file(
             &files,
             |file| {
@@ -495,16 +581,17 @@ impl CliRunner {
                 let outcome = process_one(&mut buffer, file, &run);
                 (buffer, outcome)
             },
-            |(buffer, outcome)| totals.absorb(out, &buffer, outcome),
+            |file, (buffer, outcome)| totals.absorb(out, file, buffer, outcome),
         );
         if let Some(baseline) = &baseline {
-            settle_baseline(out, baseline, &mut scope, &run, &mut totals);
+            settle_baseline(out, baseline, &run, &mut totals);
         }
         out.flush();
         let RunReport { mut service, fault, .. } = totals;
         let (diagnostics, finished) = service.finish();
         if files.is_empty() {
-            report_no_files(out);
+            // Such a run has a report only for the deleted files' allowances.
+            report_no_files(out, finished.filter(|_| diagnostics.errors_count() > 0));
             return completed_result(&diagnostics, warning_options, fault);
         }
         let summary = ExecutionSummary {
@@ -521,27 +608,17 @@ impl CliRunner {
     }
 }
 
-/// Report obsolete allowances as findings and, after a complete run, write the
-/// updated baseline.
+/// Finish the report and, after a complete run, write the updated baseline.
 fn settle_baseline(
     out: &mut Output,
     baseline: &Baseline,
-    scope: &mut walk::SelectionScope,
     run: &FileRun<'_>,
     totals: &mut RunReport,
 ) {
+    totals.absorb_deleted(out, None);
+    totals.write_held(out);
     let complete = totals.fault.is_none();
-    let records = std::mem::take(&mut totals.baseline_records);
-    let Ok(settlement) = baseline.settle(records, |path| scope.lints(out, path), complete) else {
-        totals.fault = Some(Fault::Tool);
-        return;
-    };
-
-    for stale in settlement.stale.chunk_by(|left, right| left.key == right.key) {
-        let report = output_formatter::stale_allowance_report(Path::new(&stale[0].key), stale);
-        let outcome = FileOutcome { report: Some(report), fault: None, baseline: None };
-        totals.absorb(out, &Buffer::default(), outcome);
-    }
+    let settlement = baseline.settle(std::mem::take(&mut totals.baseline_records), complete);
     let silent = run.warning_options.silent;
     if settlement.exceeded > 0 && !silent {
         let (allowances, their) =
