@@ -6406,6 +6406,147 @@ fn closing_brackets_in_parentheses_keep_the_code_after_them() {
 }
 
 #[test]
+fn closing_brackets_that_end_an_assignment_in_parentheses_move_in() {
+    let source = "class A { void m() { \
+                  ready = (paid = isPaidByTheCustomer(order.customer(), order.region(), today)) && (open = isShippable(order.customer(), order.region(), today)); \
+                  x = (order = findOrder(customer, region, today)).stream().filter(o -> o.isOpen()).toList(); \
+                  return (orders = linesOf(order.customer(), order.region(), today)) == limitFor(order.region()); \
+                  return (x = linesOf(order.customer(), order.region(), today)) > limit; \
+                  return (ready = isShippable(order.customer(), order.region(), today)) ? shipTheOrder(order) : holdTheOrder(order); \
+                  return (ready = isShippable(order.customer(), order.region())) ? ship(order) : hold(order); \
+                  return (total = (int) linesOf(order.customer(), order.region(), today)) > limitFor(order.region()); \
+                  return (int) (total = linesOf(order.customer(), order.region(), today)) > limitFor(order.region()); \
+                  return (x = new int[] { firstOrder, secondOrder, thirdOrder }) == limitFor(order.region(), today); \
+                  if (!(ready = isShippable(order.customer(), order.region(), today))) return ship(order); \
+                  if ((ready = isShippable(order.customer(), order.region(), today)) && isPaid(order.region())) return ship(order); \
+                  if (ready || !(open = isShippable(order.customer(), order.region(), today))) return ship(order); \
+                  while ((line = reader.nextLine(order.customer(), order.region())) != null) { read(line); } \
+                  return (shippableOrder = linesOf(order.customer())) == limitFor(order.region()); \
+                  return (x = linesOf(orders)) instanceof Order other && isPaid(other, order.region()); \
+                  return (x = linesOf(order.customer(), order.region()).in(region, today)) > limit || ready && open; \
+                  return (x = linesOf(order.customer(), order.region()).in(region, today)) > limit && ready; \
+                  return (first = second = linesOf(order.customer(), order.region(), today)) == limitFor(order.region()); \
+                  return (x = /* c */ linesOf(order.customer(), order.region(), today)) == limitFor(order.region()); } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        ready = (paid = isPaidByTheCustomer(
+            order.customer(),
+            order.region(),
+            today
+          ))
+          && (open = isShippable(
+            order.customer(),
+            order.region(),
+            today
+          ));
+        x = (order = findOrder(
+            customer,
+            region,
+            today
+          ))
+          .stream()
+          .filter(o -> o.isOpen())
+          .toList();
+        return (orders = linesOf(
+            order.customer(),
+            order.region(),
+            today
+          ))
+          == limitFor(order.region());
+        return (x = linesOf(
+          order.customer(),
+          order.region(),
+          today
+        )) > limit;
+        return (ready = isShippable(
+            order.customer(),
+            order.region(),
+            today
+          ))
+          ? shipTheOrder(order)
+          : holdTheOrder(order);
+        return (ready = isShippable(
+          order.customer(),
+          order.region()
+        )) ? ship(order) : hold(order);
+        return (total = (int) linesOf(
+            order.customer(),
+            order.region(),
+            today
+          ))
+          > limitFor(order.region());
+        return (int) (total = linesOf(
+            order.customer(),
+            order.region(),
+            today
+          ))
+          > limitFor(order.region());
+        return (x = new int[] {
+            firstOrder,
+            secondOrder,
+            thirdOrder,
+          })
+          == limitFor(order.region(), today);
+        if (!(ready = isShippable(
+          order.customer(),
+          order.region(),
+          today
+        ))) return ship(order);
+        if ((ready = isShippable(
+              order.customer(),
+              order.region(),
+              today
+            ))
+            && isPaid(order.region()))
+          return ship(order);
+        if (ready
+            || !(open = isShippable(
+              order.customer(),
+              order.region(),
+              today
+            ))) return ship(order);
+        while ((line = reader.nextLine(
+              order.customer(),
+              order.region()
+            )) != null) {
+          read(line);
+        }
+        return (shippableOrder =
+          linesOf(order.customer()))
+          == limitFor(order.region());
+        return (x = linesOf(orders))
+            instanceof Order other
+          && isPaid(other, order.region());
+        return (x = linesOf(
+          order.customer(),
+          order.region()
+        ).in(region, today)) > limit
+          || ready && open;
+        return (x = linesOf(
+          order.customer(),
+          order.region()
+        ).in(region, today)) > limit && ready;
+        return (first = second = linesOf(
+          order.customer(),
+          order.region(),
+          today
+        )) == limitFor(order.region());
+        return (x = /* c */
+          linesOf(
+            order.customer(),
+            order.region(),
+            today
+          )) == limitFor(order.region());
+      }
+    }
+    ");
+}
+
+#[test]
 fn brackets_before_a_line_comment_that_moves_past_the_operator_move_in_on_the_second_pass() {
     let source = "class A { void m() { \
                   return linesOf(firstOrder, secondOrder, thirdOrder)// c\n== orders ? paid : open; \

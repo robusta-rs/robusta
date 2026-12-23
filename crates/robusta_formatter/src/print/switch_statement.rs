@@ -18,7 +18,7 @@ use robusta_ast::{
     CaseLabel, CasePatternLabel, Pattern, Statement, SwitchCase, SwitchExpression, SwitchRule,
     SwitchRuleBody, SwitchStatement, match_expression,
 };
-use robusta_formatter_core::{format_args, write};
+use robusta_formatter_core::{GroupMode, format_args, write};
 use robusta_span::{GetSpan, Span};
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, SwitchStatement<'a>> {
@@ -192,7 +192,13 @@ fn format_arrow_body<'ast>(
             let layout = AssignmentLikeLayout::FirstThatFits(group_id);
             set_operands_layout(expression, layout, f);
         }
-        write!(f, [layouts_line_break(group_id, false), indent_if_group_breaks(&render, group_id)]);
+        write!(
+            f,
+            [
+                layouts_line_break(group_id, false, GroupMode::Flat),
+                indent_if_group_breaks(&render, group_id)
+            ]
+        );
     });
     indent_from_line(&content).with_levels(0).fmt(f);
 }

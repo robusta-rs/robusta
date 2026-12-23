@@ -15,9 +15,10 @@ pub use closing_brackets::{ClosingBrackets, write_closing_brackets_group};
 pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{
     MovedInBrackets, MovedInOperand, call_follows_closing_brackets, can_close_on_own_line,
-    closes_on_own_line, closing_brackets_owner, innermost_cast, keeps_code_after_closing_brackets,
-    last_call_chain, lined_up_chain, operand_that_keeps_its_operator, write_moved_in_brackets,
-    write_moved_in_cast_operand, write_moved_in_operand,
+    closes_on_own_line, closing_brackets_owner, innermost_cast_or_assignment,
+    keeps_code_after_closing_brackets, last_call_chain, lined_up_chain,
+    operand_that_keeps_its_operator, write_moved_in_brackets, write_moved_in_cast_operand,
+    write_moved_in_operand,
 };
 
 use crate::JavaLabels;
@@ -515,10 +516,11 @@ impl<'a> MemberChain<'_, 'a> {
             Some(MovedIn::Brackets(span)) => {
                 Some(MovedInBrackets { span, dart: self.dart(), where_broken })
             }
-            Some(MovedIn::Head) | None => None,
+            Some(MovedIn::Head | MovedIn::Assignment) | None => None,
         };
         let previous = std::mem::replace(&mut f.context_mut().moved_in_brackets, moved_in_brackets);
-        let head = Group::new(&format_once(|f| self.format_head(f, self.tail[0])), f);
+        let head = format_once(|f| self.format_head(f, self.tail[0]));
+        let head = Group::new(&format_once(|f| self.write_head(&head, moved_in, f)), f);
         let ends = self.tail.iter().copied().skip(1).chain([self.segments.len()]);
         let tail = self
             .tail
