@@ -43,19 +43,22 @@ fn summary_end(
         if flow.tag_name().is_some() {
             return end;
         }
+        let block_element = paragraph_html_tags && flow.starts_with_block_element();
         if paragraph_html_tags {
             // Layout drops an empty `<p>` and starts a paragraph after a blank line with one.
             if is_empty_paragraph(flow) {
                 continue;
             }
-            if seen && start.is_none() && after_blank && after_text {
+            if seen && start.is_none() && after_blank && after_text && !block_element {
                 return end;
             }
         }
         let editable =
             flow.kind() == FlowKind::Prose && matches!(start, None | Some(HtmlBlock::Paragraph));
         let atoms = flow.atoms();
-        for (atom_index, atom) in atoms.iter().enumerate() {
+        // Layout drops a `<p>` before block HTML.
+        let dropped = usize::from(block_element && start == Some(HtmlBlock::Paragraph));
+        for (atom_index, atom) in atoms.iter().enumerate().skip(dropped) {
             let mut from = 0;
             loop {
                 let tag = break_tag(atom, from);

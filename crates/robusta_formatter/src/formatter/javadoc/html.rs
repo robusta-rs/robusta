@@ -40,7 +40,7 @@ impl UnitContent {
 /// Lay out `blocks` with blank lines around block HTML and list contents
 /// indented under their list. With `paragraph_html_tags`, every paragraph
 /// after the first starts with `<p>`, as Google style and google-java-format
-/// write it.
+/// write it, unless it starts with a block HTML element.
 pub fn lay_out(blocks: Vec<Block>, paragraph_html_tags: bool) -> Vec<Unit> {
     let mut layout = Layout { paragraph_html_tags, ..Layout::default() };
     for block in blocks {
@@ -92,6 +92,7 @@ impl Layout {
     fn push_flow(&mut self, flow: Flow) {
         let (kind, start, end) = (flow.kind(), flow.html_start(), flow.html_end());
         let starts_verbatim = flow.starts_verbatim();
+        let block_element = self.paragraph_html_tags && flow.starts_with_block_element();
         let opens_tag = flow.tag_name().is_some();
         let mut line_starts = flow.line_starts().to_vec();
         let mut atoms = flow.into_atoms();
@@ -124,7 +125,11 @@ impl Layout {
                 self.empty_paragraph.get_or_insert(atoms);
                 return;
             }
-            if self.paragraph_html_tags && self.units.is_empty() && !rest.starts_with('@') {
+            if self.paragraph_html_tags
+                && (self.units.is_empty() || block_element)
+                && !rest.starts_with('@')
+            {
+                nested &= !self.paragraph_text;
                 if rest.is_empty() {
                     atoms.remove(0);
                     shift_line_starts(&mut line_starts);
@@ -148,7 +153,11 @@ impl Layout {
                 None => nested &= !self.blank,
             }
         } else if start.is_none() && self.blank && self.paragraph_text {
-            prepend_tag(&mut atoms[0], "<p>");
+            if block_element {
+                nested = false;
+            } else {
+                prepend_tag(&mut atoms[0], "<p>");
+            }
         }
 
         let (mut indent, hang) = match start {
