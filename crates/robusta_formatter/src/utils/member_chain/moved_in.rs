@@ -632,10 +632,10 @@ impl<'p, 'a> MemberChain<'p, 'a> {
 
 /// Whether `expression` ends with closing brackets that start their line
 /// whenever it breaks, so the code after them can follow them: those of a
-/// call or class instance creation, with nothing before them that breaks
-/// instead, parentheses that break inside or close a conditional, or a text
-/// block's closing `"""` that starts its line, also behind a prefix operator
-/// or a cast with no comment before its operand.
+/// call, class instance creation, or array initializer, with nothing before
+/// them that breaks instead, parentheses that break inside or close a
+/// conditional, or a text block's closing `"""` that starts its line, also
+/// behind a prefix operator or a cast with no comment before its operand.
 /// A cast can break after its `)` instead, so behind one they start their
 /// line only where the group that [its operand takes](closing_brackets_owner)
 /// breaks.
@@ -660,6 +660,12 @@ pub fn closes_on_own_line<'a>(
             || arguments_close_on_own_line(&creation.args(), f),
             |body| !body.members.is_empty(),
         )
+    } else if let Some(creation) = expression.as_array_creation() {
+        creation.init.as_ref().is_some_and(|init| {
+            let (start, end) = (creation.span.start, init.span.start);
+            can_group_array_argument(init.span, init.elements.is_empty(), f)
+                && f.comments().all_comments_in_range(start, end).next().is_none()
+        })
     } else if let Some(unary) = expression.as_unary() {
         closes_behind_prefix_operator(unary.span.start, &unary.operand(), f)
     } else if let Some(cast) = expression.as_cast() {
