@@ -101,8 +101,6 @@ pub enum LineMode {
     Empty,
     /// See [crate::builders::exact_line_breaks] for documentation.
     ExactLineBreaks(std::num::NonZeroU32),
-    /// See [crate::builders::literal_line_break] for documentation.
-    Literal,
 }
 
 impl LineMode {
@@ -114,7 +112,6 @@ impl LineMode {
                 | LineMode::HardWithoutExpand
                 | LineMode::Empty
                 | LineMode::ExactLineBreaks(_)
-                | LineMode::Literal
         )
     }
 
@@ -197,7 +194,7 @@ impl FormatElements for FormatElement<'_> {
             FormatElement::ExpandParent => true,
             FormatElement::Tag(Tag::StartGroup(group)) => group.mode().expands_parent(),
             FormatElement::Line(line_mode) => line_mode.propagates_expand(),
-            FormatElement::Text { text: _, width } => width.propagates_expand(),
+            FormatElement::Text { text: _, width } => width.is_multiline(),
             FormatElement::Interned(interned) => interned.will_break(),
             // Traverse into the most flat version because the content is guaranteed to expand when even
             // the most flat version contains some content that forces a break.
@@ -311,7 +308,7 @@ pub trait FormatElements {
     /// * [crate::builders::empty_line] or [crate::builders::hard_line_break]
     /// * A token containing '\n'
     ///
-    /// A line or text marked `without_expand_parent` does not count:
+    /// A line marked `without_expand_parent` does not count:
     /// it can be in conditional content that is never printed.
     ///
     /// Use this with caution, this is only a heuristic and the printer may print the element over multiple
@@ -344,10 +341,9 @@ pub trait FormatElements {
 ///
 /// ## Representation
 ///
-/// Uses 3 bytes, a `u8` for two flags and a `u16` for the width value:
+/// Uses 3 bytes, a `u8` for the flag and a `u16` for the width value:
 ///
 /// - Flag bit 0: Multiline flag (1 = multiline, 0 = single line)
-/// - Flag bit 1: No-expand flag (1 = multiline text that does not expand enclosing groups)
 ///
 /// 3 bytes fit next to the tag of [`FormatElement::Text`], which keeps the element at 16 bytes.
 /// Keeping the width as a `u16` lets it be read with one load (on x86-64 and arm64, which allow unaligned loads),
@@ -379,11 +375,6 @@ fn is_all_printable_ascii(s: &str) -> bool {
 impl TextWidth {
     /// Bit mask for the multiline flag
     const MULTILINE_MASK: u8 = 1;
-
-    /// Bit mask for the "multiline but does not expand enclosing groups" flag.
-    /// Equivalent to Prettier's `literallineWithoutBreakParent`: the newlines still
-    /// print literally, but the printer's group analysis and `will_break` ignore them.
-    const NO_EXPAND_MASK: u8 = 1 << 1;
 
     /// The maximum width value, larger widths saturate to it
     const MAX_WIDTH: u32 = u16::MAX as u32;
@@ -469,25 +460,6 @@ impl TextWidth {
     pub(crate) const fn is_multiline(self) -> bool {
         (self.flags & Self::MULTILINE_MASK) != 0
     }
-
-    /// Marks a multiline width so its newlines do NOT expand enclosing groups
-    /// (Prettier's `literallineWithoutBreakParent`). No-op for single-line widths.
-    #[must_use]
-    #[inline]
-    pub(crate) const fn without_expand_parent(self) -> Self {
-        if self.is_multiline() {
-            Self { flags: self.flags | Self::NO_EXPAND_MASK, width: self.width }
-        } else {
-            self
-        }
-    }
-
-    /// Returns true if the text forces enclosing groups to expand:
-    /// it contains newlines and is not marked [`Self::without_expand_parent`].
-    #[inline]
-    pub(crate) const fn propagates_expand(self) -> bool {
-        (self.flags & (Self::MULTILINE_MASK | Self::NO_EXPAND_MASK)) == Self::MULTILINE_MASK
-    }
 }
 
 /// The width of `text` up to its first line break, without saturating.
@@ -556,24 +528,6 @@ mod tests {
 
         let multi = TextWidth::encode(10, true);
         debug_assert!(multi.is_multiline());
-    }
-
-    #[test]
-    fn without_expand_parent_disables_propagation_keeping_width() {
-        let multi = TextWidth::encode(3, true);
-        debug_assert!(multi.propagates_expand());
-
-        let no_expand = multi.without_expand_parent();
-        debug_assert!(no_expand.is_multiline());
-        debug_assert!(!no_expand.propagates_expand());
-        debug_assert_eq!(no_expand.value(), 3);
-    }
-
-    #[test]
-    fn without_expand_parent_is_noop_for_single_line() {
-        let single = TextWidth::single(3);
-        debug_assert!(!single.propagates_expand());
-        debug_assert_eq!(single.without_expand_parent(), single);
     }
 
     #[test]

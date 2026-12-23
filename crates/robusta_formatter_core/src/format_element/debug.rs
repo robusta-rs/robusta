@@ -16,7 +16,7 @@ use crate::{
     builders::{hard_line_break, soft_line_break_or_space, space, text, token},
     format_element::{
         LineMode,
-        tag::{self, DedentMode, GroupMode, Tag},
+        tag::{self, GroupMode, Tag},
     },
     write as w,
 };
@@ -77,9 +77,9 @@ where
         use Tag::{
             EndAlign, EndAlignToColumn, EndConditionalContent, EndDedent, EndEntry, EndFill,
             EndGroup, EndIndent, EndIndentFromLine, EndIndentIfGroupBreaks, EndLineSuffix,
-            EndMarkAsRoot, EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent,
-            StartDedent, StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
-            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot, StartPrefix,
+            EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent, StartDedent,
+            StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
+            StartIndentIfGroupBreaks, StartLineSuffix, StartPrefix,
         };
 
         w!(f, [ContentArrayStart]);
@@ -164,9 +164,6 @@ where
                                     .alloc_str(&std::format!("exact_line_breaks({count})"))
                             )]
                         );
-                    }
-                    LineMode::Literal => {
-                        w!(f, [token("literal_line_break")]);
                     }
                 },
                 FormatElement::ExpandParent => {
@@ -289,13 +286,8 @@ where
                             w!(f, [token("indent(")]);
                         }
 
-                        StartDedent(mode) => {
-                            let label = match mode {
-                                DedentMode::Level => "dedent",
-                                DedentMode::Root => "dedentRoot",
-                            };
-
-                            w!(f, [token(label), token("(")]);
+                        StartDedent => {
+                            w!(f, [token("dedent(")]);
                         }
 
                         StartAlign(align) => {
@@ -443,10 +435,6 @@ where
                             w!(f, [token("fill(")]);
                         }
 
-                        StartMarkAsRoot => {
-                            w!(f, [token("mark_as_root(")]);
-                        }
-
                         StartPrefix(prefix) => {
                             w!(
                                 f,
@@ -476,8 +464,7 @@ where
                         | EndIndent
                         | EndGroup
                         | EndLineSuffix
-                        | EndMarkAsRoot
-                        | EndDedent(_) => {
+                        | EndDedent => {
                             w!(f, [ContentArrayEnd, token(")")]);
                         }
                     }

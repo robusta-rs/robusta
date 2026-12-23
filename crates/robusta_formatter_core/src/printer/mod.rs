@@ -14,8 +14,8 @@ use robusta_data_structures::code_buffer::{self, CodeBuffer};
 use unicode_width::UnicodeWidthChar;
 
 use crate::{
-    ActualStart, BestFittingElement, Condition, DedentMode, FormatElement, GroupId, GroupMode,
-    IndentStyle, IndentWidth, InvalidDocumentError, LineMode, PrintError, PrintMode, Tag, TagKind,
+    ActualStart, BestFittingElement, Condition, FormatElement, GroupId, GroupMode, IndentStyle,
+    IndentWidth, InvalidDocumentError, LineMode, PrintError, PrintMode, Tag, TagKind,
     format_element::{
         TextWidth,
         flat::{Analyzer, Flat, FlatTag, ends_group_at},
@@ -119,9 +119,9 @@ impl<'a> Printer<'a> {
         use Tag::{
             EndAlign, EndAlignToColumn, EndConditionalContent, EndDedent, EndEntry, EndFill,
             EndGroup, EndIndent, EndIndentFromLine, EndIndentIfGroupBreaks, EndLineSuffix,
-            EndMarkAsRoot, EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent,
-            StartDedent, StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
-            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot, StartPrefix,
+            EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent, StartDedent,
+            StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
+            StartIndentIfGroupBreaks, StartLineSuffix, StartPrefix,
         };
 
         let args = stack.top();
@@ -163,18 +163,6 @@ impl<'a> Printer<'a> {
                     }
                     self.state.has_empty_line = leaves_blank;
                     self.state.pending_space = false;
-                    return Ok(());
-                }
-
-                if line_mode == &LineMode::Literal {
-                    // Prettier's literal line (`doc.literal` in `printDocToString`):
-                    // pending indention/space materialize as-is, the newline always prints
-                    // (even on an empty line), and the next line starts at the marked root
-                    // indention, which stays pending until content claims it.
-                    self.flush_pending_indention_and_space();
-                    self.print_char('\n');
-                    self.state.line_indent = LineIndention::new(indent_stack.root());
-                    self.state.has_empty_line = false;
                     return Ok(());
                 }
 
@@ -306,11 +294,8 @@ impl<'a> Printer<'a> {
                 stack.push(TagKind::Indent, args);
             }
 
-            FormatElement::Tag(StartDedent(mode)) => {
-                match mode {
-                    DedentMode::Level => indent_stack.start_dedent(),
-                    DedentMode::Root => indent_stack.reset_indent(),
-                }
+            FormatElement::Tag(StartDedent) => {
+                indent_stack.start_dedent();
                 stack.push(TagKind::Dedent, args);
             }
 
@@ -345,16 +330,6 @@ impl<'a> Printer<'a> {
                     self.options.indent_style(),
                 );
                 stack.push(TagKind::Prefix, args);
-            }
-
-            FormatElement::Tag(StartMarkAsRoot) => {
-                indent_stack.mark_root();
-                stack.push(TagKind::MarkAsRoot, args);
-            }
-
-            FormatElement::Tag(tag @ EndMarkAsRoot) => {
-                stack.pop(tag.kind())?;
-                indent_stack.end_mark_root();
             }
 
             FormatElement::Tag(StartConditionalContent(Condition { mode, group_id })) => {
@@ -413,11 +388,8 @@ impl<'a> Printer<'a> {
                 stack.pop(tag.kind())?;
                 indent_stack.pop();
             }
-            FormatElement::Tag(tag @ EndDedent(mode)) => {
-                match mode {
-                    DedentMode::Level => indent_stack.end_dedent(),
-                    DedentMode::Root => indent_stack.pop(),
-                }
+            FormatElement::Tag(tag @ EndDedent) => {
+                indent_stack.end_dedent();
                 stack.pop(tag.kind())?;
             }
         }
@@ -627,8 +599,7 @@ impl<'a> Printer<'a> {
                     LineMode::Hard
                     | LineMode::HardWithoutExpand
                     | LineMode::Empty
-                    | LineMode::ExactLineBreaks(_)
-                    | LineMode::Literal,
+                    | LineMode::ExactLineBreaks(_),
                 )
                 | FormatElement::ExpandParent
                 | FormatElement::LineIndent
@@ -1213,7 +1184,6 @@ struct PrinterState<'a> {
     fits_stack: Vec<StackFrame>,
     fits_indent_stack: Vec<Indention>,
     fits_stack_tem_indent: Vec<Indention>,
-    fits_root_indent_stack: Vec<Indention>,
     fits_queue: Vec<&'a [FormatElement<'a>]>,
     /// Every `prefix_align` entered so far (see [Indention]).
     prefix_nodes: Vec<PrefixNode>,
@@ -1547,22 +1517,16 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         let saved_queue = std::mem::take(&mut printer.state.fits_queue);
         let saved_indent_stack = std::mem::take(&mut printer.state.fits_indent_stack);
         let saved_stack_tem_indent = std::mem::take(&mut printer.state.fits_stack_tem_indent);
-        let saved_root_indent_stack = std::mem::take(&mut printer.state.fits_root_indent_stack);
         debug_assert_eq!(saved_stack.len(), 0);
         debug_assert_eq!(saved_queue.len(), 0);
         debug_assert_eq!(saved_indent_stack.len(), 0);
         debug_assert_eq!(saved_stack_tem_indent.len(), 0);
-        debug_assert_eq!(saved_root_indent_stack.len(), 0);
 
         let fits_queue = FitsQueue::new(print_queue, saved_queue);
         let fits_stack = FitsCallStack::new(print_stack, saved_stack);
 
-        let fits_indent_stack = FitsIndentStack::new(
-            print_indent_stack,
-            saved_indent_stack,
-            saved_stack_tem_indent,
-            saved_root_indent_stack,
-        );
+        let fits_indent_stack =
+            FitsIndentStack::new(print_indent_stack, saved_indent_stack, saved_stack_tem_indent);
 
         let fits_state = FitsState {
             line_indent: printer.state.line_indent,
@@ -1738,9 +1702,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         use Tag::{
             EndAlign, EndAlignToColumn, EndConditionalContent, EndDedent, EndEntry, EndFill,
             EndGroup, EndIndent, EndIndentFromLine, EndIndentIfGroupBreaks, EndLineSuffix,
-            EndMarkAsRoot, EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent,
-            StartDedent, StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
-            StartIndentIfGroupBreaks, StartLineSuffix, StartMarkAsRoot, StartPrefix,
+            EndPrefix, StartAlign, StartAlignToColumn, StartConditionalContent, StartDedent,
+            StartEntry, StartFill, StartGroup, StartIndent, StartIndentFromLine,
+            StartIndentIfGroupBreaks, StartLineSuffix, StartPrefix,
         };
 
         let args = self.stack.top();
@@ -1774,19 +1738,9 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                             if self.overflows() {
                                 return Ok(Fits::No);
                             }
-                            self.start_line(self.indent_stack.indention());
+                            self.start_line();
                         }
-                        LineMode::Literal if args.fits_all_lines() => {
-                            // A literal line keeps pending whitespace, and the next line starts at
-                            // the root indent.
-                            if self.fits_text(Text::Token("")) == Fits::No {
-                                return Ok(Fits::No);
-                            }
-                            self.state.line_width = 0;
-                            self.state.line_indent = LineIndention::new(self.indent_stack.root());
-                            return Ok(self.fits_text(Text::Token("")));
-                        }
-                        // A hard, empty or literal line (soft lines are leaves)
+                        // A hard or empty line (soft lines are leaves)
                         _ => {
                             // Even in flat mode, content that _directly_ contains a hard or empty
                             // line is considered to fit when a hard break is reached, since that
@@ -1845,7 +1799,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                         }
                         self.state.has_line_suffix = false;
                         self.state.line_suffix_after_content = false;
-                        self.start_line(self.indent_stack.indention());
+                        self.start_line();
                         return Ok(Fits::Maybe);
                     }
                     if !args.fits_last_line() {
@@ -1857,12 +1811,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     }
                     self.state.has_line_suffix = false;
                     self.state.line_suffix_after_content = false;
-                    let indent = if *line_mode == LineMode::Literal {
-                        self.indent_stack.root()
-                    } else {
-                        self.indent_stack.indention()
-                    };
-                    self.skip_line(indent);
+                    self.skip_line();
                 }
             }
 
@@ -1880,7 +1829,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     // The pending suffix prints here, followed by a line break.
                     self.state.has_line_suffix = false;
                     self.state.line_suffix_after_content = false;
-                    self.skip_line(self.indent_stack.indention());
+                    self.skip_line();
                 }
             }
 
@@ -1921,11 +1870,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.stack.push(TagKind::Indent, args);
             }
 
-            FormatElement::Tag(StartDedent(mode)) => {
-                match mode {
-                    DedentMode::Level => self.indent_stack.start_dedent(),
-                    DedentMode::Root => self.indent_stack.reset_indent(),
-                }
+            FormatElement::Tag(StartDedent) => {
+                self.indent_stack.start_dedent();
                 self.stack.push(TagKind::Dedent, args);
             }
 
@@ -2211,18 +2157,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 self.stack.pop(tag.kind())?;
                 self.indent_stack.pop();
             }
-            FormatElement::Tag(StartMarkAsRoot) => {
-                self.indent_stack.mark_root();
-                self.stack.push(TagKind::MarkAsRoot, args);
-            }
-            FormatElement::Tag(tag @ EndMarkAsRoot) => {
-                self.stack.pop(tag.kind())?;
-                self.indent_stack.end_mark_root();
-            }
-            FormatElement::Tag(tag @ EndDedent(mode)) => {
-                if matches!(mode, DedentMode::Level) {
-                    self.indent_stack.end_dedent();
-                }
+            FormatElement::Tag(tag @ EndDedent) => {
+                self.indent_stack.end_dedent();
                 self.stack.pop(tag.kind())?;
             }
         }
@@ -2332,18 +2268,18 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         Fits::Maybe
     }
 
-    /// Starts a measured line at `indent`.
-    fn start_line(&mut self, indent: Indention) {
+    /// Starts a measured line at the current indention.
+    fn start_line(&mut self) {
         self.state.line_width = 0;
         self.state.pending_space = false;
         self.state.pending_line_space = false;
-        self.state.line_indent = LineIndention::new(indent);
+        self.state.line_indent = LineIndention::new(self.indent_stack.indention());
     }
 
     /// Starts a line that counts only if the `fits_last_line` group ends on it.
-    fn skip_line(&mut self, indent: Indention) {
+    fn skip_line(&mut self) {
         self.state.skips_lines = true;
-        self.start_line(indent);
+        self.start_line();
     }
 
     fn finish(self) {
@@ -2355,14 +2291,11 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         stack.clear();
         self.printer.state.fits_stack = stack;
 
-        let (mut indent_stack, mut history_stack, mut root_indent_stack) =
-            self.indent_stack.finish();
+        let (mut indent_stack, mut history_stack) = self.indent_stack.finish();
         indent_stack.clear();
         self.printer.state.fits_indent_stack = indent_stack;
         history_stack.clear();
         self.printer.state.fits_stack_tem_indent = history_stack;
-        root_indent_stack.clear();
-        self.printer.state.fits_root_indent_stack = root_indent_stack;
         // The prefixes the measurement entered are gone with its indent stack
         self.printer.state.prefix_nodes.truncate(self.prefix_nodes_len);
     }
@@ -2459,17 +2392,17 @@ mod tests {
         GroupMode, IndentStyle, LineEnding, LineMode, Printed, Printer, PrinterOptions,
         SimpleFormatContext, TagKind, best_fitting,
         builders::{
-            align, align_to_column, best_fitting_variant, block_indent, dedent, dedent_to_root,
-            empty_line, exact_line_breaks, expand_parent, group, hard_line_break, if_group_breaks,
+            align, align_to_column, best_fitting_variant, block_indent, dedent, empty_line,
+            exact_line_breaks, expand_parent, group, hard_line_break, if_group_breaks,
             if_group_fits_on_line, indent, indent_from_line, indent_if_group_breaks, line_indent,
-            line_suffix, literal_line_break, mark_as_root, prefix_align, soft_block_indent,
-            soft_line_break, soft_line_break_or_space, space, text, token,
+            line_suffix, prefix_align, soft_block_indent, soft_line_break,
+            soft_line_break_or_space, space, text, token,
         },
         format_args,
         format_element::{
             Interned, PrintMode,
             flat::{FlatTag, without_summaries},
-            tag::{Align, Condition, DedentMode, Group, LabelId, Prefix, Tag},
+            tag::{Align, Condition, Group, LabelId, Prefix, Tag},
         },
         printer::PrintWidth,
         write,
@@ -2651,104 +2584,6 @@ a",
         assert_eq!("a  \nb\t\n\nc", result.as_code());
     }
 
-    // The expected outputs of the `literal_line_break` / `mark_as_root` tests below are
-    // verified against Prettier's doc printer (`printDocToString`) with the equivalent
-    // `literallineWithoutBreakParent` / `markAsRoot` / `dedentToRoot` documents.
-
-    #[test]
-    fn literal_line_break_prints_at_column_zero_without_trimming() {
-        let allocator = Allocator::default();
-        let result = format_simple(
-            &allocator,
-            &format_args!(
-                token("a"),
-                indent(&format_args!(
-                    hard_line_break(),
-                    token("b "),
-                    literal_line_break(),
-                    token("c")
-                )),
-                hard_line_break(),
-                token("d")
-            ),
-        );
-
-        // The trailing space after `b` is preserved and `c` starts at column 0.
-        assert_eq!("a\n  b \nc\nd", result.as_code());
-    }
-
-    #[test]
-    fn literal_line_break_always_prints_the_newline() {
-        let allocator = Allocator::default();
-        let result = format_simple(
-            &allocator,
-            &format_args!(token("a"), literal_line_break(), literal_line_break(), token("b")),
-        );
-
-        // Unlike `hard_line_break`, consecutive literal lines are not collapsed.
-        assert_eq!("a\n\nb", result.as_code());
-    }
-
-    #[test]
-    fn literal_line_break_returns_to_marked_root() {
-        let allocator = Allocator::default();
-        let result = format_simple(
-            &allocator,
-            &format_args!(
-                token("k:"),
-                align(
-                    2,
-                    &format_args!(
-                        hard_line_break(),
-                        token("line1"),
-                        mark_as_root(&literal_line_break()),
-                        token("line2")
-                    )
-                ),
-                hard_line_break(),
-                token("z")
-            ),
-        );
-
-        // Without `mark_as_root`, `line2` would start at column 0.
-        assert_eq!("k:\n  line1\n  line2\nz", result.as_code());
-    }
-
-    #[test]
-    fn literal_line_break_expands_the_enclosing_group() {
-        let allocator = Allocator::default();
-        let result = format_simple(
-            &allocator,
-            &group(&format_args!(
-                token("<"),
-                soft_line_break(),
-                token("a"),
-                literal_line_break(),
-                token("b"),
-                soft_line_break(),
-                token(">")
-            )),
-        );
-
-        assert_eq!("<\na\nb\n>", result.as_code());
-    }
-
-    #[test]
-    fn literal_line_break_flushes_line_suffixes() {
-        let allocator = Allocator::default();
-        let result = format_simple(
-            &allocator,
-            &format_args!(
-                token("a"),
-                line_suffix(&token(" // c")),
-                literal_line_break(),
-                token("b")
-            ),
-        );
-
-        assert_eq!("a // c\nb", result.as_code());
-    }
-
     #[test]
     fn line_suffix_boundary_breaks_only_groups_that_could_print_the_suffix_sooner() {
         use crate::builders::line_suffix_boundary;
@@ -2782,32 +2617,6 @@ a",
     }
 
     #[test]
-    fn dedent_to_root_returns_to_marked_root() {
-        let allocator = Allocator::default();
-        let result = format_simple(
-            &allocator,
-            &format_args!(
-                token("k:"),
-                align(
-                    2,
-                    &mark_as_root(&format_args!(
-                        hard_line_break(),
-                        token("a"),
-                        indent(&format_args!(
-                            hard_line_break(),
-                            token("deep"),
-                            dedent_to_root(&format_args!(hard_line_break(), token("back")))
-                        ))
-                    ))
-                )
-            ),
-        );
-
-        // `dedent_to_root` returns to the `mark_as_root` indention (column 2), not column 0.
-        assert_eq!("k:\n  a\n    deep\n  back", result.as_code());
-    }
-
-    #[test]
     fn a_group_after_a_flat_multiline_text_is_measured_again() {
         let allocator = Allocator::default();
         let long = "b".repeat(100);
@@ -2815,8 +2624,7 @@ a",
             &allocator,
             &group(&format_args!(
                 token("["),
-                text("x\ny").without_expand_parent(),
-                token(", "),
+                best_fitting![format_args!(text("x\ny"), token(", ")), token("never chosen")],
                 group(&format_args!(token("["), soft_block_indent(&text(&long)), token("]"))),
                 token("]")
             )),
@@ -2836,7 +2644,7 @@ a",
                 f,
                 [group(&format_args!(
                     token("["),
-                    best_fitting![text("x\ny").without_expand_parent(), token("never chosen")],
+                    best_fitting![text("x\ny"), token("never chosen")],
                     token(", "),
                     group(&format_args!(token("["), soft_block_indent(&text(&long)), token("]"))),
                     token("]")
@@ -2846,56 +2654,6 @@ a",
         let result = format_simple(&allocator, &content);
 
         assert_eq!(format!("[x\ny, [\n  {long}\n]]"), result.as_code());
-    }
-
-    /// Composes the document shape of Prettier's YAML block scalar printing
-    /// (`language-yaml/print/block.js`): content indented via `align`,
-    /// line boundaries as `mark_as_root(&literal_line_break())` so continuation lines
-    /// keep the block's base indention, an empty content line as an empty line,
-    /// and the keep-chomping (`|+`) trailing newline as `dedent_to_root(&literal_line_break())`.
-    #[test]
-    fn yaml_block_scalar_shaped_document() {
-        let allocator = Allocator::default();
-        let result = format_simple(
-            &allocator,
-            &format_args!(
-                token("k: |+"),
-                align(
-                    2,
-                    &format_args!(
-                        hard_line_break(),
-                        token("hello world"),
-                        mark_as_root(&literal_line_break()),
-                        empty_line(),
-                        token("next"),
-                        dedent_to_root(&literal_line_break())
-                    )
-                )
-            ),
-        );
-
-        assert_eq!("k: |+\n  hello world\n\n  next\n", result.as_code());
-    }
-
-    /// Known divergence from Prettier: a hard line directly after a column-0 literal line
-    /// is absorbed by the "only print a newline if the line isn't already empty" rule
-    /// (Prettier prints both newlines). When a consumer needs the extra structural newline
-    /// after a trailing literal line (e.g. after a keep-chomping YAML block scalar),
-    /// use `empty_line()` which prints exactly one newline in this state.
-    #[test]
-    fn hard_line_after_column_zero_literal_line_is_absorbed() {
-        let allocator = Allocator::default();
-        let result = format_simple(
-            &allocator,
-            &format_args!(token("a"), literal_line_break(), hard_line_break(), token("b")),
-        );
-        assert_eq!("a\nb", result.as_code());
-
-        let result = format_simple(
-            &allocator,
-            &format_args!(token("a"), literal_line_break(), empty_line(), token("b")),
-        );
-        assert_eq!("a\n\nb", result.as_code());
     }
 
     #[test]
@@ -3724,7 +3482,6 @@ two lines`,
         for (line_break, expected) in [
             (hard_line_break(), "    aaaa,\n    // x\n    bbbb,\n    cccc, d"),
             (empty_line(), "    aaaa,\n    // x\n\n    bbbb,\n    cccc, d"),
-            (literal_line_break(), "    aaaa,\n    // x\n    bbbb,\n    cccc, d"),
         ] {
             let allocator = Allocator::default();
             let printed = format_simple_with_options(
@@ -3736,11 +3493,7 @@ two lines`,
                             .entry(&soft_line_break_or_space(), &token("aaaa,"))
                             .entry(
                                 &soft_line_break_or_space(),
-                                &format_args!(
-                                    token("// x"),
-                                    mark_as_root(&line_break),
-                                    token("bbbb,")
-                                ),
+                                &format_args!(token("// x"), line_break, token("bbbb,")),
                             )
                             .entry(&soft_line_break_or_space(), &token("cccc,"))
                             .entry(&soft_line_break_or_space(), &token("d"))
@@ -3749,51 +3502,6 @@ two lines`,
                 ))),
                 PrinterOptions {
                     print_width: PrintWidth::new(12),
-                    indent_width: 4.try_into().unwrap(),
-                    ..PrinterOptions::default()
-                },
-            );
-
-            assert_eq!(printed.as_code(), expected);
-        }
-    }
-
-    #[test]
-    fn fill_literal_line_measures_from_the_root_indent() {
-        for (marked_root, expected) in [
-            (true, "    aaaa, // x\n    bbbb,\n    cccc, d"),
-            (false, "    aaaa, // x\nbbbb, cccc, d"),
-        ] {
-            let allocator = Allocator::default();
-            let printed = format_simple_with_options(
-                &allocator,
-                &group(&indent(&format_args!(
-                    soft_line_break(),
-                    test_format_with(|f| {
-                        f.fill()
-                            .entry(&soft_line_break_or_space(), &token("aaaa,"))
-                            .entry(
-                                &soft_line_break_or_space(),
-                                &format_args!(
-                                    token("// x"),
-                                    test_format_with(|f| {
-                                        if marked_root {
-                                            mark_as_root(&literal_line_break()).fmt(f);
-                                        } else {
-                                            literal_line_break().fmt(f);
-                                        }
-                                    }),
-                                    space(),
-                                    token("bbbb,")
-                                ),
-                            )
-                            .entry(&soft_line_break_or_space(), &token("cccc,"))
-                            .entry(&soft_line_break_or_space(), &token("d"))
-                            .finish();
-                    })
-                ))),
-                PrinterOptions {
-                    print_width: PrintWidth::new(15),
                     indent_width: 4.try_into().unwrap(),
                     ..PrinterOptions::default()
                 },
@@ -4592,19 +4300,16 @@ two lines`,
                 TagKind::Prefix => {
                     vec![(Tag::StartPrefix(Prefix::new(&PREFIX)), vec![], Tag::EndPrefix)]
                 }
-                // A level dedent nested in another drops nothing, and restores what the outer one dropped
-                TagKind::Dedent => vec![
-                    (
-                        Tag::StartDedent(DedentMode::Level),
-                        vec![
-                            FormatElement::Tag(Tag::StartDedent(DedentMode::Level)),
-                            FormatElement::token("x"),
-                            FormatElement::Tag(Tag::EndDedent(DedentMode::Level)),
-                        ],
-                        Tag::EndDedent(DedentMode::Level),
-                    ),
-                    (Tag::StartDedent(DedentMode::Root), vec![], Tag::EndDedent(DedentMode::Root)),
-                ],
+                // A dedent nested in another drops nothing, and restores what the outer one dropped
+                TagKind::Dedent => vec![(
+                    Tag::StartDedent,
+                    vec![
+                        FormatElement::Tag(Tag::StartDedent),
+                        FormatElement::token("x"),
+                        FormatElement::Tag(Tag::EndDedent),
+                    ],
+                    Tag::EndDedent,
+                )],
                 TagKind::Group => vec![(Tag::StartGroup(Group::new()), vec![], Tag::EndGroup)],
                 TagKind::ConditionalContent => vec![
                     (
@@ -4647,7 +4352,6 @@ two lines`,
                 TagKind::OrdersLayouts => {
                     vec![(Tag::StartOrdersLayouts(id, 0), vec![], Tag::EndOrdersLayouts(id))]
                 }
-                TagKind::MarkAsRoot => vec![(Tag::StartMarkAsRoot, vec![], Tag::EndMarkAsRoot)],
             }
         };
         let kinds = [
@@ -4665,7 +4369,6 @@ two lines`,
             TagKind::LineSuffix,
             TagKind::Labelled,
             TagKind::OrdersLayouts,
-            TagKind::MarkAsRoot,
         ];
         let tag = FormatElement::Tag;
         for (start, content, end) in kinds.into_iter().flat_map(samples) {
@@ -4686,7 +4389,7 @@ two lines`,
                 tag(Tag::StartIndent),
                 FormatElement::token("w"),
                 FormatElement::Line(LineMode::Hard),
-                tag(Tag::StartDedent(DedentMode::Level)),
+                tag(Tag::StartDedent),
             ];
             let index = elements.len();
             elements.extend([
@@ -4704,7 +4407,7 @@ two lines`,
                 tag(Tag::EndGroup),
                 FormatElement::Line(LineMode::Hard),
                 FormatElement::token("z"),
-                tag(Tag::EndDedent(DedentMode::Level)),
+                tag(Tag::EndDedent),
                 tag(Tag::EndIndent),
             ]);
             let elements = ArenaVec::from_iter_in(elements, &&allocator);

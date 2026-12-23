@@ -15,13 +15,12 @@ Formatting happens in two stages:
 
 `Document::print` and `Formatted::print`, which calls it, are the only ways to print. The `Printer` is private to the crate.
 
-The meaning of each element lives in the rustdocs of [`src/write/builders.rs`](src/write/builders.rs) and [`src/write/macros.rs`](src/write/macros.rs): the line modes (`soft_line_break`, `soft_line_break_or_space`, `hard_line_break`, `empty_line`, `literal_line_break`), the tags (`group`, `indent`, `align`, `fill`, conditional content), and `best_fitting!`.
+The meaning of each element lives in the rustdocs of [`src/write/builders.rs`](src/write/builders.rs) and [`src/write/macros.rs`](src/write/macros.rs): the line modes (`soft_line_break`, `soft_line_break_or_space`, `hard_line_break`, `empty_line`), the tags (`group`, `indent`, `align`, `fill`, conditional content), and `best_fitting!`.
 
 An indentation tag acts on the line breaks inside it, not on its content: a line takes the indentation in force at the break that starts it. Put a break inside the `indent` or `align` whose indentation the next line should have.
 
 The printer settles a group's expansion when it first reaches the group (`format_element/flat.rs`). It expands each group holding an expanded group, a forced line break, a multiline `Text`, or `expand_parent`, and each group around that one:
 
-- `text(..).without_expand_parent()` prints a multiline `Text` without expanding the groups around it
 - `hard_line_break().without_expand_parent()` prints a line break without expanding the groups around it
 - A `best_fitting!` element is a boundary: an expanded variant does not expand the groups around it
 - `group(..).expand_alone()` is a boundary too: it prints expanded without expanding the groups around it
@@ -36,7 +35,6 @@ A `Text` breaks lines with `\n` only, and `text` debug-asserts that it holds no 
 Trailing whitespace stays out of the output because the printer holds a space or an indentation pending until visible content claims it, not because a pass removes it:
 
 - At an ordinary line break (`hard_line_break`, `empty_line`, or a soft line in a broken group), a pending space is dropped, and the next line's indentation stays pending, so a line left empty gets none
-- `literal_line_break` writes the pending indentation and space as they are, prints its newline even on an empty line, and starts the next line at the `mark_as_root` indentation, column 0 without one
 - A multiline `Text` prints each of its lines as written, and every line after the first starts at column 0
 - `line_indent` writes the pending indentation and space, then the indentation a line starting there would take, so its emitter writes content after it
 
@@ -101,6 +99,6 @@ cargo test -p robusta_formatter
 Run a focused case by test name:
 
 ```sh
-cargo test -p robusta_formatter_core literal_line_break
+cargo test -p robusta_formatter_core line_suffix
 cargo test -p robusta_formatter --test format layout_width
 ```

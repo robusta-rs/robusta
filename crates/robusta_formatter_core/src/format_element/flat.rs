@@ -22,7 +22,7 @@ use crate::GroupId;
 
 use super::{
     FormatElement, Interned, LineMode, PrintMode,
-    tag::{DedentMode, Group, GroupMode, PROPAGATED, Tag},
+    tag::{Group, GroupMode, PROPAGATED, Tag},
 };
 
 /// A group in it that [nests layouts](Group::nests_layouts) decides its layout again when printed in a flat group.
@@ -305,11 +305,9 @@ impl Tag {
             Tag::StartLineSuffix => FlatTag::StartOpaque,
             Tag::EndLineSuffix => FlatTag::EndLineSuffix,
             Tag::StartIndentIfGroupBreaks(id) => FlatTag::IndentIfGroupBreaks(*id),
-            // A level `dedent` with no indention to drop still restores the one an enclosing `dedent` dropped
+            // A `dedent` with no indention to drop still restores the one an enclosing `dedent` dropped
             // (`end_dedent`), for the lines after the group
-            Tag::StartDedent(DedentMode::Level) | Tag::EndDedent(DedentMode::Level) => {
-                FlatTag::Unsupported
-            }
+            Tag::StartDedent | Tag::EndDedent => FlatTag::Unsupported,
             // An `align_to_column` and an `indent_from_line` read the line, but only for the lines inside them
             Tag::StartIndent
             | Tag::EndIndent
@@ -321,8 +319,6 @@ impl Tag {
             | Tag::EndIndentFromLine
             | Tag::StartPrefix(_)
             | Tag::EndPrefix
-            | Tag::StartDedent(DedentMode::Root)
-            | Tag::EndDedent(DedentMode::Root)
             | Tag::EndIndentIfGroupBreaks(_)
             | Tag::StartFill
             | Tag::EndFill
@@ -331,9 +327,7 @@ impl Tag {
             | Tag::StartLabelled(_)
             | Tag::EndLabelled
             | Tag::StartOrdersLayouts(..)
-            | Tag::EndOrdersLayouts(_)
-            | Tag::StartMarkAsRoot
-            | Tag::EndMarkAsRoot => FlatTag::Neutral,
+            | Tag::EndOrdersLayouts(_) => FlatTag::Neutral,
         }
     }
 }
@@ -502,9 +496,7 @@ impl<'a> Analyzer<'a> {
                 }
                 FormatElement::Text { width, .. } => {
                     if width.is_multiline() {
-                        if width.propagates_expand()
-                            && let Some(stop) = self.expands()
-                        {
+                        if let Some(stop) = self.expands() {
                             return stop;
                         }
                         flat.0 |= UNKNOWN;
