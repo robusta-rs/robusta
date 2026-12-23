@@ -2,11 +2,24 @@ use robusta_ast::{AstKind, ImportDeclaration, ImportKind};
 use robusta_diagnostics::{RobustaDiagnostic, primary_labeled_span, unlabeled_span};
 use robusta_macros::declare_robusta_lint;
 use robusta_semantic::AstNode;
-use robusta_span::ContentEq;
+use robusta_span::{ContentEq, Span};
 use rustc_hash::FxHashMap;
 
 use crate::utils::{delete_import, normalize_deletions};
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+
+fn duplicate_import_diagnostic(
+    name: &str,
+    first: Span,
+    repeats: impl Iterator<Item = Span>,
+) -> RobustaDiagnostic {
+    RobustaDiagnostic::warning(format!("`{name}` is imported more than once"), first)
+        .with_labels(
+            std::iter::once(primary_labeled_span(first, "first imported here"))
+                .chain(repeats.map(unlabeled_span)),
+        )
+        .with_help("Remove the repeated imports.")
+}
 
 declare_robusta_lint! {
     /// Reports an import repeated later in the file, on its first copy, and
@@ -49,15 +62,11 @@ impl Rule for DuplicateImport {
             .collect::<Vec<_>>();
         repeated.sort_unstable_by_key(|(first, _)| first.span.start);
         for (first, repeats) in repeated {
-            let diagnostic = RobustaDiagnostic::warning(
-                format!("`{}` is imported more than once", display_name(first)),
+            let diagnostic = duplicate_import_diagnostic(
+                &display_name(first),
                 first.span,
-            )
-            .with_labels(
-                std::iter::once(primary_labeled_span(first.span, "first imported here"))
-                    .chain(repeats.iter().map(|repeat| unlabeled_span(repeat.span))),
-            )
-            .with_help("Remove the repeated imports.");
+                repeats.iter().map(|repeat| repeat.span),
+            );
             let mut fixes = repeats
                 .iter()
                 .map(|repeat| delete_import(context, repeat.span))

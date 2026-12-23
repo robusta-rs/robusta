@@ -2,10 +2,15 @@ use robusta_ast::{AstKind, ImportDeclaration, ImportKind};
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
 use robusta_semantic::{AstNode, ReferenceKind, Symbol, SymbolKind};
-use robusta_span::ContentEq;
+use robusta_span::{ContentEq, Span};
 
 use crate::utils::delete_import;
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+
+fn unused_import_diagnostic(name: &str, span: Span) -> RobustaDiagnostic {
+    RobustaDiagnostic::warning(format!("imported name `{name}` is never used"), span)
+        .with_help("Remove the unused import.")
+}
 
 declare_robusta_lint! {
     /// Reports a single type or single static import whose imported simple name
@@ -58,11 +63,8 @@ impl Rule for UnusedImport {
             return;
         }
 
-        let message = format!("imported name `{name}` is never used");
-        let diagnostic =
-            RobustaDiagnostic::warning(message, name_span).with_help("Remove the unused import.");
         let fix = delete_import(context, import.span);
-        context.diagnostic_with_fix(diagnostic, |_| fix);
+        context.diagnostic_with_fix(unused_import_diagnostic(name, name_span), |_| fix);
     }
 }
 

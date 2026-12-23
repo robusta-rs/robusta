@@ -6,6 +6,11 @@ use robusta_span::Span;
 use crate::utils::strip_suffix;
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
+fn uppercase_long_suffix_diagnostic(span: Span) -> RobustaDiagnostic {
+    RobustaDiagnostic::warning("use uppercase `L` for the long literal suffix", span)
+        .with_help("Replace the lowercase suffix with `L`.")
+}
+
 declare_robusta_lint! {
     /// Replaces the visually ambiguous lowercase `l` suffix on integer literals.
     UppercaseLongSuffix {
@@ -28,11 +33,9 @@ impl Rule for UppercaseLongSuffix {
 
         #[expect(clippy::cast_possible_truncation, reason = "parsed source spans fit u32")]
         let suffix = Span::new(literal.span.start + digits.len() as u32, literal.span.end);
-        context.diagnostic_with_fix(
-            RobustaDiagnostic::warning("use uppercase `L` for the long literal suffix", suffix)
-                .with_help("Replace the lowercase suffix with `L`."),
-            |fixer| fixer.replace(suffix, "L"),
-        );
+        context.diagnostic_with_fix(uppercase_long_suffix_diagnostic(suffix), |fixer| {
+            fixer.replace(suffix, "L")
+        });
     }
 }
 

@@ -5,6 +5,20 @@ use robusta_span::Span;
 
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
+fn modifier_order_diagnostic(
+    span: Span,
+    before: (&str, Span),
+    should_precede: (&str, Span),
+) -> RobustaDiagnostic {
+    RobustaDiagnostic::warning("modifiers are not in the canonical order", span)
+        .with_labels([
+            primary_labeled_span(span, "reorder this modifier run"),
+            labeled_span(before.1, format!("`{}` currently appears first", before.0)),
+            labeled_span(should_precede.1, format!("`{}` should appear earlier", should_precede.0)),
+        ])
+        .with_help("Reorder the modifiers into Java's customary sequence.")
+}
+
 declare_robusta_lint! {
     /// Reorders contiguous keyword modifiers into Java's customary order.
     ///
@@ -85,19 +99,11 @@ fn check_run(modifiers: &[Modifier<'_>], context: &mut LintContext<'_, '_, '_>) 
     }
 
     let source = context.source_text();
-    let diagnostic = RobustaDiagnostic::warning("modifiers are not in the canonical order", span)
-        .with_labels([
-            primary_labeled_span(span, "reorder this modifier run"),
-            labeled_span(
-                before.span,
-                format!("`{}` currently appears first", before.span.source_text(source)),
-            ),
-            labeled_span(
-                should_precede.span,
-                format!("`{}` should appear earlier", should_precede.span.source_text(source)),
-            ),
-        ])
-        .with_help("Reorder the modifiers into Java's customary sequence.");
+    let diagnostic = modifier_order_diagnostic(
+        span,
+        (before.span.source_text(source), before.span),
+        (should_precede.span.source_text(source), should_precede.span),
+    );
     context.diagnostic_with_fix(diagnostic, |fixer| fixer.replace(span, replacement));
 }
 
