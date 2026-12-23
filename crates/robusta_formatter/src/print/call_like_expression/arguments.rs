@@ -25,6 +25,7 @@ use crate::print::lambda_expression::{
 };
 use crate::print::text_block::is_array_like_text_block;
 use crate::source_text::line_breaks;
+use crate::utils::expression::has_comment_around;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::list_rows::{
     RowEntry, Rows, list_row_width, write_block_of_fitting_lines, write_filled_row, write_rows,
@@ -520,7 +521,7 @@ pub fn can_group_expression_argument(argument: &Expression<'_>, f: &JavaFormatte
         Expression::Cast(cast) => {
             can_group_expression_argument(&cast.operand, f)
                 && Expression::as_lambda(argument)
-                    .is_none_or(|lambda| !has_comment_around(argument, lambda.span, f))
+                    .is_none_or(|lambda| !has_comment_around(argument.span(), lambda.span, f))
         }
         Expression::Parenthesized(parenthesized) => {
             !has_comment_in_parentheses(argument, f)
@@ -538,15 +539,7 @@ pub fn can_group_expression_argument(argument: &Expression<'_>, f: &JavaFormatte
 /// Whether a comment sits between the parentheses around `argument` and the
 /// expression they hold.
 fn has_comment_in_parentheses(argument: &Expression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    has_comment_around(argument, argument.without_parentheses().span(), f)
-}
-
-/// Whether a comment sits inside `argument`, before or after the expression at
-/// `inner` that it wraps.
-fn has_comment_around(argument: &Expression<'_>, inner: Span, f: &JavaFormatter<'_, '_>) -> bool {
-    let outer = argument.span();
-    f.comments().has_comment_in_span(Span::new(outer.start, inner.start))
-        || f.comments().has_comment_in_span(Span::new(inner.end, outer.end))
+    has_comment_around(argument.span(), argument.without_parentheses().span(), f)
 }
 
 /// Checks if an array initializer at `span` has elements or comments to

@@ -1,7 +1,8 @@
+use super::closing_brackets::{BracketsLayouts, ClosingBrackets};
 use super::moved_in::{
-    BracketsLayouts, ClosingBrackets, MovedInOperand, call_follows_closing_brackets,
-    innermost_cast, one_call_after_brackets, one_call_chain, operand_that_keeps_its_operator,
-    two_call_chain, write_moved_in, write_moved_in_operand,
+    MovedInOperand, call_follows_closing_brackets, innermost_cast, one_call_after_brackets,
+    one_call_chain, operand_that_keeps_its_operator, two_call_chain, write_moved_in,
+    write_moved_in_operand,
 };
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;

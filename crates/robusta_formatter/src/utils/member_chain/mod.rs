@@ -2,6 +2,7 @@
 
 mod after_brackets;
 mod chain_member;
+mod closing_brackets;
 mod groups;
 mod moved_in;
 mod one_call;
@@ -10,12 +11,12 @@ pub use after_brackets::{
     CodeAfterBrackets, write_after_brackets, write_after_brackets_where_it_fits,
 };
 pub use chain_member::MemberChainSegment;
+pub use closing_brackets::{ClosingBrackets, write_closing_brackets_group};
 pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{
-    ClosingBrackets, MovedInBrackets, MovedInOperand, call_follows_closing_brackets,
-    can_close_on_own_line, closes_on_own_line, closing_brackets_owner, innermost_cast,
-    keeps_code_after_closing_brackets, last_call_chain, lined_up_chain,
-    operand_that_keeps_its_operator, write_closing_brackets_group, write_moved_in_brackets,
+    MovedInBrackets, MovedInOperand, call_follows_closing_brackets, can_close_on_own_line,
+    closes_on_own_line, closing_brackets_owner, innermost_cast, keeps_code_after_closing_brackets,
+    last_call_chain, lined_up_chain, operand_that_keeps_its_operator, write_moved_in_brackets,
     write_moved_in_cast_operand, write_moved_in_operand,
 };
 
