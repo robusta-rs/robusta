@@ -3,7 +3,7 @@
 //! A [`Span`] is a byte range into the original source text. Line and column
 //! positions are derived when rendering diagnostics.
 
-mod cmp;
+  mod   cmp;
 mod labeled_span;
 mod span;
 

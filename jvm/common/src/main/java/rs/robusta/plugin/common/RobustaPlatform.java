@@ -12,7 +12,7 @@ public enum RobustaPlatform {
     MACOS_AARCH64("macos", "aarch64", "aarch64-apple-darwin", false),
     WINDOWS_X86_64("windows", "x86_64", "x86_64-pc-windows-msvc", true);
 
-    private static final String SUPPORTED_TRIPLES =
+          private   static final String SUPPORTED_TRIPLES =
         Arrays.stream(values()).map(RobustaPlatform::triple).collect(Collectors.joining(", "));
 
     private final String operatingSystem;
