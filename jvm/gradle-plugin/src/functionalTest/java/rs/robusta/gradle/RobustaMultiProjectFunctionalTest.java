@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -17,6 +18,8 @@ import org.gradle.testkit.runner.GradleRunner;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.gradle.testkit.runner.internal.DefaultGradleRunner;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import rs.robusta.plugin.common.FakeRobusta;
 import rs.robusta.plugin.common.FakeRobusta.Invocation;
 
@@ -86,14 +89,8 @@ class RobustaMultiProjectFunctionalTest {
         assertEquals(TaskOutcome.SKIPPED, second.task(":app:nested:robustaCheck").getOutcome());
         assertEquals(
             List.of(
-                new Invocation(
-                    real(project),
-                    List.of("check", real(project.resolve("app")).toString())
-                ),
-                new Invocation(
-                    real(project),
-                    List.of("check", real(project.resolve("app")).toString())
-                )
+                new Invocation(real(project), List.of("check", relative("app"))),
+                new Invocation(real(project), List.of("check", relative("app")))
             ),
             readInvocations(record)
         );
@@ -141,14 +138,8 @@ class RobustaMultiProjectFunctionalTest {
 
         assertEquals(
             List.of(
-                new Invocation(
-                    real(project),
-                    List.of("format", real(project.resolve("lib")).toString())
-                ),
-                new Invocation(
-                    real(project),
-                    List.of("format", real(project.resolve("app")).toString())
-                )
+                new Invocation(real(project), List.of("format", relative("lib"))),
+                new Invocation(real(project), List.of("format", relative("app")))
             ),
             readInvocations(record)
         );
@@ -192,14 +183,8 @@ class RobustaMultiProjectFunctionalTest {
         assertEquals(TaskOutcome.SKIPPED, reused.task(":logical:robustaLint").getOutcome());
         assertEquals(
             List.of(
-                new Invocation(
-                    real(project),
-                    List.of("lint", real(project.resolve("app")).toString())
-                ),
-                new Invocation(
-                    real(project),
-                    List.of("lint", real(project.resolve("app")).toString())
-                )
+                new Invocation(real(project), List.of("lint", relative("app"))),
+                new Invocation(real(project), List.of("lint", relative("app")))
             ),
             readInvocations(record)
         );
@@ -259,7 +244,7 @@ class RobustaMultiProjectFunctionalTest {
     }
 
     @Test
-    void disabledOrFailedOuterTasksDoNotCoverInnerTasks() throws Exception {
+    void failedOuterTasksCoverInnerTasksButDisabledOnesDoNot() throws Exception {
         Path disabled = project("disabled", "");
         Files.writeString(
             disabled.resolve("build.gradle.kts"),
@@ -280,8 +265,8 @@ class RobustaMultiProjectFunctionalTest {
         BuildResult failure =
             runner(failed, ":app:robustaLint", ":robustaLint", "--continue").buildAndFail();
         assertEquals(TaskOutcome.FAILED, failure.task(":robustaLint").getOutcome());
-        assertEquals(TaskOutcome.FAILED, failure.task(":app:robustaLint").getOutcome());
-        assertEquals(2, readInvocations(failures).size());
+        assertEquals(TaskOutcome.SKIPPED, failure.task(":app:robustaLint").getOutcome());
+        assertEquals(1, readInvocations(failures).size());
     }
 
     @Test
@@ -294,7 +279,7 @@ class RobustaMultiProjectFunctionalTest {
 
         assertEquals(2, readInvocations(record).size());
         assertEquals(
-            List.of("lint", real(project.resolve("app")).toString(), "--deny-warnings"),
+            List.of("lint", relative("app"), "--deny-warnings"),
             readInvocations(record).get(1).arguments()
         );
     }
@@ -512,30 +497,149 @@ class RobustaMultiProjectFunctionalTest {
         ).build();
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":robustaFormatFix").getOutcome());
-        assertEquals(TaskOutcome.SUCCESS, result.task(":generated:robustaFormatFix").getOutcome());
+        assertEquals(TaskOutcome.SKIPPED, result.task(":generated:robustaFormatFix").getOutcome());
         assertEquals("class Generated {}\n", Files.readString(source));
     }
 
     @Test
-    void realEngineProcessesNestedRepositoriesWithTheirOwnIgnoreBoundary() throws Exception {
-        Path project = project("nested-repository", "");
-        Files.createDirectory(project.resolve(".git"));
-        Files.writeString(project.resolve(".gitignore"), "app/\n");
-        Files.createDirectory(project.resolve("app/.git"));
-        Files.writeString(project.resolve("Example.java"), "class Example {}\n");
-        Path source = project.resolve("app/Nested.java");
-        Files.writeString(source, "class Nested{}\n");
+    void innerProjectsInADifferentRepositoryJoinTheOuterRun() throws Exception {
+        Path project = projectWithNestedRepository("nested-repository");
+        Files.writeString(
+            project.resolve("settings.gradle.kts"),
+            """
+            include("logical")
+            project(":logical").projectDir = file("ext/common")
+            """,
+            StandardOpenOption.APPEND
+        );
+        Path record = project.resolve("invocations.txt");
+        FakeRobusta.writeBehavior(project, record, 0);
+        Invocation all = new Invocation(
+            real(project),
+            List.of("lint", ".", relative("ext/common"), relative("ext/core"))
+        );
 
-        BuildResult result = realRunner(
+        runner(project, "robustaLint", CONFIGURATION_CACHE).build();
+        BuildResult reused = runner(project, "robustaLint", CONFIGURATION_CACHE).build();
+
+        assertTrue(reused.getOutput().contains("Configuration cache entry reused"));
+        for (String inner : List.of("app", "ext:common", "ext:core", "logical")) {
+            assertEquals(
+                TaskOutcome.SKIPPED,
+                reused.task(":" + inner + ":robustaLint").getOutcome()
+            );
+        }
+        assertEquals(List.of(all, all), readInvocations(record));
+
+        Files.delete(record);
+        runner(project, "robustaConfig").build();
+        assertEquals(
+            List.of(new Invocation(real(project), List.of("config"))),
+            readInvocations(record)
+        );
+    }
+
+    @Test
+    void argumentsAnotherTaskProducesDoNotStopInnerProjectsFromSkipping() throws Exception {
+        Path project = projectWithNestedRepository("generated-arguments");
+        Files.writeString(
+            project.resolve("build.gradle.kts"),
+            PLUGIN_BUILD
+                + """
+                    val generated = tasks.register<WriteProperties>("generated") {
+                        destinationFile = layout.buildDirectory.file("generated.properties")
+                    }
+                    allprojects {
+                        tasks.withType<rs.robusta.gradle.RobustaFixedCommandTask>().configureEach {
+                            arguments.add(generated.flatMap { it.destinationFile }.map { "--threads=1" })
+                        }
+                    }
+                    """
+        );
+        Path record = project.resolve("invocations.txt");
+        FakeRobusta.writeBehavior(project, record, 0);
+
+        runner(project, "robustaLint", CONFIGURATION_CACHE).build();
+
+        assertEquals(
+            List.of(
+                new Invocation(
+                    real(project),
+                    List.of(
+                        "lint",
+                        ".",
+                        relative("ext/common"),
+                        relative("ext/core"),
+                        "--threads=1"
+                    )
+                )
+            ),
+            readInvocations(record)
+        );
+    }
+
+    @Test
+    void innerProjectsThatDoNotRunTheSameCommandStayOutOfTheOuterRun() throws Exception {
+        Path project = projectWithNestedRepository("nested-repository-selection");
+        Path record = project.resolve("invocations.txt");
+        FakeRobusta.writeBehavior(project, record, 0);
+
+        runner(
             project,
-            ":app:robustaFormatFix",
-            ":robustaFormatFix",
-            "--configuration-cache"
+            ":robustaLint",
+            ":ext:core:robustaLint",
+            ":ext:common:robustaLint",
+            "--args=--deny-warnings"
         ).build();
+        assertEquals(
+            List.of(
+                new Invocation(real(project), List.of("lint", ".", relative("ext/core"))),
+                new Invocation(
+                    real(project),
+                    List.of("lint", relative("ext/common"), "--deny-warnings")
+                )
+            ),
+            readInvocations(record)
+        );
 
-        assertEquals(TaskOutcome.SUCCESS, result.task(":robustaFormatFix").getOutcome());
-        assertEquals(TaskOutcome.SUCCESS, result.task(":app:robustaFormatFix").getOutcome());
-        assertEquals("class Nested {}\n", Files.readString(source));
+        Files.delete(record);
+        Files.writeString(
+            project.resolve("ext/core/build.gradle.kts"),
+            PLUGIN_BUILD + "tasks.named(\"robustaLint\") { enabled = false }\n"
+        );
+        runner(project, "robustaLint", "-x", ":ext:common:robustaLint").build();
+        assertEquals(
+            List.of(new Invocation(real(project), List.of("lint"))),
+            readInvocations(record)
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "ext/\n"})
+    void realEngineReportsEachFileOnceAcrossRepositories(String ignored) throws Exception {
+        Path project = projectWithNestedRepository("nested-repository-native");
+        Files.writeString(project.resolve(".gitignore"), ignored);
+        List<String> files =
+            List.of("Dirty.java", "app/Dirty.java", "ext/common/Dirty.java", "ext/core/Dirty.java");
+        for (String file : files) {
+            Files.writeString(project.resolve(file), "class Dirty{}\n");
+        }
+
+        BuildResult result = realRunner(project, "robustaFormat", "--continue").buildAndFail();
+        assertEquals(
+            files.size(),
+            occurrences(result.getOutput(), "file is not formatted"),
+            result.getOutput()
+        );
+
+        realRunner(project, "robustaFormatFix", "--args=ext/core/Dirty.java").build();
+        for (String file : files) {
+            assertEquals(
+                file.equals("ext/core/Dirty.java") ? "class Dirty {}\n" : "class Dirty{}\n",
+                Files.readString(project.resolve(file)),
+                file
+            );
+        }
     }
 
     @Test
@@ -575,10 +679,10 @@ class RobustaMultiProjectFunctionalTest {
         SourceSnapshot fanOutSources = snapshotSources(fanOut);
         BuildResult fanOutFailure = realRunner(fanOut, "robustaCheck", "--continue").buildAndFail();
         assertEquals(TaskOutcome.FAILED, fanOutFailure.task(":robustaCheck").getOutcome());
-        assertEquals(TaskOutcome.FAILED, fanOutFailure.task(":alpha:robustaCheck").getOutcome());
-        assertEquals(TaskOutcome.SUCCESS, fanOutFailure.task(":beta:robustaCheck").getOutcome());
-        assertEquals(2, occurrences(fanOutFailure.getOutput(), "uppercase-long-suffix"));
-        assertEquals(2, occurrences(fanOutFailure.getOutput(), "modifier-order"));
+        assertEquals(TaskOutcome.SKIPPED, fanOutFailure.task(":alpha:robustaCheck").getOutcome());
+        assertEquals(TaskOutcome.SKIPPED, fanOutFailure.task(":beta:robustaCheck").getOutcome());
+        assertEquals(1, occurrences(fanOutFailure.getOutput(), "uppercase-long-suffix"));
+        assertEquals(1, occurrences(fanOutFailure.getOutput(), "modifier-order"));
         fanOutSources.assertUnchanged();
     }
 
@@ -629,6 +733,17 @@ class RobustaMultiProjectFunctionalTest {
         return project;
     }
 
+    /** A project whose {@code ext} directory is a repository holding two of its projects. */
+    private Path projectWithNestedRepository(String name) throws Exception {
+        Path project = project(name, "include(\"ext:common\", \"ext:core\")\n");
+        Files.createDirectory(project.resolve(".git"));
+        for (String directory : List.of("ext/common", "ext/core")) {
+            applyPlugin(Files.createDirectories(project.resolve(directory)));
+        }
+        Files.createDirectory(project.resolve("ext/.git"));
+        return project;
+    }
+
     private static void applyPlugin(Path directory) throws IOException {
         Files.writeString(directory.resolve("build.gradle.kts"), PLUGIN_BUILD);
     }
@@ -661,6 +776,10 @@ class RobustaMultiProjectFunctionalTest {
         return readInvocations(record).stream()
             .sorted(Comparator.comparing(run -> String.join(" ", run.arguments())))
             .toList();
+    }
+
+    private static String relative(String directory) {
+        return Path.of(".").resolve(directory).toString();
     }
 
     private static Path real(Path path) {

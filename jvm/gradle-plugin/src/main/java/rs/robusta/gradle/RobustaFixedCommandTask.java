@@ -1,10 +1,14 @@
 package rs.robusta.gradle;
 
+import java.io.File;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 import org.gradle.api.InvalidUserDataException;
 import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.TaskAction;
@@ -35,9 +39,13 @@ public abstract class RobustaFixedCommandTask extends AbstractRobustaTask {
     @Internal
     public abstract DirectoryProperty getSourceDirectory();
 
-    /** @return successful source runs in this build */
+    /** @return finished source runs in this build */
     @Internal
     public abstract Property<RobustaSourceRuns> getSourceRuns();
+
+    /** @return the runs of this task in inner projects that the build also selects */
+    @Internal
+    public abstract ListProperty<RobustaSourceRuns.Run> getInnerRuns();
 
     /** Executes this task's fixed command followed by its {@link #getArguments() arguments}. */
     @TaskAction
@@ -65,15 +73,32 @@ public abstract class RobustaFixedCommandTask extends AbstractRobustaTask {
                 throw new InvalidUserDataException(failure.getMessage(), failure);
             }
             // Paths named in the arguments take the place of the project's directory.
-            if (CommandLineArguments.selectedPaths(extraArguments).isEmpty()
-                    && !sourceRun.directory.equals(sourceRun.workingDirectory)) {
-                arguments.add(sourceRun.directory.getPath());
+            if (CommandLineArguments.selectedPaths(extraArguments).isEmpty()) {
+                arguments.addAll(
+                    SourceDirectories.paths(
+                        sourceRun.directory,
+                        sourceRun.workingDirectory,
+                        directoriesInDifferentRepositories(sourceRun)
+                    )
+                );
             }
         }
         arguments.addAll(extraArguments);
-        failOnNonZeroExit(executeRobusta(arguments));
+        int exitCode = executeRobusta(arguments);
         if (sourceRun != null) {
             getSourceRuns().get().record(sourceRun);
         }
+        failOnNonZeroExit(exitCode);
+    }
+
+    private Set<File> directoriesInDifferentRepositories(RobustaSourceRuns.Run outer) {
+        Set<File> directories = new LinkedHashSet<>();
+        for (RobustaSourceRuns.Run inner : getInnerRuns().get()) {
+            if (SourceDirectories.inDifferentRepository(outer.directory, inner.directory)
+                    && outer.covers(inner)) {
+                directories.add(inner.directory);
+            }
+        }
+        return directories;
     }
 }

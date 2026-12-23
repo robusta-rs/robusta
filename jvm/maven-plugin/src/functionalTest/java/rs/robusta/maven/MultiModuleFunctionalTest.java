@@ -8,6 +8,8 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import rs.robusta.plugin.common.FakeRobusta.Invocation;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -386,28 +388,101 @@ class MultiModuleFunctionalTest {
     }
 
     @Test
-    void disjointAndPrunedModuleDirectoriesAreNotSkipped() throws Exception {
+    void disjointModuleDirectoriesAreNotSkipped() throws Exception {
         Path root = reactor();
-        project(root.resolve(".svn/generated"));
-        project(root.resolve("nested-repo"));
-        Files.createDirectory(root.resolve("nested-repo/.git"));
         Path outside = project(root.getParent().resolve("outside"));
-        pom(root, "app", "sibling", ".svn/generated", "nested-repo", "../outside");
+        pom(root, "app", "sibling", "../outside");
         Path record = temporaryDirectory.resolve("calls.txt");
         writeBehavior(temporaryDirectory, record, 0);
         run(root, wrapper(), goalCoordinate("format"));
-        List<Invocation> calls = readInvocations(record);
-        assertEquals(4, calls.size());
-        for (Path path :
-                List.of(root.resolve(".svn/generated"), root.resolve("nested-repo"), outside)) {
-            Path scope = path.startsWith(root)
-                ? Path.of(".").resolve(root.relativize(path))
-                : path.toRealPath();
-            assertTrue(
-                calls.contains(
-                    new Invocation(root.toRealPath(), List.of("format", scope.toString()))
+        assertEquals(
+            List.of(
+                new Invocation(
+                    root.toRealPath(),
+                    List.of("format", outside.toRealPath().toString())
                 ),
-                calls.toString()
+                new Invocation(root.toRealPath(), List.of("format"))
+            ),
+            readInvocations(record)
+        );
+    }
+
+    @Test
+    void innerModulesInADifferentRepositoryJoinTheOuterRun() throws Exception {
+        Path root = reactorWithNestedRepository();
+        project(root.resolve(".svn/generated"));
+        pom(root, "app", "sibling", "ext/common", "ext/core", ".svn/generated");
+        Path wrapper = wrapper();
+        Path record = temporaryDirectory.resolve("calls.txt");
+        writeBehavior(temporaryDirectory, record, 0);
+        String common = Path.of(".").resolve("ext/common").toString();
+        String core = Path.of(".").resolve("ext/core").toString();
+        String generated = Path.of(".").resolve(".svn/generated").toString();
+        run(root, wrapper, goalCoordinate("format"));
+        assertEquals(
+            List.of(
+                new Invocation(root.toRealPath(), List.of("format", ".", common, core, generated))
+            ),
+            readInvocations(record)
+        );
+
+        Files.delete(record);
+        run(root, wrapper, goalCoordinate("config"));
+        assertEquals(
+            List.of(new Invocation(root.toRealPath(), List.of("config"))),
+            readInvocations(record)
+        );
+
+        Files.delete(record);
+        declarePlugin(
+            root.resolve("ext/common"),
+            "<configuration><args>--threads=1</args></configuration>"
+        );
+        run(root, wrapper, "-pl", ".,ext/common,ext/core", goalCoordinate("format"));
+        assertEquals(
+            List.of(
+                new Invocation(root.toRealPath(), List.of("format", common, "--threads=1")),
+                new Invocation(root.toRealPath(), List.of("format", ".", core))
+            ),
+            readInvocations(record)
+        );
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "ext/\n"})
+    void realNativeRunReportsEachFileOnceAcrossRepositories(String ignored) throws Exception {
+        Path root = reactorWithNestedRepository();
+        Files.writeString(root.resolve(".gitignore"), ignored);
+        Path wrapper = wrapper();
+        List<String> files =
+            List.of("Dirty.java", "app/Dirty.java", "ext/common/Dirty.java", "ext/core/Dirty.java");
+        for (String file : files) {
+            writeJavaSource(root, file, "class Dirty{}\n");
+        }
+        Result checked = runMaven(
+            root,
+            temporaryDirectory.resolve("local-repo"),
+            wrapper,
+            "--fail-at-end",
+            goalCoordinate("format")
+        );
+        assertEquals(1, checked.exitCode(), checked.output());
+        assertEquals(
+            files.size(),
+            checked
+                .output()
+                .lines()
+                .filter(line -> line.contains("file is not formatted"))
+                .count(),
+            checked.output()
+        );
+
+        runReal(root, wrapper, "-Drobusta.args=ext/core/Dirty.java", goalCoordinate("format-fix"));
+        for (String file : files) {
+            assertEquals(
+                file.equals("ext/core/Dirty.java") ? "class Dirty {}\n" : "class Dirty{}\n",
+                Files.readString(root.resolve(file)),
+                file
             );
         }
     }
@@ -631,6 +706,17 @@ class MultiModuleFunctionalTest {
         pom(root.resolve("app"), "inner");
         pom(root, "app", "sibling");
         Files.createDirectory(root.resolve(".mvn"));
+        return root;
+    }
+
+    /** A reactor whose {@code ext} directory is a repository holding two of its modules. */
+    private Path reactorWithNestedRepository() throws Exception {
+        Path root = reactor();
+        project(root.resolve("ext/common"));
+        project(root.resolve("ext/core"));
+        pom(root, "app", "sibling", "ext/common", "ext/core");
+        Files.createDirectory(root.resolve(".git"));
+        Files.createDirectory(root.resolve("ext/.git"));
         return root;
     }
 
