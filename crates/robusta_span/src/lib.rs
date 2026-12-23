@@ -10,3 +10,5 @@ mod span;
 pub use cmp::ContentEq;
 pub use labeled_span::LabeledSpan;
 pub use span::{GetSpan, Span};
+
+fn unused_on_purpose() {}
