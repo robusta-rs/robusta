@@ -87,7 +87,7 @@ pub struct BracketsLayouts {
     /// the code stays after them.
     pub joined_operator: Option<GroupId>,
     /// Where an operator after a call on the brackets' line stays there only
-    /// where it fits, the group that breaks in the layout that puts it on a
+    /// where it fits, the group that breaks in the layouts that put it on a
     /// line of its own, with the brackets moved in to line up with it.
     pub own_line: Option<GroupId>,
 }

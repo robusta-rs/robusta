@@ -327,7 +327,8 @@ impl Group {
     }
 
     /// Measured expanded, the group fits only when its last line fits too.
-    /// The lines between its first and last are not measured.
+    /// The lines between its first and last are not measured, except the last
+    /// line of another such group inside it.
     #[must_use]
     pub fn with_fits_last_line(self, fits_last_line: bool) -> Self {
         self.with_flag(FITS_LAST_LINE, fits_last_line)
