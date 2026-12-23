@@ -1,5 +1,6 @@
 use std::path::Path;
 
+use cow_utils::CowUtils;
 use robusta_formatter::{ImportOrder, IndentWidth, LineWidth};
 use robusta_lexer::TokenKind;
 use robusta_syntax::identifier::{IdentifierPart, identifier_part, is_identifier_start};
@@ -87,12 +88,16 @@ pub fn chain_break_after(names: &[String]) -> Result<Vec<String>, String> {
 }
 
 /// Whether some method name matches `pattern`, in which `*` matches any run of
-/// characters: its other characters are identifier characters, the first of
-/// them can start one, and a name without `*` is no keyword.
+/// characters. `$` stands in for `*`: it can stand anywhere in an identifier,
+/// and no keyword contains it.
 fn matches_some_method_name(pattern: &str) -> bool {
-    let mut chars = pattern.chars().filter(|&ch| ch != '*');
-    let starts =
-        pattern.starts_with('*') || pattern.chars().next().is_some_and(is_identifier_start);
-    let parts = chars.all(|ch| matches!(identifier_part(ch), Some(IdentifierPart::Significant)));
-    starts && parts && (pattern.contains('*') || TokenKind::match_keyword(pattern).is_identifier())
+    is_identifier(&pattern.cow_replace('*', "$"))
+}
+
+/// Whether `name` is an identifier without ignorable characters, which the
+/// lexer drops from the names it reads, so no name in source keeps one.
+pub(super) fn is_identifier(name: &str) -> bool {
+    name.starts_with(is_identifier_start)
+        && name.chars().all(|ch| matches!(identifier_part(ch), Some(IdentifierPart::Significant)))
+        && TokenKind::match_keyword(name).is_identifier()
 }
