@@ -1,6 +1,6 @@
 use std::{fs, path::Path};
 
-use robusta_linter::{FixKind, RuleId, rules};
+use robusta_linter::{FixKind, Rule, rules};
 
 use crate::{CEILINGS, CompileFailure, FixtureReport, TestRunner, pipeline};
 
@@ -12,8 +12,8 @@ const HEADER_PREFIX: &str = "// robusta-fixture: rule=";
 pub struct TestCase {
     /// File name without extension, used for deterministic reporting.
     name: String,
-    /// The rule ID the fixture is written to exercise.
-    pub rule: RuleId,
+    /// The rule the fixture is written to exercise.
+    pub rule: &'static str,
     /// Source normalized to LF so output is identical on every platform.
     source: String,
 }
@@ -26,7 +26,8 @@ impl TestCase {
         let source = normalize_newlines(&raw);
         let declared = parse_rule_header(&source)
             .ok_or_else(|| format!("missing `{HEADER_PREFIX}<rule-id>` header line"))?;
-        let rule = resolve_rule(declared)
+        let rule = rules::find_builtin_rule(declared)
+            .map(Rule::name)
             .ok_or_else(|| format!("header names unknown rule `{declared}`"))?;
         Ok(Self { name, rule, source })
     }
@@ -37,7 +38,7 @@ impl TestCase {
     pub fn test(&self, runner: &TestRunner, index: usize) -> FixtureReport {
         let mut report = FixtureReport {
             name: self.name.clone(),
-            rule: self.rule.as_str().to_owned(),
+            rule: self.rule.to_owned(),
             applied_at_unsafe: 0,
             error: None,
             failures: Vec::new(),
@@ -109,11 +110,6 @@ impl TestCase {
     }
 }
 
-/// Match a declared rule name against a built-in rule, returning its static ID.
-fn resolve_rule(declared: &str) -> Option<RuleId> {
-    rules::builtin_rules().iter().map(|rule| rule.id()).find(|id| id.as_str() == declared)
-}
-
 /// Normalize CRLF and lone CR line endings to LF.
 ///
 /// Windows checkouts may materialize the corpus with CRLF; normalizing here
@@ -141,12 +137,6 @@ mod tests {
     #[test]
     fn missing_header_is_none() {
         assert_eq!(parse_rule_header("class A {}\n"), None);
-    }
-
-    #[test]
-    fn resolves_a_real_rule_and_rejects_unknown_names() {
-        assert!(resolve_rule("redundant-semicolons").is_some());
-        assert_eq!(resolve_rule("no-such-rule"), None);
     }
 
     #[test]

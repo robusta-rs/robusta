@@ -5,7 +5,7 @@ use std::time::Duration;
 use robusta_diagnostics::{
     DiagnosticReporter, DiagnosticService, Error, FileReport, RobustaDiagnostic, Severity,
 };
-use robusta_linter::{RuleId, RuleTimingRecord};
+use robusta_linter::RuleTimingRecord;
 use robusta_span::Span;
 use rustc_hash::FxHashSet;
 
@@ -44,7 +44,7 @@ pub fn format_diagnostic() -> RobustaDiagnostic {
 /// manages.
 trait InternalFormatter {
     /// The list `lint --rules` prints.
-    fn all_rules(&self, _enabled: &FxHashSet<RuleId>) -> Option<String> {
+    fn all_rules(&self, _enabled: &FxHashSet<&str>) -> Option<String> {
         None
     }
 
@@ -91,7 +91,7 @@ impl OutputFormatter {
         }
     }
 
-    pub fn all_rules(&self, enabled: &FxHashSet<RuleId>) -> Option<String> {
+    pub fn all_rules(&self, enabled: &FxHashSet<&str>) -> Option<String> {
         self.internal.all_rules(enabled)
     }
 

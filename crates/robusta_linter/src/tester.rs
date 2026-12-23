@@ -28,7 +28,7 @@ impl Tester {
                 .expect("the tested configuration is valid");
         let diagnostics = lint_source([configured], source);
         for diagnostic in &diagnostics {
-            assert_eq!(diagnostic.rule_id(), self.rule.id());
+            assert_eq!(diagnostic.diagnostic().code.as_deref(), Some(self.rule.name()));
             assert_eq!(diagnostic.diagnostic().severity, Severity::Warning);
         }
         diagnostics
@@ -167,13 +167,13 @@ fn render(source: &str, diagnostics: &[LintDiagnostic]) -> String {
     let mut out = String::new();
     for diagnostic in diagnostics {
         let error: Error = diagnostic.diagnostic().clone().with_source_code(source.to_owned());
-        let Info { start, .. } = Info::new(&error);
+        let Info { start, rule_id, .. } = Info::new(&error);
         let _ = writeln!(
             out,
             "{}:{}: warning[{}]: {} ({:?})",
             start.line,
             start.column,
-            diagnostic.rule_id(),
+            rule_id.unwrap_or_default(),
             diagnostic.diagnostic().message,
             diagnostic.span().source_text(source),
         );

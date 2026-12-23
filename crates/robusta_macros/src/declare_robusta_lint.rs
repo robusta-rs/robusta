@@ -17,7 +17,6 @@ pub struct LintRuleMeta {
     /// The doc comments as one string, a line per comment without its leading space.
     documentation: String,
     name: Ident,
-    id_const: Ident,
     instance: Ident,
     summary: LitStr,
     category: Ident,
@@ -43,7 +42,6 @@ impl Parse for LintRuleMeta {
         let name: Ident = input.parse()?;
         let content;
         braced!(content in input);
-        let mut id_const = None;
         let mut instance = None;
         let mut summary = None;
         let mut category = None;
@@ -60,7 +58,6 @@ impl Parse for LintRuleMeta {
             }
             content.parse::<Token![:]>()?;
             match key.to_string().as_str() {
-                "id" => id_const = Some(content.parse()?),
                 "rule" => instance = Some(content.parse()?),
                 "summary" => summary = Some(content.parse()?),
                 "category" => category = Some(content.parse()?),
@@ -79,7 +76,6 @@ impl Parse for LintRuleMeta {
             attributes,
             documentation,
             name,
-            id_const: id_const.ok_or_else(|| missing("id"))?,
             instance: instance.ok_or_else(|| missing("rule"))?,
             summary: summary.ok_or_else(|| missing("summary"))?,
             category: category.ok_or_else(|| missing("category"))?,
@@ -99,7 +95,6 @@ pub fn declare_robusta_lint(metadata: LintRuleMeta) -> TokenStream {
         attributes,
         documentation,
         name,
-        id_const,
         instance,
         summary,
         category,
@@ -108,7 +103,7 @@ pub fn declare_robusta_lint(metadata: LintRuleMeta) -> TokenStream {
         settings,
     } = metadata;
 
-    let id = rule_name_converter().convert(name.to_string());
+    let rule_name = rule_name_converter().convert(name.to_string());
     let (fields, value) = match &settings {
         Some((settings, default)) => {
             (quote! { { settings: #settings } }, quote! { #name { settings: #default } })
@@ -139,9 +134,6 @@ pub fn declare_robusta_lint(metadata: LintRuleMeta) -> TokenStream {
     };
 
     let output = quote! {
-        /// Stable, user-facing rule ID.
-        pub const #id_const: crate::RuleId = crate::RuleId::new(#id);
-
         #(#attributes)*
         #[derive(Debug, Default)]
         pub struct #name #fields
@@ -156,7 +148,7 @@ pub fn declare_robusta_lint(metadata: LintRuleMeta) -> TokenStream {
 
             fn meta(&self) -> &'static crate::RuleMeta {
                 static META: crate::RuleMeta = crate::RuleMeta {
-                    id: #id_const,
+                    name: #rule_name,
                     summary: #summary,
                     category: crate::RuleCategory::#category,
                     fix: #fix,

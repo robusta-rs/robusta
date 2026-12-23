@@ -273,7 +273,7 @@ mod tests {
             ]),
             [
                 LintFilter::deny(LintFilterKind::Category(RuleCategory::Style)),
-                LintFilter::allow(LintFilterKind::Rule(rules::UPPERCASE_LONG_SUFFIX_ID)),
+                LintFilter::allow(LintFilterKind::Rule("uppercase-long-suffix")),
                 LintFilter::warn(LintFilterKind::All),
             ]
         );
@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(
             lint_filters(&["lint", "-A", "uppercase-long-suffix", "-D", "style", "."]),
             [
-                LintFilter::allow(LintFilterKind::Rule(rules::UPPERCASE_LONG_SUFFIX_ID)),
+                LintFilter::allow(LintFilterKind::Rule("uppercase-long-suffix")),
                 LintFilter::deny(LintFilterKind::Category(RuleCategory::Style)),
             ]
         );
@@ -324,8 +324,8 @@ mod tests {
     fn every_registered_rule_and_category_is_selectable_by_name() {
         for rule in rules::builtin_rules() {
             assert_eq!(
-                lint_filters(&["lint", "-D", rule.id().as_str(), "."]),
-                [LintFilter::deny(LintFilterKind::Rule(rule.id()))]
+                lint_filters(&["lint", "-D", rule.name(), "."]),
+                [LintFilter::deny(LintFilterKind::Rule(rule.name()))]
             );
         }
         for category in RuleCategory::ALL {

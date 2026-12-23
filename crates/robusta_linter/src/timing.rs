@@ -5,8 +5,6 @@ use std::time::{Duration, Instant};
 
 use rustc_hash::FxHashMap;
 
-use crate::rule::RuleId;
-
 /// One rule's accumulated cost: total time inside its `run`, and how many
 /// nodes it was dispatched to.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -41,18 +39,18 @@ impl RuleTimingStat {
 /// One rule's totals, flattened for a consumer that reports them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuleTimingRecord {
-    pub rule: RuleId,
+    pub rule_name: &'static str,
     pub duration: Duration,
     pub calls: u64,
 }
 
 impl RuleTimingRecord {
-    const fn new(rule: RuleId, stat: RuleTimingStat) -> Self {
-        Self { rule, duration: stat.duration, calls: stat.calls }
+    const fn new(rule_name: &'static str, stat: RuleTimingStat) -> Self {
+        Self { rule_name, duration: stat.duration, calls: stat.calls }
     }
 
-    const fn split(self) -> (RuleId, RuleTimingStat) {
-        (self.rule, RuleTimingStat { duration: self.duration, calls: self.calls })
+    const fn split(self) -> (&'static str, RuleTimingStat) {
+        (self.rule_name, RuleTimingStat { duration: self.duration, calls: self.calls })
     }
 }
 
@@ -63,7 +61,7 @@ impl RuleTimingRecord {
 /// the thing being measured.
 #[derive(Debug, Default)]
 pub struct RuleTimingStore {
-    timings: Mutex<FxHashMap<RuleId, RuleTimingStat>>,
+    timings: Mutex<FxHashMap<&'static str, RuleTimingStat>>,
 }
 
 impl RuleTimingStore {
@@ -87,8 +85,8 @@ impl RuleTimingStore {
         let mut timings = self.timings.lock().expect("rule timing store mutex poisoned");
         timings.reserve(records.size_hint().0);
         for record in records {
-            let (rule, stat) = record.split();
-            timings.entry(rule).or_default().add(stat);
+            let (rule_name, stat) = record.split();
+            timings.entry(rule_name).or_default().add(stat);
         }
     }
 
@@ -101,13 +99,10 @@ impl RuleTimingStore {
         let timings = self.timings.lock().expect("rule timing store mutex poisoned");
         let mut records = timings
             .iter()
-            .map(|(&rule, &stat)| RuleTimingRecord::new(rule, stat))
+            .map(|(&rule_name, &stat)| RuleTimingRecord::new(rule_name, stat))
             .collect::<Vec<_>>();
         records.sort_unstable_by(|left, right| {
-            right
-                .duration
-                .cmp(&left.duration)
-                .then_with(|| left.rule.as_str().cmp(right.rule.as_str()))
+            right.duration.cmp(&left.duration).then_with(|| left.rule_name.cmp(right.rule_name))
         });
         records
     }
@@ -139,10 +134,13 @@ impl RuleTimings {
     /// same order the slots were indexed.
     pub fn merge_into<I>(self, store: &RuleTimingStore, rules: I)
     where
-        I: IntoIterator<Item = RuleId>,
+        I: IntoIterator<Item = &'static str>,
     {
         store.merge(
-            rules.into_iter().zip(self.stats).map(|(rule, stat)| RuleTimingRecord::new(rule, stat)),
+            rules
+                .into_iter()
+                .zip(self.stats)
+                .map(|(rule_name, stat)| RuleTimingRecord::new(rule_name, stat)),
         );
     }
 }
@@ -151,12 +149,12 @@ impl RuleTimings {
 mod tests {
     use super::*;
 
-    const FIRST: RuleId = RuleId::new("first");
-    const SECOND: RuleId = RuleId::new("second");
+    const FIRST: &str = "first";
+    const SECOND: &str = "second";
 
-    fn record(rule: RuleId, millis: u64, calls: u64) -> RuleTimingRecord {
+    fn record(rule_name: &'static str, millis: u64, calls: u64) -> RuleTimingRecord {
         RuleTimingRecord::new(
-            rule,
+            rule_name,
             RuleTimingStat { duration: Duration::from_millis(millis), calls },
         )
     }
@@ -188,9 +186,9 @@ mod tests {
 
         let collected = store.collect();
         assert_eq!(collected.len(), 2);
-        assert_eq!(collected[0].rule, FIRST);
+        assert_eq!(collected[0].rule_name, FIRST);
         assert_eq!(collected[0].calls, 1);
-        assert_eq!(collected[1].rule, SECOND);
+        assert_eq!(collected[1].rule_name, SECOND);
         assert_eq!(collected[1].calls, 0);
         assert_eq!(collected[1].duration, Duration::ZERO);
     }
@@ -205,7 +203,7 @@ mod tests {
 
         store.merge([record(SECOND, 2, 1), record(FIRST, 2, 1)]);
         let collected = store.collect();
-        assert_eq!(collected[0].rule, FIRST);
-        assert_eq!(collected[1].rule, SECOND);
+        assert_eq!(collected[0].rule_name, FIRST);
+        assert_eq!(collected[1].rule_name, SECOND);
     }
 }

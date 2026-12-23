@@ -329,13 +329,13 @@ fn lint_rules_lists_sorted_metadata_as_json() {
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
     let mut rules: Vec<_> = builtin_rules().iter().map(|rule| rule.meta()).collect();
-    rules.sort_unstable_by_key(|rule| rule.id.as_str());
+    rules.sort_unstable_by_key(|rule| rule.name);
     assert_eq!(rows.len(), rules.len());
     for (row, rule) in rows.iter().zip(rules) {
         assert_eq!(
             *row,
             serde_json::json!({
-                "value": rule.id.as_str(),
+                "value": rule.name,
                 "category": rule.category.as_str(),
                 "fix": rule.fix.as_str(),
                 "default": rule.category == RuleCategory::Correctness,

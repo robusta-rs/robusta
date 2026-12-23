@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 
 use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info, Severity};
-use robusta_linter::{RuleId, table::RuleTable};
+use robusta_linter::table::RuleTable;
 use rustc_hash::FxHashSet;
 
 use super::InternalFormatter;
@@ -13,14 +13,14 @@ impl InternalFormatter for AgentOutputFormatter {
     // Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/apps/oxlint/src/output_formatter/agent.rs
     /// List every registered rule under its category, marking the ones `enabled`
     /// holds.
-    fn all_rules(&self, enabled: &FxHashSet<RuleId>) -> Option<String> {
+    fn all_rules(&self, enabled: &FxHashSet<&str>) -> Option<String> {
         let table = RuleTable::default();
         let mut output = String::new();
         let _ = writeln!(output, "## Rules ({} total, {} enabled)", table.total, enabled.len());
         for section in &table.sections {
             let _ = writeln!(output, "## {}", section.category);
             for row in &section.rows {
-                let mark = if enabled.contains(&RuleId::new(row.name)) { "✅" } else { "" };
+                let mark = if enabled.contains(row.name) { "✅" } else { "" };
                 let _ = writeln!(output, "{mark} {}", row.name);
             }
         }

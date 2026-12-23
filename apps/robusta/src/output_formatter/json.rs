@@ -4,7 +4,7 @@ use std::rc::Rc;
 use robusta_diagnostics::{
     Diagnostic, DiagnosticReporter, DiagnosticResult, FileReport, JSONReportHandler,
 };
-use robusta_linter::{RuleId, table::RuleTable};
+use robusta_linter::table::RuleTable;
 use rustc_hash::FxHashSet;
 use serde::Serialize;
 
@@ -39,7 +39,7 @@ pub(super) struct JsonOutputFormatter {
 }
 
 impl InternalFormatter for JsonOutputFormatter {
-    fn all_rules(&self, _enabled: &FxHashSet<RuleId>) -> Option<String> {
+    fn all_rules(&self, _enabled: &FxHashSet<&str>) -> Option<String> {
         Some(get_all_rules_json())
     }
 
