@@ -1,3 +1,4 @@
+#[cfg(target_pointer_width = "64")]
 use robusta_syntax::node::NodeId;
 
 use super::*;
