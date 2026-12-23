@@ -6,20 +6,17 @@ import java.util.ArrayList;
 import java.util.List;
 
 import org.gradle.api.GradleException;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.services.BuildService;
 import org.gradle.api.services.BuildServiceParameters;
-import rs.robusta.plugin.common.SourceDirectories;
 
-/** Serializes Robusta tasks and tracks successfully processed source directories. */
+/** Serializes Robusta tasks and tracks the source runs that finished. */
 public abstract class RobustaSourceRuns implements BuildService<BuildServiceParameters.None> {
     private final List<Run> completed = new ArrayList<>();
 
     synchronized boolean covers(Run run) {
         for (Run outer : completed) {
-            if (run.command.equals(outer.command)
-                    && run.arguments.equals(outer.arguments)
-                    && run.workingDirectory.equals(outer.workingDirectory)
-                    && SourceDirectories.covers(outer.directory, run.directory)) {
+            if (outer.covers(run)) {
                 return true;
             }
         }
@@ -41,14 +38,22 @@ public abstract class RobustaSourceRuns implements BuildService<BuildServicePara
     static final class Run {
         final File directory;
         final String command;
-        final List<String> arguments;
+        // Another task may produce the arguments, so they are read only when runs are compared.
+        final Provider<List<String>> arguments;
         final File workingDirectory;
 
         Run(RobustaFixedCommandTask task) {
             directory = directory(task.getSourceDirectory().get().getAsFile());
             command = task.getName();
-            arguments = task.getArguments().get();
+            arguments = task.getArguments();
             workingDirectory = directory(task.getWorkingDirectory().get().getAsFile());
+        }
+
+        boolean covers(Run inner) {
+            return inner.command.equals(command)
+                && inner.workingDirectory.equals(workingDirectory)
+                && inner.directory.toPath().startsWith(directory.toPath())
+                && inner.arguments.get().equals(arguments.get());
         }
     }
 }

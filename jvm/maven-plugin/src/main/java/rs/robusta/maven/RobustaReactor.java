@@ -5,9 +5,10 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
-import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Plugin;
@@ -21,7 +22,7 @@ import rs.robusta.plugin.common.SourceDirectories;
 /** Root discovery and goal skipping for one Maven reactor. */
 final class RobustaReactor {
     private final File root;
-    private final Map<MavenProject, File> directories = new LinkedHashMap<>();
+    private final List<Module> modules = new ArrayList<>();
     private final List<File> configDirectories;
 
     private RobustaReactor(MavenSession session) throws MojoExecutionException {
@@ -36,10 +37,10 @@ final class RobustaReactor {
         root = discovered;
         List<File> selected = new ArrayList<>();
         for (MavenProject project : session.getProjects()) {
-            File candidate = directory(project.getBasedir());
-            directories.put(project, candidate);
-            if (!selected.contains(candidate)) {
-                selected.add(candidate);
+            Module module = new Module(project);
+            modules.add(module);
+            if (!selected.contains(module.directory)) {
+                selected.add(module.directory);
             }
         }
         configDirectories = outermost(selected);
@@ -94,19 +95,38 @@ final class RobustaReactor {
         if (execution.getSource() != MojoExecution.Source.CLI) {
             return false;
         }
-        File directory = directory(project.getBasedir());
+        Module inner = new Module(project);
         if (!source) {
-            return !configDirectories.contains(directory);
+            return !configDirectories.contains(inner.directory);
         }
-        List<String> arguments = configuredArguments(project, execution);
-        for (Map.Entry<MavenProject, File> outer : directories.entrySet()) {
-            if (!outer.getValue().equals(directory)
-                    && SourceDirectories.covers(outer.getValue(), directory)
-                    && configuredArguments(outer.getKey(), execution).equals(arguments)) {
+        for (Module outer : modules) {
+            if (outer.covers(inner, execution)) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * Returns the directories in a different repository whose modules skip a source goal because
+     * this one runs it.
+     */
+    Set<File> directoriesInDifferentRepositories(MavenProject project, MojoExecution execution)
+            throws MojoExecutionException {
+        Set<File> directories = new LinkedHashSet<>();
+        if (execution.getSource() == MojoExecution.Source.CLI) {
+            Module outer = new Module(project);
+            for (Module inner : modules) {
+                if (outer.covers(inner, execution)
+                        && SourceDirectories.inDifferentRepository(
+                            outer.directory,
+                            inner.directory
+                        )) {
+                    directories.add(inner.directory);
+                }
+            }
+        }
+        return directories;
     }
 
     // Source goals all run from the root, so modules that configure the same arguments run the
@@ -137,6 +157,23 @@ final class RobustaReactor {
             return file.getCanonicalFile();
         } catch (IOException failure) {
             throw new MojoExecutionException("Cannot resolve Robusta directory: " + file, failure);
+        }
+    }
+
+    private static final class Module {
+        final MavenProject project;
+        final File directory;
+
+        Module(MavenProject project) throws MojoExecutionException {
+            this.project = project;
+            directory = directory(project.getBasedir());
+        }
+
+        boolean covers(Module inner, MojoExecution execution) {
+            return !inner.directory.equals(directory)
+                && inner.directory.toPath().startsWith(directory.toPath())
+                && configuredArguments(inner.project, execution)
+                    .equals(configuredArguments(project, execution));
         }
     }
 }

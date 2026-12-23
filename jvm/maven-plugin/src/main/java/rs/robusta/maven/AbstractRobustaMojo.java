@@ -98,15 +98,14 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
                 throw new MojoExecutionException(failure.getMessage(), failure);
             }
             // Paths named in the arguments take the place of the module's directory.
-            if (CommandLineArguments.selectedPaths(extraArguments).isEmpty()
-                    && !directory.equals(workingDirectory)) {
-                Path path = directory.toPath();
-                Path root = workingDirectory.toPath();
-                // Relative scopes share the native cwd's spelling, including Windows short names.
-                scopedArguments.add(
-                    path.startsWith(root)
-                        ? "." + File.separator + root.relativize(path)
-                        : path.toString()
+            if (CommandLineArguments.selectedPaths(extraArguments).isEmpty()) {
+                scopedArguments.addAll(
+                    SourceDirectories.paths(
+                        directory,
+                        workingDirectory,
+                        RobustaReactor.get(session)
+                            .directoriesInDifferentRepositories(project, mojoExecution)
+                    )
                 );
             }
         }

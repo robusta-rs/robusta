@@ -18,8 +18,11 @@ import rs.robusta.plugin.common.RobustaPluginException;
 
 /** Thin Gradle adapter for the Robusta CLI executable. */
 public final class RobustaPlugin implements Plugin<Project> {
+    private File directory;
+
     @Override
     public void apply(Project project) {
+        directory = RobustaSourceRuns.directory(project.getProjectDir());
         File cacheRoot = new File(project.getGradle().getGradleUserHomeDir(), "caches/robusta");
         String pluginVersion = pluginVersion();
         Configuration binaryJar = binaryJar(project, pluginVersion);
@@ -41,7 +44,7 @@ public final class RobustaPlugin implements Plugin<Project> {
                 task.getPluginVersion().set(pluginVersion);
             });
 
-        List<RobustaFixedCommandTask> directoryTasks = new ArrayList<>();
+        List<RobustaFixedCommandTask> tasks = new ArrayList<>();
         for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
             project
                 .getTasks()
@@ -58,36 +61,45 @@ public final class RobustaPlugin implements Plugin<Project> {
                         task.mustRunAfter(
                             (Callable<List<String>>) () -> enclosingTasks(project, task)
                         );
-                    } else {
-                        directoryTasks.add(task);
                     }
+                    tasks.add(task);
                 });
         }
-        // An enclosing project's run serves this one: its configuration file applies here too, and
-        // it reports the same CLI version.
         project
             .getGradle()
             .getTaskGraph()
             .whenReady(graph -> {
-                for (RobustaFixedCommandTask task : directoryTasks) {
-                    if (graph.hasTask(task)
-                            && enclosingTasks(project, task).stream().anyMatch(graph::hasTask)) {
-                        task.setEnabled(false);
+                for (RobustaFixedCommandTask task : tasks) {
+                    if (!graph.hasTask(task) || !task.getEnabled()) {
+                        continue;
+                    }
+                    for (String path : enclosingTasks(project, task)) {
+                        if (!graph.hasTask(path)) {
+                            continue;
+                        }
+                        if (task.getSourceDirectory().isPresent()) {
+                            ((RobustaFixedCommandTask) project.getTasks().getByPath(path))
+                                .getInnerRuns()
+                                .add(new RobustaSourceRuns.Run(task));
+                        } else {
+                            // The enclosing project's configuration file applies here too, and its
+                            // run reports the same CLI version.
+                            task.setEnabled(false);
+                        }
                     }
                 }
             });
     }
 
-    private static List<String> enclosingTasks(Project project, RobustaFixedCommandTask task) {
+    private List<String> enclosingTasks(Project project, RobustaFixedCommandTask task) {
         List<String> paths = new ArrayList<>();
-        File directory = RobustaSourceRuns.directory(project.getProjectDir());
         for (Project other : project.getRootProject().getAllprojects()) {
-            if (other == project || !other.getPlugins().hasPlugin(RobustaPlugin.class)) {
+            RobustaPlugin outer = other.getPlugins().findPlugin(RobustaPlugin.class);
+            if (other == project || outer == null) {
                 continue;
             }
-            File outer = RobustaSourceRuns.directory(other.getProjectDir());
-            if (directory.toPath().startsWith(outer.toPath())
-                    && (!directory.equals(outer)
+            if (directory.toPath().startsWith(outer.directory.toPath())
+                    && (!directory.equals(outer.directory)
                         || other.getPath().compareTo(project.getPath()) < 0)) {
                 paths.add(other.absoluteProjectPath(task.getName()));
             }
