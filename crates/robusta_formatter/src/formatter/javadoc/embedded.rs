@@ -1,13 +1,11 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use markdown::mdast::Node;
 use robusta_allocator::Allocator;
 use robusta_ast::{ClassMember, Comment, CompilationUnit, CompilationUnitContent, TypeDeclaration};
+use robusta_commonmark_java::{Arena, node::Node};
 use robusta_formatter_core::{Format, SourceText, text_width};
-use robusta_javadoc::markdown::{
-    block_end, continuation_prefix, parse, remove_margin, sections, span,
-};
+use robusta_javadoc::markdown::{Tree, children, continuation_prefix, remove_margin, sections};
 use robusta_javadoc::{Block, Javadoc, JavadocKind, Structure, balanced_inline_end};
 
 use crate::ast_nodes::{AstNode, AstNodes};
@@ -181,12 +179,11 @@ fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind)
     if kind == JavadocKind::Markdown {
         for section in sections(content, structure.tags()) {
             let text = &content[section.clone()];
-            let Some(root) = parse(text) else {
-                continue;
-            };
+            let arena = Arena::new();
+            let tree = Tree::parse(&arena, text);
             let first = edits.len();
             let literals = ranges_in(structure.literal_ranges(), &section);
-            code_blocks(context, &root, text, &literals, &mut edits);
+            code_blocks(context, &tree, tree.root(), &literals, &mut edits);
             for (range, _) in &mut edits[first..] {
                 *range = range.start + section.start..range.end + section.start;
             }
@@ -284,14 +281,20 @@ fn has_markup(code: &str) -> bool {
 
 fn code_blocks(
     context: SnippetContext<'_>,
-    node: &Node,
-    content: &str,
+    tree: &Tree<'_>,
+    node: &Node<'_>,
     literals: &[Range<usize>],
     edits: &mut Vec<(Range<usize>, String)>,
 ) {
-    if let Node::Code(code) = node
-        && code.lang.as_ref().is_none_or(|lang| lang.eq_ignore_ascii_case("java"))
-        && let Some(range) = span(node)
+    let content = tree.content();
+    if let Some(code) = node.as_fenced_code_block()
+        && let Some(length) = code.get_opening_fence_length()
+        && code
+            .get_info()
+            .split_whitespace()
+            .next()
+            .is_none_or(|language| language.eq_ignore_ascii_case("java"))
+        && let Some(range) = tree.span(node)
         && !literals.iter().any(|literal| {
             literal.start <= range.start
                 && range.end <= literal.end
@@ -300,23 +303,16 @@ fn code_blocks(
     {
         let prefix = continuation_prefix(content, range.start);
         let margin = 4 + text_width(&prefix, context.options.indent_width) as usize;
-        if let Some(formatted) = format_snippet(context, &code.value, margin) {
+        if let Some(formatted) = format_snippet(context, code.get_literal(), margin) {
             let source = &content[range.clone()];
-            let first_end = source.find('\n').unwrap_or(source.len());
-            let opening = &source[..first_end];
-            let marker = source.as_bytes()[0];
-            let count = source.bytes().take_while(|byte| *byte == marker).count();
-            if matches!(marker, b'`' | b'~') && count >= 3 {
-                let fence = char::from(marker).to_string().repeat(count);
-                let body = code_lines(&formatted, &prefix);
-                let end = block_end(content, &range);
-                edits.push((range.start..end, format!("{opening}{body}\n{prefix}{fence}")));
-            }
+            let opening = source.split('\n').next().unwrap_or_default();
+            let fence = &source[..length];
+            let body = code_lines(&formatted, &prefix);
+            edits.push((range, format!("{opening}{body}\n{prefix}{fence}")));
         }
-        return;
     }
-    for child in node.children().into_iter().flatten() {
-        code_blocks(context, child, content, literals, edits);
+    for child in children(node) {
+        code_blocks(context, tree, child, literals, edits);
     }
 }
 

@@ -62,6 +62,7 @@ exceptions = [
   # Each entry is the crate and version constraint, and its specific allow
   # list
   { allow = ["Zlib"], name = "foldhash", version = "*" },
+  { allow = ["BSD-2-Clause"], name = "robusta-commonmark-java", version = "*" },
 ]
 
 [licenses.private]
@@ -163,10 +164,7 @@ unknown-git = "warn"
 # if not specified. If it is specified but empty, no registries are allowed.
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 # List of URLs for allowed Git repositories
-allow-git = [
-  # This patch has the fix for a panic on a list item that ends in unclosed code, see wooorm/markdown-rs#267
-  "https://github.com/wooorm/markdown-rs",
-]
+allow-git = []
 
 [sources.allow-org]
 # 1 or more github.com organizations to allow git sources for

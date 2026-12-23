@@ -1,13 +1,17 @@
+use std::any::Any;
 use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::ops::Range;
 
-use markdown::mdast::{AlignKind, Heading, List, Node, Table, TableCell};
+use robusta_commonmark_java::{
+    Arena,
+    ext::gfm::tables::{Alignment, TableCell},
+    node::{Heading, Node, NodeData},
+};
 
 use robusta_formatter_core::IndentWidth;
 use robusta_javadoc::markdown::{
-    code_gap, columns, indented_range, is_delimiter_row, parse, quote_content, remove_margin,
-    sections, setext, span,
+    Tree, children, columns, is_delimiter_row, quote_content, remove_margin, sections,
 };
 use robusta_javadoc::{Structure, Tag, markdown_reflow_start};
 
@@ -90,66 +94,74 @@ fn section_edits(section: &str, protected: &[Range<usize>], capitalize: bool) ->
     let mut content = Cow::Borrowed(section);
     let mut protected = protected.to_vec();
     loop {
-        let Some(mut root) = parse(&content) else {
-            return Vec::new();
-        };
-        let mut normalizer = Normalizer {
-            content: &content,
-            protected: &protected,
-            capitalize,
-            groups: Vec::new(),
-            lists: Vec::new(),
-            margins: Vec::new(),
-            capitals: Vec::new(),
-        };
-        normalizer.children(&root, Scope { root: true, ..Scope::default() });
-        let outside = |edit: &Edit| edit.outside(&protected);
-        let mut lists = normalizer
-            .lists
-            .into_iter()
-            .filter(|group| group.iter().all(outside))
-            .flatten()
-            .collect::<Vec<_>>();
-        // A shorter marker can reach a paragraph after its list, whose indentation the output
-        // drops anyway.
-        if !lists.is_empty() {
-            lists.extend(normalizer.margins.into_iter().filter(outside));
-        }
-        if !lists.is_empty()
-            && let Some(edited) = apply(&content, &mut lists).filter(|edited| edited != &*content)
-            && same_tree(&mut root, &edited)
-        {
-            // Reparse before block edits, whose generated prefixes use the new indentation.
-            shift(&mut protected, &lists);
-            content = Cow::Owned(edited);
-            continue;
-        }
-        let reparse = !lists.is_empty();
-        let mut edits = lists;
-        edits.extend(
-            normalizer.groups.into_iter().filter(|group| group.iter().all(outside)).flatten(),
-        );
-        // Keep the section as written if the edits would change what it renders.
-        if !edits.is_empty() {
-            match apply(&content, &mut edits).filter(|edited| same_tree(&mut root, edited)) {
-                // Reparse for the lists nested in an item whose marker changed width.
-                Some(edited) if reparse && edited != *content => {
-                    shift(&mut protected, &edits);
-                    content = Cow::Owned(edited);
-                    continue;
-                }
-                Some(_) => {}
-                None => edits.clear(),
+        match pass_edits(&content, &mut protected, capitalize) {
+            Pass::Reparse(edited) => content = Cow::Owned(edited),
+            Pass::Done(edits) if matches!(content, Cow::Borrowed(_)) => return edits,
+            Pass::Done(mut edits) => {
+                return apply(&content, &mut edits)
+                    .map_or_default(|edited| vec![Edit::new(0..section.len(), edited)]);
             }
         }
-        edits.extend(normalizer.capitals.into_iter().filter(outside));
-        return if matches!(content, Cow::Borrowed(_)) {
-            edits
-        } else {
-            apply(&content, &mut edits)
-                .map_or_default(|edited| vec![Edit::new(0..section.len(), edited)])
-        };
     }
+}
+
+/// What one parse of a section gives.
+enum Pass {
+    /// The section with some of its edits, whose other edits need the positions in it.
+    Reparse(String),
+    Done(Vec<Edit>),
+}
+
+fn pass_edits(content: &str, protected: &mut [Range<usize>], capitalize: bool) -> Pass {
+    let arena = Arena::new();
+    let tree = Tree::parse(&arena, content);
+    let mut normalizer = Normalizer {
+        tree: &tree,
+        content,
+        protected,
+        capitalize,
+        groups: Vec::new(),
+        lists: Vec::new(),
+        margins: Vec::new(),
+        capitals: Vec::new(),
+    };
+    normalizer.children(tree.root(), Scope { root: true, ..Scope::default() });
+    let Normalizer { groups, lists, margins, capitals, .. } = normalizer;
+    let outside = |edit: &Edit| edit.outside(protected);
+    let mut lists =
+        lists.into_iter().filter(|group| group.iter().all(outside)).flatten().collect::<Vec<_>>();
+    // A shorter marker can reach a paragraph after its list, whose indentation the output
+    // drops anyway.
+    if !lists.is_empty() {
+        lists.extend(margins.into_iter().filter(outside));
+    }
+    let mut edits =
+        groups.into_iter().filter(|group| group.iter().all(outside)).flatten().collect::<Vec<_>>();
+    let capitals = capitals.into_iter().filter(outside).collect::<Vec<_>>();
+    if !lists.is_empty()
+        && let Some(edited) = apply(content, &mut lists).filter(|edited| edited != content)
+        && same_tree(tree.root(), &edited)
+    {
+        // Reparse before block edits, whose generated prefixes use the new indentation.
+        shift(protected, &lists);
+        return Pass::Reparse(edited);
+    }
+    let reparse = !lists.is_empty();
+    edits.extend(lists);
+    // Keep the section as written if the edits would change what it renders.
+    if !edits.is_empty() {
+        match apply(content, &mut edits).filter(|edited| same_tree(tree.root(), edited)) {
+            // Reparse for the lists nested in an item whose marker changed width.
+            Some(edited) if reparse && edited != content => {
+                shift(protected, &edits);
+                return Pass::Reparse(edited);
+            }
+            Some(_) => {}
+            None => edits.clear(),
+        }
+    }
+    edits.extend(capitals);
+    Pass::Done(edits)
 }
 
 /// Move the `protected` ranges past the text that `edits` replace before them.
@@ -167,60 +179,114 @@ fn shift(protected: &mut [Range<usize>], edits: &[Edit]) {
 }
 
 /// Whether `edited` parses to the tree of the original section, `root`.
-fn same_tree(root: &mut Node, edited: &str) -> bool {
-    let Some(mut edited) = parse(edited) else {
-        return false;
-    };
-    strip(root);
-    strip(&mut edited);
-    *root == edited
+fn same_tree(root: &Node<'_>, edited: &str) -> bool {
+    let arena = Arena::new();
+    same_node(root, Tree::parse(&arena, edited).root())
 }
 
-/// Drop what the edits may change without changing the rendering: positions,
-/// line breaks in text, a short table row's missing cells, and which item of a
-/// loose list holds a blank line.
-fn strip(node: &mut Node) {
-    node.position_set(None);
-    match node {
-        Node::Text(text) if text.value.contains('\n') => {
-            let mut bytes = std::mem::take(&mut text.value).into_bytes();
-            for byte in bytes.iter_mut().filter(|byte| **byte == b'\n') {
-                *byte = b' ';
+/// Whether two nodes render the same, whatever their positions, markers, and line breaks in text.
+fn same_node(left: &Node<'_>, right: &Node<'_>) -> bool {
+    let (left_runs, right_runs) = (runs(left), runs(right));
+    same_data(left.data(), right.data())
+        && left_runs.len() == right_runs.len()
+        && left_runs.iter().zip(&right_runs).all(|runs| match runs {
+            (Run::Text(left), Run::Text(right)) => left == right,
+            (Run::Node(left), Run::Node(right)) => same_node(left, right),
+            _ => false,
+        })
+}
+
+/// A child of a node, or its text up to the next other child.
+enum Run<'a> {
+    Text(String),
+    Node(&'a Node<'a>),
+}
+
+fn runs<'a>(node: &Node<'a>) -> Vec<Run<'a>> {
+    let mut runs = Vec::new();
+    for child in children(node) {
+        let text = match child.data() {
+            NodeData::Text(text) => text.get_literal(),
+            NodeData::SoftLineBreak(_) => " ",
+            _ => {
+                runs.push(Run::Node(child));
+                continue;
             }
-            text.value = String::from_utf8(bytes).expect("an ASCII swap keeps UTF-8 valid");
+        };
+        if let Some(Run::Text(run)) = runs.last_mut() {
+            run.push_str(text);
+        } else {
+            runs.push(Run::Text(text.to_string()));
         }
-        Node::List(list) if is_loose(list) => {
-            list.spread = true;
-            for item in &mut list.children {
-                if let Node::ListItem(item) = item {
-                    item.spread = false;
-                }
-            }
-        }
-        Node::Table(table) => {
-            let columns = table.align.len();
-            for row in &mut table.children {
-                if let Some(cells) = row.children_mut()
-                    && cells.len() < columns
-                {
-                    cells.resize_with(columns, || {
-                        Node::TableCell(TableCell { children: Vec::new(), position: None })
-                    });
-                }
-            }
-        }
-        _ => {}
     }
-    for child in node.children_mut().into_iter().flatten() {
-        strip(child);
+    runs
+}
+
+/// Whether two nodes render the same around their children.
+fn same_data(left: &NodeData<'_>, right: &NodeData<'_>) -> bool {
+    if let (Some(left), Some(right)) = (code_block(left), code_block(right)) {
+        return left == right;
+    }
+    match (left, right) {
+        (NodeData::BulletList(left), NodeData::BulletList(right)) => {
+            left.list_block.is_tight() == right.list_block.is_tight()
+        }
+        (NodeData::OrderedList(left), NodeData::OrderedList(right)) => {
+            left.list_block.is_tight() == right.list_block.is_tight()
+                && left.get_marker_start_number() == right.get_marker_start_number()
+        }
+        (NodeData::Heading(left), NodeData::Heading(right)) => {
+            left.get_level() == right.get_level()
+        }
+        (NodeData::Code(left), NodeData::Code(right)) => left.get_literal() == right.get_literal(),
+        (NodeData::HtmlBlock(left), NodeData::HtmlBlock(right)) => {
+            left.get_literal() == right.get_literal()
+        }
+        (NodeData::HtmlInline(left), NodeData::HtmlInline(right)) => {
+            left.get_literal() == right.get_literal()
+        }
+        (NodeData::Link(left), NodeData::Link(right)) => {
+            left.get_destination() == right.get_destination()
+                && left.get_title() == right.get_title()
+        }
+        (NodeData::Image(left), NodeData::Image(right)) => {
+            left.get_destination() == right.get_destination()
+                && left.get_title() == right.get_title()
+        }
+        (NodeData::LinkReferenceDefinition(left), NodeData::LinkReferenceDefinition(right)) => {
+            left.get_label() == right.get_label()
+                && left.get_destination() == right.get_destination()
+                && left.get_title() == right.get_title()
+        }
+        (NodeData::CustomNode(left), NodeData::CustomNode(right)) => {
+            let (left, right): (&dyn Any, &dyn Any) = (&**left, &**right);
+            left.type_id() == right.type_id() && alignment(left) == alignment(right)
+        }
+        (NodeData::BlockQuote(_), NodeData::BlockQuote(_))
+        | (NodeData::CustomBlock(_), NodeData::CustomBlock(_))
+        | (NodeData::Document(_), NodeData::Document(_))
+        | (NodeData::Emphasis(_), NodeData::Emphasis(_))
+        | (NodeData::HardLineBreak(_), NodeData::HardLineBreak(_))
+        | (NodeData::ListItem(_), NodeData::ListItem(_))
+        | (NodeData::Paragraph(_), NodeData::Paragraph(_))
+        | (NodeData::StrongEmphasis(_), NodeData::StrongEmphasis(_))
+        | (NodeData::ThematicBreak(_), NodeData::ThematicBreak(_)) => true,
+        _ => false,
     }
 }
 
-/// Whether blank lines separate the items of `list` or the blocks of one of them, which
-/// CommonMark reads as a loose list.
-fn is_loose(list: &List) -> bool {
-    list.spread
-        || list.children.iter().any(|item| matches!(item, Node::ListItem(item) if item.spread))
+/// The info string and the text of a code block.
+fn code_block<'a>(data: &NodeData<'a>) -> Option<(&'a str, &'a str)> {
+    match data {
+        NodeData::FencedCodeBlock(code) => Some((code.get_info(), code.get_literal())),
+        NodeData::IndentedCodeBlock(code) => Some(("", code.get_literal())),
+        _ => None,
+    }
+}
+
+/// The alignment of a table cell, where it has one.
+fn alignment(node: &dyn Any) -> Option<Alignment> {
+    node.downcast_ref::<TableCell>()?.get_alignment()
 }
 
 /// A replacement of `range` in the Markdown content.
@@ -263,8 +329,6 @@ fn apply(content: &str, edits: &mut [Edit]) -> Option<String> {
 struct Scope {
     /// Directly in the document rather than in a container.
     root: bool,
-    /// The preceding paragraph, if a table could interrupt it.
-    paragraph_end: Option<usize>,
     /// In emphasis, where nested emphasis keeps `*`.
     emphasized: bool,
     /// An ancestor item changed width and needs fresh child positions.
@@ -273,10 +337,11 @@ struct Scope {
     loose: bool,
 }
 
-struct Normalizer<'a> {
-    content: &'a str,
+struct Normalizer<'t, 'a> {
+    tree: &'t Tree<'a>,
+    content: &'t str,
     /// The ranges no edit may touch, such as tags.
-    protected: &'a [Range<usize>],
+    protected: &'t [Range<usize>],
     capitalize: bool,
     /// Edits, grouped by the rule application that needs all of them.
     groups: Vec<Vec<Edit>>,
@@ -287,72 +352,47 @@ struct Normalizer<'a> {
     capitals: Vec<Edit>,
 }
 
-impl Normalizer<'_> {
-    fn children(&mut self, parent: &Node, scope: Scope) {
-        let Some(children) = parent.children() else {
-            return;
-        };
+impl<'a> Normalizer<'_, 'a> {
+    fn children(&mut self, parent: &Node<'a>, scope: Scope) {
         // A blank line between the blocks of an item would loosen a tight list.
-        let separable = !matches!(parent, Node::ListItem(_)) || scope.loose;
-        let mut previous = None;
-        for (index, child) in children.iter().enumerate() {
-            let scope = if matches!(child, Node::List(_)) {
-                self.list(children, index, scope)
-            } else {
-                scope
-            };
-            // markdown-rs can split indented container code into paragraphs and code siblings.
-            if indented_range(child, self.content).is_some_and(|range| {
-                matches!(child, Node::Paragraph(_))
-                    || [index.checked_sub(1), index.checked_add(1)].into_iter().flatten().any(
-                        |index| {
-                            let Some(other) = children
-                                .get(index)
-                                .and_then(|node| indented_range(node, self.content))
-                            else {
-                                return false;
-                            };
-                            let gap = range.end.min(other.end)..range.start.max(other.start);
-                            code_gap(&self.content[gap])
-                        },
-                    )
-            }) {
-                previous = None;
-                continue;
-            }
-            if separable && let Some(previous) = previous {
+        let separable = parent.as_list_item().is_none() || scope.loose;
+        for child in children(parent) {
+            let scope =
+                if child.as_list_block().is_some() { self.list(child, scope) } else { scope };
+            if separable && let Some(previous) = child.get_previous() {
                 self.separate_code(previous, child);
             }
-            previous = Some(child);
-            let paragraph_end = index.checked_sub(1).and_then(|index| match &children[index] {
-                node @ Node::Paragraph(_) => span(node).map(|range| range.end),
-                _ => None,
-            });
-            self.node(child, children.get(index + 1), Scope { paragraph_end, ..scope });
+            self.node(child, scope);
         }
     }
 
-    fn node(&mut self, node: &Node, next: Option<&Node>, scope: Scope) {
-        let Some(range) = span(node) else {
+    fn node(&mut self, node: &'a Node<'a>, scope: Scope) {
+        let Some(range) = self.tree.span(node) else {
             return;
         };
         let mut inner = Scope { root: false, ..scope };
-        match node {
-            Node::Code(code) => self.code_block(code, range),
-            Node::Heading(heading) if setext(node, self.content) => {
-                self.setext_heading(heading, range);
+        match node.data() {
+            NodeData::FencedCodeBlock(code) => self.fenced_code(node, code, range),
+            NodeData::IndentedCodeBlock(code) => self.indented_code(node, code, range, scope),
+            // The underline of a setext heading is a line of its own.
+            NodeData::Heading(heading) if node.get_source_spans().len() > 1 => {
+                self.setext_heading(node, heading, range);
             }
-            Node::Emphasis(_) => {
+            NodeData::Emphasis(_) => {
                 if !scope.emphasized {
                     self.delimiters(node, range, "*", "_");
                 }
                 inner.emphasized = true;
             }
-            Node::Strong(_) => self.delimiters(node, range, "__", "**"),
-            Node::List(list) => inner.loose = is_loose(list),
-            Node::Table(table) => self.table(table, scope.paragraph_end),
-            Node::Paragraph(_)
-                if scope.root && markdown_reflow_start(node, next, self.content) == Some(0) =>
+            NodeData::StrongEmphasis(_) => self.delimiters(node, range, "__", "**"),
+            NodeData::BulletList(_) | NodeData::OrderedList(_) => {
+                inner.loose = node.as_list_block().is_some_and(|list| !list.is_tight());
+            }
+            // The only custom block is a table.
+            NodeData::CustomBlock(_) => self.table(node),
+            NodeData::Paragraph(_)
+                if scope.root
+                    && markdown_reflow_start(node, &self.content[range.clone()]) == Some(0) =>
             {
                 let source = &self.content[range.clone()];
                 let indentation = source.len() - source.trim_start_matches([' ', '\t']).len();
@@ -373,22 +413,20 @@ impl Normalizer<'_> {
     }
 
     /// `Title\n===` -> `# Title`.
-    fn setext_heading(&mut self, heading: &Heading, range: Range<usize>) {
-        let (Some(first), Some(last)) =
-            (heading.children.first().and_then(span), heading.children.last().and_then(span))
+    fn setext_heading(&mut self, node: &Node<'a>, heading: &Heading, range: Range<usize>) {
+        let span = |child: Option<&Node<'a>>| self.tree.span(child?);
+        let (Some(first), Some(last)) = (span(node.get_first_child()), span(node.get_last_child()))
         else {
             return;
         };
-        let text = &self.content[first.start..last.end];
+        let text = self.content[first.start..last.end].trim_end_matches([' ', '\t']);
         // A trailing `#` would become a closing sequence.
-        if text.ends_with('#')
-            || heading.children.iter().any(|child| matches!(child, Node::Break(_)))
-        {
+        if text.ends_with('#') || children(node).any(|child| child.as_hard_line_break().is_some()) {
             return;
         }
         let mut group = vec![Edit::new(
             range.start..first.start,
-            format!("{} ", "#".repeat(usize::from(heading.depth))),
+            format!("{} ", "#".repeat(heading.get_level())),
         )];
         for (offset, _) in text.match_indices('\n') {
             let newline = first.start + offset;
@@ -398,13 +436,13 @@ impl Normalizer<'_> {
                 - quote_content(next).trim_start_matches([' ', '\t']).len();
             group.push(Edit::new(start..end, " "));
         }
-        group.push(Edit::new(last.end..range.end, ""));
+        group.push(Edit::new(first.start + text.len()..range.end, ""));
         self.push(group);
     }
 
     /// `*text*` -> `_text_` and `__text__` -> `**text**`, unless a neighbor,
     /// a word, or text inside could pair with the new delimiters.
-    fn delimiters(&mut self, node: &Node, range: Range<usize>, from: &str, to: &'static str) {
+    fn delimiters(&mut self, node: &Node<'a>, range: Range<usize>, from: &str, to: &'static str) {
         let content = self.content;
         let width = from.len();
         let source = &content[range.clone()];
@@ -421,7 +459,7 @@ impl Normalizer<'_> {
         let underscore = to == "_";
         if edges.iter().any(|ch| matches!(ch, Some('*' | '_')))
             || (underscore && (in_word(before) || in_word(after)))
-            || text_contains(node, content, if underscore { '_' } else { '*' })
+            || self.text_contains(node, if underscore { '_' } else { '*' })
         {
             return;
         }
@@ -431,38 +469,50 @@ impl Normalizer<'_> {
         ]);
     }
 
+    /// Whether text in `node`, outside code and nested delimiters, contains `ch`.
+    fn text_contains(&self, node: &Node<'a>, ch: char) -> bool {
+        children(node).any(|child| match child.data() {
+            NodeData::Text(_) => {
+                self.tree.span(child).is_some_and(|range| self.content[range].contains(ch))
+            }
+            _ => self.text_contains(child, ch),
+        })
+    }
+
     /// Pad cells to a common column width: `|a|bb|` -> `| a   | bb  |`.
-    fn table(&mut self, table: &Table, paragraph_end: Option<usize>) {
+    fn table(&mut self, table: &Node<'a>) {
         let content = self.content;
-        let rows = table
-            .children
-            .iter()
-            .map(|row| Some((span(row)?, self.cell_texts(row, table.align.len())?)))
-            .collect::<Option<Vec<_>>>();
-        let Some(rows) = rows.filter(|rows| !rows.is_empty()) else {
+        let rows = children(table)
+            .flat_map(children)
+            .filter_map(|row| Some((row, self.row_text(row)?)))
+            .map(|(row, range)| (self.cell_texts(row, &range), range))
+            .collect::<Vec<_>>();
+        let Some(header) = table.get_first_child().and_then(Node::get_first_child) else {
             return;
         };
-        // javadoc reads a table right after a line of text as part of that paragraph.
-        if paragraph_end.is_some_and(|end| {
-            content[end..rows[0].0.start].bytes().filter(|byte| *byte == b'\n').count() < 2
-        }) {
-            return;
-        }
-        let mut widths = vec![3; table.align.len()];
-        for (_, texts) in &rows {
+        let align = children(header)
+            .map(|cell| match cell.data() {
+                NodeData::CustomNode(cell) => alignment(&**cell),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        let mut widths = vec![3; align.len()];
+        for (texts, _) in &rows {
             for (width, text) in widths.iter_mut().zip(texts) {
                 *width = (*width).max(text_width(&content[text.clone()]));
             }
         }
 
         let mut group = Vec::new();
-        for (row, texts) in &rows {
-            let trailing = &content[row.end..];
-            let row_end = row.end + trailing.len() - trailing.trim_start_matches([' ', '\t']).len();
+        for (texts, row) in &rows {
             let mut gap_start = row.start;
             let mut separator = String::from("| ");
             for (index, (text, width)) in texts.iter().zip(&widths).enumerate() {
-                if !is_cell_gap(&content[gap_start..text.start], index > 0) {
+                // A row whose position is that of a later line starts after its cells.
+                if !content
+                    .get(gap_start..text.start)
+                    .is_some_and(|gap| is_cell_gap(gap, index > 0))
+                {
                     return;
                 }
                 group.push(Edit::new(gap_start..text.start, separator));
@@ -473,37 +523,47 @@ impl Normalizer<'_> {
             for width in &widths[texts.len()..] {
                 let _ = write!(last, " {:width$} |", "");
             }
-            if !is_cell_gap(&content[gap_start..row_end], false) {
+            // javadoc drops the cells after the last column, which stay in the comment.
+            if !is_cell_gap(&content[gap_start..row.end], false) {
                 return;
             }
-            group.push(Edit::new(gap_start..row_end, last));
+            group.push(Edit::new(gap_start..row.end, last));
         }
-        let Some(delimiter) = self.delimiter_row(rows[0].0.end, &table.align, &widths) else {
+        let Some(delimiter) = self.delimiter_row(rows[0].1.end, &align, &widths) else {
             return;
         };
         group.push(delimiter);
         self.push(group);
     }
 
-    /// The content range of each cell in `row`, or `None` for a row with more
-    /// cells than the table has columns, which javadoc drops.
-    fn cell_texts(&self, row: &Node, columns: usize) -> Option<Vec<Range<usize>>> {
-        let cells = row.children().filter(|cells| cells.len() <= columns)?;
-        cells
-            .iter()
-            .map(|cell| {
-                let children = cell.children()?;
-                if let (Some(first), Some(last)) =
-                    (children.first().and_then(span), children.last().and_then(span))
-                {
-                    return Some(first.start..last.end);
-                }
-                // An empty cell sits after its `|` and one space.
-                let cell_range = span(cell)?;
-                let cell = &self.content[cell_range.clone()];
-                let pipe = usize::from(cell.starts_with('|'));
-                let start = cell_range.start + pipe + usize::from(cell[pipe..].starts_with(' '));
-                Some(start..start)
+    /// The range of the table row `row`, without the indentation before it.
+    fn row_text(&self, row: &Node<'a>) -> Option<Range<usize>> {
+        let range = self.tree.span(row)?;
+        let source = &self.content[range.clone()];
+        Some(range.end - source.trim_start_matches([' ', '\t']).len()..range.end)
+    }
+
+    /// The range of the text in each cell that `row` holds, at `range`.
+    fn cell_texts(&self, row: &Node<'a>, range: &Range<usize>) -> Vec<Range<usize>> {
+        let mut end = range.start;
+        children(row)
+            .map_while(|cell| {
+                // A cell has no position when nothing, not even a space, is between its pipes,
+                // or when the row ends before it.
+                let cell = self.tree.span(cell).or_else(|| {
+                    let rest = self.content[end..range.end].strip_prefix('|')?;
+                    (!rest.is_empty()).then_some(end + 1..end + 1)
+                })?;
+                end = cell.end;
+                let source = &self.content[cell.clone()];
+                let text = source.trim_matches([' ', '\t']);
+                let start = if text.is_empty() {
+                    // An empty cell sits after its `|` and one space.
+                    cell.start + usize::from(source.starts_with(' '))
+                } else {
+                    cell.end - source.trim_start_matches([' ', '\t']).len()
+                };
+                Some(start..start + text.len())
             })
             .collect()
     }
@@ -513,7 +573,7 @@ impl Normalizer<'_> {
     fn delimiter_row(
         &self,
         header_end: usize,
-        align: &[AlignKind],
+        align: &[Option<Alignment>],
         widths: &[usize],
     ) -> Option<Edit> {
         let content = self.content;
@@ -521,32 +581,24 @@ impl Normalizer<'_> {
         let line = content[line_start..].split('\n').next().unwrap_or_default();
         let start = line_start + line.len() - quote_content(line).trim_start().len();
         let end = line_start + line.trim_end().len();
-        if !is_delimiter_row(&content[start..end]) {
+        let columns = content[start..end].split('|').filter(|column| !column.trim().is_empty());
+        // The header can have fewer cells than the delimiter row, whose other columns have no use.
+        if !is_delimiter_row(&content[start..end]) || columns.count() != align.len() {
             return None;
         }
         let mut delimiter = String::from("|");
         for (align, width) in align.iter().zip(widths) {
             let (left, right) = match align {
-                AlignKind::Left => (":", ""),
-                AlignKind::Right => ("", ":"),
-                AlignKind::Center => (":", ":"),
-                AlignKind::None => ("", ""),
+                Some(Alignment::Left) => (":", ""),
+                Some(Alignment::Right) => ("", ":"),
+                Some(Alignment::Center) => (":", ":"),
+                None => ("", ""),
             };
             let dashes = "-".repeat(width - left.len() - right.len());
             let _ = write!(delimiter, " {left}{dashes}{right} |");
         }
         Some(Edit::new(start..end, delimiter))
     }
-}
-
-/// Whether text in `node`, outside code and nested delimiters, contains `ch`.
-fn text_contains(node: &Node, content: &str, ch: char) -> bool {
-    node.children().is_some_and(|children| {
-        children.iter().any(|child| match child {
-            Node::Text(_) => span(child).is_some_and(|range| content[range].contains(ch)),
-            _ => text_contains(child, content, ch),
-        })
-    })
 }
 
 /// Whether `gap` holds only spaces around one `|`, which only a row's edge

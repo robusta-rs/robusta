@@ -1,52 +1,50 @@
-use std::ops::Range;
+use std::{iter, ops::Range};
 
-use markdown::mdast::Node;
-use robusta_javadoc::markdown::{columns, indentation, indented_range, next_column, span};
+use robusta_commonmark_java::node::Node;
+use robusta_javadoc::markdown::{children, columns, next_column};
 
 use super::{Edit, Normalizer, Scope, capitalize_first};
 
 /// The largest number CommonMark reads as an ordered list marker.
-const MAXIMUM_ORDERED_LIST_MARKER: u32 = 999_999_999;
+const MAXIMUM_ORDERED_LIST_MARKER: usize = 999_999_999;
 
-impl Normalizer<'_> {
+impl<'a> Normalizer<'_, 'a> {
     /// Mark bullets with `-` and numbers with `.`, renumber from the first
     /// number, and put a blank line between a paragraph and the list after it.
     /// Adjacent lists of the same kind alternate with `*` and `)`, and also get
     /// a blank line between them.
-    pub(super) fn list(&mut self, siblings: &[Node], index: usize, scope: Scope) -> Scope {
+    pub(super) fn list(&mut self, node: &Node<'a>, scope: Scope) -> Scope {
         if scope.reindented {
             return scope;
         }
-        let (Node::List(list), Some(range)) = (&siblings[index], span(&siblings[index])) else {
+        let Some(range) = self.tree.span(node) else {
             return scope;
         };
         let content = self.content;
+        let ordered = node.as_ordered_list();
         // A blank line at the end of an open fence only separates the list if the fence stays open.
         let line_start = content[..range.start].rfind('\n').and_then(|newline| {
-            let before = &siblings[index.checked_sub(1)?];
-            let before_end = span(before)?.end;
+            let before = node.get_previous()?;
             let previous_start = content[..newline].rfind('\n').map_or(0, |newline| newline + 1);
             let blank = content[previous_start..newline].trim().is_empty()
-                && (before_end <= previous_start
-                    || !last_code(before)
-                        .and_then(span)
-                        .is_some_and(|code| self.closes_fence(&code)));
+                && !self.closes_fence(last_descendant(before));
             (!blank).then_some(newline + 1)
         });
-        let interrupts = line_start.is_some() && matches!(siblings[index - 1], Node::Paragraph(_));
+        let interrupts = line_start.is_some()
+            && node.get_previous().is_some_and(|before| before.as_paragraph().is_some());
         // A different marker is what separates adjacent lists of the same kind.
-        let same_kind =
-            |node: &Node| matches!(node, Node::List(other) if other.ordered == list.ordered);
-        let mut first = index;
-        while first > 0 && same_kind(&siblings[first - 1]) {
-            first -= 1;
-        }
-        let (bullet, delimiter) = if (index - first) % 2 == 1 { ("*", ")") } else { ("-", ".") };
+        let same_kind = iter::successors(node.get_previous(), |before| before.get_previous())
+            .take_while(|before| {
+                before.as_list_block().is_some()
+                    && before.as_ordered_list().is_some() == ordered.is_some()
+            })
+            .count();
+        let (bullet, delimiter) = if same_kind % 2 == 1 { ("*", ")") } else { ("-", ".") };
         let mut group = Vec::new();
         let mut numbers = Vec::new();
         let mut renumber = true;
-        for (index, item) in list.children.iter().enumerate() {
-            let Some(item_range) = span(item) else {
+        for (index, item) in children(node).enumerate() {
+            let Some(item_range) = self.tree.span(item) else {
                 return scope;
             };
             // An item starts at its indentation, before the marker.
@@ -54,7 +52,7 @@ impl Normalizer<'_> {
             let start =
                 item_range.start + indented.len() - indented.trim_start_matches([' ', '\t']).len();
             let marker = &content[start..];
-            if list.ordered {
+            if let Some(list) = ordered {
                 let digits = marker.bytes().take_while(u8::is_ascii_digit).count();
                 if digits == 0 {
                     renumber = false;
@@ -62,10 +60,7 @@ impl Normalizer<'_> {
                     if !marker[digits..].starts_with(delimiter) {
                         group.push(Edit::new(start + digits..start + digits + 1, delimiter));
                     }
-                    let number = u32::try_from(index)
-                        .map_or(MAXIMUM_ORDERED_LIST_MARKER, |index| {
-                            list.start.unwrap_or(1).saturating_add(index)
-                        })
+                    let number = (list.get_marker_start_number().unwrap_or(1) + index)
                         .min(MAXIMUM_ORDERED_LIST_MARKER)
                         .to_string();
                     if number.len() != digits {
@@ -95,7 +90,7 @@ impl Normalizer<'_> {
         self.lists.push(group);
 
         if scope.root
-            && (interrupts || index > first)
+            && (interrupts || same_kind > 0)
             && let Some(line_start) = line_start
         {
             self.push(vec![Edit::new(line_start..line_start, "\n")]);
@@ -103,20 +98,14 @@ impl Normalizer<'_> {
         Scope { reindented, ..scope }
     }
 
-    fn capitalize_item(&mut self, item: &Node) {
-        let Some(node @ Node::Paragraph(paragraph)) =
-            item.children().and_then(|children| children.first())
+    fn capitalize_item(&mut self, item: &Node<'a>) {
+        let Some(range) = item
+            .get_first_child()
+            .filter(|child| child.as_paragraph().is_some())
+            .and_then(Node::get_first_child)
+            .filter(|child| child.as_text().is_some())
+            .and_then(|text| self.tree.span(text))
         else {
-            return;
-        };
-        if indented_range(node, self.content).is_some() {
-            return;
-        }
-        let Some(text) = paragraph.children.first().filter(|child| matches!(child, Node::Text(_)))
-        else {
-            return;
-        };
-        let Some(range) = span(text) else {
             return;
         };
         let source = &self.content[range.clone()];
@@ -153,7 +142,7 @@ impl Normalizer<'_> {
         let mut offset = range.start;
         for (index, line) in self.content[range].split('\n').enumerate() {
             if index > 0
-                && let Some((range, extra)) = indentation(line, column..end_column, 0)
+                && let Some((range, extra)) = indentation(line, column..end_column)
             {
                 let spaces = end_column - column + width - digits + extra;
                 edits.push(Edit::new(offset + range.start..offset + range.end, " ".repeat(spaces)));
@@ -164,10 +153,28 @@ impl Normalizer<'_> {
     }
 }
 
-/// The code block at the end of `node`.
-fn last_code(node: &Node) -> Option<&Node> {
-    match node {
-        Node::Code(_) => Some(node),
-        _ => last_code(node.children()?.last()?),
+/// The last node in `node`, through the last child of each.
+fn last_descendant<'a>(node: &'a Node<'a>) -> &'a Node<'a> {
+    node.get_last_child().map_or(node, last_descendant)
+}
+
+/// The whitespace spanning these columns, including partial tabs at either edge.
+fn indentation(line: &str, columns: Range<usize>) -> Option<(Range<usize>, usize)> {
+    let mut column = 0;
+    let mut start = None;
+    for (index, byte) in line.bytes().enumerate() {
+        if !(matches!(byte, b' ' | b'\t') || byte == b'>' && column < columns.start) {
+            return None;
+        }
+        let next = next_column(column, byte);
+        if start.is_none() && next > columns.start {
+            start = Some((index, columns.start - column));
+        }
+        if next >= columns.end {
+            let (start, before) = start?;
+            return Some((start..index + 1, before + next - columns.end));
+        }
+        column = next;
     }
+    None
 }
