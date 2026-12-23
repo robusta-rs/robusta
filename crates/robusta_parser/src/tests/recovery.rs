@@ -181,7 +181,7 @@ fn conflict_marker_lines(lines: &[&str]) -> (std::vec::Vec<usize>, String) {
         .labels
         .iter()
         .map(|label| {
-            assert_eq!(label.len(), 7);
+            assert_eq!(label.len(), error.labels[0].len());
             source[..label.offset() as usize].matches('\n').count() + 1
         })
         .collect();
@@ -216,20 +216,14 @@ fn conflict_markers_stop_parsing_with_one_error() {
         "  }",
         "}",
     ];
-    assert_eq!(conflict_marker_lines(&diff3).0, [3, 7, 9]);
-
-    let at_base =
-        ["class A {", "||||||| base", "  int a;", "=======", "  int b;", ">>>>>>> b", "}"];
-    assert_eq!(conflict_marker_lines(&at_base).0, [2, 4, 6]);
+    assert_eq!(conflict_marker_lines(&diff3).0, [3, 5, 7, 9]);
 
     let top_level = ["<<<<<<< HEAD", "class A {}", "=======", "class B {}", ">>>>>>> branch"];
     assert_eq!(conflict_marker_lines(&top_level).0, [1, 3, 5]);
 
-    // The first token is on a new line after a byte order mark or indentation.
+    // A byte order mark takes no column.
     let after_bom = ["\u{feff}<<<<<<< HEAD", "class A {}", "=======", "class B {}", ">>>>>>> b"];
     assert_eq!(conflict_marker_lines(&after_bom).0, [1, 3, 5]);
-    let indented = ["  <<<<<<< HEAD", "class A {}", "=======", "class B {}", ">>>>>>> b"];
-    assert_eq!(conflict_marker_lines(&indented).0, [1, 3, 5]);
 
     let crlf = ["class A {\r", "<<<<<<< HEAD\r", "=======\r", "  int b;\r", ">>>>>>> b\r", "}"];
     assert_eq!(conflict_marker_lines(&crlf).0, [2, 3, 5]);
@@ -248,9 +242,32 @@ fn conflict_markers_stop_parsing_with_one_error() {
     ];
     assert_eq!(conflict_marker_lines(&nested).0, [2, 5, 7]);
 
-    // The first separator is the middle marker.
-    let separators = ["class A {", "<<<<<<< HEAD", "=======", "=======", ">>>>>>> b", "}"];
-    assert_eq!(conflict_marker_lines(&separators).0, [2, 3, 5]);
+    // Git writes longer markers for a conflict in the merge base.
+    let nested_in_base = [
+        "class A {",
+        "<<<<<<< HEAD",
+        "  int a;",
+        "||||||| base",
+        "<<<<<<<<< ours",
+        "  int b;",
+        "=========",
+        "  int c;",
+        ">>>>>>>>> theirs",
+        "=======",
+        "  int d;",
+        ">>>>>>> branch",
+        "}",
+    ];
+    assert_eq!(conflict_marker_lines(&nested_in_base).0, [2, 4, 10, 12]);
+
+    let longer =
+        ["class A {", "<<<<<<<<< a", "=======", "=========", ">>>>>>>", ">>>>>>>>> b", "}"];
+    assert_eq!(conflict_marker_lines(&longer).0, [2, 4, 6]);
+
+    // The last separator is the middle marker.
+    let separators =
+        ["class A {", "<<<<<<< HEAD", "=======", "  int a;", "=======", ">>>>>>> b", "}"];
+    assert_eq!(conflict_marker_lines(&separators).0, [2, 5, 6]);
 }
 
 #[test]
@@ -258,7 +275,8 @@ fn partial_conflicts_label_the_markers_present() {
     // Without a separator, the help says the conflict is incomplete.
     for (source, expected, incomplete) in [
         (&["class A {", "<<<<<<< HEAD", "  int a;", "}"][..], &[2][..], true),
-        (&["class A {", "  int a;", ">>>>>>> branch", "}"], &[3], true),
+        (&["class A {", "<<<<<<< HEAD", "  int a;", "||||||| base", "}"], &[2, 4], true),
+        (&["class A {", "<<<<<<< HEAD", "=========", ">>>>>>>> b", "}"], &[2], true),
         (
             &["class A {", "<<<<<<< HEAD", "  String s = \"\"\"", "=======", "\"\"\";", "}"],
             &[2],
@@ -297,6 +315,14 @@ fn conflict_marker_lookalikes_report_ordinary_errors() {
         "class A {\n>> a;\n}",
         "class A {\n>>> a;\n}",
         "class A {\n== a;\n}",
+        // Only a start marker in the first column opens a conflict.
+        "class A {\n  int a;\n=======\n  int b;\n>>>>>>> b\n}",
+        "class A {\n||||||| base\n  int a;\n=======\n  int b;\n>>>>>>> b\n}",
+        "class A {\n  int a;\n>>>>>>> b\n}",
+        "class A {\n  <<<<<<< HEAD\n  int a;\n=======\n  int b;\n>>>>>>> b\n}",
+        "class A {\n<<<<<< HEAD\n  int a;\n======\n  int b;\n>>>>>> b\n}",
+        // The first `<<` is a valid operator, so the unexpected token is the second one.
+        "class A {\n  int v = a\n<<<<<<< HEAD\n  + 1;\n=======\n  + 2;\n>>>>>>> b\n}",
     ] {
         let allocator = Allocator::new();
         let result = parse(&allocator, source);

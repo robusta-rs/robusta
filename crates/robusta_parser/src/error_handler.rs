@@ -1,4 +1,5 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/crates/oxc_parser/src/error_handler.rs
+// Adapted from https://github.com/rust-lang/rust/blob/f516a2cf64d7968acca0ca006efd395506af700e/compiler/rustc_parse/src/parser/diagnostics.rs
 
 //! Error recording and recovery
 
@@ -28,14 +29,16 @@ impl Parser<'_> {
     }
 
     /// Suppress duplicate diagnostics and cascades within lexer error spans.
-    /// An error at a merge conflict marker stops parsing instead.
+    /// An error at the start of a merge conflict stops parsing instead.
     pub(crate) fn record_error(&mut self, diagnostic: ParserDiagnostic) {
         let span = diagnostic.primary_span();
         if let Ok(idx) = self.tokens.binary_search_by_key(&span.start, |token| token.span.start)
-            && let Some(start_span) = self.merge_conflict_marker(idx)
+            && let Some(start_span) = self.merge_conflict_marker(idx, b'<')
         {
-            let (middle_span, end_span) = self.find_merge_conflict_markers(idx);
-            let error = diagnostics::merge_conflict_marker(start_span, middle_span, end_span);
+            let (base_span, middle_span, end_span) =
+                self.find_merge_conflict_markers(idx, start_span);
+            let error =
+                diagnostics::merge_conflict_marker(start_span, base_span, middle_span, end_span);
             self.set_fatal_error(error);
             return;
         }
@@ -160,75 +163,59 @@ impl Parser<'_> {
 // (e.g., `<<<<<<<`, `=======`, `>>>>>>>`). Instead of showing a generic "expected" error,
 // we detect these patterns and provide helpful guidance on how to resolve the conflict.
 impl Parser<'_> {
-    /// Check if token `idx` looks like a merge conflict marker.
-    ///
-    /// Detects the following Git conflict markers:
+    /// Check if token `idx` is a merge conflict marker, a run of at least 7 `marker` bytes:
     /// - `<<<<<<<` - Start marker (ours)
+    /// - `|||||||` - Diff3 format (common ancestor)
     /// - `=======` - Middle separator
     /// - `>>>>>>>` - End marker (theirs)
-    /// - `|||||||` - Diff3 format (common ancestor)
     ///
     /// Returns the span of the marker if detected, None otherwise.
     ///
-    /// Git conflict markers always appear at the start of a line, which prevents false
-    /// positives from operator sequences in valid code (e.g., `a << << b`). The first token
-    /// is always on a new line. Markers inside comments, strings, and text blocks are never
-    /// tokens.
-    fn merge_conflict_marker(&self, idx: usize) -> Option<Span> {
-        let span = self.tokens[idx].span;
-        if let Some(previous) = idx.checked_sub(1) {
-            let gap = &self.source[self.tokens[previous].span.end as usize..span.start as usize];
-            if !gap.contains(['\n', '\r']) {
-                return None;
-            }
+    /// Git writes markers in the first column, which prevents false positives from operator
+    /// sequences in valid code (e.g., `a << << b`). Markers inside comments, strings, and text
+    /// blocks are never tokens.
+    fn merge_conflict_marker(&self, idx: usize, marker: u8) -> Option<Span> {
+        let start = self.tokens[idx].span.start;
+        let (before, remaining) = self.source.split_at(start as usize);
+        if !matches!(before, "" | "\u{feff}") && !before.ends_with(['\n', '\r']) {
+            return None;
         }
-
-        let remaining = &self.source[span.start as usize..];
-
-        // Check for each conflict marker pattern (all are exactly 7 ASCII characters)
-        if remaining.starts_with("<<<<<<<")
-            || remaining.starts_with("=======")
-            || remaining.starts_with(">>>>>>>")
-            || remaining.starts_with("|||||||")
-        {
-            return Some(Span::sized(span.start, 7));
-        }
-
-        None
+        let len = remaining.bytes().take_while(|&byte| byte == marker).count();
+        // Cannot overflow `u32`: `parse` rejects sources longer than `MAX_LEN`.
+        #[expect(clippy::cast_possible_truncation)]
+        (len >= 7).then(|| Span::sized(start, len as u32))
     }
 
-    /// Scans forward from the marker at token `idx` to find the middle and end markers
-    /// of a merge conflict.
+    /// Scans forward from the start marker at token `idx` to find the conflict's other markers.
     ///
-    /// The diff3 marker (`|||||||`) is recognized but not returned, as it appears between
-    /// the start and middle markers and doesn't need separate labeling in the diagnostic.
-    ///
-    /// Returns `(middle_span, end_span)` where:
+    /// Returns `(base_span, middle_span, end_span)` where:
+    /// - `base_span` is the location of `|||||||` (if found)
     /// - `middle_span` is the location of `=======` (if found)
     /// - `end_span` is the location of `>>>>>>>` (if found)
     ///
     /// # Nested Conflicts
     ///
-    /// If nested conflict markers are encountered (e.g., a conflict within a conflict),
-    /// this function returns the first complete set of markers found. The parser stops
-    /// at the first conflict, so nested conflicts won't be fully analyzed until the outer
-    /// conflict is resolved.
-    fn find_merge_conflict_markers(&self, idx: usize) -> (Option<Span>, Option<Span>) {
+    /// Git writes longer markers for a conflict nested inside another, so a marker belongs to
+    /// this conflict only where it is as long as the start marker.
+    fn find_merge_conflict_markers(
+        &self,
+        idx: usize,
+        start_span: Span,
+    ) -> (Option<Span>, Option<Span>, Option<Span>) {
+        let mut base_span = None;
         let mut middle_span = None;
         for idx in idx + 1..self.tokens.len() {
-            let Some(marker_span) = self.merge_conflict_marker(idx) else {
-                continue;
+            let find = |marker| {
+                self.merge_conflict_marker(idx, marker)
+                    .filter(|span| span.len() == start_span.len())
             };
-            let remaining = &self.source[marker_span.start as usize..];
-            if remaining.starts_with("=======") && middle_span.is_none() {
-                // Found middle marker
-                middle_span = Some(marker_span);
-            } else if remaining.starts_with(">>>>>>>") {
-                // Found end marker
-                return (middle_span, Some(marker_span));
+            base_span = find(b'|').or(base_span);
+            middle_span = find(b'=').or(middle_span);
+            let end_span = find(b'>');
+            if end_span.is_some() {
+                return (base_span, middle_span, end_span);
             }
-            // Skip other markers (like diff3 `|||||||` or nested start markers `<<<<<<<`)
         }
-        (middle_span, None)
+        (base_span, middle_span, None)
     }
 }

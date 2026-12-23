@@ -95,12 +95,20 @@ parser_diagnostics! {
     };
 
     // Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/crates/oxc_parser/src/diagnostics.rs
-    merge_conflict_marker(start_span: Span, middle_span: Option<Span>, end_span: Option<Span>)
-        @ start_span => {
+    // Adapted from https://github.com/rust-lang/rust/blob/f516a2cf64d7968acca0ca006efd395506af700e/compiler/rustc_parse/src/parser/diagnostics.rs
+    merge_conflict_marker(
+        start_span: Span,
+        base_span: Option<Span>,
+        middle_span: Option<Span>,
+        end_span: Option<Span>,
+    ) @ start_span => {
+        let next_marker = if base_span.is_some() { "|||||||" } else { "=======" };
         let mut diagnostic = RobustaDiagnostic::error(MERGE_CONFLICT_MARKER, start_span)
             .with_label(primary_labeled_span(
                 start_span,
-                "between this marker and `=======` is the code that we're merging into",
+                format!(
+                    "between this marker and `{next_marker}` is the code that we're merging into"
+                ),
             ))
             .with_help(
                 "Conflict markers indicate that a merge was started but could not be completed \
@@ -114,6 +122,14 @@ parser_diagnostics! {
                  rebased.\n\
                  If you have nested conflicts, resolve the outermost conflict first.",
             );
+
+        if let Some(base) = base_span {
+            diagnostic = diagnostic.and_label(labeled_span(
+                base,
+                "between this marker and `=======` is the base code \
+                 (what the two refs diverged from)",
+            ));
+        }
 
         if let Some(middle) = middle_span {
             diagnostic = diagnostic.and_label(labeled_span(
