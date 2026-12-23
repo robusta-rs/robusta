@@ -375,18 +375,12 @@ where
                             }
                         }
 
-                        StartIndentIfGroupBreaks(id, align) => {
-                            let (name, argument) = match align {
-                                Some(count) => {
-                                    ("align_if_group_breaks(", std::format!("{count}, \"{id:?}\""))
-                                }
-                                None => ("indent_if_group_breaks(", std::format!("\"{id:?}\"")),
-                            };
+                        StartIndentIfGroupBreaks(id) => {
                             w!(
                                 f,
                                 [
-                                    token(name),
-                                    text(f.allocator().alloc_str(&argument)),
+                                    token("indent_if_group_breaks("),
+                                    text(f.allocator().alloc_str(&std::format!("\"{id:?}\""))),
                                     token(","),
                                     space(),
                                 ]

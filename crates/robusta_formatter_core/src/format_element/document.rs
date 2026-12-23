@@ -38,19 +38,6 @@ impl<'a> Document<'a> {
     pub fn print(self, source_size_hint: usize, options: PrinterOptions) -> PrintResult<Printed> {
         Printer::with_capacity(source_size_hint, options).print(self.elements())
     }
-
-    /// Like [`Self::print`], but starts at the given indentation level.
-    ///
-    /// # Errors
-    /// Returns `PrintError` if the document contains invalid structure.
-    pub fn print_with_indent(
-        self,
-        source_size_hint: usize,
-        options: PrinterOptions,
-        indent: u16,
-    ) -> PrintResult<Printed> {
-        Printer::with_capacity(source_size_hint, options).print_with_indent(self.elements(), indent)
-    }
 }
 
 impl<'a> Deref for Document<'a> {
@@ -79,14 +66,15 @@ impl FormatElements for [FormatElement<'_>] {
 
             for element in elements {
                 match element {
-                    // Line suffix
-                    // Ignore if any of its content breaks
+                    // Line suffix: Ignore its content, except for direct `Line` elements (see below)
                     FormatElement::Tag(StartLineSuffix) => {
                         ignore_depth += 1;
                     }
                     FormatElement::Tag(EndLineSuffix) => {
                         ignore_depth -= 1;
                     }
+                    // No `ignore_depth` guard on purpose: like Prettier's `willBreak`,
+                    // a line that expands its group counts even directly inside a line suffix.
                     FormatElement::Line(line) if line.propagates_expand() => {
                         return true;
                     }

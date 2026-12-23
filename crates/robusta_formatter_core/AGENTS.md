@@ -13,7 +13,7 @@ Formatting happens in two stages:
 1. `robusta_formatter` walks the AST and writes `FormatElement`s through a `Formatter`, using the `builders` and the `write!`, `format_args!`, and `best_fitting!` macros
 2. `Document::print` hands the elements and `PrinterOptions` to the printer, which chooses line breaks, indentation, and group modes
 
-`Document::print`, `Document::print_with_indent`, and the `Formatted` methods that call them are the only ways to print. The `Printer` is private to the crate.
+`Document::print` and `Formatted::print`, which calls it, are the only ways to print. The `Printer` is private to the crate.
 
 The meaning of each element lives in the rustdocs of [`src/write/builders.rs`](src/write/builders.rs) and [`src/write/macros.rs`](src/write/macros.rs): the line modes (`soft_line_break`, `soft_line_break_or_space`, `hard_line_break`, `empty_line`, `literal_line_break`), the tags (`group`, `indent`, `align`, `fill`, conditional content), and `best_fitting!`.
 

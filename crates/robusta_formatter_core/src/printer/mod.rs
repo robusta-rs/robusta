@@ -92,25 +92,10 @@ impl<'a> Printer<'a> {
     /// # Errors
     ///
     /// Returns a [`PrintError`] if the document contains invalid or unbalanced elements.
-    pub fn print(self, document: &'a [FormatElement<'a>]) -> PrintResult<Printed> {
-        self.print_with_indent(document, 0)
-    }
-
-    /// Prints the passed in element as well as all its content,
-    /// starting at the specified indentation level
-    ///
-    /// # Errors
-    ///
-    /// Returns a [`PrintError`] if the document contains invalid or unbalanced elements.
-    pub fn print_with_indent(
-        mut self,
-        document: &'a [FormatElement<'a>],
-        indent: u16,
-    ) -> PrintResult<Printed> {
+    pub fn print(mut self, document: &'a [FormatElement<'a>]) -> PrintResult<Printed> {
         let mut stack = PrintCallStack::new(PrintElementArgs::new());
         let mut queue: PrintQueue<'a> = PrintQueue::new(document);
-        let mut indent_stack =
-            PrintIndentStack::new(Indention { level: indent, ..Indention::default() });
+        let mut indent_stack = PrintIndentStack::new(Indention::default());
 
         while let Some(element) = queue.pop() {
             self.print_element(&mut stack, &mut indent_stack, &mut queue, element)?;
@@ -385,15 +370,12 @@ impl<'a> Printer<'a> {
                 }
             }
 
-            FormatElement::Tag(StartIndentIfGroupBreaks(group_id, align)) => {
+            FormatElement::Tag(StartIndentIfGroupBreaks(group_id)) => {
                 let indented = self.state.group_modes.unwrap_print_mode(*group_id, element)
                     == PrintMode::Expanded;
 
                 if indented {
-                    match align {
-                        Some(count) => indent_stack.align(*count),
-                        None => indent_stack.indent(self.options.indent_style()),
-                    }
+                    indent_stack.indent(self.options.indent_style());
                 }
 
                 stack.push(TagKind::IndentIfGroupBreaks, args.with_indented(indented));
@@ -2101,7 +2083,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 }
             }
 
-            FormatElement::Tag(StartIndentIfGroupBreaks(id, align)) => {
+            FormatElement::Tag(StartIndentIfGroupBreaks(id)) => {
                 let group_mode =
                     self.group_modes().get_print_mode(*id).unwrap_or_else(|| args.mode());
                 // The content of the group that tries layouts, measured as the layout says.
@@ -2120,10 +2102,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
 
                 let indented = group_mode == PrintMode::Expanded;
                 if indented {
-                    match align {
-                        Some(count) => self.indent_stack.align(*count),
-                        None => self.indent_stack.indent(self.options().indent_style()),
-                    }
+                    self.indent_stack.indent(self.options().indent_style());
                 }
                 self.stack.push(TagKind::IndentIfGroupBreaks, args.with_indented(indented));
             }
@@ -2480,12 +2459,11 @@ mod tests {
         GroupMode, IndentStyle, LineEnding, LineMode, Printed, Printer, PrinterOptions,
         SimpleFormatContext, TagKind, best_fitting,
         builders::{
-            align, align_if_group_breaks, align_to_column, best_fitting_variant, block_indent,
-            dedent, dedent_to_root, empty_line, exact_line_breaks, expand_parent, group,
-            hard_line_break, if_group_breaks, if_group_fits_on_line, indent, indent_from_line,
-            indent_if_group_breaks, line_indent, line_suffix, literal_line_break, mark_as_root,
-            prefix_align, soft_block_indent, soft_line_break, soft_line_break_or_space, space,
-            text, token,
+            align, align_to_column, best_fitting_variant, block_indent, dedent, dedent_to_root,
+            empty_line, exact_line_breaks, expand_parent, group, hard_line_break, if_group_breaks,
+            if_group_fits_on_line, indent, indent_from_line, indent_if_group_breaks, line_indent,
+            line_suffix, literal_line_break, mark_as_root, prefix_align, soft_block_indent,
+            soft_line_break, soft_line_break_or_space, space, text, token,
         },
         format_args,
         format_element::{
@@ -4487,84 +4465,70 @@ two lines`,
     }
 
     /// The same group with an id printed twice, the second time inside an `indent_if_group_breaks` on it:
-    /// its end tag undoes what its start tag did, whatever mode its group gets in between,
-    /// for an indent as for a column count.
+    /// its end tag undoes what its start tag did, whatever mode its group gets in between.
     /// Expanded, then flat: the indent it pushed is popped, not left for the align's end to pop instead of its own,
     /// nor for the next line of a measurement that goes on past a line break.
     #[test]
     fn indent_if_group_breaks_pops_the_indent_it_pushed() {
-        for aligned in [false, true] {
-            for measured in [false, true] {
-                let allocator = Allocator::default();
-                let content = test_format_with(|f| {
-                    let id = f.state().group_id("g");
-                    let reused = f.intern(&group(&token("abc")).with_group_id(Some(id))).unwrap();
-                    let reused = test_format_with(|f| f.write_element(reused.clone()));
-                    let indented = if aligned {
-                        align_if_group_breaks(2, &reused, id)
-                    } else {
-                        indent_if_group_breaks(&reused, id)
-                    };
-                    write!(f, [token("123456"), reused, hard_line_break()]);
-                    if measured {
-                        write!(
-                            f,
-                            [group(&format_args!(
-                                token("w"),
-                                soft_line_break_or_space(),
-                                indented,
-                                hard_line_break(),
-                                token("zzzzzzz")
-                            ))
-                            .fits_all_lines(true)]
-                        );
-                    } else {
-                        write!(f, [align(3, &indented), hard_line_break(), token("z")]);
-                    }
-                });
+        for measured in [false, true] {
+            let allocator = Allocator::default();
+            let content = test_format_with(|f| {
+                let id = f.state().group_id("g");
+                let reused = f.intern(&group(&token("abc")).with_group_id(Some(id))).unwrap();
+                let reused = test_format_with(|f| f.write_element(reused.clone()));
+                let indented = indent_if_group_breaks(&reused, id);
+                write!(f, [token("123456"), reused, hard_line_break()]);
+                if measured {
+                    write!(
+                        f,
+                        [group(&format_args!(
+                            token("w"),
+                            soft_line_break_or_space(),
+                            indented,
+                            hard_line_break(),
+                            token("zzzzzzz")
+                        ))
+                        .fits_all_lines(true)]
+                    );
+                } else {
+                    write!(f, [align(3, &indented), hard_line_break(), token("z")]);
+                }
+            });
 
-                let printed = format_simple_with_options(&allocator, &content, narrow_options());
+            let printed = format_simple_with_options(&allocator, &content, narrow_options());
 
-                let expected =
-                    if measured { "123456abc\nw abc\nzzzzzzz" } else { "123456abc\nabc\nz" };
-                assert_eq!(printed.as_code(), expected, "aligned: {aligned}, measured: {measured}");
-            }
+            let expected = if measured { "123456abc\nw abc\nzzzzzzz" } else { "123456abc\nabc\nz" };
+            assert_eq!(printed.as_code(), expected, "measured: {measured}");
         }
     }
 
     /// Flat, then expanded: it pops nothing, as it pushed nothing (the enclosing indent stays).
     #[test]
     fn indent_if_group_breaks_pops_nothing_when_it_pushed_nothing() {
-        for aligned in [false, true] {
-            let allocator = Allocator::default();
-            let content = test_format_with(|f| {
-                let id = f.state().group_id("g");
-                let reused = f.intern(&group(&token("123456")).with_group_id(Some(id))).unwrap();
-                let reused = test_format_with(|f| f.write_element(reused.clone()));
-                let content = test_format_with(|f| write!(f, [token("abc"), reused]));
-                let indented = if aligned {
-                    align_if_group_breaks(2, &content, id)
-                } else {
-                    indent_if_group_breaks(&content, id)
-                };
-                write!(
-                    f,
-                    [indent(&format_args!(
-                        token("x"),
-                        hard_line_break(),
-                        reused,
-                        hard_line_break(),
-                        indented,
-                        hard_line_break(),
-                        token("z")
-                    ))]
-                );
-            });
+        let allocator = Allocator::default();
+        let content = test_format_with(|f| {
+            let id = f.state().group_id("g");
+            let reused = f.intern(&group(&token("123456")).with_group_id(Some(id))).unwrap();
+            let reused = test_format_with(|f| f.write_element(reused.clone()));
+            let content = test_format_with(|f| write!(f, [token("abc"), reused]));
+            let indented = indent_if_group_breaks(&content, id);
+            write!(
+                f,
+                [indent(&format_args!(
+                    token("x"),
+                    hard_line_break(),
+                    reused,
+                    hard_line_break(),
+                    indented,
+                    hard_line_break(),
+                    token("z")
+                ))]
+            );
+        });
 
-            let printed = format_simple_with_options(&allocator, &content, narrow_options());
+        let printed = format_simple_with_options(&allocator, &content, narrow_options());
 
-            assert_eq!(printed.as_code(), "x\n  123456\n  abc123456\n  z", "aligned: {aligned}");
-        }
+        assert_eq!(printed.as_code(), "x\n  123456\n  abc123456\n  z");
     }
 
     /// Unbalanced tags in a group with a flat summary: the normal path returns an error,
@@ -4659,18 +4623,11 @@ two lines`,
                         Tag::EndConditionalContent,
                     ),
                 ],
-                TagKind::IndentIfGroupBreaks => vec![
-                    (
-                        Tag::StartIndentIfGroupBreaks(id, None),
-                        vec![],
-                        Tag::EndIndentIfGroupBreaks(id),
-                    ),
-                    (
-                        Tag::StartIndentIfGroupBreaks(id, Some(2.try_into().unwrap())),
-                        vec![],
-                        Tag::EndIndentIfGroupBreaks(id),
-                    ),
-                ],
+                TagKind::IndentIfGroupBreaks => vec![(
+                    Tag::StartIndentIfGroupBreaks(id),
+                    vec![],
+                    Tag::EndIndentIfGroupBreaks(id),
+                )],
                 TagKind::Fill => vec![(
                     Tag::StartFill,
                     vec![entry(), FormatElement::token("x"), end_entry()],

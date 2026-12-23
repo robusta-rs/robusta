@@ -304,7 +304,7 @@ impl Tag {
             Tag::EndConditionalContent => FlatTag::EndConditional,
             Tag::StartLineSuffix => FlatTag::StartOpaque,
             Tag::EndLineSuffix => FlatTag::EndLineSuffix,
-            Tag::StartIndentIfGroupBreaks(id, _) => FlatTag::IndentIfGroupBreaks(*id),
+            Tag::StartIndentIfGroupBreaks(id) => FlatTag::IndentIfGroupBreaks(*id),
             // A level `dedent` with no indention to drop still restores the one an enclosing `dedent` dropped
             // (`end_dedent`), for the lines after the group
             Tag::StartDedent(DedentMode::Level) | Tag::EndDedent(DedentMode::Level) => {

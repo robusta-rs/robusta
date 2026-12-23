@@ -46,8 +46,7 @@ pub use write::extensions::{MemoizeFormat, Memoized};
 pub use write::formatter::Formatter;
 pub use write::state::FormatState;
 
-// `Printer` stays crate-internal: `Document::print` / `print_with_indent` are the
-// only print entries outside core.
+// `Printer` stays crate-internal: outside core, everything prints through `Document::print`.
 pub(crate) use context::options::CoreFormatOptions;
 pub(crate) use context::simple::SimpleFormatContext;
 pub(crate) use printer::Printer;
