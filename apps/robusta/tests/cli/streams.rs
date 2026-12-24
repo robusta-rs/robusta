@@ -421,6 +421,21 @@ fn stdin_moves_a_machine_report_to_stderr_under_a_fix_flag() {
 }
 
 #[test]
+fn stdin_starts_one_worker() {
+    let temp = TempProject::new();
+
+    for command in ["check", "format", "lint"] {
+        let output = robusta_with_stdin(
+            &[command, "--reporter", "json", "--stdin-filepath", "Example.java"],
+            &temp.dir,
+            "class Example {}\n",
+        );
+        assert_eq!(output.status.code(), Some(0), "{command}: {}", stderr(&output));
+        assert!(stdout(&output).contains("\"threads_count\": 1,"), "{}", stdout(&output));
+    }
+}
+
+#[test]
 fn stdin_rejects_file_selection_previews_and_baseline_updates() {
     let temp = TempProject::new();
     let rejected: [(&[&str], &str); 8] = [
