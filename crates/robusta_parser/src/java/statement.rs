@@ -213,7 +213,7 @@ impl<'a> Parser<'a> {
                 let modifiers = self.modifiers()?;
                 Ok(Statement::from(self.local_type_declaration_rest(start, modifiers)?))
             }
-            _ if in_list && self.at_local_variable_declaration() => Ok(Statement::LocalVariable(
+            _ if in_list && self.at_variable_declaration() => Ok(Statement::LocalVariable(
                 self.local_variable_declaration(VariableDeclarationParent::Statement)?,
             )),
             // After the declarations, since `synchronized` is also a modifier.
@@ -476,7 +476,7 @@ impl<'a> Parser<'a> {
         }
         let init = if self.kind() == TokenKind::Semicolon {
             None
-        } else if self.at_local_variable_declaration() {
+        } else if self.at_variable_declaration() {
             Some(ForInit::Declaration(
                 self.local_variable_declaration(VariableDeclarationParent::For)?,
             ))
@@ -506,11 +506,8 @@ impl<'a> Parser<'a> {
 
     /// Check for an enhanced `for` header.
     fn at_enhanced_for(&self) -> bool {
-        let n = self.modifier_list_end_from(0);
-        self.variable_type_end_from(n).is_some_and(|after_type| {
-            (self.nth_kind(after_type).is_identifier()
-                || self.nth_kind(after_type) == TokenKind::Underscore)
-                && self.nth_kind(self.dimensions_end_from(after_type + 1)) == TokenKind::Colon
+        self.declared_variable_name().is_some_and(|name| {
+            self.nth_kind(self.dimensions_end_from(name + 1)) == TokenKind::Colon
         })
     }
 
@@ -626,7 +623,7 @@ impl<'a> Parser<'a> {
 
     /// Parse a resource declaration, name, or field access (JLS §14.20.3).
     fn resource(&mut self) -> Result<Resource<'a>> {
-        if self.at_local_variable_declaration() {
+        if self.at_variable_declaration() {
             let start = self.cur_start();
             let modifiers = self.modifiers()?;
             let ty = self.variable_type()?;

@@ -211,8 +211,7 @@ impl<'a> Parser<'a> {
     fn compilation_unit(&mut self) -> Result<CompilationUnit<'a>> {
         // Leading annotations may belong to `package` (JLS §7.4.1).
         let package = if self.kind() == TokenKind::Package
-            || (self.kind() == TokenKind::At
-                && self.nth_kind(self.annotations_end_from(0)) == TokenKind::Package)
+            || (self.kind() == TokenKind::At && self.kind_after_annotations() == TokenKind::Package)
         {
             match self.package_declaration() {
                 Ok(package) => Some(package),
