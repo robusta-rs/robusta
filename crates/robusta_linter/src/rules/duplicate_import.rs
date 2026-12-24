@@ -3,7 +3,7 @@ use robusta_diagnostics::{LabeledSpan, RobustaDiagnostic};
 use robusta_macros::declare_robusta_lint;
 use robusta_semantic::AstNode;
 use robusta_span::{ContentEq, Span};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use crate::utils::{delete_import, normalize_deletions};
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
@@ -37,39 +37,50 @@ declare_robusta_lint! {
     }
 }
 
+const LINEAR_SEARCH_LIMIT: usize = 8;
+
 impl Rule for DuplicateImport {
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
         let AstKind::CompilationUnit(unit) = node.kind() else {
             return;
         };
-        // Equal imports end in the same simple name, so only imports that share
-        // one are compared.
-        let mut by_last_name = FxHashMap::<&str, Vec<(&ImportDeclaration<'_>, Vec<_>)>>::default();
-        for import in unit.imports() {
-            let firsts = by_last_name.entry(import.name.last().name).or_default();
-            if let Some((_, repeats)) =
-                firsts.iter_mut().find(|(first, _)| first.content_eq(import))
-            {
-                repeats.push(import);
+        let imports = unit.imports();
+        if imports.len() <= 1 {
+            return;
+        }
+        // Equal imports end in the same simple name, so a long list is searched
+        // from the first import with that name. Hashing a short one costs more.
+        let mut first_by_last_name = FxHashMap::with_capacity_and_hasher(
+            if imports.len() > LINEAR_SEARCH_LIMIT { imports.len() } else { 0 },
+            FxBuildHasher,
+        );
+        // Each repeat, after its first copy.
+        let mut repeated = Vec::new();
+        for (index, import) in imports.iter().enumerate() {
+            let last_name = import.name.last().name;
+            let start = if imports.len() <= LINEAR_SEARCH_LIMIT {
+                0
             } else {
-                firsts.push((import, Vec::new()));
+                *first_by_last_name.entry(last_name).or_insert(index)
+            };
+            if let Some(first) = imports[start..index]
+                .iter()
+                .find(|first| first.name.last().name == last_name && first.content_eq(import))
+            {
+                repeated.push((first, import));
             }
         }
-        let mut repeated = by_last_name
-            .into_values()
-            .flatten()
-            .filter(|(_, repeats)| !repeats.is_empty())
-            .collect::<Vec<_>>();
-        repeated.sort_unstable_by_key(|(first, _)| first.span.start);
-        for (first, repeats) in repeated {
+        repeated.sort_by_key(|(first, _)| first.span.start);
+        for repeats in repeated.chunk_by(|(a, _), (b, _)| a.span == b.span) {
+            let (first, _) = repeats[0];
             let diagnostic = duplicate_import_diagnostic(
                 &display_name(first),
                 first.span,
-                repeats.iter().map(|repeat| repeat.span),
+                repeats.iter().map(|(_, repeat)| repeat.span),
             );
             let mut fixes = repeats
                 .iter()
-                .map(|repeat| delete_import(context, repeat.span))
+                .map(|(_, repeat)| delete_import(context, repeat.span))
                 .collect::<Option<Vec<_>>>()
                 .unwrap_or_default();
             // Repeats on one line delete the whitespace between them twice.
@@ -157,6 +168,32 @@ mod tests {
         2:1: warning[duplicate-import]: `static a.A.min` is imported more than once ("import static a.A.min;")
         3:1: warning[duplicate-import]: `static b.B.min` is imported more than once ("import static b.B.min;")
         "#);
+    }
+
+    #[test]
+    fn finds_repeats_in_short_and_long_import_lists() {
+        let tester = Tester::new(&DUPLICATE_IMPORT);
+        // Eight imports, then nine.
+        for others in ["", "import java.util.Set;\n"] {
+            let unit = |repeats| {
+                format!(
+                    "import static b.B.max;\nimport static a.A.min;\nimport static b.B.min;\n\
+                     import java.util.*;\n{others}{repeats}class C {{}}\n"
+                )
+            };
+            let source = unit(
+                "import static a.A.min;\nimport static b.B.max;\nimport static a.A.min;\n\
+                 import static b.B.min;\n",
+            );
+            tester.fixes_to_fixpoint(FixKind::SAFE_FIX, &source, &unit(""));
+            insta::allow_duplicates! {
+                insta::assert_snapshot!(tester.reports(&source), @r#"
+                1:1: warning[duplicate-import]: `static b.B.max` is imported more than once ("import static b.B.max;")
+                2:1: warning[duplicate-import]: `static a.A.min` is imported more than once ("import static a.A.min;")
+                3:1: warning[duplicate-import]: `static b.B.min` is imported more than once ("import static b.B.min;")
+                "#);
+            }
+        }
     }
 
     #[test]
