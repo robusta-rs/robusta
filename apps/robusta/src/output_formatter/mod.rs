@@ -3,13 +3,12 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use robusta_diagnostics::{
-    DiagnosticReporter, DiagnosticService, Error, FileReport, RobustaDiagnostic, Severity,
+    DiagnosticReporter, DiagnosticService, Error, RobustaDiagnostic, Severity,
 };
 use robusta_linter::RuleTimingRecord;
 use robusta_span::Span;
 use rustc_hash::FxHashSet;
 
-use crate::baseline;
 use crate::output::Output;
 
 mod agent;
@@ -239,42 +238,17 @@ const REPORT_FORMATS: [(&str, OutputFormat); 11] = [
 impl OutputFormat {
     /// Whether a report may name a file by its URL. `gitlab` needs the file's
     /// path in the repository, and `sarif` encodes the path itself.
-    const fn takes_url(self) -> bool {
+    pub const fn takes_url(self) -> bool {
         !matches!(self, Self::Gitlab | Self::Sarif)
     }
 
-    fn wrap_diagnostics(
+    pub fn wrap_diagnostics(
         self,
         display_path: &Path,
         source: &str,
         diagnostics: Vec<RobustaDiagnostic>,
     ) -> Vec<Error> {
         DiagnosticService::wrap_diagnostics(display_path, source, diagnostics, self.takes_url())
-    }
-
-    /// Attach the display path to a file's [`format_diagnostic`].
-    ///
-    /// Only the default format draws the source, so the others keep no copy.
-    pub fn wrap_format_diagnostic(
-        self,
-        display_path: &Path,
-        source: &str,
-        format: RobustaDiagnostic,
-    ) -> Error {
-        let source = if self == Self::Default { source } else { "" };
-        format.with_source_code(DiagnosticService::named_source(
-            display_path,
-            source,
-            self.takes_url(),
-        ))
-    }
-
-    /// The spelling this format is selected with.
-    pub fn name(self) -> &'static str {
-        REPORT_FORMATS
-            .iter()
-            .find_map(|&(name, format)| (format == self).then_some(name))
-            .expect("every report format has a spelling")
     }
 }
 
@@ -306,86 +280,8 @@ fn offered_formats() -> String {
     offered
 }
 
-/// Build a file's report, or `None` when there is nothing to report or count.
-///
-/// In a preview, `found` holds the original's severities, counted instead of
-/// `diagnostics`.
-pub fn file_report(
-    reporter: OutputFormat,
-    display_path: &Path,
-    source: &str,
-    format: Option<Error>,
-    diagnostics: Vec<RobustaDiagnostic>,
-    found: Option<Vec<Severity>>,
-) -> Option<FileReport> {
-    let counts_found = found.as_ref().is_some_and(|found| !found.is_empty());
-    if format.is_none() && diagnostics.is_empty() && !counts_found {
-        return None;
-    }
-
-    let mut errors = Vec::from_iter(format);
-    if !diagnostics.is_empty() {
-        errors.extend(reporter.wrap_diagnostics(display_path, source, diagnostics));
-    }
-    let report = FileReport::new(errors);
-    Some(match found {
-        Some(found) => report.with_found(found),
-        None => report,
-    })
-}
-
-/// Build a report for source that parsing or semantic analysis rejected.
-///
-/// Positions are in the text that was parsed, which may be a fixed candidate.
-pub fn rejected_source_report(
-    reporter: OutputFormat,
-    display_path: &Path,
-    source: &str,
-    errors: &[RobustaDiagnostic],
-) -> FileReport {
-    FileReport::new(reporter.wrap_diagnostics(display_path, source, errors.to_vec()))
-}
-
-/// Build a report for a file the tool could not read, write, or transform.
-///
-/// The diagnostic has no label, so `message` names the path.
-pub fn tool_failure_report(
-    reporter: OutputFormat,
-    display_path: &Path,
-    message: &str,
-) -> FileReport {
-    let diagnostic = RobustaDiagnostic::error(message);
-    let diagnostics = reporter.wrap_diagnostics(display_path, "", vec![diagnostic]);
-    FileReport::new(diagnostics).with_failure()
-}
-
-/// Add the baseline allowances a file no longer needs to its `report`.
-///
-/// The diagnostics have no label, so their messages name the path.
-pub fn with_stale_allowances(
-    reporter: OutputFormat,
-    report: Option<FileReport>,
-    record: &baseline::FileRecord,
-) -> FileReport {
-    let display_path = Path::new(&record.key);
-    let diagnostics = record
-        .stale
-        .iter()
-        .map(|stale| {
-            RobustaDiagnostic::error(stale.message(&record.key)).with_error_code(stale.rule)
-        })
-        .collect();
-    let mut report = report.unwrap_or_else(|| FileReport::new(Vec::new()));
-    report.add_diagnostics(reporter.wrap_diagnostics(display_path, "", diagnostics));
-    report
-}
-
 #[cfg(test)]
 mod tests {
-    use robusta_diagnostics::Info;
-    use robusta_span::Span;
-
-    use super::test_support::position;
     use super::*;
 
     #[test]
@@ -405,14 +301,12 @@ mod tests {
         assert!("Stylish".parse::<OutputFormat>().is_err());
     }
 
-    /// Every accepted spelling is offered back on rejection, and every format
-    /// can name itself for a message that has to identify one.
+    /// Every accepted spelling is offered back on rejection.
     #[test]
-    fn every_report_format_is_offered_and_can_name_itself() {
+    fn every_report_format_is_offered() {
         let rejected = "human".parse::<OutputFormat>().expect_err("`human` is not a reporter");
-        for (name, format) in REPORT_FORMATS {
+        for (name, _) in REPORT_FORMATS {
             assert!(rejected.contains(name), "`{name}` is missing from `{rejected}`");
-            assert_eq!(format.name(), name);
         }
         assert!(rejected.ends_with("or junit)"), "{rejected}");
     }
@@ -445,115 +339,16 @@ mod tests {
         assert_eq!(format_elapsed(Duration::from_millis(1250)), "1.2s");
     }
 
-    /// A parse error is positioned like a rule's diagnostic, but carries no
-    /// rule identity.
-    #[test]
-    fn a_parse_failure_reports_positioned_ruleless_findings() {
-        let source = "class Broken {\n    int ;\n}\n";
-        let errors =
-            vec![RobustaDiagnostic::error("expected a member name").with_label(Span::new(24, 24))];
-
-        let report = rejected_source_report(
-            OutputFormat::Default,
-            Path::new("Broken.java"),
-            source,
-            &errors,
-        );
-
-        assert!(!report.is_failure());
-        let [error] = report.diagnostics() else { panic!("one error, one diagnostic") };
-        let info = Info::new(error);
-        assert_eq!((info.rule_id, info.start), (None, position(2, 10)));
-        assert!(report.counted().eq([Severity::Error]));
-    }
-
     /// Advice is reported under a label of its own, though neither run total
     /// counts it.
     #[test]
     fn advice_has_its_own_label() {
         assert_eq!(severity_label(Severity::Advice), "advice");
     }
-
-    /// A tool-side failure names a file it never opened, so it has no position
-    /// and no excerpt to point into.
-    #[test]
-    fn a_tool_failure_reports_one_positionless_finding() {
-        let report = tool_failure_report(
-            OutputFormat::Gitlab,
-            Path::new("Locked.java"),
-            "Locked.java: Permission denied",
-        );
-
-        assert!(report.is_failure());
-        let [failure] = report.diagnostics() else { panic!("a tool failure is one diagnostic") };
-        let info = Info::new(failure);
-        assert_eq!((info.rule_id, info.severity), (None, Severity::Error));
-        assert_eq!((info.start, info.filename.as_str()), (position(0, 0), "Locked.java"));
-        assert!(info.message.starts_with("Locked.java: "));
-    }
-
-    #[test]
-    fn clean_file_does_not_build_a_source_backed_report() {
-        let report = file_report(
-            OutputFormat::Default,
-            Path::new("Clean.java"),
-            "class Clean {}",
-            None,
-            Vec::new(),
-            None,
-        );
-
-        assert!(report.is_none());
-    }
-
-    /// With `--quiet`, only the default format keeps a copy of an unformatted file's
-    /// source.
-    #[test]
-    fn an_unformatted_file_is_an_error_at_its_start() {
-        let path = Path::new("A.java");
-        let source = "class A { int value; }";
-        for (reporter, kept) in [(OutputFormat::Default, source), (OutputFormat::Gitlab, "")] {
-            let format = reporter.wrap_format_diagnostic(path, source, format_diagnostic());
-            let warning = RobustaDiagnostic::warn("unused").with_label(Span::new(14, 19));
-            let mut report = file_report(reporter, path, source, Some(format), vec![warning], None)
-                .expect("a diagnostic is reportable");
-            report.retain_diagnostics(|diagnostic| diagnostic.severity() == Some(Severity::Error));
-
-            let [format] = report.diagnostics() else { panic!("one diagnostic") };
-            let info = Info::new(format);
-            assert_eq!((info.rule_id.as_deref(), info.severity), (Some("format"), Severity::Error));
-            assert_eq!((info.start, info.end), (position(1, 1), position(1, 1)));
-            assert!(info.filename.ends_with("A.java"), "{}", info.filename);
-            let format_source = format.source_code().expect("a diagnostic names its file");
-            assert_eq!(format_source.data(), kept.as_bytes());
-        }
-    }
-
-    /// A preview whose fixes leave nothing still reports the file, so the run
-    /// counts what the original held.
-    #[test]
-    fn a_preview_counts_what_the_original_found() {
-        let report = |found| {
-            file_report(
-                OutputFormat::Default,
-                Path::new("A.java"),
-                "class A {}",
-                None,
-                Vec::new(),
-                Some(found),
-            )
-        };
-
-        let counted = report(vec![Severity::Warning]).expect("the original's findings are counted");
-
-        assert!(counted.diagnostics().is_empty());
-        assert!(counted.counted().eq([Severity::Warning]));
-        assert!(report(Vec::new()).is_none());
-    }
 }
 
 #[cfg(test)]
-mod test_support {
+pub mod test_support {
     use std::path::Path;
     use std::sync::Arc;
 
@@ -595,7 +390,7 @@ mod test_support {
         output
     }
 
-    pub(super) fn position(line: usize, column: usize) -> InfoPosition {
+    pub fn position(line: usize, column: usize) -> InfoPosition {
         InfoPosition { line, column }
     }
 
