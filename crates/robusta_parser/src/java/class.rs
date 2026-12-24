@@ -26,13 +26,11 @@ impl<'a> Parser<'a> {
                     saw_method |= matches!(member, ClassMember::Method(_));
                     members.push(member);
                 }
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(false);
+                Err(error) => {
+                    self.recover_body_item(error, false)?;
                     // Skip stray `}` in the implicit class body.
                     self.eat(TokenKind::RBrace);
                 }
-                Err(error) => return Err(error),
             }
         }
         if !saw_method {
@@ -213,29 +211,23 @@ impl<'a> Parser<'a> {
 
     fn record_header(&mut self) -> Result<RecordHeader<'a>> {
         let open = self.expect(TokenKind::LParen, "`(` to open the record header")?;
-        let mut components = Vec::new_in(self);
-        if self.kind() != TokenKind::RParen {
-            loop {
-                let component = self.record_component()?;
-                let varargs = component.varargs;
-                components.push(component);
-                if self.eat(TokenKind::Comma).is_none() {
-                    break;
-                }
+        let mut varargs = false;
+        let components = self.delimited_list(
+            TokenKind::RParen,
+            "`)` to close the record header",
+            open.span,
+            |parser| {
                 if varargs {
                     return Err(diagnostics::message_with_help(
                         "a varargs record component must be the final component",
-                        self.cur().span,
+                        parser.cur().span,
                         "Move the varargs component to the end of the record header.",
                     ));
                 }
-            }
-        }
-        self.expect_list_closing(
-            TokenKind::RParen,
-            Some("`,`"),
-            "`)` to close the record header",
-            open.span,
+                let component = parser.record_component()?;
+                varargs = component.varargs;
+                Ok(component)
+            },
         )?;
         Ok(RecordHeader::new(self.end_span(open.span.start), components, self))
     }
@@ -302,7 +294,7 @@ impl<'a> Parser<'a> {
 
         let has_body_semicolon = self.eat(TokenKind::Semicolon).is_some();
         let members = if has_body_semicolon {
-            self.member_list(ClassMember::Empty, Self::class_member)?
+            self.body_items(false, Self::class_member)?
         } else {
             Vec::new_in(self)
         };
@@ -348,10 +340,9 @@ impl<'a> Parser<'a> {
 
     fn annotation_interface_body(&mut self) -> Result<AnnotationInterfaceBody<'a>> {
         let start = self.cur_start();
-        let members = self.member_body(
+        let members = self.braced_list(
             "`{` to open the annotation interface body",
             "`}` to close the annotation interface body",
-            AnnotationInterfaceMember::Empty,
             Self::annotation_interface_member,
         )?;
         Ok(AnnotationInterfaceBody::new(self.end_span(start), members, self))
@@ -359,6 +350,9 @@ impl<'a> Parser<'a> {
 
     fn annotation_interface_member(&mut self) -> Result<AnnotationInterfaceMember<'a>> {
         let start = self.cur_start();
+        if let Some(semi) = self.eat(TokenKind::Semicolon) {
+            return Ok(AnnotationInterfaceMember::new_empty_statement(semi.span, self));
+        }
         let modifiers = self.modifiers()?;
         if self.at_type_declaration_start() {
             return Ok(AnnotationInterfaceMember::from(
@@ -407,10 +401,9 @@ impl<'a> Parser<'a> {
 
     fn interface_body(&mut self) -> Result<InterfaceBody<'a>> {
         let start = self.cur_start();
-        let members = self.member_body(
+        let members = self.braced_list(
             "`{` to open the interface body",
             "`}` to close the interface body",
-            InterfaceMember::Empty,
             Self::interface_member,
         )?;
         Ok(InterfaceBody::new(self.end_span(start), members, self))
@@ -418,6 +411,9 @@ impl<'a> Parser<'a> {
 
     fn interface_member(&mut self) -> Result<InterfaceMember<'a>> {
         let start = self.cur_start();
+        if let Some(semi) = self.eat(TokenKind::Semicolon) {
+            return Ok(InterfaceMember::new_empty_statement(semi.span, self));
+        }
         if self.at_initializer_block() {
             return Err(diagnostics::message(
                 "expected an interface member declaration",
@@ -448,55 +444,12 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parse `{ member* }`, wrapping stray `;` via `empty`
-    /// (JLS §8.1.7, §8.9.2, §8.10.2, §9.1.5, §9.6.1).
-    fn member_body<T>(
-        &mut self,
-        open_what: &'static str,
-        close_what: &'static str,
-        empty: impl Fn(Box<'a, EmptyStatement>) -> T,
-        member: impl FnMut(&mut Self) -> Result<T>,
-    ) -> Result<Vec<'a, T>> {
-        let open = self.expect(TokenKind::LBrace, open_what)?.span;
-        let members = self.member_list(empty, member)?;
-        self.expect_closing(TokenKind::RBrace, close_what, open)?;
-        Ok(members)
-    }
-
-    /// Parse members, leaving `}` or EOF for the caller.
-    fn member_list<T>(
-        &mut self,
-        empty: impl Fn(Box<'a, EmptyStatement>) -> T,
-        mut member: impl FnMut(&mut Self) -> Result<T>,
-    ) -> Result<Vec<'a, T>> {
-        let mut members = Vec::new_in(self);
-        loop {
-            if let Some(semi) = self.eat(TokenKind::Semicolon) {
-                members.push(empty(EmptyStatement::boxed(semi.span, self)));
-                continue;
-            }
-            if matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
-                break;
-            }
-            match member(self) {
-                Ok(parsed) => members.push(parsed),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(false);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        Ok(members)
-    }
-
     /// Parse a class body, which an enum constant or anonymous class also has.
     pub(crate) fn type_body(&mut self) -> Result<ClassBody<'a>> {
         let start = self.cur_start();
-        let members = self.member_body(
+        let members = self.braced_list(
             "`{` to open the type body",
             "`}` to close the type body",
-            ClassMember::Empty,
             Self::class_member,
         )?;
         Ok(ClassBody::new(self.end_span(start), members, self))
@@ -505,10 +458,9 @@ impl<'a> Parser<'a> {
     /// Parse class members and compact constructors.
     fn record_body(&mut self) -> Result<ClassBody<'a>> {
         let start = self.cur_start();
-        let members = self.member_body(
+        let members = self.braced_list(
             "`{` to open the record body",
             "`}` to close the record body",
-            ClassMember::Empty,
             Self::record_member,
         )?;
         Ok(ClassBody::new(self.end_span(start), members, self))
@@ -595,6 +547,9 @@ impl<'a> Parser<'a> {
 
     fn class_like_member(&mut self, allow_compact_constructor: bool) -> Result<ClassMember<'a>> {
         let start = self.cur_start();
+        if let Some(semi) = self.eat(TokenKind::Semicolon) {
+            return Ok(ClassMember::new_empty_statement(semi.span, self));
+        }
         // Initializer blocks have no declarator (JLS §8.6, §8.7).
         if self.at_initializer_block() {
             return Ok(ClassMember::Initializer(self.initializer_block()?));
