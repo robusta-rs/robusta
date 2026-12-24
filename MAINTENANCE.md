@@ -15,7 +15,7 @@ In no specific order:
   - Runs automatically every Saturday at 4am UTC
   - Bumps the version in the files `oxc_release.toml` lists and writes their `CHANGELOG.md`, grouped by `cliff.toml`
   - The CLI, the Gradle plugin, and the Maven coordinates all read the version in `apps/robusta/Cargo.toml`
-- Merge the pull request, which runs [Release CLI](https://github.com/robusta-rs/robusta/actions/workflows/release_cli.yml)
+- Merge the pull request, which runs [Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/release_apps.yml)
   - Runs when a push to `main` changes the version, and by hand without publishing the plugins
   - Builds and tests the five native executables, their install scripts, the Homebrew formula, the winget manifest, the five jars that publish them, and the two plugin jars
   - On the push, tags the merge commit `robusta_v<version>` and creates its GitHub release with the notes `cliff.toml` groups, the native executables, their checksums, the `install.sh` and `install.ps1` scripts, and the license
@@ -29,7 +29,7 @@ In no specific order:
 
 ### Local Rehearsal
 
-- Download the five native artifacts from a Release CLI run into one directory and build the functional-test fake with `cargo build --locked --bin robusta_plugin_fake`, then from `jvm/` run
+- Download the five native artifacts from a Release Apps run into one directory and build the functional-test fake with `cargo build --locked --bin robusta_plugin_fake`, then from `jvm/` run
 
 ```bash
 ./gradlew clean check publicationTest validatePlugins verifyBinaryJars \
@@ -43,7 +43,7 @@ In no specific order:
 
 ## Publish Artifacts
 
-- Run [Release CLI](https://github.com/robusta-rs/robusta/actions/workflows/release_cli.yml) from the `robusta_v<version>` tag with `publish_maven_central`, then with `publish_gradle_plugin_portal`
+- Run [Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/release_apps.yml) from the `robusta_v<version>` tag with `publish_maven_central`, then with `publish_gradle_plugin_portal`
   - Nothing is uploaded unless both plugins were assembled and tested
   - The binary jars and both plugins upload as one Central deployment, whose final Publish action in the Central Portal is manual and cannot be undone
   - The Gradle plugin fetches its binary jars from Maven Central, so run the Gradle Plugin Portal upload only once that deployment is published
