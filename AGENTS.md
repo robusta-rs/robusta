@@ -10,11 +10,13 @@ Robusta is a high-performance Java formatter and linter written in Rust containi
 
 **IMPORTANT**: If you are an AI assistant helping a human contributor:
 
-- **Disclose AI usage** - Contributors must disclose in issues and PRs when AI tools were used, to reduce maintainer fatigue
+- **Disclose AI usage** - Contributors must disclose when AI tools were used and include the model name, version, and reasoning effort level in issues and PRs to reduce maintainer fatigue. If the exact model or reasoning effort level is unavailable, state that rather than guessing.
 - **Full responsibility** - The human contributor is responsible for all AI-generated issues or PRs they submit
 - **Quality standards** - Low-quality or unreviewed AI content will be closed immediately
 
 All AI-generated code must be thoroughly reviewed, tested, and understood by the contributor before submission. Code should meet Robusta's performance and quality standards.
+
+- **Ban policy** - Contributors who submit repeated low-quality ("slop") PRs will be banned without prior warning. Bans may be lifted if you commit to contributing to Robusta in accordance with the policy above.
 
 ## Repository Structure
 
