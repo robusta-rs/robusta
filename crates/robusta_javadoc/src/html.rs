@@ -180,7 +180,8 @@ pub fn preformatted_end(content: &str, position: usize) -> Option<usize> {
     Some(close_end(content, open_end, name).unwrap_or(content.len()))
 }
 
-fn opens_element(text: &str, name: &str) -> bool {
+/// Whether `text` opens a `name` element.
+pub fn opens_element(text: &str, name: &str) -> bool {
     text.strip_prefix('<')
         .and_then(|rest| rest.get(..name.len()))
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case(name))

@@ -1553,6 +1553,72 @@ fn markdown_javadoc_keeps_the_lines_of_quoted_text_after_a_link_definition() {
     assert_eq!(fmt_with_options(source, &options), source);
 }
 
+/// A blank line starts a Markdown paragraph even inside an inline tag or `<pre>`, whose spacing is
+/// text.
+#[test]
+fn markdown_javadoc_keeps_literal_text_after_a_blank_line() {
+    let options = Options {
+        javadoc: Some(JavadocOptions {
+            capitalize_descriptions: true,
+            description_with_dot: DescriptionWithDot::Always,
+            ..JavadocOptions::default()
+        }),
+        ..Options::default()
+    };
+    for (open, close) in [
+        ("{@snippet lang=properties :", "}"),
+        ("{@code", "}"),
+        ("{@link Object", "}"),
+        ("See <pre>", "</pre>"),
+        ("<table>\n<tr><td>\n\n{@code", "}\n\n</td></tr>\n</table>"),
+    ] {
+        let literal =
+            format!("{open}\n  first = 1\n\n  second   = 2\n  third = 3\n\n  last = 4\n{close}");
+        let source = markdown_comment(&format!(
+            "{literal}\n\nwords   after\nit\n\n@param <T> as in\n{literal}\n\nmore   words\nafter it"
+        ));
+        let expected = markdown_comment(&format!(
+            "{literal}\n\nWords after it.\n\n@param <T> as in\n{literal}\n\nmore words after it"
+        ));
+        assert_eq!(
+            fmt_with_options(&format!("{source}class A<T> {{}}\n"), &options),
+            format!("{expected}class A<T> {{}}\n")
+        );
+    }
+}
+
+/// Unlike the text of a `<pre>`, the text of a `<table>` is Markdown after a blank line.
+#[test]
+fn markdown_javadoc_wraps_paragraphs_inside_a_table_element() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "/// <table>\n/// <tr><td>\n///\n/// some   words\n/// in a cell\n///\n/// </td></tr>\n/// </table>\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// <table>
+    /// <tr><td>
+    ///
+    /// some words in a cell
+    ///
+    /// </td></tr>
+    /// </table>
+    class A {}
+    ");
+}
+
+/// An inline tag without its `}` ends with the description.
+#[test]
+fn markdown_javadoc_wraps_block_tags_after_an_unclosed_inline_tag() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "/// See {@link Object\n///\n/// kept   words\n///\n/// @see Object   the\n/// class\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// See {@link Object
+    ///
+    /// kept   words
+    ///
+    /// @see Object the class
+    class A {}
+    ");
+}
+
 #[test]
 fn javadoc_keeps_indivisible_hazard_runs_even_when_they_exceed_the_width() {
     let options = Options {

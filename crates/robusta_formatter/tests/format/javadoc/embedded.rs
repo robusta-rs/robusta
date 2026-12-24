@@ -66,6 +66,15 @@ fn markdown_snippets_keep_a_form_feed_after_the_colon() {
 }
 
 #[test]
+fn markdown_snippets_format_the_code_after_a_blank_line() {
+    let source = "/// {@snippet :\n///   int   x=1;\n///\n///   call( x ); // note\n///   call( 2 );\n/// }\nclass A {}\n";
+    assert_eq!(
+        format_stable_with_options(source, &options()),
+        "/// {@snippet :\n/// int x = 1;\n///\n/// call(x); // note\n/// call(2);\n/// }\nclass A {}\n"
+    );
+}
+
+#[test]
 fn snippets_accept_quoted_attributes_and_plain_java_comments() {
     let source =
         "/** {@snippet id=\"a:b\" lang='java' :\n * int   x=1; // value\n * } */\nclass A {}";
