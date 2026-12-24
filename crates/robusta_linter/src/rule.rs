@@ -313,12 +313,23 @@ impl Eq for RuleConfiguration {}
 
 #[cfg(test)]
 mod tests {
+    use markdown::{Options, to_html_with_options};
+
+    // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_linter/src/rule.rs
     #[test]
     fn every_registered_rule_has_documentation() {
+        let options = Options::gfm();
         for rule in crate::rules::builtin_rules() {
             assert!(
                 !rule.documentation().trim().is_empty(),
                 "Rule '{}' is missing documentation.",
+                rule.name()
+            );
+            let html = to_html_with_options(rule.documentation(), &options).unwrap();
+            assert_ne!(
+                html,
+                "",
+                "Rule '{}' has documentation that renders to nothing.",
                 rule.name()
             );
         }

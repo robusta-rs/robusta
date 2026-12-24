@@ -150,10 +150,13 @@ impl RuleTableSection {
 
 #[cfg(test)]
 mod tests {
+    use markdown::{Options, to_html_with_options};
+
     use super::*;
 
     #[test]
     fn documentation_tables_omit_only_the_enabled_column() {
+        let options = Options::gfm();
         let table = RuleTable::default();
         let mut names = FxHashSet::default();
         for section in &table.sections {
@@ -163,6 +166,8 @@ mod tests {
             assert!(!docs.contains("Enabled?"));
             assert!(cli.contains("Enabled?"));
             assert_eq!(docs.lines().count(), 4 + section.rows.len());
+            let html = to_html_with_options(&docs, &options).unwrap();
+            assert!(html.contains("<table>"));
             for row in &section.rows {
                 assert!(names.insert(row.name));
                 assert!(docs.contains(row.name));
