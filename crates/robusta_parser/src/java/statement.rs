@@ -29,7 +29,7 @@ impl<'a> Parser<'a> {
                     })
                 }
             } else {
-                self.block_statement()
+                self.statement(StatementContext::StatementList)
             };
             match statement {
                 Ok(statement) => statements.push(statement),
@@ -192,7 +192,7 @@ impl<'a> Parser<'a> {
             if matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
                 break;
             }
-            match self.block_statement() {
+            match self.statement(StatementContext::StatementList) {
                 Ok(statement) => statements.push(statement),
                 Err(error) if self.recovery_enabled => {
                     self.record_error(error);
@@ -205,24 +205,10 @@ impl<'a> Parser<'a> {
         Ok(Block::new(self.end_span(open.start), statements, self))
     }
 
-    fn block_statement(&mut self) -> Result<Statement<'a>> {
-        if self.at_yield_statement() {
-            return self.yield_statement();
-        }
-        if self.at_local_type_declaration_start() {
-            let start = self.cur_start();
-            let modifiers = self.type_modifiers()?;
-            return Ok(Statement::from(self.local_type_declaration_rest(start, modifiers)?));
-        }
-        if self.at_local_variable_declaration() {
-            return Ok(Statement::LocalVariable(
-                self.local_variable_declaration(VariableDeclarationParent::Statement)?,
-            ));
-        }
-        self.statement()
-    }
-
-    fn statement(&mut self) -> Result<Statement<'a>> {
+    /// Parse a statement, or in a [`StatementContext::StatementList`] also a local type or variable
+    /// declaration (JLS §14.2, §14.5).
+    fn statement(&mut self, context: StatementContext) -> Result<Statement<'a>> {
+        let in_list = context == StatementContext::StatementList;
         match self.kind() {
             TokenKind::Semicolon => {
                 let semi = self.bump();
@@ -242,9 +228,38 @@ impl<'a> Parser<'a> {
             TokenKind::Throw => self.throw_statement(),
             TokenKind::Assert => self.assert_statement(),
             TokenKind::Try => self.try_statement(),
-            TokenKind::Synchronized => self.synchronized_statement(),
             TokenKind::Return => self.return_statement(),
-            TokenKind::Yield if self.at_yield_statement() => self.yield_statement(),
+            TokenKind::Yield if !self.yield_starts_statement_expression() => self.yield_statement(),
+            TokenKind::At
+            | TokenKind::Class
+            | TokenKind::Interface
+            | TokenKind::Enum
+            | TokenKind::Record
+            | TokenKind::Sealed
+            | TokenKind::Non
+            | TokenKind::Public
+            | TokenKind::Protected
+            | TokenKind::Private
+            | TokenKind::Abstract
+            | TokenKind::Default
+            | TokenKind::Static
+            | TokenKind::Final
+            | TokenKind::Native
+            | TokenKind::Strictfp
+            | TokenKind::Synchronized
+            | TokenKind::Transient
+            | TokenKind::Volatile
+                if in_list && self.at_local_type_declaration_start() =>
+            {
+                let start = self.cur_start();
+                let modifiers = self.type_modifiers()?;
+                Ok(Statement::from(self.local_type_declaration_rest(start, modifiers)?))
+            }
+            _ if in_list && self.at_local_variable_declaration() => Ok(Statement::LocalVariable(
+                self.local_variable_declaration(VariableDeclarationParent::Statement)?,
+            )),
+            // After the declarations, since `synchronized` is also a modifier.
+            TokenKind::Synchronized => self.synchronized_statement(),
             // `case` and `default` cannot be statement-label names.
             kind if kind.is_identifier() && self.nth_kind(1) == TokenKind::Colon => {
                 self.labeled_statement()
@@ -276,7 +291,7 @@ impl<'a> Parser<'a> {
         if let Some(semi) = self.eat(TokenKind::Semicolon) {
             return Ok(self.empty_statement(semi.span));
         }
-        self.statement()
+        self.statement(StatementContext::Embedded)
     }
 
     fn if_statement(&mut self) -> Result<Statement<'a>> {
@@ -414,7 +429,7 @@ impl<'a> Parser<'a> {
             ) {
                 break;
             }
-            match self.block_statement() {
+            match self.statement(StatementContext::StatementList) {
                 Ok(statement) => statements.push(statement),
                 Err(error) if self.recovery_enabled => {
                     self.record_error(error);
@@ -783,10 +798,6 @@ impl<'a> Parser<'a> {
         let value = self.expression()?;
         self.expect(TokenKind::Semicolon, "`;` after the yield statement")?;
         Ok(Statement::new_yield_statement(self.end_span(start), value, self))
-    }
-
-    fn at_yield_statement(&self) -> bool {
-        self.kind() == TokenKind::Yield && !self.yield_starts_statement_expression()
     }
 
     // A variable named `yield` can start a statement expression.

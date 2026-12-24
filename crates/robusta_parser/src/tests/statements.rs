@@ -1031,6 +1031,33 @@ fn parses_local_class_interface_and_enum_declarations() {
 }
 
 #[test]
+fn every_modifier_starts_a_local_class_declaration() {
+    for modifier in [
+        "",
+        "@Marker",
+        "public",
+        "protected",
+        "private",
+        "abstract",
+        "default",
+        "static",
+        "final",
+        "native",
+        "strictfp",
+        "synchronized",
+        "transient",
+        "volatile",
+        "sealed",
+        "non-sealed",
+    ] {
+        let allocator = Allocator::new();
+        let source = format!("class A {{ void f() {{ {modifier} class Local {{}} }} }}");
+        let (stmt, _) = first_statement(&allocator, &source);
+        assert!(matches!(stmt, Statement::Class(_)), "{modifier}: expected a local class");
+    }
+}
+
+#[test]
 fn empty_statements_in_blocks_are_preserved() {
     let allocator = Allocator::new();
     let source = "class A { void f() { ; int x = 1; ; } }";
