@@ -18,10 +18,7 @@ impl<'a> CoverGrammar<Expression<'a>> for AssignmentTarget<'a> {
             Expression::Parenthesized(parenthesized) if is_variable(&parenthesized.expression) => {
                 Ok(Self::Parenthesized(parenthesized))
             }
-            expression => Err(diagnostics::message(
-                "this expression cannot be assigned to",
-                expression.span(),
-            )),
+            expression => Err(diagnostics::invalid_assignment(expression.span())),
         }
     }
 }

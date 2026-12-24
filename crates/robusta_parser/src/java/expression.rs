@@ -184,7 +184,7 @@ impl<'a> Parser<'a> {
         if self.at_type_pattern() {
             return Ok(Pattern::TypePattern(self.type_pattern()?));
         }
-        Err(diagnostics::message("expected a pattern", self.cur().span))
+        Err(diagnostics::expected_pattern(self.cur().span))
     }
 
     fn at_record_pattern(&self) -> bool {
@@ -331,10 +331,7 @@ impl<'a> Parser<'a> {
         let ty = self.ty()?;
         // `int[]` allows reference-type bounds, unlike `int`.
         if matches!(ty, Type::Primitive(_)) && self.kind() == TokenKind::Amp {
-            return Err(diagnostics::message(
-                "a cast to a primitive type cannot have additional bounds",
-                self.cur().span,
-            ));
+            return Err(diagnostics::primitive_cast_bounds(self.cur().span));
         }
         let mut additional_bounds = Vec::new_in(self);
         while self.eat(TokenKind::Amp).is_some() {
@@ -432,10 +429,7 @@ impl<'a> Parser<'a> {
                         expr = Expression::new_field_access(self.end_span(start), expr, name, self);
                     }
                     (false, Some(_)) => {
-                        return Err(diagnostics::message(
-                            "expected `(` after explicit method type arguments",
-                            self.cur().span,
-                        ));
+                        return Err(diagnostics::expected_method_arguments(self.cur().span));
                     }
                 }
             } else if self.eat(TokenKind::LBracket).is_some() {
@@ -512,9 +506,9 @@ impl<'a> Parser<'a> {
                     let ty = self.ty()?;
                     return self.method_reference_rest(start, MethodReferenceTarget::from(ty));
                 }
-                Err(diagnostics::message("expected an expression", self.cur().span))
+                Err(diagnostics::expected_expression(self.cur().span))
             }
-            _ => Err(diagnostics::message("expected an expression", self.cur().span)),
+            _ => Err(diagnostics::expected_expression(self.cur().span)),
         }
     }
 
@@ -549,7 +543,7 @@ impl<'a> Parser<'a> {
                 let span = self.bump().span;
                 Ok(Expression::new_null_literal(span, self))
             }
-            _ => Err(diagnostics::message("expected an expression", self.cur().span)),
+            _ => Err(diagnostics::expected_expression(self.cur().span)),
         }
     }
 
@@ -591,10 +585,7 @@ impl<'a> Parser<'a> {
         }
         self.expect(TokenKind::Super, "`super` after the type name")?;
         if !matches!(self.kind(), TokenKind::Dot | TokenKind::ColonColon) {
-            return Err(diagnostics::message(
-                "expected a member access or method reference after qualified `super`",
-                self.cur().span,
-            ));
+            return Err(diagnostics::incomplete_qualified_super(self.cur().span));
         }
         Ok(Expression::new_qualified_super(self.end_span(start), qualifier, self))
     }
@@ -665,33 +656,21 @@ impl<'a> Parser<'a> {
         let after_annotations = self.annotations_end_from(0);
         if self.nth_kind(after_annotations).is_primitive_type() {
             if constructor_type_args.is_some() {
-                return Err(diagnostics::message(
-                    "an array creation cannot use explicit constructor type arguments",
-                    self.cur().span,
-                ));
+                return Err(diagnostics::array_creation_type_arguments(self.cur().span));
             }
             let ty = self.primitive_type()?;
             if self.nth_kind(self.annotations_end_from(0)) != TokenKind::LBracket {
-                return Err(diagnostics::message(
-                    "a primitive array creation needs an array dimension",
-                    self.cur().span,
-                ));
+                return Err(diagnostics::primitive_creation_without_dimension(self.cur().span));
             }
             return self.array_creation_rest(start, ty);
         }
         let ty = self.class_type_allowing_diamond(true)?;
         if self.nth_kind(self.annotations_end_from(0)) == TokenKind::LBracket {
             if ty.type_arguments().is_some_and(TypeArguments::is_diamond) {
-                return Err(diagnostics::message(
-                    "an array creation cannot use the diamond `<>`",
-                    self.cur().span,
-                ));
+                return Err(diagnostics::array_creation_diamond(self.cur().span));
             }
             if constructor_type_args.is_some() {
-                return Err(diagnostics::message(
-                    "an array creation cannot use explicit constructor type arguments",
-                    self.cur().span,
-                ));
+                return Err(diagnostics::array_creation_type_arguments(self.cur().span));
             }
             return self.array_creation_rest(start, Type::from(ty));
         }
@@ -716,13 +695,13 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::New, "`new`")?;
         let constructor_type_args = self.type_arguments(false)?;
         if self.nth_kind(self.annotations_end_from(0)).is_primitive_type() {
-            return Err(Self::qualified_array_creation(self.cur().span));
+            return Err(diagnostics::qualified_array_creation(self.cur().span));
         }
         let annotations = self.annotations()?;
         let name = self.identifier_name("a name")?;
         let type_args = self.type_arguments(true)?;
         if self.nth_kind(self.annotations_end_from(0)) == TokenKind::LBracket {
-            return Err(Self::qualified_array_creation(self.cur().span));
+            return Err(diagnostics::qualified_array_creation(self.cur().span));
         }
         let (args, body) = self.creation_rest()?;
         Ok(Expression::new_qualified_class_instance_creation(
@@ -736,10 +715,6 @@ impl<'a> Parser<'a> {
             body,
             self,
         ))
-    }
-
-    fn qualified_array_creation(span: Span) -> ParserDiagnostic {
-        diagnostics::message("a qualified `new` creates an inner class, not an array", span)
     }
 
     /// Parse the arguments and optional class body.
@@ -763,10 +738,7 @@ impl<'a> Parser<'a> {
                 None
             } else {
                 if seen_empty {
-                    return Err(diagnostics::message(
-                        "a sized array dimension cannot follow an empty one",
-                        self.cur().span,
-                    ));
+                    return Err(diagnostics::sized_dimension_after_empty(self.cur().span));
                 }
                 Some(self.expression()?)
             };

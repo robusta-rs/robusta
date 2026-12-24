@@ -80,11 +80,7 @@ impl<'a> Parser<'a> {
                 let ty = self.ty()?;
                 let varargs = if self.at_receiver_name() {
                     if receiver.is_some() || !params.is_empty() {
-                        return Err(diagnostics::message_with_help(
-                            "a receiver parameter must be the first parameter",
-                            self.cur().span,
-                            "Move the receiver parameter to the start of the parameter list.",
-                        ));
+                        return Err(diagnostics::receiver_parameter_first(self.cur().span));
                     }
                     receiver = Some(self.receiver_parameter(start, modifiers, ty)?);
                     false
@@ -98,11 +94,7 @@ impl<'a> Parser<'a> {
                     break;
                 }
                 if varargs {
-                    return Err(diagnostics::message_with_help(
-                        "a varargs parameter must be the final parameter",
-                        self.cur().span,
-                        "Move the varargs parameter to the end of the parameter list.",
-                    ));
+                    return Err(diagnostics::varargs_parameter_last(self.cur().span));
                 }
             }
         }

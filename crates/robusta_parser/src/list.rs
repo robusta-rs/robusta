@@ -104,10 +104,7 @@ impl<'a> Parser<'a> {
                 if !self.recovery_enabled {
                     break;
                 }
-                self.record_error(diagnostics::message(
-                    "expected `,` between list items",
-                    self.cur().span,
-                ));
+                self.record_error(diagnostics::expected_list_separator(self.cur().span));
                 self.recover_list_item(separator, &mut at_end);
                 if self.eat(separator).is_none() && !at_end(self) {
                     break;

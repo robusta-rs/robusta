@@ -8,7 +8,7 @@ macro_rules! parser_diagnostics {
                 @ $primary:ident => $body:expr
         );* $(;)?
     ) => {
-        #[derive(Debug, Clone, PartialEq, Eq)]
+        #[derive(Debug, Clone)]
         #[expect(non_camel_case_types)]
         pub enum ParserDiagnostic {
             $(
@@ -19,7 +19,7 @@ macro_rules! parser_diagnostics {
         }
 
         impl ParserDiagnostic {
-            /// Materialize the diagnostic at parse exit.
+            /// Materialize the diagnostic, allocating its strings and labels.
             #[cold]
             pub fn into_diagnostic(self) -> RobustaDiagnostic {
                 match self {
@@ -68,8 +68,8 @@ parser_diagnostics! {
     };
 
     expected_conditional_alternative(span: Span, question_span: Span) @ span => {
-        RobustaDiagnostic::error(format!("expected {CONDITIONAL_ALTERNATIVE}")).with_labels([
-            span.primary_label(format!("{CONDITIONAL_ALTERNATIVE} expected here")),
+        RobustaDiagnostic::error("expected `:` in the conditional expression").with_labels([
+            span.primary_label("`:` in the conditional expression expected here"),
             question_span.label("Conditional starts here"),
         ])
     };
@@ -86,12 +86,251 @@ parser_diagnostics! {
         ])
     };
 
-    message(message: &'static str, span: Span) @ span => {
-        RobustaDiagnostic::error(message).with_label(span)
+    compact_source_without_method(span: Span) @ span => {
+        RobustaDiagnostic::error(
+            "expected at least one method declaration in a compact source file",
+        )
+        .with_label(span)
     };
 
-    message_with_help(message: &'static str, span: Span, help: &'static str) @ span => {
-        RobustaDiagnostic::error(message).with_label(span).with_help(help)
+    compact_source_initializer(span: Span) @ span => {
+        RobustaDiagnostic::error("initializer blocks are not valid in compact source files")
+            .with_label(span)
+    };
+
+    compact_source_constructor(span: Span) @ span => {
+        RobustaDiagnostic::error("constructors are not valid in compact source files")
+            .with_label(span)
+    };
+
+    expected_type_declaration(span: Span) @ span => {
+        RobustaDiagnostic::error(
+            "expected a class, interface, enum, record, or annotation interface declaration",
+        )
+        .with_label(span)
+    };
+
+    varargs_component_last(span: Span) @ span => {
+        RobustaDiagnostic::error("a varargs record component must be the final component")
+            .with_label(span)
+            .with_help("Move the varargs component to the end of the record header.")
+    };
+
+    interface_initializer(span: Span) @ span => {
+        RobustaDiagnostic::error("expected an interface member declaration").with_label(span)
+    };
+
+    interface_constructor(span: Span) @ span => {
+        RobustaDiagnostic::error("constructors are not valid interface members").with_label(span)
+    };
+
+    expected_local_type_declaration(span: Span) @ span => {
+        RobustaDiagnostic::error("expected a local class, enum, record, or interface declaration")
+            .with_label(span)
+    };
+
+    void_not_allowed(span: Span) @ span => {
+        RobustaDiagnostic::error("`void` is only valid as a method return type").with_label(span)
+    };
+
+    multiple_variables_in_var(span: Span) @ span => {
+        RobustaDiagnostic::error("`var` declarations must declare exactly one variable")
+            .with_label(span)
+            .with_help("Split the declaration or use an explicit type.")
+    };
+
+    missing_initializer_in_var(span: Span) @ span => {
+        RobustaDiagnostic::error("`var` declarations need an initializer")
+            .with_label(span)
+            .with_help("Add an initializer or use an explicit type.")
+    };
+
+    array_initializer_in_var(span: Span) @ span => {
+        RobustaDiagnostic::error("`var` declarations need an expression initializer")
+            .with_label(span)
+            .with_help("Use an expression initializer or an explicit array type.")
+    };
+
+    expected_pattern(span: Span) @ span => {
+        RobustaDiagnostic::error("expected a pattern").with_label(span)
+    };
+
+    primitive_cast_bounds(span: Span) @ span => {
+        RobustaDiagnostic::error("a cast to a primitive type cannot have additional bounds")
+            .with_label(span)
+    };
+
+    expected_method_arguments(span: Span) @ span => {
+        RobustaDiagnostic::error("expected `(` after explicit method type arguments")
+            .with_label(span)
+    };
+
+    expected_expression(span: Span) @ span => {
+        RobustaDiagnostic::error("expected an expression").with_label(span)
+    };
+
+    incomplete_qualified_super(span: Span) @ span => {
+        RobustaDiagnostic::error(
+            "expected a member access or method reference after qualified `super`",
+        )
+        .with_label(span)
+    };
+
+    array_creation_type_arguments(span: Span) @ span => {
+        RobustaDiagnostic::error("an array creation cannot use explicit constructor type arguments")
+            .with_label(span)
+    };
+
+    primitive_creation_without_dimension(span: Span) @ span => {
+        RobustaDiagnostic::error("a primitive array creation needs an array dimension")
+            .with_label(span)
+    };
+
+    array_creation_diamond(span: Span) @ span => {
+        RobustaDiagnostic::error("an array creation cannot use the diamond `<>`").with_label(span)
+    };
+
+    qualified_array_creation(span: Span) @ span => {
+        RobustaDiagnostic::error("a qualified `new` creates an inner class, not an array")
+            .with_label(span)
+    };
+
+    sized_dimension_after_empty(span: Span) @ span => {
+        RobustaDiagnostic::error("a sized array dimension cannot follow an empty one")
+            .with_label(span)
+    };
+
+    invalid_assignment(span: Span) @ span => {
+        RobustaDiagnostic::error("this expression cannot be assigned to").with_label(span)
+    };
+
+    lambda_varargs_parameter_last(span: Span) @ span => {
+        RobustaDiagnostic::error("a varargs parameter must be the final lambda parameter")
+            .with_label(span)
+            .with_help("Move the varargs parameter to the end of the parameter list.")
+    };
+
+    mixed_lambda_parameters(span: Span) @ span => {
+        RobustaDiagnostic::error("lambda parameters must either all declare types or all omit them")
+            .with_label(span)
+            .with_help("Declare a type for every parameter or omit every parameter type.")
+    };
+
+    var_varargs_parameter(span: Span) @ span => {
+        RobustaDiagnostic::error("`var` lambda parameters cannot be varargs")
+            .with_label(span)
+            .with_help("Use an explicit element type for the varargs parameter.")
+    };
+
+    receiver_parameter_first(span: Span) @ span => {
+        RobustaDiagnostic::error("a receiver parameter must be the first parameter")
+            .with_label(span)
+            .with_help("Move the receiver parameter to the start of the parameter list.")
+    };
+
+    varargs_parameter_last(span: Span) @ span => {
+        RobustaDiagnostic::error("a varargs parameter must be the final parameter")
+            .with_label(span)
+            .with_help("Move the varargs parameter to the end of the parameter list.")
+    };
+
+    expected_module(span: Span) @ span => {
+        RobustaDiagnostic::error("expected `module`").with_label(span)
+    };
+
+    expected_provides_with(span: Span) @ span => {
+        RobustaDiagnostic::error("expected `with` in a `provides` directive").with_label(span)
+    };
+
+    expected_module_directive(span: Span) @ span => {
+        RobustaDiagnostic::error(
+            "expected a module directive (`requires`, `exports`, `opens`, `uses`, or `provides`)",
+        )
+        .with_label(span)
+    };
+
+    second_constructor_invocation(span: Span) @ span => {
+        RobustaDiagnostic::error("only one constructor invocation is allowed")
+            .with_label(span)
+            .with_help("Remove the additional constructor invocation.")
+    };
+
+    expected_qualified_super(span: Span) @ span => {
+        RobustaDiagnostic::error("expected `.super` in the constructor invocation").with_label(span)
+    };
+
+    not_a_statement_expression(span: Span) @ span => {
+        RobustaDiagnostic::error("this expression cannot be used as a statement").with_label(span)
+    };
+
+    expected_switch_label_end(span: Span) @ span => {
+        RobustaDiagnostic::error("expected `:` or `->` after a switch label").with_label(span)
+    };
+
+    expected_switch_clause(span: Span) @ span => {
+        RobustaDiagnostic::error("expected `case` or `default` in a `switch` block")
+            .with_label(span)
+    };
+
+    default_only_with_null(span: Span) @ span => {
+        RobustaDiagnostic::error("`default` may only be combined with `null` in a switch label")
+            .with_label(span)
+    };
+
+    expected_case_pattern(span: Span) @ span => {
+        RobustaDiagnostic::error("expected a pattern after `,` in the switch label")
+            .with_label(span)
+    };
+
+    expected_catch_finally(span: Span) @ span => {
+        RobustaDiagnostic::error("expected `catch` or `finally` after the `try` block")
+            .with_label(span)
+    };
+
+    invalid_resource(span: Span) @ span => {
+        RobustaDiagnostic::error("a resource variable access must be a name or field access")
+            .with_label(span)
+    };
+
+    var_not_allowed(span: Span) @ span => {
+        RobustaDiagnostic::error("`var` is only valid as an inferred variable type")
+            .with_label(span)
+    };
+
+    expected_primitive_type(span: Span) @ span => {
+        RobustaDiagnostic::error("expected a primitive type").with_label(span)
+    };
+
+    empty_type_argument_list(span: Span) @ span => {
+        RobustaDiagnostic::error("expected a type argument").with_label(span)
+    };
+
+    empty_type_parameter_list(span: Span) @ span => {
+        RobustaDiagnostic::error("expected a type parameter").with_label(span)
+    };
+
+    expected_end_after_module(span: Span) @ span => {
+        RobustaDiagnostic::error("expected end of file after the module declaration")
+            .with_label(span)
+    };
+
+    dimensions_after_underscore(span: Span) @ span => {
+        RobustaDiagnostic::error("`_` cannot be followed by array dimensions").with_label(span)
+    };
+
+    var_array_element(span: Span) @ span => {
+        RobustaDiagnostic::error("`var` is not allowed as an array element type")
+            .with_label(span)
+            .with_help("Use an explicit array type.")
+    };
+
+    expected_list_separator(span: Span) @ span => {
+        RobustaDiagnostic::error("expected `,` between list items").with_label(span)
+    };
+
+    field_cannot_have_type_parameters(allowed_on: &'static str, span: Span) @ span => {
+        RobustaDiagnostic::error(format!("type parameters are only allowed on {allowed_on}"))
+            .with_label(span)
     };
 
     // Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/crates/oxc_parser/src/diagnostics.rs
@@ -103,7 +342,7 @@ parser_diagnostics! {
         end_span: Option<Span>,
     ) @ start_span => {
         let next_marker = if base_span.is_some() { "|||||||" } else { "=======" };
-        let mut diagnostic = RobustaDiagnostic::error(MERGE_CONFLICT_MARKER)
+        let mut diagnostic = RobustaDiagnostic::error("encountered a Git conflict marker")
             .and_label(start_span.primary_label(format!(
                 "between this marker and `{next_marker}` is the code that we're merging into"
             )))
@@ -147,116 +386,12 @@ parser_diagnostics! {
     };
 }
 
-const CONDITIONAL_ALTERNATIVE: &str = "`:` in the conditional expression";
-
-const MERGE_CONFLICT_MARKER: &str = "encountered a Git conflict marker";
-
 impl ParserDiagnostic {
-    /// Compare messages and spans without allocation. Ignore help and labels.
+    /// Whether both report the same message at the same place. Labels and help may differ.
     pub fn same_identity(&self, other: &Self) -> bool {
-        if self.primary_span() != other.primary_span() {
-            return false;
-        }
-        match (self.identity_message(), other.identity_message()) {
-            (Some(message), _) => other.has_message(message),
-            (_, Some(message)) => self.has_message(message),
-            (None, None) => match (self, other) {
-                (
-                    Self::expected_closing_or_separator { separator, what, .. },
-                    Self::expected_closing_or_separator {
-                        separator: other_separator,
-                        what: other_what,
-                        ..
-                    },
-                ) => separator == other_separator && what == other_what,
-                _ => match (self.expected_what(), other.expected_what()) {
-                    (Some(left), Some(right)) => left == right,
-                    _ => false,
-                },
-            },
-        }
-    }
-
-    fn expected_what(&self) -> Option<&'static str> {
-        match self {
-            Self::expected { what, .. } | Self::expected_closing { what, .. } => Some(what),
-            Self::expected_conditional_alternative { .. } => Some(CONDITIONAL_ALTERNATIVE),
-            _ => None,
-        }
-    }
-
-    fn identity_message(&self) -> Option<&str> {
-        match self {
-            Self::message { message, .. } | Self::message_with_help { message, .. } => {
-                Some(message)
-            }
-            Self::merge_conflict_marker { .. } => Some(MERGE_CONFLICT_MARKER),
-            Self::Eager(diagnostic) => Some(&diagnostic.message),
-            Self::expected { .. }
-            | Self::expected_closing { .. }
-            | Self::expected_conditional_alternative { .. }
-            | Self::expected_closing_or_separator { .. } => None,
-        }
-    }
-
-    fn has_message(&self, message: &str) -> bool {
-        match self {
-            Self::expected { .. }
-            | Self::expected_closing { .. }
-            | Self::expected_conditional_alternative { .. } => {
-                message.strip_prefix("expected ") == self.expected_what()
-            }
-            Self::expected_closing_or_separator { separator, what, .. } => {
-                message
-                    .strip_prefix("expected ")
-                    .and_then(|message| message.strip_prefix(*separator))
-                    .and_then(|message| message.strip_prefix(" or "))
-                    == Some(*what)
-            }
-            Self::message { message: own, .. } | Self::message_with_help { message: own, .. } => {
-                message == *own
-            }
-            Self::merge_conflict_marker { .. } => message == MERGE_CONFLICT_MARKER,
-            Self::Eager(diagnostic) => message == diagnostic.message,
-        }
+        self.primary_span() == other.primary_span()
+            && self.clone().into_diagnostic().message == other.clone().into_diagnostic().message
     }
 }
 
 pub type Result<T> = std::result::Result<T, ParserDiagnostic>;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn deferred_diagnostics_expose_identity_and_span_before_materialization() {
-        let span = Span::new(3, 5);
-        let first = expected("`;`", span);
-        let duplicate = expected("`;`", span);
-        let different = expected("`)`", span);
-
-        assert_eq!(first.primary_span(), span);
-        assert_eq!(first, duplicate);
-        assert_ne!(first, different);
-        assert!(first.same_identity(&message("expected `;`", span)));
-        assert!(!first.same_identity(&message("expected `;`", Span::new(4, 6))));
-        assert_eq!(first.into_diagnostic().message, "expected `;`");
-
-        let list = expected_closing_or_separator("`,`", "`)`", span, Span::new(0, 1));
-        assert!(list.same_identity(&list.clone()));
-        assert!(list.same_identity(&message("expected `,` or `)`", span)));
-        assert!(!list.same_identity(&different));
-        assert_eq!(list.into_diagnostic().message, "expected `,` or `)`");
-
-        let conditional = expected_conditional_alternative(span, Span::new(0, 1));
-        assert!(conditional.same_identity(&conditional.clone()));
-        assert!(
-            conditional.same_identity(&message("expected `:` in the conditional expression", span))
-        );
-        assert!(!conditional.same_identity(&different));
-        assert_eq!(
-            conditional.into_diagnostic().message,
-            "expected `:` in the conditional expression"
-        );
-    }
-}

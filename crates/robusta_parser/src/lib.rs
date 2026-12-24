@@ -237,10 +237,7 @@ impl<'a> Parser<'a> {
             // Modular units contain only imports and a module (JLS §7.3/§7.7).
             let module = self.module_declaration()?;
             if self.kind() != TokenKind::Eof {
-                return Err(diagnostics::message(
-                    "expected end of file after the module declaration",
-                    self.cur().span,
-                ));
+                return Err(diagnostics::expected_end_after_module(self.cur().span));
             }
             let span = imports.first().map_or(module.span, |import| import.span.cover(module.span));
             CompilationUnitContent::new_modular_compilation_unit(span, imports, module, self)
@@ -414,10 +411,7 @@ impl<'a> Parser<'a> {
     ) -> Result<Vec<'a, ArrayTypeDimension<'a>>> {
         let dims = self.array_type_dimensions()?;
         if let Some(first) = dims.first().filter(|_| name.name == "_") {
-            return Err(diagnostics::message(
-                "`_` cannot be followed by array dimensions",
-                first.span,
-            ));
+            return Err(diagnostics::dimensions_after_underscore(first.span));
         }
         Ok(dims)
     }
@@ -434,11 +428,7 @@ impl<'a> Parser<'a> {
     /// `var` forbids array dimensions (JLS §14.4).
     fn reject_var_dims(ty: &VariableType<'a>, dims: &[ArrayTypeDimension<'a>]) -> Result<()> {
         match (ty, dims.first()) {
-            (VariableType::Var(_), Some(first)) => Err(diagnostics::message_with_help(
-                "`var` is not allowed as an array element type",
-                first.span,
-                "Use an explicit array type.",
-            )),
+            (VariableType::Var(_), Some(first)) => Err(diagnostics::var_array_element(first.span)),
             _ => Ok(()),
         }
     }

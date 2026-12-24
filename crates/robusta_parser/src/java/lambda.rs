@@ -78,11 +78,7 @@ impl<'a> Parser<'a> {
                 open.span,
                 |parser| {
                     if varargs {
-                        return Err(diagnostics::message_with_help(
-                            "a varargs parameter must be the final lambda parameter",
-                            parser.cur().span,
-                            "Move the varargs parameter to the end of the parameter list.",
-                        ));
+                        return Err(diagnostics::lambda_varargs_parameter_last(parser.cur().span));
                     }
                     let param = parser.lambda_parameter()?;
                     varargs = param.varargs;
@@ -95,11 +91,7 @@ impl<'a> Parser<'a> {
         if let Some(first) = params.first() {
             let first_is_typed = first.ty.is_some();
             if let Some(mixed) = params.iter().find(|p| p.ty.is_some() != first_is_typed) {
-                return Err(diagnostics::message_with_help(
-                    "lambda parameters must either all declare types or all omit them",
-                    mixed.span,
-                    "Declare a type for every parameter or omit every parameter type.",
-                ));
+                return Err(diagnostics::mixed_lambda_parameters(mixed.span));
             }
         }
         self.expect(TokenKind::Arrow, "`->` after the lambda parameters")?;
@@ -128,11 +120,7 @@ impl<'a> Parser<'a> {
         if matches!(ty, VariableType::Var(_))
             && self.nth_kind(self.annotations_end_from(0)) == TokenKind::Ellipsis
         {
-            return Err(diagnostics::message_with_help(
-                "`var` lambda parameters cannot be varargs",
-                ty.span(),
-                "Use an explicit element type for the varargs parameter.",
-            ));
+            return Err(diagnostics::var_varargs_parameter(ty.span()));
         }
         let (varargs_annotations, varargs) = self.varargs_marker()?;
         let name = self.variable_declarator_id("the lambda parameter name")?;
