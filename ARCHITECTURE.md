@@ -417,3 +417,7 @@ Repository task crates, snapshot tests, and a separate ecosystem repository prov
 - **CI/CD**: Automated testing, building, and publishing pipelines
 
 For detailed development guidelines, see [CONTRIBUTING.md](./CONTRIBUTING.md) and [AGENTS.md](./AGENTS.md).
+
+---
+
+This architecture document follows the [architecture.md](https://architecture.md/) format for documenting software architecture decisions and system design.
