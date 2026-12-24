@@ -1,4 +1,4 @@
-// Directory adapted from https://github.com/oxc-project/oxc/tree/ac4785a13909f6db5c986b0a2bc11fc4d8c3cc3c/crates/oxc_diagnostics/src/handlers/graphical
+// Directory adapted from https://github.com/oxc-project/oxc/tree/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_diagnostics/src/handlers/graphical
 
 //! The graphical diagnostic renderer.
 //!

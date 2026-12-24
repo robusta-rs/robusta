@@ -3,7 +3,7 @@ use std::str::FromStr;
 use std::time::Duration;
 
 use robusta_diagnostics::{
-    DiagnosticReporter, DiagnosticService, Error, RobustaDiagnostic, Severity,
+    DiagnosticService, Error, RobustaDiagnostic, Severity, reporter::DiagnosticReporter,
 };
 use robusta_linter::RuleTimingRecord;
 use robusta_span::Span;
@@ -353,8 +353,8 @@ pub mod test_support {
     use std::sync::Arc;
 
     use robusta_diagnostics::{
-        DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, InfoPosition,
-        RobustaDiagnostic, Severity,
+        DiagnosticService, FileReport, RobustaDiagnostic, Severity,
+        reporter::{DiagnosticReporter, DiagnosticResult, InfoPosition},
     };
     use robusta_span::Span;
 

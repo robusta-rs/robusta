@@ -82,7 +82,7 @@ pub struct InfoPosition {
 
 /// The scanner that indexes `data`: the one in `scanner`, which is replaced
 /// unless it already does.
-pub fn scanner_for<'s, 'a>(
+pub(crate) fn scanner_for<'s, 'a>(
     scanner: &'s mut Option<SpanScanner<'a>>,
     data: &'a [u8],
 ) -> &'s mut SpanScanner<'a> {
@@ -93,7 +93,7 @@ pub fn scanner_for<'s, 'a>(
 /// The position of `offset` in the source `scanner` indexes, clamped to the
 /// source and then back to a character boundary. A line ends at each Java line
 /// terminator: `\n`, `\r`, or `\r\n`.
-pub fn line_column(scanner: &mut SpanScanner<'_>, offset: usize) -> InfoPosition {
+pub(crate) fn line_column(scanner: &mut SpanScanner<'_>, offset: usize) -> InfoPosition {
     let data = scanner.input();
     let is_continuation = |byte: u8| byte & 0xC0 == 0x80;
     let mut offset = offset.min(data.len());

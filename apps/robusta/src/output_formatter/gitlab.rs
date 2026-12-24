@@ -3,7 +3,10 @@ use std::path::{Path, PathBuf};
 
 use serde::Serialize;
 
-use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info, Severity};
+use robusta_diagnostics::{
+    FileReport, Severity,
+    reporter::{DiagnosticReporter, DiagnosticResult, Info},
+};
 
 use super::{InternalFormatter, to_pretty_document};
 use crate::walk;

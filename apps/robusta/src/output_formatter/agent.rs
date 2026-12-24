@@ -1,6 +1,9 @@
 use std::fmt::Write as _;
 
-use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, Error, FileReport, Info};
+use robusta_diagnostics::{
+    Error, FileReport,
+    reporter::{DiagnosticReporter, DiagnosticResult, Info},
+};
 use robusta_linter::table::RuleTable;
 use rustc_hash::FxHashSet;
 

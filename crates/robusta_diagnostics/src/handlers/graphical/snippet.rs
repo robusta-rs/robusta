@@ -315,8 +315,7 @@ mod tests {
         for line in 1..=line_count {
             writeln!(source, "line{line:04}();").unwrap();
         }
-        let span = Span::new(0, u32::try_from(source.len()).unwrap() - 1);
-        let mut labels = vec![span];
+        let mut labels = vec![Span::new(0, u32::try_from(source.len()).unwrap() - 1)];
         if inner_label {
             labels.push(Span::new(12 * 14, 12 * 14 + 4));
         }

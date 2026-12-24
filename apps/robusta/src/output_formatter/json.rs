@@ -3,7 +3,10 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, JSONReportHandler};
+use robusta_diagnostics::{
+    FileReport, JSONReportHandler,
+    reporter::{DiagnosticReporter, DiagnosticResult},
+};
 use robusta_linter::table::RuleTable;
 use rustc_hash::FxHashSet;
 use serde::Serialize;

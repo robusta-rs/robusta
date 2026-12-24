@@ -1,6 +1,9 @@
 use std::fmt::Write as _;
 
-use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info, Severity};
+use robusta_diagnostics::{
+    FileReport, Severity,
+    reporter::{DiagnosticReporter, DiagnosticResult, Info},
+};
 
 use super::InternalFormatter;
 use super::xml_utils::escape as xml_escape;

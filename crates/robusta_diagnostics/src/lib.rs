@@ -5,7 +5,7 @@
 //! All Robusta tools report problems as a [`RobustaDiagnostic`], which the
 //! included graphical and JSON report handlers can render.
 //! [`DiagnosticService`] counts a run's diagnostics and renders them through a
-//! [`DiagnosticReporter`]. The CLI has one per report format.
+//! [`DiagnosticReporter`](reporter::DiagnosticReporter). The CLI has one per report format.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -17,15 +17,15 @@ mod file_report;
 mod handlers;
 mod named_source;
 mod protocol;
-mod reporter;
 mod service;
 mod source_impls;
+
+pub mod reporter;
 
 pub use file_report::FileReport;
 pub use handlers::{GraphicalReportHandler, GraphicalTheme, JSONReportHandler};
 pub use named_source::NamedSource;
 pub use protocol::{Diagnostic, Severity, SourceCode};
-pub use reporter::{DiagnosticReporter, DiagnosticResult, Info, InfoPosition};
 pub use service::DiagnosticService;
 
 /// A source-backed diagnostic, ready to render.
@@ -201,27 +201,26 @@ impl Diagnostic for RobustaDiagnostic {
     }
 }
 
-/// A diagnostic paired with the source its labels point into.
-pub(crate) struct DiagnosticWithSource<D, S> {
-    pub(crate) diagnostic: D,
-    pub(crate) source_code: S,
+struct DiagnosticWithSource<S> {
+    diagnostic: RobustaDiagnostic,
+    source_code: S,
 }
 
-impl<D: fmt::Debug, S> fmt::Debug for DiagnosticWithSource<D, S> {
+impl<S> fmt::Debug for DiagnosticWithSource<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(&self.diagnostic, f)
     }
 }
 
-impl<D: fmt::Display, S> fmt::Display for DiagnosticWithSource<D, S> {
+impl<S> fmt::Display for DiagnosticWithSource<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&self.diagnostic, f)
     }
 }
 
-impl<D: fmt::Debug + fmt::Display, S> std::error::Error for DiagnosticWithSource<D, S> {}
+impl<S> std::error::Error for DiagnosticWithSource<S> {}
 
-impl<D: Diagnostic, S: SourceCode> Diagnostic for DiagnosticWithSource<D, S> {
+impl<S: SourceCode> Diagnostic for DiagnosticWithSource<S> {
     fn code(&self) -> Option<Cow<'_, str>> {
         self.diagnostic.code()
     }
