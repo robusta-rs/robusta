@@ -3,8 +3,8 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use robusta_config::CONFIG_FILE_NAME;
-use robusta_diagnostics::Output;
 
+use crate::output::Output;
 use crate::result::CliRunResult;
 
 const SCAFFOLD: &str = concat!(

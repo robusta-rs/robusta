@@ -1,10 +1,10 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/apps/oxlint/src/mode/rules.rs
 use std::path::Path;
 
-use robusta_diagnostics::Output;
 use robusta_linter::LintFilter;
 
 use crate::command::ConfigOptions;
+use crate::output::Output;
 use crate::output_formatter::OutputFormatter;
 use crate::result::CliRunResult;
 use crate::walk::{SelectionFeatures, config_for_input};

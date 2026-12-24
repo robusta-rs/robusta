@@ -7,13 +7,14 @@ use std::vec;
 
 use robusta_allocator::{Allocator, AllocatorPool};
 use robusta_diagnostics::{
-    DiagnosticResult, DiagnosticService, FileReport, Output, RobustaDiagnostic, Severity,
+    DiagnosticResult, DiagnosticService, FileReport, RobustaDiagnostic, Severity,
 };
 use robusta_formatter::Options;
 use robusta_linter::{FixKind, LintDiagnostic, LintOptions, Linter, RuleTimingStore, apply_fixes};
 use robusta_semantic::SemanticBuilder;
 
 use crate::baseline::{self, Baseline};
+use crate::output::Output;
 use crate::output_formatter::{ExecutionSummary, OutputFormat, OutputFormatter, ReportStream};
 use crate::parallel::{Buffer, Sink};
 use crate::result::CliRunResult;

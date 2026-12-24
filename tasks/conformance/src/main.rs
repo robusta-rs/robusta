@@ -1,16 +1,16 @@
+#![expect(clippy::print_stdout, clippy::print_stderr)]
+
 use std::process::ExitCode;
 
 use pico_args::Arguments;
 use robusta_conformance::{TestRunner, args, render, render_corpus};
-use robusta_diagnostics::Output;
 
 fn main() -> ExitCode {
-    let mut output = Output::stdio();
     let args = match args::parse(Arguments::from_env()) {
         Ok(args) => args,
         Err(error) => {
-            output.stderr_line(&format!("robusta_conformance: {error}"));
-            return output.finish(ExitCode::from(2));
+            eprintln!("robusta_conformance: {error}");
+            return ExitCode::from(2);
         }
     };
 
@@ -24,12 +24,12 @@ fn main() -> ExitCode {
     });
     match result {
         Ok((text, passed)) => {
-            output.stdout(&text);
-            output.finish(if passed { ExitCode::SUCCESS } else { ExitCode::FAILURE })
+            print!("{text}");
+            if passed { ExitCode::SUCCESS } else { ExitCode::FAILURE }
         }
         Err(error) => {
-            output.stderr_line(&format!("robusta_conformance: {error}"));
-            output.finish(ExitCode::from(2))
+            eprintln!("robusta_conformance: {error}");
+            ExitCode::from(2)
         }
     }
 }

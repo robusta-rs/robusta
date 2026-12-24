@@ -1,11 +1,11 @@
 use robusta_allocator::AllocatorPool;
-use robusta_diagnostics::Output;
 use robusta_formatter::Options;
 
 use crate::lint::{
     CliRunner, Execution, FileFailure, PreviewOutput, SourceCommand, redundant_safe_preview,
     rule_execution, with_parsed_source,
 };
+use crate::output::Output;
 use crate::result::CliRunResult;
 use crate::{command, mode, output_formatter};
 
