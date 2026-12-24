@@ -51,9 +51,9 @@ impl<'a> Parser<'a> {
 
     /// Parse an annotation (JLS §9.7). `@Foo()` differs from marker `@Foo`.
     pub(crate) fn annotation(&mut self) -> Result<Annotation<'a>> {
-        let at = self.expect(TokenKind::At, "`@`")?.span;
+        let start = self.cur_start();
+        self.expect(TokenKind::At, "`@`")?;
         let name = self.type_name()?;
-        let mut span = at.cover(name.span());
         let args = if let Some(open) = self.eat(TokenKind::LParen) {
             let mut args = Vec::new_in(self);
             let pairs = self.kind().is_identifier() && self.nth_kind(1) == TokenKind::Assign;
@@ -67,25 +67,24 @@ impl<'a> Parser<'a> {
             } else if self.kind() != TokenKind::RParen {
                 args.push(AnnotationArgument::from(self.element_value()?));
             }
-            let close = self.expect_list_closing(
+            self.expect_list_closing(
                 TokenKind::RParen,
                 pairs.then_some("`,`"),
                 "`)` after the annotation arguments",
                 open.span,
             )?;
-            span = span.cover(close.span);
             Some(args)
         } else {
             None
         };
-        Ok(Annotation::new(span, name, args, self))
+        Ok(Annotation::new(self.end_span(start), name, args, self))
     }
 
     fn element_value_pair(&mut self) -> Result<Box<'a, ElementValuePair<'a>>> {
         let name = self.identifier_name("an annotation element name")?;
         self.expect(TokenKind::Assign, "`=` after the annotation element name")?;
         let value = self.element_value()?;
-        Ok(ElementValuePair::boxed(name.span.cover(value.span()), name, value, self))
+        Ok(ElementValuePair::boxed(self.end_span(name.span.start), name, value, self))
     }
 
     /// Parse an element value, excluding assignments (JLS §9.7.1).
@@ -104,7 +103,7 @@ impl<'a> Parser<'a> {
     fn element_value_array_initializer(
         &mut self,
     ) -> Result<Box<'a, ElementValueArrayInitializer<'a>>> {
-        let start = self.expect(TokenKind::LBrace, "`{` to open the element value array")?.span;
+        let open = self.expect(TokenKind::LBrace, "`{` to open the element value array")?.span;
         let mut values = Vec::new_in(self);
         let mut trailing_comma = self.eat(TokenKind::Comma).is_some();
         let mut missing_comma = false;
@@ -116,14 +115,13 @@ impl<'a> Parser<'a> {
             }
             trailing_comma = self.kind() == TokenKind::RBrace;
         }
-        let end = self
-            .expect_list_closing(
-                TokenKind::RBrace,
-                missing_comma.then_some("`,`"),
-                "`}` to close the element value array",
-                start,
-            )?
-            .span;
-        Ok(ElementValueArrayInitializer::boxed(start.cover(end), values, trailing_comma, self))
+        self.expect_list_closing(
+            TokenKind::RBrace,
+            missing_comma.then_some("`,`"),
+            "`}` to close the element value array",
+            open,
+        )?;
+        let span = self.end_span(open.start);
+        Ok(ElementValueArrayInitializer::boxed(span, values, trailing_comma, self))
     }
 }

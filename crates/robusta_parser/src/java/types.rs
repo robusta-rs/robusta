@@ -2,6 +2,7 @@ use crate::*;
 
 impl<'a> Parser<'a> {
     pub(crate) fn ty(&mut self) -> Result<Type<'a>> {
+        let start = self.cur_start();
         let after_annotations = self.annotations_end_from(0);
         let element = if self.nth_kind(after_annotations).is_primitive_type() {
             self.primitive_type()?
@@ -10,8 +11,10 @@ impl<'a> Parser<'a> {
         };
         // Leave annotations before `...` for the varargs parser.
         let dims = self.array_type_dimensions()?;
-        let Some(last) = dims.last() else { return Ok(element) };
-        Ok(Type::new_array_type(element.span().cover(last.span), element, dims, self))
+        if dims.is_empty() {
+            return Ok(element);
+        }
+        Ok(Type::new_array_type(self.end_span(start), element, dims, self))
     }
 
     /// Parse a type or `void`.
@@ -37,11 +40,11 @@ impl<'a> Parser<'a> {
             if self.nth_kind(after) != TokenKind::LBracket {
                 break;
             }
+            let start = self.cur_start();
             let annotations = self.annotations()?;
-            let start = annotations.first().map_or(self.cur().span, |ann| ann.span);
             self.expect(TokenKind::LBracket, "`[` in the array type suffix")?;
-            let end = self.expect(TokenKind::RBracket, "`]` after the array type suffix")?.span;
-            dimensions.push(ArrayTypeDimension::new(start.cover(end), annotations, self));
+            self.expect(TokenKind::RBracket, "`]` after the array type suffix")?;
+            dimensions.push(ArrayTypeDimension::new(self.end_span(start), annotations, self));
         }
         Ok(dimensions)
     }
@@ -63,18 +66,13 @@ impl<'a> Parser<'a> {
         &mut self,
         allow_diamond: bool,
     ) -> Result<ClassType<'a>> {
+        let start = self.cur_start();
         let annotations = self.annotations()?;
         let name = self.identifier_reference("a name")?;
-        let start = annotations.first().map_or(name.span, |annotation| annotation.span);
         let args = self.type_arguments(allow_diamond)?;
         let mut diamond = args.as_deref().is_some_and(TypeArguments::is_diamond);
-        let mut ty = ClassType::new_simple_class_type(
-            start.cover(args.as_ref().map_or(name.span, |args| args.span)),
-            annotations,
-            name,
-            args,
-            self,
-        );
+        let mut ty =
+            ClassType::new_simple_class_type(self.end_span(start), annotations, name, args, self);
         while !diamond && self.at_class_type_continuation() {
             self.bump();
             let annotations = self.annotations()?;
@@ -82,7 +80,7 @@ impl<'a> Parser<'a> {
             let args = self.type_arguments(allow_diamond)?;
             diamond = args.as_deref().is_some_and(TypeArguments::is_diamond);
             ty = ClassType::new_qualified_class_type(
-                ty.span().cover(args.as_ref().map_or(name.span, |args| args.span)),
+                self.end_span(start),
                 ty,
                 annotations,
                 name,
@@ -94,6 +92,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn primitive_type(&mut self) -> Result<Type<'a>> {
+        let start = self.cur_start();
         let annotations = self.annotations()?;
         let kind = match self.kind() {
             TokenKind::Boolean => PrimitiveTypeKind::Boolean,
@@ -106,9 +105,8 @@ impl<'a> Parser<'a> {
             TokenKind::Double => PrimitiveTypeKind::Double,
             _ => return Err(diagnostics::message("expected a primitive type", self.cur().span)),
         };
-        let keyword = self.bump().span;
-        let span = annotations.first().map_or(keyword, |annotation| annotation.span).cover(keyword);
-        Ok(Type::new_primitive_type(span, annotations, kind, self))
+        self.bump();
+        Ok(Type::new_primitive_type(self.end_span(start), annotations, kind, self))
     }
 
     /// Check for `.Identifier` or `.@Annotation` type continuation.
@@ -133,13 +131,13 @@ impl<'a> Parser<'a> {
         if self.kind() == TokenKind::Gt && !allow_diamond {
             return Err(diagnostics::message("expected a type argument", self.cur().span));
         }
-        let (args, close) = self.delimited_list(
+        let args = self.delimited_list(
             TokenKind::Gt,
             "`>` to close the type argument list",
             open.span,
             Self::type_argument,
         )?;
-        Ok(Some(TypeArguments::boxed(open.span.cover(close), args, self)))
+        Ok(Some(TypeArguments::boxed(self.end_span(open.span.start), args, self)))
     }
 
     pub(crate) fn type_parameters(&mut self) -> Result<Option<Box<'a, TypeParameters<'a>>>> {
@@ -147,57 +145,51 @@ impl<'a> Parser<'a> {
         if self.kind() == TokenKind::Gt {
             return Err(diagnostics::message("expected a type parameter", self.cur().span));
         }
-        let (params, close) = self.delimited_list(
+        let params = self.delimited_list(
             TokenKind::Gt,
             "`>` to close the type parameter list",
             open.span,
             Self::type_parameter,
         )?;
-        Ok(Some(TypeParameters::boxed(open.span.cover(close), params, self)))
+        Ok(Some(TypeParameters::boxed(self.end_span(open.span.start), params, self)))
     }
 
     pub(crate) fn type_parameter(&mut self) -> Result<TypeParameter<'a>> {
+        let start = self.cur_start();
         let annotations = self.annotations()?;
         let name = self.binding_identifier("a type parameter name")?;
-        let mut span =
-            annotations.first().map_or(name.span, |annotation| annotation.span).cover(name.span);
         let mut bounds = Vec::new_in(self);
         if self.eat(TokenKind::Extends).is_some() {
-            let bound = Type::from(self.class_type()?);
-            span = span.cover(bound.span());
-            bounds.push(bound);
+            bounds.push(Type::from(self.class_type()?));
             while self.eat(TokenKind::Amp).is_some() {
-                let bound = Type::from(self.class_type()?);
-                span = span.cover(bound.span());
-                bounds.push(bound);
+                bounds.push(Type::from(self.class_type()?));
             }
         }
-        Ok(TypeParameter::new(span, annotations, name, bounds, self))
+        Ok(TypeParameter::new(self.end_span(start), annotations, name, bounds, self))
     }
 
     pub(crate) fn type_argument(&mut self) -> Result<TypeArgument<'a>> {
         let after_annotations = self.annotations_end_from(0);
         if self.nth_kind(after_annotations) == TokenKind::Question {
+            let start = self.cur_start();
             let annotations = self.annotations()?;
-            let start = self.expect(TokenKind::Question, "`?` in a wildcard type argument")?.span;
+            self.expect(TokenKind::Question, "`?` in a wildcard type argument")?;
             let bound = match self.kind() {
                 TokenKind::Extends => Some(self.wildcard_bound(WildcardBoundKind::Extends)?),
                 TokenKind::Super => Some(self.wildcard_bound(WildcardBoundKind::Super)?),
                 _ => None,
             };
-            let start_span = annotations.first().map_or(start, |annotation| annotation.span);
-            let span = bound
-                .as_ref()
-                .map_or(start_span.cover(start), |bound| start_span.cover(bound.span));
+            let span = self.end_span(start);
             return Ok(TypeArgument::new_wildcard_type_argument(span, annotations, bound, self));
         }
         Ok(TypeArgument::from(self.ty()?))
     }
 
     pub(crate) fn wildcard_bound(&mut self, kind: WildcardBoundKind) -> Result<WildcardBound<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         let ty = self.ty()?;
-        Ok(WildcardBound::new(start.cover(ty.span()), kind, ty, self))
+        Ok(WildcardBound::new(self.end_span(start), kind, ty, self))
     }
 
     pub(crate) fn type_end_from(&self, mut n: usize) -> Option<usize> {
