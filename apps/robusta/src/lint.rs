@@ -472,7 +472,10 @@ impl CliRunner {
             }
             _ => execution,
         };
-        parallel::initialize(runtime_options.threads);
+        // One worker for the one stdin document, on the stack a file in a tree gets.
+        let threads =
+            if input.stdin_filepath.is_some() { Some(1) } else { runtime_options.threads };
+        parallel::initialize(threads);
         let thread_count = parallel::thread_count();
         let Ok(ignore_matcher) = walk::ignore_matcher(out, &ignore_options) else {
             return CliRunResult::FileSelectionFailed;
