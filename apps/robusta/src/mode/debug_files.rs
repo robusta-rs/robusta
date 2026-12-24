@@ -9,7 +9,7 @@ pub fn run_debug_files(
     listing: &FileListing,
     options: &ConfigOptions,
 ) -> CliRunResult {
-    parallel::initialize(None);
+    parallel::init_rayon(None);
     let Ok(ignore_matcher) = walk::ignore_matcher(out, &listing.ignore_options) else {
         return CliRunResult::FileSelectionFailed;
     };
@@ -21,7 +21,6 @@ pub fn run_debug_files(
         false,
         walk::SelectionFeatures::LIST,
         &[],
-        parallel::thread_count(),
     ) else {
         return CliRunResult::FileSelectionFailed;
     };

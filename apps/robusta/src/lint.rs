@@ -470,8 +470,7 @@ impl CliRunner {
         // One worker for the one stdin document, on the stack a file in a tree gets.
         let threads =
             if input.stdin_filepath.is_some() { Some(1) } else { runtime_options.threads };
-        parallel::initialize(threads);
-        let thread_count = parallel::thread_count();
+        parallel::init_rayon(threads);
         let Ok(ignore_matcher) = walk::ignore_matcher(out, &ignore_options) else {
             return CliRunResult::FileSelectionFailed;
         };
@@ -486,7 +485,6 @@ impl CliRunner {
                 runtime_options.no_error_on_unmatched_pattern,
                 features,
                 &filters,
-                thread_count,
             ),
         };
         let Ok(walk::Selection { files, run_options, mut scope }) = files else {
@@ -507,7 +505,7 @@ impl CliRunner {
                 elapsed: started.elapsed(),
                 files: 0,
                 rules: None,
-                threads: thread_count,
+                threads: rayon::current_num_threads(),
                 rule_timings: None,
             };
             for end in [finished, output_formatter.execution_summary(&summary)].iter().flatten() {
@@ -555,7 +553,7 @@ impl CliRunner {
             reporter,
             warning_options,
             color,
-            allocator_pool: AllocatorPool::new(thread_count),
+            allocator_pool: AllocatorPool::new(rayon::current_num_threads()),
         };
         let service = DiagnosticService::new(output_formatter.get_diagnostic_reporter())
             .with_quiet(warning_options.quiet)
@@ -594,7 +592,7 @@ impl CliRunner {
             elapsed: started.elapsed(),
             files: files.len(),
             rules: resolved_rule_count(&files),
-            threads: thread_count,
+            threads: rayon::current_num_threads(),
             rule_timings: rule_timings.as_ref().map(RuleTimingStore::collect),
         };
         for end in [finished, output_formatter.execution_summary(&summary)].iter().flatten() {

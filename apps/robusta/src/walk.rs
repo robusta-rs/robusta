@@ -431,7 +431,6 @@ pub fn selected_files(
     no_error_on_unmatched_pattern: bool,
     features: SelectionFeatures,
     filters: &[LintFilter],
-    threads: usize,
 ) -> Result<Selection, ()> {
     // An omitted positional path means the current working directory. Keep the
     // fallback at the selection boundary so it follows the exact same config
@@ -446,7 +445,7 @@ pub fn selected_files(
         paths.iter().map(|path| normalize_path(working_directory.join(path))).collect();
     let mut candidates = Vec::new();
     for (path, root) in paths.iter().zip(&roots) {
-        match collect_candidate_files(root, ignore_matcher, threads) {
+        match collect_candidate_files(root, ignore_matcher) {
             Ok(files) => candidates.extend(files),
             Err(err) => {
                 out.stderr_line(&format!("{}: {err}", path.display()));
@@ -515,7 +514,6 @@ pub fn stdin_file(
 fn collect_candidate_files(
     path: &Path,
     ignore_matcher: &robusta_config::IgnoreMatcher,
-    threads: usize,
 ) -> io::Result<Vec<PathBuf>> {
     let metadata = std::fs::metadata(path)?;
     if ignore_matcher.is_ignored(path, metadata.is_dir(), true) {
@@ -525,6 +523,8 @@ fn collect_candidate_files(
         return Ok(vec![path.to_path_buf()]);
     }
     if metadata.is_dir() {
+        // Use the same thread count as rayon (controlled by `--threads`)
+        let threads = rayon::current_num_threads();
         return robusta_config::collect_java_files(path, ignore_matcher, threads);
     }
     Ok(Vec::new())
