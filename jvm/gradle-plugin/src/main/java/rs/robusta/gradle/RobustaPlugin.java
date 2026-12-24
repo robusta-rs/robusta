@@ -120,10 +120,7 @@ public final class RobustaPlugin implements Plugin<Project> {
             project.getProviders().provider(() -> {
                 RobustaPlatform platform;
                 try {
-                    platform = RobustaPlatform.detect(
-                        System.getProperty("os.name"),
-                        System.getProperty("os.arch")
-                    );
+                    platform = RobustaPlatform.current();
                 } catch (RobustaPluginException failure) {
                     throw new GradleException(failure.getMessage(), failure);
                 }

@@ -108,8 +108,7 @@ class RobustaMavenPluginFunctionalTest {
         Path project = createProject(temporaryDirectory.resolve("cache"));
 
         realRunner(project, localRepository).withArguments(goalCoordinate("config")).runNoError();
-        RobustaPlatform platform =
-            RobustaPlatform.detect(System.getProperty("os.name"), System.getProperty("os.arch"));
+        RobustaPlatform platform = RobustaPlatform.current();
         Path extracted = localRepository
             .resolve(".cache/robusta")
             .resolve(System.getProperty("robusta.functionalTest.pluginVersion"))
@@ -289,9 +288,7 @@ class RobustaMavenPluginFunctionalTest {
             .withArguments("-Drobusta.args=--help", goalCoordinate("init"))
             .runNoError();
         // Usage names the program by its file name, which is robusta.exe on Windows.
-        String program =
-            RobustaPlatform.detect(System.getProperty("os.name"), System.getProperty("os.arch"))
-                .extractedBinaryName();
+        String program = RobustaPlatform.current().extractedBinaryName();
         assertTrue(init.output().contains("Usage: " + program + " init"), init.output());
         assertFalse(Files.exists(project.resolve("robusta.yaml")));
     }
