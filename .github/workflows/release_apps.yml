@@ -673,6 +673,47 @@ jobs:
             -Prelease=true \
             "-ProbustaBinariesDirectory=$GITHUB_WORKSPACE/dist/native"
 
+  # The Gradle Plugin Portal upload is the last one, so both plugins resolve
+  # from their public repositories after it.
+  smoke-plugins:
+    name: Smoke Test plugins ${{ matrix.os }}
+    needs: [check, publish]
+    if: ${{ inputs.publish_gradle_plugin_portal }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      # No dependency cache is provided, so that both plugins are downloaded.
+      - name: Provision JDK
+        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Create project
+        run: |
+          mkdir -p src/main/java
+          printf 'class Example {\n  long n = 10L;\n}\n' > src/main/java/Example.java
+
+      - name: Test Gradle plugin
+        run: |
+          echo 'rootProject.name = "smoke"' > settings.gradle.kts
+          echo "plugins { java; id(\"rs.robusta\") version \"$VERSION\" }" > build.gradle.kts
+          echo 'repositories { mavenCentral() }' >> build.gradle.kts
+          gradle --no-daemon --console=plain robustaVersion robustaCheck | tee gradle.log
+          grep -q "^Version: $VERSION" gradle.log
+
+      - name: Test Maven plugin
+        run: |
+          echo '<project><modelVersion>4.0.0</modelVersion><groupId>smoke</groupId><artifactId>smoke</artifactId><version>1</version></project>' > pom.xml
+          plugin="rs.robusta:robusta-maven-plugin:$VERSION"
+          mvn --batch-mode --no-transfer-progress "$plugin:version" "$plugin:check" | tee maven.log
+          grep -q "^Version: $VERSION" maven.log
+
   github-release:
     name: Create GitHub release
     needs: [check, build, gradle-plugin, maven-plugin, homebrew-formula, winget-manifest]
@@ -725,11 +766,52 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: gh release create "robusta_v$VERSION" dist/* --title "robusta v$VERSION" --verify-tag --notes-file target/ROBUSTA_CHANGELOG
 
+  # Installs the published release as its users do.
+  smoke:
+    name: Smoke Test ${{ matrix.os }} ${{ matrix.container }}
+    needs: [check, github-release]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+          - os: ubuntu-latest
+          - os: ubuntu-latest
+            container: alpine:3.25 # musl
+          - os: macos-latest
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/download/robusta_v${{ needs.check.outputs.version }}
+    steps:
+      - name: Install Bash and curl
+        if: ${{ matrix.container }}
+        shell: sh
+        run: apk add --no-cache bash curl
+
+      - name: Test
+        run: |
+          export ROBUSTA_INSTALL_DIR="$RUNNER_TEMP/bin"
+          if [[ "$RUNNER_OS" == "Windows" ]]; then
+            powershell -c "irm $RELEASE_URL/install.ps1 | iex"
+          else
+            curl -fsSL "$RELEASE_URL/install.sh" | sh
+          fi
+
+          robusta="$ROBUSTA_INSTALL_DIR/robusta"
+          test "$("$robusta" --version)" = "Version: $VERSION"
+          printf 'class A{long n=10l;}\n' > Example.java
+          "$robusta" format --fix Example.java
+          "$robusta" lint Example.java
+          printf 'class A {\n  long n = 10l;\n}\n' > expected.java
+          diff -u expected.java Example.java
+
   # The formula downloads the release's executables, so it is published once
-  # the release exists.
+  # they install.
   publish-homebrew:
     name: Publish Homebrew formula
-    needs: [check, github-release]
+    needs: [check, smoke]
     runs-on: ubuntu-latest
     environment: release
     env:
@@ -770,10 +852,10 @@ jobs:
           git push
 
   # The manifest installs the release's executable, so it is submitted once
-  # the release exists.
+  # it installs.
   publish-winget:
     name: Submit winget manifest
-    needs: [check, github-release]
+    needs: [check, smoke]
     runs-on: windows-latest
     environment: release
     env:
