@@ -1,10 +1,14 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/tasks/ast_tools/src/utils.rs
 
 use convert_case::{Case, Casing};
+use indexmap::IndexSet;
 use phf_codegen::Map as PhfMapGen;
 use proc_macro2::{Span, TokenStream};
 use quote::quote;
+use rustc_hash::FxBuildHasher;
 use syn::{Expr, LitInt, parse_str};
+
+pub type FxIndexSet<K> = IndexSet<K, FxBuildHasher>;
 
 /// Convert integer to [`LitInt`].
 ///

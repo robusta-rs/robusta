@@ -1138,6 +1138,7 @@ version = "0.0.0"
 dependencies = [
  "convert_case",
  "cow-utils",
+ "indexmap",
  "lazy-regex",
  "oxc_index",
  "phf_codegen",
