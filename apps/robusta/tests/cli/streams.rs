@@ -496,7 +496,7 @@ fn check_diff_tolerates_stdout_closing_early() {
 #[test]
 fn check_machine_report_tolerates_stdout_closing_early() {
     // A redundant semicolon on every field makes the buffered machine
-    // document itself outgrow the pipe buffer.
+    // document itself outgrow the CLI's output buffer.
     #[expect(clippy::disallowed_methods, reason = "the generated source is a temporary")]
     let source = oversized_java_source().replace(';', ";;");
     let temp = TempJava::new(&source);
