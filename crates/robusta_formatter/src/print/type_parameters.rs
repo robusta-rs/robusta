@@ -102,7 +102,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TypeArguments<'a>> {
         if !is_in_type_declaration_header(self.parent()) {
             // `f<T // c` + `>()`: a comment before `>` needs the broken layout to stay in place.
             let hug = matches!(self.args.as_ref(), [only] if is_simple_type(only))
-                && f.comments().all_comments_in_range(last.end, self.span.end).next().is_none();
+                && !f.comments().has_any_comment_in_range(last.end, self.span.end);
             if hug {
                 // Surrounding breaks are tried first, and the list splits only if they fail.
                 write!(

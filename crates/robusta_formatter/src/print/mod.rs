@@ -641,7 +641,7 @@ fn short_width_keeps_name(
     f: &JavaFormatter<'_, '_>,
 ) -> bool {
     width <= name_indent(double, f)
-        && f.comments().all_comments_in_range(type_start, name_start).next().is_none()
+        && !f.comments().has_any_comment_in_range(type_start, name_start)
 }
 
 /// Whether one of the comments before a name starts or ends a line, which
@@ -879,8 +879,7 @@ pub fn format_header_condition<'ast>(
         ")".fmt(f);
         return None;
     }
-    let has_trailing_comment =
-        f.comments().all_comments_in_range(condition_span.end, close_end).next().is_some();
+    let has_trailing_comment = f.comments().has_any_comment_in_range(condition_span.end, close_end);
     let HeaderExpression { leading, formatted, mut id, mut closing_brackets } =
         HeaderExpression::new(condition, condition_span.end, has_trailing_comment, f);
     let can_break = may_break(&formatted);
@@ -1166,10 +1165,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                     let after_iterable = Span::empty(iterable_span.end);
                     let end = end_before_postfix_comment(&node.iterable, after_iterable, false, f);
                     let comments = f.comments();
-                    let has_trailing_comment = comments
-                        .all_comments_in_range(iterable_span.end, close_end)
-                        .next()
-                        .is_some();
+                    let has_trailing_comment =
+                        comments.has_any_comment_in_range(iterable_span.end, close_end);
                     let iterable =
                         HeaderExpression::new(&self.iterable(), end, has_trailing_comment, f);
                     closing_brackets.set(iterable.closing_brackets);

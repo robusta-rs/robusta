@@ -23,6 +23,7 @@ pub use moved_in::{
 
 use crate::JavaLabels;
 use crate::ast_nodes::AstNode;
+use crate::formatter::Comments;
 use crate::formatter::prelude::*;
 use crate::print::call_like_expression::arguments::is_function_like;
 use crate::print::call_like_expression::direct_call::format_before_arguments;
@@ -131,9 +132,7 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         }
         segments.reverse();
 
-        let mut has_comment = head_has_member_comment(head.inner(), |start, end| {
-            f.comments().all_comments_in_range(start, end).next().is_some()
-        });
+        let mut has_comment = head_has_member_comment(head.inner(), f.comments());
         let one_call =
             segments.len() == 1 && head_takes_member_accesses(head.inner()) && !has_comment;
         let merges_where = |starts_line: bool| {
@@ -368,16 +367,14 @@ fn is_factory(name: &str) -> bool {
     name.as_bytes().first().is_some_and(u8::is_ascii_uppercase)
 }
 
-/// Whether `has_comment_between` finds a comment before the name of a field
-/// the head takes.
-pub fn head_has_member_comment(
-    mut head: &Expression<'_>,
-    has_comment_between: impl Fn(u32, u32) -> bool,
-) -> bool {
+/// Whether a comment comes before the name of a field the head takes.
+pub fn head_has_member_comment(mut head: &Expression<'_>, comments: &Comments<'_, '_>) -> bool {
     loop {
         head = match head {
             Expression::FieldAccess(access) => {
-                if has_comment_between(access.target.span().end, access.name.span.start) {
+                if comments
+                    .has_any_comment_in_range(access.target.span().end, access.name.span.start)
+                {
                     return true;
                 }
                 &access.target

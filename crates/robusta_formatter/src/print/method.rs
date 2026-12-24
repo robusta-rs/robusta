@@ -155,10 +155,7 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
                 // Only the first comment inside the list can stay on the `(` line.
                 let parameters = self.parameters.span;
                 if parameters.contains_inclusive(next.span)
-                    && comments
-                        .all_comments_in_range(parameters.start, next.span.start)
-                        .next()
-                        .is_some()
+                    && comments.has_any_comment_in_range(parameters.start, next.span.start)
                 {
                     return false;
                 }

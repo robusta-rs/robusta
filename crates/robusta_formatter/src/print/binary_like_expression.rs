@@ -117,10 +117,7 @@ impl<'a, 'b> BinaryLikeExpression<'a, 'b> {
 
     /// Whether a comment comes between the left side and the right side.
     fn has_comment_before_right(self, f: &JavaFormatter<'_, 'a>) -> bool {
-        f.comments()
-            .all_comments_in_range(self.left().span().end, self.right_span().start)
-            .next()
-            .is_some()
+        f.comments().has_any_comment_in_range(self.left().span().end, self.right_span().start)
     }
 
     /// The left side when the chain continues through it, a binary expression
