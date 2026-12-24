@@ -1,7 +1,7 @@
 use robusta_ast::{AstKind, ImportDeclaration, ImportKind};
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
-use robusta_semantic::{AstNode, ReferenceKind, Symbol, SymbolKind};
+use robusta_semantic::{AstNode, ReferenceKind, Symbol};
 use robusta_span::{ContentEq, Span};
 
 use crate::utils::delete_import;
@@ -34,8 +34,6 @@ declare_robusta_lint! {
 
 impl Rule for UnusedImport {
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
-        // The import symbol is declared on its own `ImportDeclaration` node, so a
-        // rule visit reasons about exactly this one import.
         let AstKind::ImportDeclaration(import) = node.kind() else {
             return;
         };
@@ -44,19 +42,17 @@ impl Rule for UnusedImport {
             return;
         }
 
-        let scoping = context.scoping();
-        // The name borrows AST storage (`'ast`), not the scoping borrow, so
-        // collect it and the source span before reporting mutably.
-        let unused = scoping
-            .symbols_for_declaration(node.id())
-            .find(|(_, symbol)| matches!(symbol.kind(), SymbolKind::Import(_)))
-            .filter(|(symbol_id, _)| !scoping.symbol_is_referenced(*symbol_id))
-            .filter(|(_, symbol)| !shares_import_reference(context, import, symbol))
-            .map(|(_, symbol)| (symbol.name(), symbol.name_span()));
-
-        let Some((name, name_span)) = unused else {
+        let Some(symbol_id) = import.local.as_ref().and_then(|local| local.symbol_id.get()) else {
             return;
         };
+        let scoping = context.scoping();
+        let symbol = scoping.symbol(symbol_id);
+        if scoping.symbol_is_referenced(symbol_id)
+            || shares_import_reference(context, import, symbol)
+        {
+            return;
+        }
+        let (name, name_span) = (symbol.name(), symbol.name_span());
 
         // A Javadoc reference is a real use; deleting the import would break the
         // documentation reference, so the deletion would not be meaning-preserving.

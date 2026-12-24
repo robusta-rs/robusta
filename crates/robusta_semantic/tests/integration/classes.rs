@@ -48,8 +48,6 @@ fn methods_of_one_name_share_a_binding() {
             assert_eq!(redeclaration.declaration, *id, "{source}");
             assert_eq!(redeclaration.span, method.name.span, "{source}");
             assert_eq!(method.name.symbol_id(), log, "{source}");
-            let declared: Vec<_> = scoping.symbols_for_declaration(*id).map(|(id, _)| id).collect();
-            assert_eq!(declared, [log], "{source}");
         }
 
         let reference = scoping.references_for_symbol(log).next().expect("call reference");

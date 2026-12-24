@@ -48,12 +48,14 @@ impl Rule for UnusedLocalVariable {
     }
 
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
-        let semantic = context.semantic();
-        let Some((symbol_id, symbol)) =
-            semantic.scoping().symbols_for_declaration(node.id()).next()
-        else {
+        let AstKind::VariableDeclarator(declarator) = node.kind() else {
             return;
         };
+        let Some(symbol_id) = declarator.name.symbol_id.get() else {
+            return;
+        };
+        let semantic = context.semantic();
+        let symbol = semantic.scoping().symbol(symbol_id);
         if symbol.name() == "_"
             || self
                 .settings
