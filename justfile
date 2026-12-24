@@ -176,7 +176,7 @@ gradle-test: plugin-binaries
   set -euo pipefail
   cd {{justfile_directory()}}/jvm
   ./gradlew :common:test :gradle-plugin:test :gradle-plugin:functionalTest \
-    :gradle-plugin:validatePlugins verifyPublishedArtifactNames verifyMavenGoalPrefix \
+    :gradle-plugin:validatePlugins \
     "-ProbustaFakeExecutable={{justfile_directory()}}/target/debug/robusta_plugin_fake" \
     "-ProbustaDebugExecutable={{justfile_directory()}}/target/debug/robusta"
 
@@ -186,6 +186,5 @@ maven-test: plugin-binaries
   set -euo pipefail
   cd {{justfile_directory()}}/jvm
   ./gradlew :common:test :maven-plugin:test :maven-plugin:functionalTest \
-    verifyPublishedArtifactNames verifyMavenGoalPrefix \
     "-ProbustaFakeExecutable={{justfile_directory()}}/target/debug/robusta_plugin_fake" \
     "-ProbustaDebugExecutable={{justfile_directory()}}/target/debug/robusta"

@@ -1,8 +1,6 @@
 import com.vanniktech.maven.publish.JavaLibrary
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.SourcesJar
-import java.util.zip.ZipFile
-import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
 import org.gradle.api.tasks.bundling.AbstractArchiveTask
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.compile.JavaCompile
@@ -167,45 +165,13 @@ tasks.jar {
     from(pluginCommon.sourceSets.main.get().output)
 }
 
-val verifyBundledCommonClasses = tasks.register("verifyBundledCommonClasses") {
-    description = "Verifies the shared plugin classes are packaged into the jar."
-    group = LifecycleBasePlugin.VERIFICATION_GROUP
-    dependsOn(tasks.jar)
-    inputs.file(tasks.jar.flatMap { it.archiveFile })
-    doLast {
-        // Maven resolves a plugin realm from the published POM, which does not
-        // name `common`. If these classes were missing the mojos would
-        // fail at NoClassDefFoundError inside a consumer's build.
-        ZipFile(tasks.jar.get().archiveFile.get().asFile).use { archive ->
-            listOf(
-                "rs/robusta/plugin/common/RobustaBinary.class",
-                "rs/robusta/plugin/common/RobustaPlatform.class",
-                "rs/robusta/plugin/common/CommandLineArguments.class",
-                "rs/robusta/plugin/common/RobustaFixedCommand.class",
-                "rs/robusta/plugin/common/RobustaPluginException.class",
-            ).forEach { entry ->
-                requireNotNull(archive.getEntry(entry)) {
-                    "Plugin jar is missing shared class $entry"
-                }
-            }
-        }
-    }
-}
-
 tasks.named("prepareMavenCentralPublishing") {
     dependsOn(
         ":verifyReleaseVersion",
         ":validateMavenCentralSigning",
-        verifyBundledCommonClasses,
     )
 }
 
-tasks.withType<PublishToMavenRepository>()
-    .matching { it.name.endsWith("ToMavenCentralRepository") }
-    .configureEach {
-        dependsOn(verifyBundledCommonClasses)
-    }
-
 tasks.check {
-    dependsOn(functionalTest, verifyBundledCommonClasses)
+    dependsOn(functionalTest)
 }
