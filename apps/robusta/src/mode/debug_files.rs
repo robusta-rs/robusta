@@ -18,7 +18,7 @@ pub fn run_debug_files(
         &listing.paths,
         options,
         &ignore_matcher,
-        false,
+        true,
         walk::SelectionFeatures::LIST,
         &[],
     ) else {

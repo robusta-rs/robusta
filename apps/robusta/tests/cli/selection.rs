@@ -506,9 +506,9 @@ fn ignore_pattern_negations_leave_ignore_file_matches_skipped() {
                 target,
             ];
             let output = robusta_in_dir(&args, &temp.dir);
-            assert_eq!(output.status.code(), Some(2), "{args:?}: {}", stderr(&output));
+            assert_eq!(output.status.code(), Some(0), "{args:?}: {}", stderr(&output));
             assert!(output.stdout.is_empty(), "{args:?}: {}", stdout(&output));
-            assert!(stderr(&output).contains("Expected at least one target file."));
+            assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
         }
     }
 }
@@ -912,9 +912,9 @@ fn explicit_targets_cannot_reinclude_below_an_excluded_directory() {
             args.extend_from_slice(&ignore);
             args.push(target);
             let output = robusta_in_dir(&args, &temp.dir);
-            assert_eq!(output.status.code(), Some(2), "{args:?}: {}", stderr(&output));
+            assert_eq!(output.status.code(), Some(0), "{args:?}: {}", stderr(&output));
             assert!(output.stdout.is_empty(), "{args:?}: {}", stdout(&output));
-            assert!(stderr(&output).contains("Expected at least one target file."));
+            assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
         }
     }
 }
@@ -928,9 +928,9 @@ fn config_negation_cannot_reinclude_an_excluded_ancestor_on_disk_or_stdin() {
 
     for target in [".", "vendor/sub", "vendor/sub/X.java"] {
         let output = robusta_in_dir(&["config", "--files", target], &temp.dir);
-        assert_eq!(output.status.code(), Some(2), "{target}: {}", stderr(&output));
+        assert_eq!(output.status.code(), Some(0), "{target}: {}", stderr(&output));
         assert_eq!(output.stdout.len(), 0);
-        assert!(stderr(&output).contains("Expected at least one target file."));
+        assert!(output.stderr.is_empty(), "{target}: {}", stderr(&output));
     }
     let output = robusta_with_stdin(
         &["format", "--fix", "--stdin-filepath", "vendor/sub/X.java"],
