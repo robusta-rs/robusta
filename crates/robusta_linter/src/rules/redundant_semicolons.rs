@@ -7,7 +7,9 @@ use crate::utils::{follows_documentation, removal_span};
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
 fn redundant_semicolons_diagnostic(span: Span) -> RobustaDiagnostic {
-    RobustaDiagnostic::warning("redundant semicolon", span).with_help("Remove this semicolon.")
+    RobustaDiagnostic::warn("redundant semicolon")
+        .with_help("Remove this semicolon.")
+        .with_label(span)
 }
 
 declare_robusta_lint! {

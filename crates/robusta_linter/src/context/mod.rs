@@ -142,7 +142,7 @@ mod tests {
             severity: Severity::Warning,
         };
         context.diagnostic_with_fix_of_kind(
-            RobustaDiagnostic::warning("test", Span::new(0, 1)),
+            RobustaDiagnostic::warn("test").with_label(Span::new(0, 1)),
             kind,
             |fixer| fixer.delete_range(Span::new(0, 1)),
         );

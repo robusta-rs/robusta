@@ -22,14 +22,12 @@ fn broken_null_check_diagnostic(name: &str, op: BinaryOp, dereference: Span) -> 
              `== null` or the connective should be `&&`."
         )
     };
-    RobustaDiagnostic::warning(
-        format!(
-            "`{name}` is compared to null, then dereferenced in the operand that runs \
-             only when that comparison holds"
-        ),
-        dereference,
-    )
+    RobustaDiagnostic::warn(format!(
+        "`{name}` is compared to null, then dereferenced in the operand that runs \
+         only when that comparison holds"
+    ))
     .with_help(help)
+    .with_label(dereference)
 }
 
 declare_robusta_lint! {

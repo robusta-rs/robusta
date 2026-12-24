@@ -7,8 +7,9 @@ use crate::utils::strip_suffix;
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
 fn uppercase_long_suffix_diagnostic(span: Span) -> RobustaDiagnostic {
-    RobustaDiagnostic::warning("use uppercase `L` for the long literal suffix", span)
+    RobustaDiagnostic::warn("use uppercase `L` for the long literal suffix")
         .with_help("Replace the lowercase suffix with `L`.")
+        .with_label(span)
 }
 
 declare_robusta_lint! {

@@ -8,8 +8,9 @@ use crate::utils::{follows_documentation, removal_span};
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
 fn redundant_super_call_diagnostic(span: Span) -> RobustaDiagnostic {
-    RobustaDiagnostic::warning("the explicit leading super call is redundant", span)
+    RobustaDiagnostic::warn("the explicit leading super call is redundant")
         .with_help("Remove this call; Java inserts it implicitly.")
+        .with_label(span)
 }
 
 declare_robusta_lint! {

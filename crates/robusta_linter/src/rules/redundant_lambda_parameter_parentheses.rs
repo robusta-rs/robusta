@@ -8,11 +8,9 @@ use crate::utils::keep_interior;
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
 fn redundant_lambda_parameter_parentheses_diagnostic(span: Span) -> RobustaDiagnostic {
-    RobustaDiagnostic::warning(
-        "parentheses around the concise lambda parameter are redundant",
-        span,
-    )
-    .with_help("Remove the parentheses around this parameter.")
+    RobustaDiagnostic::warn("parentheses around the concise lambda parameter are redundant")
+        .with_help("Remove the parentheses around this parameter.")
+        .with_label(span)
 }
 
 declare_robusta_lint! {

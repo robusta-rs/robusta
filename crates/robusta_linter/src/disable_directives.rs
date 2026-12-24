@@ -120,7 +120,8 @@ impl<'source> Suppressions<'source> {
                     SuppressedRule::Rule(rule) => format!("unused suppression for rule `{rule}`"),
                 };
                 LintDiagnostic {
-                    diagnostic: RobustaDiagnostic::warning(message, suppression.directive)
+                    diagnostic: RobustaDiagnostic::warn(message)
+                        .with_label(suppression.directive)
                         .with_severity(severity)
                         .with_error_code(UNUSED_SUPPRESSION_ID)
                         .with_help("Remove this unused suppression."),

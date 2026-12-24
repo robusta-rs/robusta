@@ -48,6 +48,7 @@ fn render(diagnostic: &dyn Diagnostic) -> String {
 /// Describes one problem robusta found: what is wrong, how severe it is, and
 /// where in the source it is.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[must_use]
 pub struct RobustaDiagnostic {
     pub severity: Severity,
     pub message: String,
@@ -60,19 +61,19 @@ pub struct RobustaDiagnostic {
 }
 
 impl RobustaDiagnostic {
-    pub fn error(message: impl Into<String>, span: Span) -> Self {
-        Self::new(Severity::Error, message, span)
+    pub fn error(message: impl Into<String>) -> Self {
+        Self::new(Severity::Error, message)
     }
 
-    pub fn warning(message: impl Into<String>, span: Span) -> Self {
-        Self::new(Severity::Warning, message, span)
+    pub fn warn(message: impl Into<String>) -> Self {
+        Self::new(Severity::Warning, message)
     }
 
-    fn new(severity: Severity, message: impl Into<String>, span: Span) -> Self {
+    fn new(severity: Severity, message: impl Into<String>) -> Self {
         Self {
             severity,
             message: message.into(),
-            labels: std::iter::once(unlabeled_span(span)).collect(),
+            labels: Labels::new(),
             help: None,
             note: None,
             code: None,
@@ -80,63 +81,57 @@ impl RobustaDiagnostic {
         }
     }
 
-    #[must_use]
     pub fn with_severity(mut self, severity: Severity) -> Self {
         self.severity = severity;
         self
     }
 
-    #[must_use]
     pub fn with_help(mut self, help: impl Into<String>) -> Self {
         self.help = Some(help.into());
         self
     }
 
-    #[must_use]
     pub fn with_note(mut self, note: impl Into<String>) -> Self {
         self.note = Some(note.into());
         self
     }
 
     /// Add the name of the lint rule that raised this diagnostic.
-    #[must_use]
     pub fn with_error_code(mut self, code: impl Into<Cow<'static, str>>) -> Self {
         self.code = Some(code.into());
         self
     }
 
     /// Add a URL that provides more information about this diagnostic.
-    #[must_use]
     pub fn with_url(mut self, url: impl Into<String>) -> Self {
         self.url = Some(url.into());
         self
     }
 
     /// Replace the diagnostic's labels with one label.
-    #[must_use]
-    pub fn with_label(mut self, label: LabeledSpan) -> Self {
-        self.labels = std::iter::once(label).collect();
+    pub fn with_label(mut self, label: impl Into<LabeledSpan>) -> Self {
+        self.labels = std::iter::once(label.into()).collect();
         self
     }
 
     /// Replace the diagnostic's labels with `labels`.
-    #[must_use]
-    pub fn with_labels(mut self, labels: impl IntoIterator<Item = LabeledSpan>) -> Self {
-        self.labels = labels.into_iter().collect();
+    pub fn with_labels<L: Into<LabeledSpan>>(
+        mut self,
+        labels: impl IntoIterator<Item = L>,
+    ) -> Self {
+        self.labels = labels.into_iter().map(Into::into).collect();
         self
     }
 
     /// Append one label without replacing existing labels.
-    #[must_use]
-    pub fn and_label(mut self, label: LabeledSpan) -> Self {
-        self.labels.push(label);
+    pub fn and_label(mut self, label: impl Into<LabeledSpan>) -> Self {
+        self.labels.push(label.into());
         self
     }
 
     /// Append labels without replacing existing labels.
-    #[must_use]
-    pub fn and_labels(mut self, labels: impl IntoIterator<Item = LabeledSpan>) -> Self {
-        self.labels.extend(labels);
+    pub fn and_labels<L: Into<LabeledSpan>>(mut self, labels: impl IntoIterator<Item = L>) -> Self {
+        self.labels.extend(labels.into_iter().map(Into::into));
         self
     }
 
@@ -255,21 +250,6 @@ impl<D: Diagnostic, S: SourceCode> Diagnostic for DiagnosticWithSource<D, S> {
     }
 }
 
-/// Create an unlabeled source span for a diagnostic.
-pub fn unlabeled_span(span: Span) -> LabeledSpan {
-    LabeledSpan::underline(span)
-}
-
-/// Create a labeled secondary source span for a diagnostic.
-pub fn labeled_span(span: Span, message: impl Into<String>) -> LabeledSpan {
-    LabeledSpan::at(span, message)
-}
-
-/// Create the primary labeled source span for a diagnostic.
-pub fn primary_labeled_span(span: Span, message: impl Into<String>) -> LabeledSpan {
-    LabeledSpan::new_primary_with_span(Some(message.into()), span)
-}
-
 /// The primary label, or else the first.
 fn primary_label(labels: &[LabeledSpan]) -> Option<&LabeledSpan> {
     labels.iter().find(|label| label.primary()).or_else(|| labels.first())
@@ -277,27 +257,25 @@ fn primary_label(labels: &[LabeledSpan]) -> Option<&LabeledSpan> {
 
 #[cfg(test)]
 mod tests {
-    use super::{RobustaDiagnostic, labeled_span, primary_labeled_span, render};
+    use super::{RobustaDiagnostic, render};
     use robusta_span::Span;
 
     #[test]
     fn primary_span_prefers_the_primary_label_then_the_first_label() {
         let first = Span::new(2, 4);
         let primary = Span::new(8, 10);
-        let diagnostic = RobustaDiagnostic::error("problem", first).with_labels([
-            labeled_span(first, "related"),
-            primary_labeled_span(primary, "problem here"),
-        ]);
+        let diagnostic = RobustaDiagnostic::error("problem")
+            .with_labels([first.label("related"), primary.primary_label("problem here")]);
 
         assert_eq!(diagnostic.primary_span(), primary);
-        assert_eq!(RobustaDiagnostic::error("problem", first).primary_span(), first);
+        assert_eq!(RobustaDiagnostic::error("problem").with_label(first).primary_span(), first);
     }
 
     #[test]
     fn mapping_spans_preserves_label_text_and_primary_state() {
-        let mut diagnostic = RobustaDiagnostic::error("problem", Span::new(2, 4)).with_labels([
-            labeled_span(Span::new(2, 4), "related"),
-            primary_labeled_span(Span::new(8, 10), "problem here"),
+        let mut diagnostic = RobustaDiagnostic::error("problem").with_labels([
+            Span::new(2, 4).label("related"),
+            Span::new(8, 10).primary_label("problem here"),
         ]);
 
         diagnostic.map_spans(|span| Span::new(span.start + 100, span.end + 200));
@@ -315,7 +293,8 @@ mod tests {
     #[test]
     fn render_with_source_code_quotes_the_labeled_source() {
         let source = "class A {\n    int b = ;\n}\n";
-        let rendered = RobustaDiagnostic::error("expected an expression", Span::new(22, 23))
+        let rendered = RobustaDiagnostic::error("expected an expression")
+            .with_label(Span::new(22, 23))
             .render_with_source_code(source);
 
         let expected = "
@@ -332,7 +311,8 @@ mod tests {
 
     #[test]
     fn render_writes_a_linked_code_as_text() {
-        let diagnostic = RobustaDiagnostic::error("empty block", Span::new(0, 2))
+        let diagnostic = RobustaDiagnostic::error("empty block")
+            .with_label(Span::new(0, 2))
             .with_error_code("no-empty")
             .with_url("https://robusta.rs/docs/rules/no-empty");
 

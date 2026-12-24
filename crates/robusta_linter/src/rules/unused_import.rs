@@ -8,8 +8,9 @@ use crate::utils::delete_import;
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
 fn unused_import_diagnostic(name: &str, span: Span) -> RobustaDiagnostic {
-    RobustaDiagnostic::warning(format!("imported name `{name}` is never used"), span)
+    RobustaDiagnostic::warn(format!("imported name `{name}` is never used"))
         .with_help("Remove the unused import.")
+        .with_label(span)
 }
 
 declare_robusta_lint! {

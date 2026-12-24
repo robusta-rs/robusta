@@ -164,7 +164,7 @@ mod tests {
 
     fn lint_diagnostic(fix: Fix) -> LintDiagnostic {
         LintDiagnostic {
-            diagnostic: RobustaDiagnostic::warning("test", fix.span),
+            diagnostic: RobustaDiagnostic::warn("test").with_label(fix.span),
             span: fix.span,
             fix: Some(fix),
         }

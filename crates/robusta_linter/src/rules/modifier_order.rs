@@ -1,5 +1,5 @@
 use robusta_ast::{AstKind, KeywordModifier, Modifier, ModifierKind};
-use robusta_diagnostics::{RobustaDiagnostic, labeled_span, primary_labeled_span};
+use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
 use robusta_span::Span;
 
@@ -10,11 +10,11 @@ fn modifier_order_diagnostic(
     before: (&str, Span),
     should_precede: (&str, Span),
 ) -> RobustaDiagnostic {
-    RobustaDiagnostic::warning("modifiers are not in the canonical order", span)
+    RobustaDiagnostic::warn("modifiers are not in the canonical order")
         .with_labels([
-            primary_labeled_span(span, "reorder this modifier run"),
-            labeled_span(before.1, format!("`{}` currently appears first", before.0)),
-            labeled_span(should_precede.1, format!("`{}` should appear earlier", should_precede.0)),
+            span.primary_label("reorder this modifier run"),
+            before.1.label(format!("`{}` currently appears first", before.0)),
+            should_precede.1.label(format!("`{}` should appear earlier", should_precede.0)),
         ])
         .with_help("Reorder the modifiers into Java's customary sequence.")
 }

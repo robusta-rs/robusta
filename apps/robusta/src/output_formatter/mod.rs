@@ -36,7 +36,8 @@ const FORMAT_RULE_ID: &str = "format";
 
 /// The diagnostic of an unformatted file, labelled at the start of the file.
 pub fn format_diagnostic() -> RobustaDiagnostic {
-    RobustaDiagnostic::error("file is not formatted; run `robusta format --fix`", Span::empty(0))
+    RobustaDiagnostic::error("file is not formatted; run `robusta format --fix`")
+        .with_label(Span::empty(0))
         .with_error_code(FORMAT_RULE_ID)
 }
 
@@ -357,7 +358,7 @@ pub fn rejected_source_report(
 /// The path travels in the message as well as in the report, because the human
 /// reporter has no source excerpt to head with it.
 pub fn tool_failure_report(display_path: &Path, message: &str) -> FileReport {
-    let diagnostic = unlabeled(message);
+    let diagnostic = RobustaDiagnostic::error(message);
     let diagnostics = DiagnosticService::wrap_diagnostics(display_path, "", vec![diagnostic]);
     FileReport::new(display_path, diagnostics).with_failure()
 }
@@ -375,16 +376,13 @@ pub fn with_stale_allowances(
     let diagnostics = record
         .stale
         .iter()
-        .map(|stale| unlabeled(stale.message(&record.key)).with_error_code(stale.rule))
+        .map(|stale| {
+            RobustaDiagnostic::error(stale.message(&record.key)).with_error_code(stale.rule)
+        })
         .collect();
     let mut report = report.unwrap_or_else(|| FileReport::new(display_path, Vec::new()));
     report.add_diagnostics(DiagnosticService::wrap_diagnostics(display_path, "", diagnostics));
     report
-}
-
-/// An error about a whole file rather than a place in it.
-fn unlabeled(message: impl Into<String>) -> RobustaDiagnostic {
-    RobustaDiagnostic::error(message, Span::empty(0)).with_labels([])
 }
 
 #[cfg(test)]
@@ -457,7 +455,8 @@ mod tests {
     #[test]
     fn a_parse_failure_reports_positioned_ruleless_findings() {
         let source = "class Broken {\n    int ;\n}\n";
-        let errors = vec![RobustaDiagnostic::error("expected a member name", Span::new(24, 24))];
+        let errors =
+            vec![RobustaDiagnostic::error("expected a member name").with_label(Span::new(24, 24))];
 
         let report = rejected_source_report(Path::new("Broken.java"), source, &errors);
 
@@ -506,7 +505,7 @@ mod tests {
         let source = "class A { int value; }";
         for (reporter, kept) in [(OutputFormat::Default, source), (OutputFormat::Json, "")] {
             let format = reporter.wrap_format_diagnostic(path, source, format_diagnostic());
-            let warning = RobustaDiagnostic::warning("unused", Span::new(14, 19));
+            let warning = RobustaDiagnostic::warn("unused").with_label(Span::new(14, 19));
             let mut report = file_report(path, source, Some(format), vec![warning], None)
                 .expect("a diagnostic is reportable");
             report.retain_diagnostics(|diagnostic| diagnostic.severity() == Some(Severity::Error));
@@ -607,9 +606,8 @@ mod test_support {
         start: InfoPosition,
         end: InfoPosition,
     ) -> RobustaDiagnostic {
-        let diagnostic = RobustaDiagnostic::warning(message, Span::new(offset(start), offset(end)))
-            .with_severity(severity);
-        if rule.is_empty() { diagnostic } else { diagnostic.with_error_code(rule) }
+        unpositioned_finding(rule, severity, message)
+            .with_label(Span::new(offset(start), offset(end)))
     }
 
     pub(super) fn unpositioned_finding(
@@ -617,7 +615,8 @@ mod test_support {
         severity: Severity,
         message: &str,
     ) -> RobustaDiagnostic {
-        finding(rule, severity, message, 1, 1).with_labels([])
+        let diagnostic = RobustaDiagnostic::warn(message).with_severity(severity);
+        if rule.is_empty() { diagnostic } else { diagnostic.with_error_code(rule) }
     }
 
     pub(super) fn finding_with_help(
