@@ -249,10 +249,10 @@ impl<'a> Parser<'a> {
             | TokenKind::Synchronized
             | TokenKind::Transient
             | TokenKind::Volatile
-                if in_list && self.at_local_type_declaration_start() =>
+                if in_list && self.at_type_declaration_start_with_modifiers() =>
             {
                 let start = self.cur_start();
-                let modifiers = self.type_modifiers()?;
+                let modifiers = self.modifiers()?;
                 Ok(Statement::from(self.local_type_declaration_rest(start, modifiers)?))
             }
             _ if in_list && self.at_local_variable_declaration() => Ok(Statement::LocalVariable(
