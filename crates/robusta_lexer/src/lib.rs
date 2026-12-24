@@ -10,17 +10,22 @@ mod byte_handlers;
 mod comment;
 mod diagnostics;
 mod identifier;
-mod number;
+mod keyword;
+mod kind;
+mod numeric;
 mod punctuation;
 mod search;
 mod string;
 mod token;
+mod tokens;
 mod trivia_builder;
 mod unicode;
 mod whitespace;
 
+pub use kind::TokenKind;
 pub use string::string_literal_value;
-pub use token::{LexResult, Token, TokenKind};
+pub use token::Token;
+pub use tokens::LexResult;
 use trivia_builder::TriviaBuilder;
 pub use unicode::{Translated, translate};
 

@@ -5,7 +5,9 @@ use robusta_syntax::identifier::{
 };
 
 use crate::{
-    Lexer, TokenKind, offset32,
+    Lexer, TokenKind,
+    keyword::match_keyword,
+    offset32,
     search::{SafeByteMatchTable, safe_byte_match_table},
 };
 
@@ -21,7 +23,7 @@ impl Lexer<'_> {
         if next_byte.is_some_and(|byte| !byte.is_ascii() || is_ascii_ident_ignorable(byte)) {
             self.scan_ident_uncommon(start);
         }
-        keyword_kind(&self.src[start..self.pos]).unwrap_or(TokenKind::Identifier)
+        match_keyword(&self.src[start..self.pos])
     }
 
     /// Finish an identifier which contains a Unicode character or an ignorable character.
@@ -56,86 +58,6 @@ impl Lexer<'_> {
             self.identifier_names.insert(offset32(start), name);
         }
     }
-}
-
-pub fn keyword_kind(text: &[u8]) -> Option<TokenKind> {
-    Some(match text {
-        b"package" => TokenKind::Package,
-        b"_" => TokenKind::Underscore,
-        b"import" => TokenKind::Import,
-        b"class" => TokenKind::Class,
-        b"interface" => TokenKind::Interface,
-        b"enum" => TokenKind::Enum,
-        b"boolean" => TokenKind::Boolean,
-        b"byte" => TokenKind::Byte,
-        b"char" => TokenKind::Char,
-        b"double" => TokenKind::Double,
-        b"float" => TokenKind::Float,
-        b"int" => TokenKind::Int,
-        b"long" => TokenKind::Long,
-        b"short" => TokenKind::Short,
-        b"void" => TokenKind::Void,
-        b"const" => TokenKind::Const,
-        b"goto" => TokenKind::Goto,
-        b"public" => TokenKind::Public,
-        b"protected" => TokenKind::Protected,
-        b"private" => TokenKind::Private,
-        b"static" => TokenKind::Static,
-        b"final" => TokenKind::Final,
-        b"abstract" => TokenKind::Abstract,
-        b"native" => TokenKind::Native,
-        b"strictfp" => TokenKind::Strictfp,
-        b"transient" => TokenKind::Transient,
-        b"volatile" => TokenKind::Volatile,
-        b"extends" => TokenKind::Extends,
-        b"implements" => TokenKind::Implements,
-        b"new" => TokenKind::New,
-        b"super" => TokenKind::Super,
-        b"instanceof" => TokenKind::Instanceof,
-        b"return" => TokenKind::Return,
-        b"throw" => TokenKind::Throw,
-        b"assert" => TokenKind::Assert,
-        b"try" => TokenKind::Try,
-        b"catch" => TokenKind::Catch,
-        b"finally" => TokenKind::Finally,
-        b"synchronized" => TokenKind::Synchronized,
-        b"if" => TokenKind::If,
-        b"else" => TokenKind::Else,
-        b"switch" => TokenKind::Switch,
-        b"case" => TokenKind::Case,
-        b"default" => TokenKind::Default,
-        b"while" => TokenKind::While,
-        b"do" => TokenKind::Do,
-        b"for" => TokenKind::For,
-        b"break" => TokenKind::Break,
-        b"continue" => TokenKind::Continue,
-        b"throws" => TokenKind::Throws,
-        b"this" => TokenKind::This,
-        b"true" => TokenKind::True,
-        b"false" => TokenKind::False,
-        b"null" => TokenKind::Null,
-
-        // Contextual keywords (JLS §3.9) use cooked text: `rec\u006frd` is `record`.
-        // The parser admits them in identifier positions via `TokenKind::is_identifier`.
-        b"exports" => TokenKind::Exports,
-        b"module" => TokenKind::Module,
-        b"non" => TokenKind::Non,
-        b"open" => TokenKind::Open,
-        b"opens" => TokenKind::Opens,
-        b"permits" => TokenKind::Permits,
-        b"provides" => TokenKind::Provides,
-        b"record" => TokenKind::Record,
-        b"requires" => TokenKind::Requires,
-        b"sealed" => TokenKind::Sealed,
-        b"to" => TokenKind::To,
-        b"transitive" => TokenKind::Transitive,
-        b"uses" => TokenKind::Uses,
-        b"var" => TokenKind::Var,
-        b"when" => TokenKind::When,
-        b"with" => TokenKind::With,
-        b"yield" => TokenKind::Yield,
-        _ => return None,
-    })
 }
 
 #[cfg(test)]
