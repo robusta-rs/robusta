@@ -52,10 +52,7 @@ impl<'a> Parser<'a> {
     pub(crate) fn class_type(&mut self) -> Result<ClassType<'a>> {
         let ty = self.class_type_allowing_diamond(false)?;
         if ty.name() == "var" {
-            return Err(diagnostics::message(
-                "`var` is only valid as an inferred variable type",
-                ty.name_span(),
-            ));
+            return Err(diagnostics::var_not_allowed(ty.name_span()));
         }
         Ok(ty)
     }
@@ -103,7 +100,7 @@ impl<'a> Parser<'a> {
             TokenKind::Long => PrimitiveTypeKind::Long,
             TokenKind::Float => PrimitiveTypeKind::Float,
             TokenKind::Double => PrimitiveTypeKind::Double,
-            _ => return Err(diagnostics::message("expected a primitive type", self.cur().span)),
+            _ => return Err(diagnostics::expected_primitive_type(self.cur().span)),
         };
         self.bump();
         Ok(Type::new_primitive_type(self.end_span(start), annotations, kind, self))
@@ -129,7 +126,7 @@ impl<'a> Parser<'a> {
     ) -> Result<Option<Box<'a, TypeArguments<'a>>>> {
         let Some(open) = self.eat(TokenKind::Lt) else { return Ok(None) };
         if self.kind() == TokenKind::Gt && !allow_diamond {
-            return Err(diagnostics::message("expected a type argument", self.cur().span));
+            return Err(diagnostics::empty_type_argument_list(self.cur().span));
         }
         let args = self.delimited_list(
             TokenKind::Gt,
@@ -143,7 +140,7 @@ impl<'a> Parser<'a> {
     pub(crate) fn type_parameters(&mut self) -> Result<Option<Box<'a, TypeParameters<'a>>>> {
         let Some(open) = self.eat(TokenKind::Lt) else { return Ok(None) };
         if self.kind() == TokenKind::Gt {
-            return Err(diagnostics::message("expected a type parameter", self.cur().span));
+            return Err(diagnostics::empty_type_parameter_list(self.cur().span));
         }
         let params = self.delimited_list(
             TokenKind::Gt,

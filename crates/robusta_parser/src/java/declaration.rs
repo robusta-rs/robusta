@@ -51,27 +51,15 @@ impl<'a> Parser<'a> {
             return Ok(());
         }
         if declarators.len() != 1 {
-            return Err(diagnostics::message_with_help(
-                "`var` declarations must declare exactly one variable",
-                ty.span(),
-                "Split the declaration or use an explicit type.",
-            ));
+            return Err(diagnostics::multiple_variables_in_var(ty.span()));
         }
         let declarator = &declarators[0];
         Self::reject_var_dims(ty, &declarator.dims)?;
         let Some(init) = &declarator.init else {
-            return Err(diagnostics::message_with_help(
-                "`var` declarations need an initializer",
-                declarator.name.span,
-                "Add an initializer or use an explicit type.",
-            ));
+            return Err(diagnostics::missing_initializer_in_var(declarator.name.span));
         };
         if matches!(init, VariableInitializer::Array(_)) {
-            return Err(diagnostics::message_with_help(
-                "`var` declarations need an expression initializer",
-                init.span(),
-                "Use an expression initializer or an explicit array type.",
-            ));
+            return Err(diagnostics::array_initializer_in_var(init.span()));
         }
         Ok(())
     }

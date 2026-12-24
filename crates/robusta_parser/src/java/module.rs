@@ -79,7 +79,7 @@ impl<'a> Parser<'a> {
         let annotations = self.annotations()?;
         let is_open = self.eat(TokenKind::Open).is_some();
         if self.kind() != TokenKind::Module {
-            return Err(diagnostics::message("expected `module`", self.cur().span));
+            return Err(diagnostics::expected_module(self.cur().span));
         }
         self.bump();
         let name = self.name()?;
@@ -160,10 +160,7 @@ impl<'a> Parser<'a> {
             self.bump();
             let name = self.type_name()?;
             if self.kind() != TokenKind::With {
-                return Err(diagnostics::message(
-                    "expected `with` in a `provides` directive",
-                    self.cur().span,
-                ));
+                return Err(diagnostics::expected_provides_with(self.cur().span));
             }
             self.bump();
             let with = self.separated_list(
@@ -174,10 +171,7 @@ impl<'a> Parser<'a> {
             self.expect(TokenKind::Semicolon, "`;` after a `provides` directive")?;
             Ok(ModuleDirective::new_provides_directive(self.end_span(start), name, with, self))
         } else {
-            Err(diagnostics::message(
-                "expected a module directive (`requires`, `exports`, `opens`, `uses`, or `provides`)",
-                self.cur().span,
-            ))
+            Err(diagnostics::expected_module_directive(self.cur().span))
         }
     }
 }

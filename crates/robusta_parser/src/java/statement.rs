@@ -14,11 +14,7 @@ impl<'a> Parser<'a> {
                     return parser.statement(StatementContext::StatementList);
                 }
                 if seen_invocation {
-                    return Err(diagnostics::message_with_help(
-                        "only one constructor invocation is allowed",
-                        parser.cur().span,
-                        "Remove the additional constructor invocation.",
-                    ));
+                    return Err(diagnostics::second_constructor_invocation(parser.cur().span));
                 }
                 let invocation = parser.constructor_invocation()?;
                 seen_invocation = true;
@@ -154,10 +150,7 @@ impl<'a> Parser<'a> {
         if self.at_qualified_constructor_super_tail() {
             Ok(expr)
         } else {
-            Err(diagnostics::message(
-                "expected `.super` in the constructor invocation",
-                self.cur().span,
-            ))
+            Err(diagnostics::expected_qualified_super(self.cur().span))
         }
     }
 
@@ -244,10 +237,7 @@ impl<'a> Parser<'a> {
         if expression.is_statement_expression() {
             Ok(())
         } else {
-            Err(diagnostics::message(
-                "this expression cannot be used as a statement",
-                expression.span(),
-            ))
+            Err(diagnostics::not_a_statement_expression(expression.span()))
         }
     }
 
@@ -303,10 +293,7 @@ impl<'a> Parser<'a> {
             TokenKind::Arrow => true,
             TokenKind::Colon => false,
             _ => {
-                return Err(diagnostics::message(
-                    "expected `:` or `->` after a switch label",
-                    self.cur().span,
-                ));
+                return Err(diagnostics::expected_switch_label_end(self.cur().span));
             }
         };
         cases.push(if is_rule {
@@ -384,10 +371,7 @@ impl<'a> Parser<'a> {
                 self.bump();
                 Ok(None)
             }
-            _ => Err(diagnostics::message(
-                "expected `case` or `default` in a `switch` block",
-                self.cur().span,
-            )),
+            _ => Err(diagnostics::expected_switch_clause(self.cur().span)),
         }
     }
 
@@ -408,10 +392,7 @@ impl<'a> Parser<'a> {
                 if constants.len() != 1
                     || !matches!(constants.first(), Some(Expression::NullLiteral(_)))
                 {
-                    return Err(diagnostics::message(
-                        "`default` may only be combined with `null` in a switch label",
-                        default.span,
-                    ));
+                    return Err(diagnostics::default_only_with_null(default.span));
                 }
                 has_default = true;
                 break;
@@ -429,10 +410,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             if !self.at_pattern() {
-                return Err(diagnostics::message(
-                    "expected a pattern after `,` in the switch label",
-                    self.cur().span,
-                ));
+                return Err(diagnostics::expected_case_pattern(self.cur().span));
             }
         }
         let guard = if self.kind() == TokenKind::When {
@@ -610,10 +588,7 @@ impl<'a> Parser<'a> {
             if self.eat(TokenKind::Finally).is_some() { Some(self.block()?) } else { None };
         // Only try-with-resources can omit both catch and finally (JLS §14.20).
         if resources.is_empty() && catches.is_empty() && finally_block.is_none() {
-            return Err(diagnostics::message(
-                "expected `catch` or `finally` after the `try` block",
-                block.span,
-            ));
+            return Err(diagnostics::expected_catch_finally(block.span));
         }
         Ok(Statement::new_try_statement(
             self.end_span(start),
@@ -669,10 +644,7 @@ impl<'a> Parser<'a> {
             match expression {
                 Expression::Identifier(name) => Ok(Resource::Identifier(name)),
                 Expression::FieldAccess(access) => Ok(Resource::Field(access)),
-                _ => Err(diagnostics::message(
-                    "a resource variable access must be a name or field access",
-                    span,
-                )),
+                _ => Err(diagnostics::invalid_resource(span)),
             }
         }
     }

@@ -34,10 +34,7 @@ impl<'a> Parser<'a> {
             }
         }
         if !saw_method {
-            return Err(diagnostics::message(
-                "expected at least one method declaration in a compact source file",
-                self.cur().span,
-            ));
+            return Err(diagnostics::compact_source_without_method(self.cur().span));
         }
         let span = start.unwrap().cover(end.unwrap());
         // `compilation_unit` supplies the imports parsed before this body.
@@ -51,10 +48,7 @@ impl<'a> Parser<'a> {
             return Ok(ClassMember::new_empty_statement(semi.span, self));
         }
         if self.at_initializer_block() {
-            return Err(diagnostics::message(
-                "initializer blocks are not valid in compact source files",
-                self.cur().span,
-            ));
+            return Err(diagnostics::compact_source_initializer(self.cur().span));
         }
         let modifiers = self.modifiers()?;
         if self.at_type_declaration_start() {
@@ -62,17 +56,14 @@ impl<'a> Parser<'a> {
         }
         let type_params = self.type_parameters()?;
         if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::LParen {
-            return Err(diagnostics::message(
-                "constructors are not valid in compact source files",
-                self.cur().span,
-            ));
+            return Err(diagnostics::compact_source_constructor(self.cur().span));
         }
         match self.field_or_method_tail(
             start,
             modifiers,
             type_params,
             "a compact source member name",
-            "type parameters are only allowed on methods",
+            "methods",
         )? {
             FieldOrMethodTail::Field(field) => Ok(ClassMember::Field(field)),
             FieldOrMethodTail::Method(method) => Ok(ClassMember::Method(method)),
@@ -100,10 +91,7 @@ impl<'a> Parser<'a> {
                     self.annotation_interface_declaration(start, modifiers)?,
                 ))
             }
-            _ => Err(diagnostics::message(
-                "expected a class, interface, enum, record, or annotation interface declaration",
-                self.cur().span,
-            )),
+            _ => Err(diagnostics::expected_type_declaration(self.cur().span)),
         }
     }
 
@@ -218,11 +206,7 @@ impl<'a> Parser<'a> {
             open.span,
             |parser| {
                 if varargs {
-                    return Err(diagnostics::message_with_help(
-                        "a varargs record component must be the final component",
-                        parser.cur().span,
-                        "Move the varargs component to the end of the record header.",
-                    ));
+                    return Err(diagnostics::varargs_component_last(parser.cur().span));
                 }
                 let component = parser.record_component()?;
                 varargs = component.varargs;
@@ -415,10 +399,7 @@ impl<'a> Parser<'a> {
             return Ok(InterfaceMember::new_empty_statement(semi.span, self));
         }
         if self.at_initializer_block() {
-            return Err(diagnostics::message(
-                "expected an interface member declaration",
-                self.cur().span,
-            ));
+            return Err(diagnostics::interface_initializer(self.cur().span));
         }
 
         let modifiers = self.modifiers()?;
@@ -427,17 +408,14 @@ impl<'a> Parser<'a> {
         }
         let type_params = self.type_parameters()?;
         if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::LParen {
-            return Err(diagnostics::message(
-                "constructors are not valid interface members",
-                self.cur().span,
-            ));
+            return Err(diagnostics::interface_constructor(self.cur().span));
         }
         match self.field_or_method_tail(
             start,
             modifiers,
             type_params,
             "an interface member name",
-            "type parameters are only allowed on interface methods",
+            "interface methods",
         )? {
             FieldOrMethodTail::Field(field) => Ok(InterfaceMember::Constant(field)),
             FieldOrMethodTail::Method(method) => Ok(InterfaceMember::Method(method)),
@@ -530,10 +508,7 @@ impl<'a> Parser<'a> {
             TokenKind::Record => {
                 Ok(LocalTypeDeclaration::Record(self.record_declaration(start, modifiers)?))
             }
-            _ => Err(diagnostics::message(
-                "expected a local class, enum, record, or interface declaration",
-                self.cur().span,
-            )),
+            _ => Err(diagnostics::expected_local_type_declaration(self.cur().span)),
         }
     }
 
@@ -578,7 +553,7 @@ impl<'a> Parser<'a> {
             modifiers,
             type_params,
             "a member name",
-            "type parameters are only allowed on methods and constructors",
+            "methods and constructors",
         )? {
             FieldOrMethodTail::Field(field) => Ok(ClassMember::Field(field)),
             FieldOrMethodTail::Method(method) => Ok(ClassMember::Method(method)),
@@ -591,7 +566,7 @@ impl<'a> Parser<'a> {
         modifiers: Vec<'a, Modifier<'a>>,
         type_params: Option<Box<'a, TypeParameters<'a>>>,
         name_context: &'static str,
-        type_params_on_field_message: &'static str,
+        type_params_allowed_on: &'static str,
     ) -> Result<FieldOrMethodTail<'a>> {
         let ty = self.method_result()?;
         // `_` names a field, never a method.
@@ -602,16 +577,14 @@ impl<'a> Parser<'a> {
             Ok(FieldOrMethodTail::Method(method))
         } else {
             let ty = Self::field_type(ty)?;
-            Self::reject_field_type_params(type_params.as_deref(), type_params_on_field_message)?;
+            Self::reject_field_type_params(type_params.as_deref(), type_params_allowed_on)?;
             Ok(FieldOrMethodTail::Field(self.field_rest(start, modifiers, ty, name)?))
         }
     }
 
     fn field_type(ty: MethodResult<'a>) -> Result<Type<'a>> {
         let span = ty.span();
-        Type::try_from(ty).map_err(|()| {
-            diagnostics::message("`void` is only valid as a method return type", span)
-        })
+        Type::try_from(ty).map_err(|()| diagnostics::void_not_allowed(span))
     }
 
     fn field_or_annotation_element_tail(
@@ -632,10 +605,10 @@ impl<'a> Parser<'a> {
 
     fn reject_field_type_params(
         type_params: Option<&TypeParameters<'a>>,
-        message: &'static str,
+        allowed_on: &'static str,
     ) -> Result<()> {
         if let Some(first) = type_params.and_then(|list| list.params.first()) {
-            Err(diagnostics::message(message, first.span))
+            Err(diagnostics::field_cannot_have_type_parameters(allowed_on, first.span))
         } else {
             Ok(())
         }
