@@ -181,7 +181,7 @@ fn assert_preview_and_write_remove_lambda_parentheses(source: &str, expected: &s
         &temp.file,
     );
     assert_eq!(preview.status.code(), Some(1), "{}", stderr(&preview));
-    assert_eq!(stderr_without_summary(&preview), "");
+    assert!(stderr(&preview).contains("redundant-lambda-parameter-parentheses:"));
     assert_eq!(candidate_from_diff(&stdout(&preview)), expected);
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
     for _ in 0..2 {
@@ -1141,7 +1141,7 @@ fn lint_preview_and_write_use_the_same_safe_fix_candidate() {
 
     let diff = robusta_with_path(&["lint", "--diff"], &temp.file);
     assert_eq!(diff.status.code(), Some(0), "{}", stderr(&diff));
-    assert_eq!(stderr_without_summary(&diff), "");
+    assert!(stderr(&diff).contains("uppercase-long-suffix:"), "{}", stderr(&diff));
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
     let candidate = candidate_from_diff(&stdout(&diff));
 
