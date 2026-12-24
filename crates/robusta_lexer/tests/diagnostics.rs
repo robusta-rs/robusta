@@ -294,6 +294,22 @@ fn invalid_escape_in_string_literal() {
 }
 
 #[test]
+fn malformed_unicode_escape() {
+    assert_eq!(
+        messages(r#""\u00g""#),
+        ["invalid escape sequence in string literal", "invalid Unicode escape"]
+    );
+    // The string ends with the line or the file.
+    for source in ["\"\\u00\n", "\"\\u00\r", "\"\\u00"] {
+        assert_eq!(
+            messages(source),
+            ["unterminated string literal", "invalid Unicode escape"],
+            "{source:?}"
+        );
+    }
+}
+
+#[test]
 fn string_literals_never_flagged() {
     let source = r#"String s = "hi\"there";"#;
     assert_eq!(messages(source), NONE);

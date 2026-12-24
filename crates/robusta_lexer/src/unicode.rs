@@ -1,8 +1,9 @@
 use std::borrow::Cow;
 
-use memchr::{memchr, memmem};
+use memchr::memchr;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;
+use robusta_syntax::unicode_escape::{scan_code_unit, unicode_escape};
 
 use crate::{diagnostics, offset32, span32};
 
@@ -93,182 +94,83 @@ impl OrderedSpanMapper<'_> {
     }
 }
 
-/// What an eligible `\u…` sequence translated to.
-enum Escape {
-    /// A valid non-surrogate escape decoding to `ch`, ending at byte `end`.
-    Char { ch: char, end: usize },
-    /// A valid escape whose code point is an unpaired surrogate; left raw.
-    Surrogate { value: u32, end: usize },
-    /// Fewer than four hex digits after the `u`s; left raw and diagnosed.
-    Malformed { end: usize },
+/// A Unicode escape (JLS §3.3).
+enum UnicodeEscape {
+    /// One escape, or the two escapes of a surrogate pair.
+    CodePoint(char),
+    /// An unpaired surrogate, which no `char` holds.
+    LoneSurrogate,
+    /// Fewer than four hex digits after the `u`s.
+    Malformed,
 }
 
 /// Translate Unicode escapes in `source` ahead of lexing.
 pub fn translate(source: &str) -> Translated<'_> {
     let bytes = source.as_bytes();
-    // A Unicode escape needs a backslash; without one the source is already
-    // cooked and every offset maps to itself. This keeps ASCII-heavy files free.
-    if memchr(b'\\', bytes).is_none() {
-        return Translated { cooked: Cow::Borrowed(source), map: Vec::new(), errors: Vec::new() };
-    }
-    // A backslash that never leads a `u` is an ordinary string escape, so the
-    // source is still already cooked. Both prefilters are whole-source scans
-    // and belong to the same searcher the comment scanners use.
-    if memmem::find(bytes, b"\\u").is_none() {
-        return Translated { cooked: Cow::Borrowed(source), map: Vec::new(), errors: Vec::new() };
-    }
-
-    // The cooked buffer is allocated lazily on the first translated escape, so
-    // sources with backslashes but no eligible `\u` still borrow the original.
-    let mut cooked: Option<String> = None;
-    let mut map: Vec<(u32, u32)> = Vec::new();
-    let mut errors: Vec<RobustaDiagnostic> = Vec::new();
-    let mut i = 0;
-    // Whether a backslash at `i` would be eligible: true when an even number of
-    // contiguous backslashes precede it (JLS §3.3). Reset by any other char.
-    let mut eligible = true;
-
-    while i < bytes.len() {
-        if bytes[i] == b'\\' {
-            if eligible && bytes.get(i + 1) == Some(&b'u') {
-                match scan_escape(bytes, i) {
-                    Escape::Char { ch, end } => {
-                        let buf = cooked.get_or_insert_with(|| {
-                            let mut buffer = String::with_capacity(source.len());
-                            buffer.push_str(&source[..i]);
-                            buffer
-                        });
-                        buf.push(ch);
-                        // Anchor the byte-for-byte run resuming after the escape.
-                        map.push((offset32(buf.len()), offset32(end)));
-                        i = end;
-                        eligible = true;
-                        continue;
-                    }
-                    Escape::Surrogate { value, end } => {
-                        if let Some((ch, pair_end)) = surrogate_pair(bytes, value, end) {
-                            let buf = cooked.get_or_insert_with(|| {
-                                let mut buffer = String::with_capacity(source.len());
-                                buffer.push_str(&source[..i]);
-                                buffer
-                            });
-                            buf.push(ch);
-                            map.push((offset32(buf.len()), offset32(pair_end)));
-                            i = pair_end;
-                        } else {
-                            copy_raw(&mut cooked, source, i, end);
-                            i = end;
-                        }
-                        eligible = true;
-                        continue;
-                    }
-                    Escape::Malformed { end } => {
-                        errors.push(diagnostics::invalid_unicode_escape(span32(i, end)));
-                        copy_raw(&mut cooked, source, i, end);
-                        i = end;
-                        eligible = true;
-                        continue;
-                    }
+    let mut cooked = String::new();
+    let mut map = Vec::new();
+    let mut errors = Vec::new();
+    // End of the source which is already in `cooked`
+    let mut copied = 0;
+    let mut pos = 0;
+    while let Some(offset) = memchr(b'\\', &bytes[pos..]) {
+        let start = pos + offset;
+        match bytes.get(start + 1) {
+            Some(b'u') => {}
+            // The second backslash of `\\` cannot begin an escape.
+            Some(b'\\') => {
+                pos = start + 2;
+                continue;
+            }
+            _ => {
+                pos = start + 1;
+                continue;
+            }
+        }
+        let (escape, end) = scan_escape(bytes, start);
+        match escape {
+            UnicodeEscape::CodePoint(ch) => {
+                if map.is_empty() {
+                    cooked.reserve(source.len());
+                    map.push((0, 0));
                 }
+                cooked.push_str(&source[copied..start]);
+                cooked.push(ch);
+                map.push((offset32(cooked.len()), offset32(end)));
+                copied = end;
             }
-            // A backslash that does not begin an escape: copy it and flip the
-            // contiguous-backslash parity so the next one is not eligible.
-            if let Some(buf) = &mut cooked {
-                buf.push('\\');
+            // Left as written, for the next copy to include
+            UnicodeEscape::LoneSurrogate => {}
+            UnicodeEscape::Malformed => {
+                errors.push(diagnostics::invalid_unicode_escape(span32(start, end)));
             }
-            i += 1;
-            eligible = !eligible;
-        } else {
-            let ch_len = char_len(bytes[i]);
-            if let Some(buf) = &mut cooked {
-                buf.push_str(&source[i..i + ch_len]);
-            }
-            i += ch_len;
-            eligible = true;
         }
+        pos = end;
     }
 
-    match cooked {
-        Some(cooked) => {
-            // Seed the byte-for-byte run before the first translated escape.
-            map.insert(0, (0, 0));
-            Translated { cooked: Cow::Owned(cooked), map, errors }
-        }
-        None => Translated { cooked: Cow::Borrowed(source), map: Vec::new(), errors },
+    if map.is_empty() {
+        return Translated { cooked: Cow::Borrowed(source), map, errors };
     }
+    cooked.push_str(&source[copied..]);
+    Translated { cooked: Cow::Owned(cooked), map, errors }
 }
 
-/// Scan an eligible `\u…` sequence starting at `start` (`bytes[start]` is `\`,
-/// `bytes[start + 1]` is `u`). Consumes one or more `u`s and four hex digits.
-fn scan_escape(bytes: &[u8], start: usize) -> Escape {
-    let mut j = start + 1;
-    while bytes.get(j) == Some(&b'u') {
-        j += 1;
-    }
-    let mut value: u32 = 0;
-    for _ in 0..4 {
-        match bytes.get(j) {
-            Some(&d) if d.is_ascii_hexdigit() => {
-                value = value * 16 + u32::from(hex_digit(d));
-                j += 1;
-            }
-            _ => return Escape::Malformed { end: j },
-        }
-    }
-    match char::from_u32(value) {
-        // `from_u32` rejects exactly the surrogate range for a 4-hex value.
-        Some(ch) => Escape::Char { ch, end: j },
-        None => Escape::Surrogate { value, end: j },
-    }
-}
-
-/// Combine adjacent high/low surrogate escapes into the supplementary Unicode
-/// scalar they encode. The two escapes are independently eligible because the
-/// first ends in a hexadecimal digit, not a backslash.
-fn surrogate_pair(bytes: &[u8], high: u32, low_start: usize) -> Option<(char, usize)> {
-    if !(0xd800..=0xdbff).contains(&high)
-        || bytes.get(low_start) != Some(&b'\\')
-        || bytes.get(low_start + 1) != Some(&b'u')
-    {
-        return None;
-    }
-    let Escape::Surrogate { value: low, end } = scan_escape(bytes, low_start) else {
-        return None;
+/// Decode the escape whose backslash is at `start`, and return it with the offset after it.
+fn scan_escape(bytes: &[u8], start: usize) -> (UnicodeEscape, usize) {
+    let (high, end) = scan_code_unit(bytes, start + 1);
+    let Some(high) = high else {
+        return (UnicodeEscape::Malformed, end);
     };
-    if !(0xdc00..=0xdfff).contains(&low) {
-        return None;
+    if let Some(ch) = char::from_u32(high) {
+        return (UnicodeEscape::CodePoint(ch), end);
     }
-    let scalar = 0x1_0000 + ((high - 0xd800) << 10) + (low - 0xdc00);
-    char::from_u32(scalar).map(|ch| (ch, end))
-}
-
-/// Copy `source[from..to]` verbatim into the cooked buffer when it exists. Used
-/// for escapes left untranslated; the range is all ASCII, so it is on char
-/// boundaries. No anchor is needed because a raw copy preserves byte length.
-fn copy_raw(cooked: &mut Option<String>, source: &str, from: usize, to: usize) {
-    if let Some(buf) = cooked {
-        buf.push_str(&source[from..to]);
+    if (0xD800..=0xDBFF).contains(&high)
+        && let Some((low @ 0xDC00..=0xDFFF, pair_end)) = unicode_escape(bytes, end)
+        && let Some(ch) = char::from_u32(((high - 0xD800) << 10) + (low - 0xDC00) + 0x1_0000)
+    {
+        return (UnicodeEscape::CodePoint(ch), pair_end);
     }
-}
-
-#[inline]
-fn hex_digit(b: u8) -> u8 {
-    match b {
-        b'0'..=b'9' => b - b'0',
-        b'a'..=b'f' => b - b'a' + 10,
-        _ => b - b'A' + 10,
-    }
-}
-
-/// The UTF-8 length of the character whose leading byte is `b`.
-#[inline]
-fn char_len(b: u8) -> usize {
-    match b {
-        0x00..=0x7f => 1,
-        0xc0..=0xdf => 2,
-        0xe0..=0xef => 3,
-        _ => 4,
-    }
+    (UnicodeEscape::LoneSurrogate, end)
 }
 
 #[cfg(test)]
@@ -337,7 +239,14 @@ mod tests {
     #[test]
     fn surrogate_escape_is_left_raw() {
         // A Rust String cannot hold an unpaired surrogate, so keep the spelling.
-        assert_eq!(cooked(r"\uD83D"), r"\uD83D");
+        for source in [r"\uD83D", r"\uDE00", r"\uD83D\uD83D", r"\uDE00\uD83D", r"\uD83D-DE00"] {
+            assert_eq!(cooked(source), source);
+        }
+    }
+
+    #[test]
+    fn escapes_left_raw_stay_between_translated_ones() {
+        assert_eq!(cooked(r"\u0061 \uD83D \u0062 \uXY \u0063"), r"a \uD83D b \uXY c");
     }
 
     #[test]

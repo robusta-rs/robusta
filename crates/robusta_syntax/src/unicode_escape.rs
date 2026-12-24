@@ -40,18 +40,28 @@ impl<'a> SourceBytes<'a> {
 
 /// The value of the Unicode escape at `start`, and where it ends.
 pub fn unicode_escape(bytes: &[u8], start: usize) -> Option<(u32, usize)> {
-    if bytes.get(start) != Some(&b'\\') {
+    if !bytes.get(start..)?.starts_with(b"\\u") {
         return None;
     }
-    let digits = start + 1 + bytes[start + 1..].iter().take_while(|&&byte| byte == b'u').count();
-    if digits == start + 1 {
-        return None;
+    let (value, end) = scan_code_unit(bytes, start + 1);
+    Some((value?, end))
+}
+
+/// Read one or more `u` and four hex digits, and return their value with the offset after them.
+/// Stop at the first byte which is not a hex digit, without a value.
+pub fn scan_code_unit(bytes: &[u8], mut pos: usize) -> (Option<u32>, usize) {
+    while bytes.get(pos) == Some(&b'u') {
+        pos += 1;
     }
-    let value = bytes
-        .get(digits..digits + 4)?
-        .iter()
-        .try_fold(0, |value, &digit| Some(value * 16 + char::from(digit).to_digit(16)?))?;
-    Some((value, digits + 4))
+    let mut value = 0;
+    for _ in 0..4 {
+        let Some(digit) = bytes.get(pos).and_then(|&byte| char::from(byte).to_digit(16)) else {
+            return (None, pos);
+        };
+        value = value * 16 + digit;
+        pos += 1;
+    }
+    (Some(value), pos)
 }
 
 /// Where the whitespace `is_whitespace` accepts, escaped or not, ends after `from`.
