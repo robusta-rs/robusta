@@ -1,6 +1,10 @@
 use std::fmt::Write as _;
 
-use robusta_diagnostics::{FileReport, Info, InfoPosition, Severity};
+use robusta_diagnostics::{
+    DiagnosticReporter, DiagnosticResult, FileReport, Info, InfoPosition, Severity,
+};
+
+use super::{InternalFormatter, StreamStyle, plural, severity_label};
 
 const UNDERLINE: &str = "\x1b[4m";
 const DIM: &str = "\x1b[2m";
@@ -8,15 +12,44 @@ const RED: &str = "\x1b[31m";
 const YELLOW: &str = "\x1b[33m";
 const RESET: &str = "\x1b[0m";
 
-/// Render ESLint's `stylish` layout: a heading per file, one line per finding
-/// with its position padded to the file's widest, and a closing problem count.
+#[derive(Debug)]
+pub(super) struct StylishOutputFormatter {
+    color: bool,
+}
+
+impl StylishOutputFormatter {
+    pub(super) fn new(style: &StreamStyle) -> Self {
+        Self { color: style.color }
+    }
+}
+
+impl InternalFormatter for StylishOutputFormatter {
+    fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        Box::new(StylishReporter { reports: Vec::new(), color: self.color })
+    }
+}
+
+/// Holds the run's reports, since the document is written whole.
+struct StylishReporter {
+    reports: Vec<FileReport>,
+    color: bool,
+}
+
+impl DiagnosticReporter for StylishReporter {
+    fn finish(&mut self, _: &DiagnosticResult) -> Option<String> {
+        Some(render(&self.reports, self.color))
+    }
+
+    fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        self.reports.push(report);
+        None
+    }
+}
+
+/// Render ESLint's `stylish` layout, with each file's findings sorted by position.
 ///
-/// Files keep the run's selection order and findings are ordered by position
-/// within each file, so the document is a function of the sources alone. The
-/// counts are of the findings actually rendered, so `--quiet` shrinks them just
-/// as it shrinks the block above; the run's unfiltered totals belong to the
-/// exit status, not to this document.
-pub(super) fn render(reports: &[&FileReport], color: bool) -> String {
+/// The counts are of the findings shown, so `--quiet` lowers them.
+fn render(reports: &[FileReport], color: bool) -> String {
     let mut out = String::new();
     let mut errors = 0usize;
     let mut warnings = 0usize;
@@ -25,17 +58,15 @@ pub(super) fn render(reports: &[&FileReport], color: bool) -> String {
         // The block is laid out only after its widest position is known, so
         // this format resolves a whole file's items before writing any of them.
         let mut entries: Vec<Info> = report.infos().collect();
-        if entries.is_empty() {
-            continue;
-        }
         entries.sort_by_key(|entry| (entry.start.line, entry.start.column));
+        let Some(first) = entries.first() else { continue };
 
         let width = entries.iter().map(|entry| position(entry.start).len()).max().unwrap_or(0);
         out.push('\n');
         if color {
-            let _ = writeln!(out, "{UNDERLINE}{}{RESET}", report.path());
+            let _ = writeln!(out, "{UNDERLINE}{}{RESET}", first.filename);
         } else {
-            let _ = writeln!(out, "{}", report.path());
+            let _ = writeln!(out, "{}", first.filename);
         }
 
         for entry in &entries {
@@ -47,7 +78,7 @@ pub(super) fn render(reports: &[&FileReport], color: bool) -> String {
                 Severity::Advice => {}
             }
             let position = position(entry.start);
-            let severity = severity(entry.severity);
+            let severity = severity_label(entry.severity);
             let message = &entry.message;
             if color {
                 let color = severity_color(entry.severity);
@@ -88,23 +119,11 @@ fn position(position: InfoPosition) -> String {
     format!("{}:{}", position.line, position.column)
 }
 
-fn severity(severity: Severity) -> &'static str {
-    match severity {
-        Severity::Error => "error",
-        Severity::Warning => "warning",
-        Severity::Advice => "advice",
-    }
-}
-
 const fn severity_color(severity: Severity) -> &'static str {
     match severity {
         Severity::Error => RED,
         _ => YELLOW,
     }
-}
-
-const fn plural(count: usize) -> &'static str {
-    if count == 1 { "" } else { "s" }
 }
 
 #[cfg(test)]
@@ -128,7 +147,7 @@ mod tests {
             vec![finding(DEMO_RULE, Severity::Warning, "modifiers are out of order", 3, 9)],
         );
 
-        insta::assert_snapshot!(render(&[&first, &second], false), @"
+        insta::assert_snapshot!(render(&[first, second], false), @"
 
         src/First.java
           1:1   error  file is not formatted; run `robusta format --fix`  format
@@ -147,14 +166,15 @@ mod tests {
         let clean = report_with("src/Clean.java", Vec::new());
         let dirty = report_with("src/Dirty.java", vec![format_diagnostic()]);
 
-        insta::assert_snapshot!(render(&[&clean, &dirty], false), @"
+        let reports = [clean, dirty];
+        insta::assert_snapshot!(render(&reports, false), @"
 
         src/Dirty.java
           1:1  error  file is not formatted; run `robusta format --fix`  format
 
         ✖ 1 problem (1 error, 0 warnings)
         ");
-        assert_eq!(render(&[&clean], false), "");
+        assert_eq!(render(&reports[..1], false), "");
     }
 
     #[test]
@@ -167,7 +187,7 @@ mod tests {
             ],
         );
 
-        let rendered = render(&[&report], true);
+        let rendered = render(&[report], true);
         assert!(rendered.contains(&format!("{UNDERLINE}src/C.java{RESET}")), "{rendered:?}");
         assert!(rendered.contains(&format!("{DIM}1:1{RESET}")), "{rendered:?}");
         assert!(rendered.contains(&format!("{YELLOW}warning{RESET}")), "{rendered:?}");
@@ -179,7 +199,7 @@ mod tests {
             vec![finding(DEMO_RULE, Severity::Warning, "a warning", 1, 1)],
         );
         assert!(
-            render(&[&warnings_only], true).contains(&format!("{YELLOW}\u{2716} 1 problem")),
+            render(&[warnings_only], true).contains(&format!("{YELLOW}\u{2716} 1 problem")),
             "a run without errors summarizes in the warning color"
         );
     }
@@ -193,7 +213,7 @@ mod tests {
                 finding(DEMO_RULE, Severity::Warning, "a warning", 3, 1),
             ],
         );
-        let rendered = render(&[&report], false);
+        let rendered = render(&[report], false);
         assert!(rendered.contains("advice  consider this"), "advice keeps its own entry");
         assert!(
             rendered.contains("1 problem (0 errors, 1 warning)"),

@@ -1,5 +1,7 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/tasks/coverage/src/lib.rs
 
+#![expect(clippy::print_stdout)]
+
 pub mod args;
 mod line_width;
 mod load;
@@ -11,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use robusta_diagnostics::Output;
+use robusta_tasks_common::{normalize_path, project_root};
 use similar::TextDiff;
 
 // ================================
@@ -55,17 +57,12 @@ pub struct TestData {
 // Paths
 // ================================
 
-fn workspace_root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+fn workspace_root() -> PathBuf {
+    project_root().join("tasks").join("coverage")
 }
 
 fn snap_root() -> PathBuf {
     workspace_root().join("snapshots")
-}
-
-#[expect(clippy::disallowed_methods, reason = "the path is returned as an owned string")]
-fn display_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
 }
 
 // ================================
@@ -159,7 +156,7 @@ fn write_coverage(
 }
 
 fn write_result(root: &Path, r: &CoverageResult, out: &mut String) {
-    let path = display_path(&root.join(&r.path));
+    let path = normalize_path(root.join(&r.path));
     match &r.result {
         TestResult::ParseError(error, _) => {
             let _ = writeln!(out, "Expect to Parse: {path}\n{error}");
@@ -185,7 +182,7 @@ fn snapshot_results(name: &str, root: &Path, results: &[CoverageResult]) {
 
     let failures = stats.negatives.into_iter().chain(stats.positives).filter(|r| !r.passed());
     for r in failures {
-        let path = display_path(&root.join(&r.path));
+        let path = normalize_path(root.join(&r.path));
         match &r.result {
             TestResult::IncorrectlyPassed => {
                 let _ = writeln!(out, "Expect Syntax Error: {path}\n");
@@ -241,8 +238,8 @@ pub struct AppArgs {
 }
 
 impl AppArgs {
-    pub fn run_all(&self, data: &TestData, output: &mut Output) -> bool {
-        self.run_parser(data, output) & self.run_formatter(data, output)
+    pub fn run_all(&self, data: &TestData) -> bool {
+        self.run_parser(data) & self.run_formatter(data)
     }
 
     /// Whether every result passed. Writes the misc snapshot unless filtered.
@@ -261,7 +258,7 @@ impl AppArgs {
         results.iter().all(CoverageResult::passed)
     }
 
-    pub fn run_parser(&self, data: &TestData, output: &mut Output) -> bool {
+    pub fn run_parser(&self, data: &TestData) -> bool {
         let mut passed = true;
         for corpus in &data.corpora {
             let results = tools::run_parser_corpus(&corpus.files);
@@ -270,12 +267,12 @@ impl AppArgs {
             }
             let mut out = String::new();
             passed &= self.run_tool(&format!("parser_{}", corpus.name), corpus, &results, &mut out);
-            output.stdout(&out);
+            print!("{out}");
         }
         passed
     }
 
-    pub fn run_formatter(&self, data: &TestData, output: &mut Output) -> bool {
+    pub fn run_formatter(&self, data: &TestData) -> bool {
         let mut passed = true;
         for corpus in &data.corpora {
             let (results, layouts) = tools::run_formatter_corpus(&corpus.files);
@@ -286,7 +283,7 @@ impl AppArgs {
             let mut out = String::new();
             passed &= self.run_tool(&name, corpus, &results, &mut out);
             line_width::write_layout(&name, &layouts, &mut out);
-            output.stdout(&out);
+            print!("{out}");
         }
         passed
     }

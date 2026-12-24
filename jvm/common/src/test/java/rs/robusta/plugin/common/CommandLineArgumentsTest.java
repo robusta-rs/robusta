@@ -41,10 +41,6 @@ class CommandLineArgumentsTest {
         assertThrows(RobustaPluginException.class, () -> parse("lint \"unterminated"));
     }
 
-    /**
-     * Carried over from the Maven copy of this suite, which had gained a case
-     * the Gradle copy lacked before the two were merged.
-     */
     @Test
     void anAbsentArgumentStringYieldsNoArguments() throws RobustaPluginException {
         assertEquals(Collections.emptyList(), parse(""));

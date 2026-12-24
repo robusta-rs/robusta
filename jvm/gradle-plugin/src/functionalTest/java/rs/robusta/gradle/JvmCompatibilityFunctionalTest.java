@@ -14,25 +14,24 @@ import org.gradle.util.GradleVersion;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import rs.robusta.plugin.common.FakeRobusta;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static rs.robusta.gradle.FunctionalTestSupport.PLUGIN_BUILD;
 import static rs.robusta.gradle.FunctionalTestSupport.createProject;
+import static rs.robusta.gradle.FunctionalTestSupport.recordRuns;
+import static rs.robusta.gradle.FunctionalTestSupport.recordedArguments;
 import static rs.robusta.gradle.FunctionalTestSupport.runner;
 
 /**
  * Runs the published plugin classes on each supported consumer JVM.
  *
- * <p>The build supplies {@code <java version>|<gradle version>|<java home>} entries for every
- * installed target, so a machine without an old JDK verifies fewer JVMs rather than failing.
- * Without those entries the test covers the JVM and Gradle version it is already running on.
+ * <p>The build passes {@code <java version>|<gradle version>|<java home>} for each installed
+ * JDK, so a missing one means fewer cases. Without entries, the current JVM and Gradle run.
  */
 class JvmCompatibilityFunctionalTest {
     private static final String TARGETS_PROPERTY = "robusta.test.jvmTargets";
-    // The consumer build reports the JVM that loaded the plugin, so a daemon that ignored the
-    // requested Java home fails the case instead of passing it on the JVM running the tests.
+    // A daemon that ignored the requested Java home fails the test.
     private static final String REPORTED_JVM = "robusta-consumer-jvm=";
     private static final String BUILD_SCRIPT = PLUGIN_BUILD
         + "println(\""
@@ -46,15 +45,14 @@ class JvmCompatibilityFunctionalTest {
     void loadsAndExecutesOnConsumerJvm(String javaVersion, String gradleVersion, String javaHome)
             throws Exception {
         Path project = createProject(temporaryDirectory, "jvm-" + javaVersion, BUILD_SCRIPT);
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
         writeDaemonJavaHome(project, javaHome);
 
         BuildResult result =
             runner(project, "robustaCheck").withGradleVersion(gradleVersion).build();
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":robustaCheck").getOutcome());
-        assertEquals(List.of("arg[0]=check"), recordedArguments(record));
+        assertEquals(List.of(List.of("check")), recordedArguments(record));
         assertTrue(
             result.getOutput().contains(REPORTED_JVM + specificationVersion(javaVersion)),
             result.getOutput()
@@ -91,11 +89,5 @@ class JvmCompatibilityFunctionalTest {
                 System.getProperty("java.home")
             )
         );
-    }
-
-    private static List<String> recordedArguments(Path record) throws IOException {
-        return Files.readAllLines(record, StandardCharsets.UTF_8).stream()
-            .filter(line -> line.startsWith("arg["))
-            .toList();
     }
 }

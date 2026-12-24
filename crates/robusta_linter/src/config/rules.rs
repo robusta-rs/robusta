@@ -72,7 +72,7 @@ impl JsonSchema for LintRules {
                     },
                 );
                 value.metadata().description = Some(rule.meta().summary.to_string());
-                (rule.id().as_str().to_string(), value.into())
+                (rule.name().to_string(), value.into())
             })
             .collect();
         SchemaObject {
@@ -158,13 +158,10 @@ mod tests {
             .keys()
             .map(String::as_str)
             .collect::<BTreeSet<_>>();
-        let expected = builtin_rules().iter().map(|rule| rule.id().as_str()).collect();
+        let expected = builtin_rules().iter().map(|rule| rule.name()).collect();
         assert_eq!(actual, expected);
         for rule in builtin_rules() {
-            assert_eq!(
-                schema["properties"][rule.id().as_str()]["description"],
-                rule.meta().summary
-            );
+            assert_eq!(schema["properties"][rule.name()]["description"], rule.meta().summary);
         }
     }
 

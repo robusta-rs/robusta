@@ -1,29 +1,22 @@
+# Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/.github/workflows/deny.yml
 name: Cargo Deny
 
-permissions:
-  contents: read
+permissions: {}
 
 on:
   workflow_dispatch:
   pull_request:
     types: [opened, synchronize]
     paths:
-      - "apps/**/Cargo.toml"
-      - "crates/**/Cargo.toml"
       - "Cargo.lock"
-      - "Cargo.toml"
       - "deny.toml"
-      - "tasks/**/Cargo.toml"
       - ".github/workflows/deny.yml"
   push:
-    branches: [main]
+    branches:
+      - main
     paths:
-      - "apps/**/Cargo.toml"
-      - "crates/**/Cargo.toml"
       - "Cargo.lock"
-      - "Cargo.toml"
       - "deny.toml"
-      - "tasks/**/Cargo.toml"
       - ".github/workflows/deny.yml"
 
 concurrency:
@@ -35,9 +28,11 @@ jobs:
     name: Cargo Deny
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
+      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
 
-      - name: Run cargo-deny
-        uses: EmbarkStudios/cargo-deny-action@bb137d7af7e4fb67e5f82a49c4fce4fad40782fe # v2
+      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
+        with:
+          restore-cache: false
+          tools: cargo-deny
 
+      - run: cargo deny check

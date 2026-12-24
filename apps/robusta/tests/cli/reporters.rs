@@ -1755,6 +1755,7 @@ fn run_summary_closes_a_run_that_could_not_process_every_file() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     insta::assert_snapshot!(run_summary(&output), @"
+
     Found 0 warnings and 1 error.
     Finished in <time> on 2 files with 1 rules using 1 threads.
     ");

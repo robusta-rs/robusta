@@ -1,5 +1,6 @@
 use std::path::Path;
 
+#[cfg(unix)]
 use cow_utils::CowUtils;
 
 use crate::support::*;

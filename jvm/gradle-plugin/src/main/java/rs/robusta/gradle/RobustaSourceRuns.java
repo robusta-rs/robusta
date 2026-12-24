@@ -38,7 +38,7 @@ public abstract class RobustaSourceRuns implements BuildService<BuildServicePara
     static final class Run {
         final File directory;
         final String command;
-        // Another task may produce the arguments, so they are read only when runs are compared.
+        // Read late, since another task may produce the arguments.
         final Provider<List<String>> arguments;
         final File workingDirectory;
 

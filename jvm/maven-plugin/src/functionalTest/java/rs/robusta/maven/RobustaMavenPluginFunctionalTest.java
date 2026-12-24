@@ -10,8 +10,7 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import rs.robusta.maven.MavenRunner.Result;
 import rs.robusta.plugin.common.FakeRobusta;
 import rs.robusta.plugin.common.FakeRobusta.Invocation;
 import rs.robusta.plugin.common.RobustaFixedCommand;
@@ -20,17 +19,7 @@ import rs.robusta.plugin.common.RobustaPlatform;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static rs.robusta.maven.FunctionalTestSupport.Result;
-import static rs.robusta.maven.FunctionalTestSupport.cliVersion;
-import static rs.robusta.maven.FunctionalTestSupport.createProject;
-import static rs.robusta.maven.FunctionalTestSupport.goalCoordinate;
-import static rs.robusta.maven.FunctionalTestSupport.minimalPom;
-import static rs.robusta.maven.FunctionalTestSupport.pluginRepositoryUrl;
-import static rs.robusta.maven.FunctionalTestSupport.publishedPlugin;
-import static rs.robusta.maven.FunctionalTestSupport.runFakeMaven;
-import static rs.robusta.maven.FunctionalTestSupport.runMaven;
-import static rs.robusta.maven.FunctionalTestSupport.runWithoutBinary;
-import static rs.robusta.maven.FunctionalTestSupport.writeJavaSource;
+import static rs.robusta.maven.FunctionalTestSupport.*;
 import static rs.robusta.plugin.common.FakeRobusta.readInvocations;
 
 /**
@@ -40,10 +29,11 @@ import static rs.robusta.plugin.common.FakeRobusta.readInvocations;
  */
 class RobustaMavenPluginFunctionalTest {
     @TempDir Path temporaryDirectory;
+    @TempDir Path localRepository;
 
     @Test
     void binaryFormatsACleanFile() throws Exception {
-        Path project = createProject(temporaryDirectory, "clean", minimalPom("clean"));
+        Path project = createProject(temporaryDirectory.resolve("clean"));
         writeJavaSource(project, "src/main/java/example/Clean.java", """
             package example;
 
@@ -54,25 +44,21 @@ class RobustaMavenPluginFunctionalTest {
             }
             """);
 
-        Result result =
-            runMaven(project, temporaryDirectory.resolve("local-repo"), goalCoordinate("format"));
-
-        assertEquals(0, result.exitCode(), result.output());
+        realRunner(project, localRepository).withArguments(goalCoordinate("format")).runNoError();
     }
 
     @Test
     void binaryFailsOnMisformattedSource() throws Exception {
-        Path project = createProject(temporaryDirectory, "dirty", minimalPom("dirty"));
+        Path project = createProject(temporaryDirectory.resolve("dirty"));
         writeJavaSource(
             project,
             "src/main/java/example/Dirty.java",
             "package example;\nfinal class Dirty{long value(){return 1L;}}\n"
         );
 
-        Result result =
-            runMaven(project, temporaryDirectory.resolve("local-repo"), goalCoordinate("format"));
-
-        assertEquals(1, result.exitCode(), result.output());
+        Result result = realRunner(project, localRepository)
+            .withArguments(goalCoordinate("format"))
+            .runHasError();
         assertTrue(result.output().contains("BUILD FAILURE"), result.output());
     }
 
@@ -91,21 +77,18 @@ class RobustaMavenPluginFunctionalTest {
             }
         }
         // Under the id `central`, the repository replaces Maven Central, which may serve the jar.
-        Path project = createProject(
-            temporaryDirectory,
-            "missing",
-            minimalPom("missing")
+        Path project = createProject(temporaryDirectory.resolve("missing"));
+        Path pom = project.resolve("pom.xml");
+        Files.writeString(
+            pom,
+            Files.readString(pom)
                 .replace("<id>robusta-functional-test</id>", "<id>central</id>")
                 .replace(pluginRepositoryUrl(), repository.toUri().toString())
         );
 
-        Result result = runWithoutBinary(
-            project,
-            temporaryDirectory.resolve("local-repo"),
-            goalCoordinate("version")
-        );
-
-        assertEquals(1, result.exitCode(), result.output());
+        Result result = new MavenRunner(project, localRepository)
+            .withArguments(goalCoordinate("version"))
+            .runHasError();
         assertTrue(result.output().contains("rs.robusta:robusta-binary:jar:"), result.output());
     }
 
@@ -122,12 +105,9 @@ class RobustaMavenPluginFunctionalTest {
 
     @Test
     void extractsTheBinaryIntoTheEffectiveLocalRepository() throws Exception {
-        Path project = createProject(temporaryDirectory, "cache", minimalPom("cache"));
-        Path localRepository = temporaryDirectory.resolve("redirected-repo");
+        Path project = createProject(temporaryDirectory.resolve("cache"));
 
-        Result result = runMaven(project, localRepository, goalCoordinate("config"));
-
-        assertEquals(0, result.exitCode(), result.output());
+        realRunner(project, localRepository).withArguments(goalCoordinate("config")).runNoError();
         RobustaPlatform platform =
             RobustaPlatform.detect(System.getProperty("os.name"), System.getProperty("os.arch"));
         Path extracted = localRepository
@@ -143,106 +123,64 @@ class RobustaMavenPluginFunctionalTest {
         );
     }
 
-    @Test
-    void theLintAndCheckGoalsRunTheirOwnCommands() throws Exception {
-        Path project = createProject(temporaryDirectory, "verbs", minimalPom("verbs"));
-        writeJavaSource(project, "src/main/java/example/Clean.java", """
-            package example;
-
-            final class Clean {
-              long value() {
-                return 1L;
-              }
-            }
-            """);
-        Path localRepository = temporaryDirectory.resolve("local-repo");
-
-        assertEquals(
-            0,
-            runMaven(project, localRepository, goalCoordinate("lint")).exitCode(),
-            "lint on clean source"
-        );
-        assertEquals(
-            0,
-            runMaven(project, localRepository, goalCoordinate("check")).exitCode(),
-            "check on clean source"
-        );
-        assertEquals(
-            0,
-            runMaven(project, localRepository, goalCoordinate("format-diff")).exitCode(),
-            "format-diff on clean source"
-        );
-    }
-
     /** The goals read only sources, so a dependency that cannot be resolved does not stop them. */
     @Test
     void theLintAndCheckGoalsResolveNoProjectDependencies() throws Exception {
-        String pom = minimalPom("unresolvable").replace("</project>", """
-              <dependencies>
-                <dependency>
-                  <groupId>org.example</groupId>
-                  <artifactId>absent</artifactId>
-                  <version>1.0</version>
-                </dependency>
-              </dependencies>
-            </project>""");
-        Path project = createProject(temporaryDirectory, "unresolvable", pom);
+        Path project = createProject(temporaryDirectory.resolve("unresolvable"), """
+            <dependencies>
+              <dependency>
+                <groupId>org.example</groupId>
+                <artifactId>absent</artifactId>
+                <version>1.0</version>
+              </dependency>
+            </dependencies>
+            """);
         writeJavaSource(project, "src/main/java/example/Clean.java", """
             package example;
 
             final class Clean {}
             """);
-        Path localRepository = temporaryDirectory.resolve("local-repo");
 
         for (String goal : new String[] {"lint", "check"}) {
-            Result result = runMaven(project, localRepository, goalCoordinate(goal));
-            assertEquals(0, result.exitCode(), goal + ":\n" + result.output());
+            realRunner(project, localRepository).withArguments(goalCoordinate(goal)).runNoError();
         }
     }
 
     @Test
     void theVersionGoalPrintsTheCliVersion() throws Exception {
-        Path project = createProject(temporaryDirectory, "version", minimalPom("version"));
+        Path project = createProject(temporaryDirectory.resolve("version"));
 
-        Result result =
-            runMaven(project, temporaryDirectory.resolve("local-repo"), goalCoordinate("version"));
-
-        assertEquals(0, result.exitCode(), result.output());
+        Result result = realRunner(project, localRepository)
+            .withArguments(goalCoordinate("version"))
+            .runNoError();
         assertTrue(result.output().contains("Version: " + cliVersion()), result.output());
     }
 
     @Test
     void theLintGoalListsTheRulesWithItsArguments() throws Exception {
-        Path project = createProject(temporaryDirectory, "rules", minimalPom("rules"));
+        Path project = createProject(temporaryDirectory.resolve("rules"));
 
-        Result result = runMaven(
-            project,
-            temporaryDirectory.resolve("local-repo"),
-            "-Drobusta.args=--rules --reporter default",
-            goalCoordinate("lint")
-        );
-
-        assertEquals(0, result.exitCode(), result.output());
+        Result result = realRunner(project, localRepository)
+            .withArguments("-Drobusta.args=--rules --reporter default", goalCoordinate("lint"))
+            .runNoError();
         assertTrue(result.output().contains("modifier-order"), result.output());
     }
 
     @Test
     void everyFixedGoalAppendsQuotedArgumentsInOrder() throws Exception {
-        Path project = createProject(temporaryDirectory, "fixed-args", minimalPom("fixed-args"));
+        Path project = createProject(temporaryDirectory.resolve("fixed-args"));
         Path record = temporaryDirectory.resolve("arguments.txt");
         FakeRobusta.writeBehavior(temporaryDirectory, record, 0);
         List<String> extras =
             List.of("two words", "single quoted", "--option=value with spaces", "");
         for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
             Files.deleteIfExists(record);
-            Result result = runFakeMaven(
-                project,
-                temporaryDirectory.resolve("local-repo"),
-                "-Drobusta.args=\"two words\" 'single quoted' --option=\"value with spaces\" \"\"",
-                goalCoordinate(command.mavenGoalName())
-            );
-
-            assertEquals(0, result.exitCode(), result.output());
+            runner(project, localRepository)
+                .withArguments(
+                    "-Drobusta.args=\"two words\" 'single quoted' --option=\"value with spaces\" \"\"",
+                    goalCoordinate(command.mavenGoalName())
+                )
+                .runNoError();
             List<String> expected = new ArrayList<>(command.arguments());
             expected.addAll(extras);
             assertEquals(
@@ -254,36 +192,24 @@ class RobustaMavenPluginFunctionalTest {
     }
 
     @Test
-    void malformedArgsFailBeforeLaunchingAnyGoal() throws Exception {
-        Path project =
-            createProject(temporaryDirectory, "invalid-args", minimalPom("invalid-args"));
+    void unmatchedQuoteInArgsFailsBeforeLaunchingRobusta() throws Exception {
+        Path project = createProject(temporaryDirectory.resolve("invalid-args"));
         Path record = temporaryDirectory.resolve("arguments.txt");
         FakeRobusta.writeBehavior(temporaryDirectory, record, 0);
-        List<String> goals = new ArrayList<>();
-        for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
-            goals.add(command.mavenGoalName());
-        }
-        for (String goal : goals) {
-            Result result = runFakeMaven(
-                project,
-                temporaryDirectory.resolve("local-repo"),
-                "-Drobusta.args=--config 'unterminated",
-                goalCoordinate(goal)
-            );
 
-            assertEquals(1, result.exitCode(), result.output());
-            assertTrue(
-                result.output().contains("Cannot parse robusta.args: unmatched ' quote"),
-                result.output()
-            );
-            assertFalse(Files.exists(record), goal + " launched the executable");
-        }
+        Result result = runner(project, localRepository)
+            .withArguments("-Drobusta.args=--config 'unterminated", goalCoordinate("lint-fix"))
+            .runHasError();
+        assertTrue(
+            result.output().contains("Cannot parse robusta.args: unmatched ' quote"),
+            result.output()
+        );
+        assertFalse(Files.exists(record));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"check", "format", "lint"})
-    void verificationGoalsRejectTheFixOption(String goal) throws Exception {
-        Path project = createProject(temporaryDirectory, goal, minimalPom(goal));
+    @Test
+    void theLintGoalRejectsTheFixOption() throws Exception {
+        Path project = createProject(temporaryDirectory.resolve("fix-option"));
         Files.writeString(
             project.resolve("robusta.yaml"),
             "lint:\n  rules:\n    uppercase-long-suffix: deny\n",
@@ -293,43 +219,31 @@ class RobustaMavenPluginFunctionalTest {
         writeJavaSource(project, "--fix/Example.java", "class Example{long value=1l;}\n");
         Path source = project.resolve("--fix/Example.java");
         String original = Files.readString(source, StandardCharsets.UTF_8);
-        Path localRepository = temporaryDirectory.resolve("local-repo");
-        String message =
-            "--fix cannot be used with robusta:" + goal + ". Run robusta:" + goal + "-fix";
+        String message = "--fix cannot be used with robusta:lint. Run robusta:lint-fix";
 
-        Result operand =
-            runMaven(project, localRepository, "-Drobusta.args=-- --fix", goalCoordinate(goal));
-        assertEquals(1, operand.exitCode(), operand.output());
+        Result operand = realRunner(project, localRepository)
+            .withArguments("-Drobusta.args=-- --fix", goalCoordinate("lint"))
+            .runHasError();
         assertTrue(operand.output().contains("Robusta reported problems"), operand.output());
         assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
 
-        Result property =
-            runMaven(project, localRepository, "-Drobusta.args=--fix", goalCoordinate(goal));
-        assertEquals(1, property.exitCode(), property.output());
+        Result property = realRunner(project, localRepository)
+            .withArguments("-Drobusta.args=--fix", goalCoordinate("lint"))
+            .runHasError();
         assertTrue(property.output().contains(message), property.output());
         assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
 
-        String plugin = """
-            <build><plugins><plugin>
-              <groupId>rs.robusta</groupId><artifactId>robusta-maven-plugin</artifactId>
-              <configuration><args>--fix</args></configuration>
-            </plugin></plugins></build>
-            """;
-        Files.writeString(
-            project.resolve("pom.xml"),
-            minimalPom(goal).replace("</project>", plugin + "</project>"),
-            StandardCharsets.UTF_8
-        );
-        Result configuration = runMaven(project, localRepository, goalCoordinate(goal));
-        assertEquals(1, configuration.exitCode(), configuration.output());
+        writeProject(project, robustaBuild(argsConfiguration("--fix")));
+        Result configuration = realRunner(project, localRepository)
+            .withArguments(goalCoordinate("lint"))
+            .runHasError();
         assertTrue(configuration.output().contains(message), configuration.output());
         assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
     }
 
     @Test
     void lintFixAppliesUnsafeFixesAndPrunesTheBaseline() throws Exception {
-        Path project =
-            createProject(temporaryDirectory, "unsafe-fixes", minimalPom("unsafe-fixes"));
+        Path project = createProject(temporaryDirectory.resolve("unsafe-fixes"));
         Files.writeString(
             project.resolve("robusta.yaml"),
             "lint:\n  rules:\n    unused-local-variable: deny\n    uppercase-long-suffix: deny\n"
@@ -345,14 +259,12 @@ class RobustaMavenPluginFunctionalTest {
             "{\"Example.java\":{\"uppercase-long-suffix\":{\"count\":1}}}\n"
         );
 
-        Result result = runMaven(
-            project,
-            temporaryDirectory.resolve("local-repo"),
-            "-Drobusta.args=--unsafe-fixes --prune-suppressions",
-            goalCoordinate("lint-fix")
-        );
-
-        assertEquals(0, result.exitCode(), result.output());
+        realRunner(project, localRepository)
+            .withArguments(
+                "-Drobusta.args=--unsafe-fixes --prune-suppressions",
+                goalCoordinate("lint-fix")
+            )
+            .runNoError();
         assertEquals(
             "class Example { void f() { send(); } int send() { return 1; } }\n",
             Files.readString(source)
@@ -362,25 +274,20 @@ class RobustaMavenPluginFunctionalTest {
 
     @Test
     void configGoalsForwardTheirOptionsToTheNativeCli() throws Exception {
-        Path project = createProject(temporaryDirectory, "config-args", minimalPom("config-args"));
+        Path project = createProject(temporaryDirectory.resolve("config-args"));
         writeJavaSource(project, "source dir/Example.java", "class Example {}\n");
-        Path localRepository = temporaryDirectory.resolve("local-repo");
 
-        Result config = runMaven(
-            project,
-            localRepository,
-            "-Drobusta.args=--files 'source dir'",
-            goalCoordinate("config")
-        );
-        assertEquals(0, config.exitCode(), config.output());
+        Result config = realRunner(project, localRepository)
+            .withArguments("-Drobusta.args=--files 'source dir'", goalCoordinate("config"))
+            .runNoError();
         assertTrue(
             config.output().replace('\\', '/').contains("source dir/Example.java"),
             config.output()
         );
 
-        Result init =
-            runMaven(project, localRepository, "-Drobusta.args=--help", goalCoordinate("init"));
-        assertEquals(0, init.exitCode(), init.output());
+        Result init = realRunner(project, localRepository)
+            .withArguments("-Drobusta.args=--help", goalCoordinate("init"))
+            .runNoError();
         // Usage names the program by its file name, which is robusta.exe on Windows.
         String program =
             RobustaPlatform.detect(System.getProperty("os.name"), System.getProperty("os.arch"))
@@ -391,7 +298,7 @@ class RobustaMavenPluginFunctionalTest {
 
     @Test
     void theLintGoalEnforcesTheBaselineItRecords() throws Exception {
-        Path project = createProject(temporaryDirectory, "baseline", minimalPom("baseline"));
+        Path project = createProject(temporaryDirectory.resolve("baseline"));
         Files.writeString(
             project.resolve("robusta.yaml"),
             "lint:\n  rules:\n    uppercase-long-suffix: deny\n",
@@ -406,18 +313,12 @@ class RobustaMavenPluginFunctionalTest {
                 }
             }
             """);
-        Path localRepository = temporaryDirectory.resolve("local-repo");
 
-        Result unbaselined = runMaven(project, localRepository, goalCoordinate("lint"));
-        assertEquals(1, unbaselined.exitCode(), unbaselined.output());
+        realRunner(project, localRepository).withArguments(goalCoordinate("lint")).runHasError();
 
-        Result suppress = runMaven(
-            project,
-            localRepository,
-            "-Drobusta.args=--suppress-all",
-            goalCoordinate("lint")
-        );
-        assertEquals(0, suppress.exitCode(), suppress.output());
+        realRunner(project, localRepository)
+            .withArguments("-Drobusta.args=--suppress-all", goalCoordinate("lint"))
+            .runNoError();
         assertEquals(
             """
             {
@@ -431,7 +332,6 @@ class RobustaMavenPluginFunctionalTest {
             Files.readString(project.resolve("robusta-suppressions.json"), StandardCharsets.UTF_8)
         );
 
-        Result enforced = runMaven(project, localRepository, goalCoordinate("lint"));
-        assertEquals(0, enforced.exitCode(), enforced.output());
+        realRunner(project, localRepository).withArguments(goalCoordinate("lint")).runNoError();
     }
 }

@@ -43,7 +43,7 @@ impl TestData {
 /// `misc/fail/example.java`.
 fn load_misc(filter: Option<&str>) -> io::Result<Vec<SourceFile>> {
     let root = workspace_root();
-    let mut files = read_java(root, &root.join(MISC_PATH), filter)?;
+    let mut files = read_java(&root, &root.join(MISC_PATH), filter)?;
     let fail = Path::new(MISC_PATH).join("fail");
     for file in &mut files {
         file.should_fail = file.path.starts_with(&fail);

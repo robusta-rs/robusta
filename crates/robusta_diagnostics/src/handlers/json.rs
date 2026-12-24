@@ -48,30 +48,14 @@ const fn escape(input: &'_ str) -> Escape<'_> {
 }
 
 impl JSONReportHandler {
-    /// Render [`Diagnostic`]s in order as a JSON array, reusing line indexes
-    /// for shared sources.
+    /// Render a [`Diagnostic`]. `scanner` keeps the line index for the next
+    /// diagnostic of the same source.
     ///
     /// # Errors
     ///
-    /// Returns an error when writing the rendered reports fails.
-    pub fn render_reports<'a>(
-        &self,
-        f: &mut impl fmt::Write,
-        diagnostics: impl IntoIterator<Item = &'a dyn Diagnostic>,
-    ) -> fmt::Result {
-        let mut scanner = None;
-        f.write_char('[')?;
-        for (index, diagnostic) in diagnostics.into_iter().enumerate() {
-            if index > 0 {
-                f.write_str(",\n")?;
-            }
-            self.render_report(f, diagnostic, &mut scanner)?;
-        }
-        f.write_char(']')
-    }
-
+    /// Returns an error when writing the rendered report fails.
     #[expect(clippy::unused_self, reason = "keeps a consistent renderer API")]
-    fn render_report<'a>(
+    pub fn render_report<'a>(
         &self,
         f: &mut impl fmt::Write,
         diagnostic: &'a dyn Diagnostic,
@@ -135,7 +119,7 @@ mod tests {
     use robusta_span::Span;
 
     use super::{JSONReportHandler, escape};
-    use crate::{Diagnostic, Error, NamedSource, RobustaDiagnostic, labeled_span, unlabeled_span};
+    use crate::{Error, NamedSource, RobustaDiagnostic};
 
     #[test]
     fn test_escape() {
@@ -148,34 +132,29 @@ mod tests {
     fn renders_every_part_of_each_diagnostic() {
         let source = Arc::new(NamedSource::new("A.java", "class A {\r\n  é b;\n}\n".to_owned()));
         let diagnostics: [Error; 3] = [
-            RobustaDiagnostic::warning("two labels", Span::empty(0))
-                .with_labels([
-                    labeled_span(Span::new(16, 17), "`b` is here"),
-                    unlabeled_span(Span::new(6, 7)),
-                ])
+            RobustaDiagnostic::warn("two labels")
+                .with_labels([Span::new(16, 17).label("`b` is here"), Span::new(6, 7).into()])
                 .with_error_code("demo")
                 .with_url("https://robusta.rs/demo")
                 .with_help("Fix it.")
                 .with_note("Seen \"twice\".")
                 .with_source_code(Arc::clone(&source)),
-            RobustaDiagnostic::error("no label", Span::empty(0))
-                .with_labels([])
-                .with_source_code(source),
-            Box::new(RobustaDiagnostic::error("no source", Span::new(1, 3))),
+            RobustaDiagnostic::error("no label").with_source_code(source),
+            Box::new(RobustaDiagnostic::error("no source").with_label(Span::new(1, 3))),
         ];
 
+        let handler = JSONReportHandler::new();
+        let mut scanner = None;
         let mut output = String::new();
-        JSONReportHandler::new()
-            .render_reports(
-                &mut output,
-                diagnostics.iter().map(|diagnostic| diagnostic.as_ref() as &dyn Diagnostic),
-            )
-            .unwrap();
+        for diagnostic in &diagnostics {
+            handler.render_report(&mut output, diagnostic.as_ref(), &mut scanner).unwrap();
+            output.push('\n');
+        }
 
         insta::assert_snapshot!(output, @r#"
-        [{"message": "two labels","code": "demo","severity": "warning","url": "https://robusta.rs/demo","help": "Fix it.","note": "Seen \"twice\".","filename": "A.java","labels": [{"label": "`b` is here","span": {"offset": 16,"length": 1,"line": 2,"column": 5}},{"span": {"offset": 6,"length": 1,"line": 1,"column": 7}}]},
-        {"message": "no label","severity": "error","filename": "A.java","labels": []},
-        {"message": "no source","severity": "error","labels": [{"span": {"offset": 1,"length": 2,"line": null,"column": null}}]}]
+        {"message": "two labels","code": "demo","severity": "warning","url": "https://robusta.rs/demo","help": "Fix it.","note": "Seen \"twice\".","filename": "A.java","labels": [{"label": "`b` is here","span": {"offset": 16,"length": 1,"line": 2,"column": 5}},{"span": {"offset": 6,"length": 1,"line": 1,"column": 7}}]}
+        {"message": "no label","severity": "error","filename": "A.java","labels": []}
+        {"message": "no source","severity": "error","labels": [{"span": {"offset": 1,"length": 2,"line": null,"column": null}}]}
         "#);
     }
 }

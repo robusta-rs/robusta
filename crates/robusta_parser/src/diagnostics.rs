@@ -1,4 +1,4 @@
-use robusta_diagnostics::{RobustaDiagnostic, labeled_span, primary_labeled_span};
+use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;
 
 macro_rules! parser_diagnostics {
@@ -56,21 +56,21 @@ macro_rules! parser_diagnostics {
 
 parser_diagnostics! {
     expected(what: &'static str, span: Span) @ span => {
-        RobustaDiagnostic::error(format!("expected {what}"), span)
-            .with_label(primary_labeled_span(span, format!("{what} expected here")))
+        RobustaDiagnostic::error(format!("expected {what}"))
+            .with_label(span.primary_label(format!("{what} expected here")))
     };
 
     expected_closing(what: &'static str, span: Span, opening_span: Span) @ span => {
-        RobustaDiagnostic::error(format!("expected {what}"), span).with_labels([
-            primary_labeled_span(span, format!("{what} expected here")),
-            labeled_span(opening_span, "Opened here"),
+        RobustaDiagnostic::error(format!("expected {what}")).with_labels([
+            span.primary_label(format!("{what} expected here")),
+            opening_span.label("Opened here"),
         ])
     };
 
     expected_conditional_alternative(span: Span, question_span: Span) @ span => {
-        RobustaDiagnostic::error(format!("expected {CONDITIONAL_ALTERNATIVE}"), span).with_labels([
-            primary_labeled_span(span, format!("{CONDITIONAL_ALTERNATIVE} expected here")),
-            labeled_span(question_span, "Conditional starts here"),
+        RobustaDiagnostic::error(format!("expected {CONDITIONAL_ALTERNATIVE}")).with_labels([
+            span.primary_label(format!("{CONDITIONAL_ALTERNATIVE} expected here")),
+            question_span.label("Conditional starts here"),
         ])
     };
 
@@ -80,18 +80,18 @@ parser_diagnostics! {
         span: Span,
         opening_span: Span,
     ) @ span => {
-        RobustaDiagnostic::error(format!("expected {separator} or {what}"), span).with_labels([
-            primary_labeled_span(span, format!("{separator} or {what} expected here")),
-            labeled_span(opening_span, "Opened here"),
+        RobustaDiagnostic::error(format!("expected {separator} or {what}")).with_labels([
+            span.primary_label(format!("{separator} or {what} expected here")),
+            opening_span.label("Opened here"),
         ])
     };
 
     message(message: &'static str, span: Span) @ span => {
-        RobustaDiagnostic::error(message, span)
+        RobustaDiagnostic::error(message).with_label(span)
     };
 
     message_with_help(message: &'static str, span: Span, help: &'static str) @ span => {
-        RobustaDiagnostic::error(message, span).with_help(help)
+        RobustaDiagnostic::error(message).with_label(span).with_help(help)
     };
 
     // Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/crates/oxc_parser/src/diagnostics.rs
@@ -103,13 +103,10 @@ parser_diagnostics! {
         end_span: Option<Span>,
     ) @ start_span => {
         let next_marker = if base_span.is_some() { "|||||||" } else { "=======" };
-        let mut diagnostic = RobustaDiagnostic::error(MERGE_CONFLICT_MARKER, start_span)
-            .with_label(primary_labeled_span(
-                start_span,
-                format!(
-                    "between this marker and `{next_marker}` is the code that we're merging into"
-                ),
-            ))
+        let mut diagnostic = RobustaDiagnostic::error(MERGE_CONFLICT_MARKER)
+            .and_label(start_span.primary_label(format!(
+                "between this marker and `{next_marker}` is the code that we're merging into"
+            )))
             .with_help(
                 "Conflict markers indicate that a merge was started but could not be completed \
                  due to merge conflicts.\n\
@@ -124,18 +121,15 @@ parser_diagnostics! {
             );
 
         if let Some(base) = base_span {
-            diagnostic = diagnostic.and_label(labeled_span(
-                base,
+            diagnostic = diagnostic.and_label(base.label(
                 "between this marker and `=======` is the base code \
                  (what the two refs diverged from)",
             ));
         }
 
         if let Some(middle) = middle_span {
-            diagnostic = diagnostic.and_label(labeled_span(
-                middle,
-                "between this marker and `>>>>>>>` is the incoming code",
-            ));
+            diagnostic = diagnostic
+                .and_label(middle.label("between this marker and `>>>>>>>` is the incoming code"));
         } else {
             // Incomplete conflict - missing middle or end markers
             diagnostic = diagnostic.with_help(
@@ -146,8 +140,7 @@ parser_diagnostics! {
         }
 
         if let Some(end) = end_span {
-            diagnostic =
-                diagnostic.and_label(labeled_span(end, "this marker concludes the conflict region"));
+            diagnostic = diagnostic.and_label(end.label("this marker concludes the conflict region"));
         }
 
         diagnostic

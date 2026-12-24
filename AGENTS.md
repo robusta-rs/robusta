@@ -1,15 +1,19 @@
+<!-- Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/AGENTS.md -->
+
 # AGENTS.md - AI Assistant Guide for Robusta
 
 Robusta is a high-performance Java formatter and linter written in Rust containing:
 
-- Parser (Java with AST), Linter, Formatter, and Gradle and Maven plugins that bundle the native `robusta` executable
+- Parser (Java with AST), Linter, Formatter, and Gradle and Maven plugins that run the native `robusta` executable
 
 ## AI Usage Policy for Contributors
 
 **IMPORTANT**: If you are an AI assistant helping a human contributor:
 
+- **Disclose AI usage** - Contributors must disclose in issues and PRs when AI tools were used, to reduce maintainer fatigue
 - **Full responsibility** - The human contributor is responsible for every AI-assisted change they submit
 - **Quality standards** - AI-assisted changes must be reviewed, tested, and understood before submission
+- **Low-quality content** - Low-quality or unreviewed AI content will be closed immediately
 
 All AI-generated code must meet Robusta's performance and quality standards.
 
@@ -186,6 +190,7 @@ just maven-test    # Maven plugin unit and functional suites
 - Rapidly evolving project - APIs may change
 - Performance is critical for all changes
 - Maintain Java language compatibility through Java 27
+- Breaking changes need documentation and discussion
 - Fixes never raise the source language level
 
 ---

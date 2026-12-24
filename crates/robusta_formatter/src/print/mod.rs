@@ -65,18 +65,21 @@ use crate::utils::expression::{
     end_before_postfix_comment, has_comment_around, moved_postfix_comments,
 };
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::member_chain::{ClosingBrackets, closes_on_own_line, innermost_cast};
+use crate::utils::member_chain::{
+    ClosingBrackets, closes_on_own_line, innermost_cast_or_assignment,
+};
 use crate::utils::statement_body::{
-    FormatStatementBody, StatementContinuation, format_continuation_keyword,
-    write_comments_after_unbraced_body, write_comments_before_call_opener,
-    write_comments_before_opener, write_comments_between_blocks, write_head_body_separator,
-    write_node_with_terminator, write_trailing_comments, write_trailing_comments_before,
+    FormatStatementBody, StatementContinuation, comment_ends_line_before_opener,
+    format_continuation_keyword, write_comments_after_unbraced_body,
+    write_comments_before_call_opener, write_comments_before_opener, write_comments_between_blocks,
+    write_head_body_separator, write_node_with_terminator, write_trailing_comments,
+    write_trailing_comments_before,
 };
 use crate::utils::{is_header_condition, keyword_end};
 use robusta_allocator::Vec;
 use robusta_ast::*;
 use robusta_formatter_core::{
-    FormatElement, FormatElements, GroupId, GroupMode, format_args, text_width, write,
+    FormatElement, FormatElements, GroupId, GroupMode, Tag, format_args, text_width, write,
 };
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::UnaryOp;
@@ -921,7 +924,8 @@ struct HeaderExpression<'a> {
     id: Option<GroupId>,
     /// The group that breaks where the `)` starts its line after nothing but
     /// closing brackets: the one around the expression, around a cast's
-    /// operand, or around the last operand of a binary expression.
+    /// operand or an assignment's value, or around the last operand of a binary
+    /// expression.
     closing_brackets: Option<GroupId>,
 }
 
@@ -939,14 +943,14 @@ impl<'a> HeaderExpression<'a> {
             .flatten()
             .map(|span| (span, f.state().group_id("header_expression_operand")));
         let enclosing = f.context_mut().replace_last_condition_operand(last_operand);
-        // A cast's closing brackets start their line only where its operand
-        // breaks, so the cast groups its operand with the header's group.
+        // The closing brackets of a cast or an assignment start their line only
+        // where its operand or its value breaks, so it groups that code with the
+        // header's group.
         let closes = !has_trailing_comment && closes_on_own_line(expression, f);
-        let cast = closes
-            .then(|| innermost_cast(expression.inner()))
-            .flatten()
-            .map(|span| (span, ClosingBrackets::new(f.state().group_id("header_expression"))));
-        let enclosing_cast = f.context_mut().replace_closing_brackets_group(cast);
+        let owner = closes.then(|| innermost_cast_or_assignment(expression.inner())).flatten().map(
+            |owner| (owner.span(), ClosingBrackets::new(f.state().group_id("header_expression"))),
+        );
+        let enclosing_owner = f.context_mut().replace_closing_brackets_group(owner);
         let leading = f.format_to_vec(|f| {
             format_node_leading_comments(expression.parent(), expression.span().start, f);
         });
@@ -955,10 +959,10 @@ impl<'a> HeaderExpression<'a> {
         // An operand that did not take the group leaves no brackets to follow.
         let untaken = f.context_mut().replace_last_condition_operand(enclosing);
         let last_operand = last_operand.filter(|_| untaken.is_none()).map(|(_, id)| id);
-        let untaken = f.context_mut().replace_closing_brackets_group(enclosing_cast);
-        let cast = cast.filter(|_| untaken.is_none()).map(|(_, brackets)| brackets.group);
-        let id = (closes && cast.is_none()).then(|| f.state().group_id("header_expression"));
-        Self { leading, formatted, id, closing_brackets: id.or(cast).or(last_operand) }
+        let untaken = f.context_mut().replace_closing_brackets_group(enclosing_owner);
+        let owner = owner.filter(|_| untaken.is_none()).map(|(_, brackets)| brackets.group);
+        let id = (closes && owner.is_none()).then(|| f.state().group_id("header_expression"));
+        Self { leading, formatted, id, closing_brackets: id.or(owner).or(last_operand) }
     }
 }
 
@@ -975,12 +979,23 @@ fn last_operand_that_closes_on_own_line<'a>(
     closes_on_own_line(&operand, f).then(|| operand.span())
 }
 
-/// Whether `elements` hold a line break or a choice of layouts, such as
-/// grouped arguments, whose expanded variants break.
+/// Whether `elements` hold a line break, in a multi-line text or not, or a
+/// choice of layouts, such as grouped arguments, whose expanded variants break.
 pub fn may_break(elements: &[FormatElement<'_>]) -> bool {
+    let mut suffix_depth = 0usize;
     elements.may_directly_break()
         || elements.iter().any(|element| match element {
+            FormatElement::Tag(Tag::StartLineSuffix) => {
+                suffix_depth += 1;
+                false
+            }
+            FormatElement::Tag(Tag::EndLineSuffix) => {
+                suffix_depth -= 1;
+                false
+            }
+            _ if suffix_depth > 0 => false,
             FormatElement::BestFitting(_) => true,
+            FormatElement::Text { .. } => element.will_break(),
             FormatElement::Interned(interned) => may_break(interned),
             _ => false,
         })
@@ -1353,8 +1368,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForStatement<'a>> {
                     end
                 } else {
                     // Nothing precedes these comments, so they print in place after the
-                    // `(`, and a line comment among them ends its own line.
-                    let comments = f.comments().comments_before_character(open_end, b';');
+                    // `(`, and a line comment among them ends its own line. A comment
+                    // that would push the `(` to a later line moves after it with them;
+                    // any other before the `(` leads the next clause or the body.
+                    let moved = comment_ends_line_before_opener(for_end, f);
+                    let start = if moved { for_end } else { open_end };
+                    let comments = f.comments().comments_before_character(start, b';');
                     let _line_comment_riding = write_trailing_comments(comments, true, f);
                     open_end
                 };
@@ -1414,7 +1433,10 @@ fn write_for_head_slot(anchor: u32, f: &mut JavaFormatter<'_, '_>) -> (u32, bool
     let line_comment_riding = write_trailing_comments_before(anchor, b';', f);
     ";".fmt(f);
     let end = f.comments().position_after_character(anchor, b';');
-    FormatTrailingComments::Comments(f.comments().end_of_line_comments_after(end)).fmt(f);
+    // A comment pending from before the `(` prints first, so these wait with it.
+    if !f.comments().has_comment_before(end) {
+        FormatTrailingComments::Comments(f.comments().end_of_line_comments_after(end)).fmt(f);
+    }
     (end, line_comment_riding)
 }
 

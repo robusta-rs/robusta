@@ -268,10 +268,10 @@ fn coverage_gaps(loaded: &[TestCase], filtered: bool) -> Vec<String> {
         if !rule.meta().fix.has_fix() {
             continue;
         }
-        let id = rule.id();
-        if !loaded.iter().any(|fixture| fixture.rule == id) {
+        let name = rule.name();
+        if !loaded.iter().any(|fixture| fixture.rule == name) {
             gaps.push(format!(
-                "rule `{id}` can emit a fix but has no conformance fixture (add one under fixtures/)"
+                "rule `{name}` can emit a fix but has no conformance fixture (add one under fixtures/)"
             ));
         }
     }

@@ -11,7 +11,8 @@ In no specific order:
 
 ### Release Robusta
 
-- Run `cargo release-oxc update --changelog --release robusta` with [cargo-release-oxc](https://github.com/oxc-project/cargo-release-oxc), then `cargo check` to update `Cargo.lock`, and open a pull request with `target/ROBUSTA_CHANGELOG` as its description
+- Run [Prepare Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/prepare_release_apps.yml), which opens the release pull request with [cargo-release-oxc](https://github.com/oxc-project/cargo-release-oxc)
+  - Runs automatically every Saturday at 4am UTC
   - Bumps the version in the files `oxc_release.toml` lists and writes their `CHANGELOG.md`, grouped by `cliff.toml`
   - The CLI, the Gradle plugin, and the Maven coordinates all read the version in `apps/robusta/Cargo.toml`
 - Merge the pull request, which runs [Release CLI](https://github.com/robusta-rs/robusta/actions/workflows/release_cli.yml)
@@ -21,9 +22,14 @@ In no specific order:
   - Then pushes the formula, filled in with the release's checksums, to [robusta-rs/homebrew-java](https://github.com/robusta-rs/homebrew-java)
   - And submits the winget manifest, filled in the same way, to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) with `wingetcreate`
 
+### E2E Testing
+
+- Run [Robusta Ecosystem CI](https://github.com/robusta-rs/robusta-ecosystem-ci/actions/workflows/robusta-ci.yml)
+  - The label `run-robusta-ecosystem-ci` runs it on a pull request and comments the result there; Prepare Release Apps adds the label
+
 ### Local Rehearsal
 
-- Download the five native artifacts from that run into one directory and build the functional-test fake with `cargo build --locked --bin robusta_plugin_fake`, then from `jvm/` run
+- Download the five native artifacts from a Release CLI run into one directory and build the functional-test fake with `cargo build --locked --bin robusta_plugin_fake`, then from `jvm/` run
 
 ```bash
 ./gradlew clean check publicationTest validatePlugins verifyBinaryJars \

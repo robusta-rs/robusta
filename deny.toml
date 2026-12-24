@@ -1,3 +1,5 @@
+# Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/deny.toml
+
 # This template contains all of the possible sections and their default values
 
 # Note that all fields that take a lint level have these possible values:

@@ -70,7 +70,7 @@ struct SpanRequest {
 
 impl SpanRequest {
     fn new(span: Span) -> Self {
-        Self { offset: span.start as usize, len: span.len() as usize }
+        Self { offset: span.start as usize, len: span.size() as usize }
     }
 
     /// Boundary between the bulk prefix scan and the detailed span scan.
@@ -233,16 +233,16 @@ impl LeadingContext {
 }
 
 /// State produced by scanning the source prefix before a span.
-pub struct PrefixScan {
-    pub line_count: usize,
+struct PrefixScan {
+    line_count: usize,
     leading: LeadingContext,
-    pub current_line_start: usize,
+    current_line_start: usize,
 }
 
 impl PrefixScan {
     /// Scan the prefix before a span, retaining only its leading context lines.
     #[inline]
-    pub fn new(input: &[u8], end: usize, context_lines_before: usize) -> Self {
+    fn new(input: &[u8], end: usize, context_lines_before: usize) -> Self {
         let prefix = &input[..end];
         if context_lines_before == 0 && memchr::memchr(b'\r', prefix).is_none() {
             let line_count = bytecount::count(prefix, b'\n');

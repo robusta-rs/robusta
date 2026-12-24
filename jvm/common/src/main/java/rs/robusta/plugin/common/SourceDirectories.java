@@ -17,11 +17,9 @@ public final class SourceDirectories {
      * Returns the paths that make the native CLI read a project and the inner projects it covers.
      *
      * @param directory canonical project directory
-     * @param workingDirectory canonical directory the native CLI runs in
-     * @param innerDirectories canonical directories of the covered inner projects in a different
-     *     repository
-     * @return the project's directory and each inner one, or no path when the working directory
-     *     alone is enough
+     * @param workingDirectory canonical directory the CLI runs in
+     * @param innerDirectories canonical directories of inner projects in other repositories
+     * @return the paths, or none when the working directory is enough
      */
     public static List<String> paths(
         File directory,
@@ -51,7 +49,7 @@ public final class SourceDirectories {
             !directory.equals(outer);
             directory = directory.getParentFile()
         ) {
-            // The native CLI also skips version-control metadata unless a path names it.
+            // The native CLI skips version-control metadata unless a path names it.
             if (PrunedDirectories.contains(directory.getName())
                     || new File(directory, ".git").exists()
                     || new File(directory, ".jj").exists()) {
@@ -71,15 +69,13 @@ public final class SourceDirectories {
     }
 
     /**
-     * Requires each source path among the arguments, and the virtual path of a standard-input
-     * document, to name a file inside a directory.
+     * Requires the source paths and a standard-input document's path to be inside a directory.
      *
      * @param directory canonical directory
      * @param workingDirectory directory the native CLI resolves the paths from
      * @param arguments parsed arguments
-     * @param label how the surrounding build tool names what selects the paths, used only in
-     *     the failure message (the task's path for Gradle, {@code robusta.args} for Maven)
-     * @throws RobustaPluginException naming the first path outside the directory
+     * @param label what selects the paths, for the failure message
+     * @throws RobustaPluginException naming the first path outside
      */
     public static void requireInside(
         File directory,

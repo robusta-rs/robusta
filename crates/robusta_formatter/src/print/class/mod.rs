@@ -425,9 +425,7 @@ fn format_declaration_clause<'ast>(
     });
     let measure_opening_line = if clause.entries.has_text_block() {
         let prefix = prefix.memoized();
-        // A line comment moved past `)` ends the line when its suffix is flushed.
-        let prefix_breaks = prefix.inspect(f).will_break()
-            || f.comments().moved_line_comment_at(previous_end).is_some();
+        let prefix_breaks = prefix.inspect(f).will_break();
         prefix.fmt(f);
         !prefix_breaks
     } else {

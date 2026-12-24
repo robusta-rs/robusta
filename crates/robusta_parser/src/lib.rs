@@ -27,7 +27,7 @@ use robusta_ast::{
     Comment, CompactCompilationUnit, CompactConstructorDeclaration, CompilationUnit,
     CompilationUnitContent, ComponentPattern, ConstructorDeclaration, ConstructorInvocation,
     ConstructorInvocationKind, ElementValue, ElementValueArrayInitializer, ElementValuePair,
-    EmptyStatement, EnumBody, EnumConstant, EnumDeclaration, Expression, FieldDeclaration, ForInit,
+    EnumBody, EnumConstant, EnumDeclaration, Expression, FieldDeclaration, ForInit,
     FormalParameter, FormalParameters, IdentifierName, IdentifierReference, ImportDeclaration,
     ImportKind, InitializerBlock, InstanceofRhs, InterfaceBody, InterfaceDeclaration,
     InterfaceMember, KeywordModifier, LabelIdentifier, LambdaBody, LocalTypeDeclaration,
@@ -49,8 +49,10 @@ use robusta_syntax::{
 };
 
 mod ast_builder;
+mod context;
 mod cursor;
 mod error_handler;
+mod list;
 mod modifiers;
 
 mod java;
@@ -58,6 +60,7 @@ mod java;
 mod diagnostics;
 
 use ast_builder::ParserAstBuilder;
+use context::StatementContext;
 use diagnostics::{ParserDiagnostic, Result};
 use error_handler::FatalError;
 
@@ -213,12 +216,10 @@ impl<'a> Parser<'a> {
         {
             match self.package_declaration() {
                 Ok(package) => Some(package),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(false);
+                Err(error) => {
+                    self.recover_body_item(error, false)?;
                     None
                 }
-                Err(error) => return Err(error),
             }
         } else {
             None
@@ -228,11 +229,7 @@ impl<'a> Parser<'a> {
         while self.kind() == TokenKind::Import {
             match self.import_declaration() {
                 Ok(import) => imports.push(import),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(false);
-                }
-                Err(error) => return Err(error),
+                Err(error) => self.recover_body_item(error, false)?,
             }
         }
 
@@ -385,26 +382,27 @@ impl<'a> Parser<'a> {
 
     /// Parse a package, import, or module name, which is never looked up.
     fn name(&mut self) -> Result<Name<'a>> {
+        let start = self.cur_start();
         let first = self.identifier_name("a name")?;
         let mut name = Name::Identifier(self.alloc(first));
         // Leave `.*` for on-demand imports.
         while self.kind() == TokenKind::Dot && self.nth_kind(1).is_identifier() {
             self.bump();
             let last = self.identifier_name("a name")?;
-            name = Name::new_qualified_name(name.span().cover(last.span), name, last, self);
+            name = Name::new_qualified_name(self.end_span(start), name, last, self);
         }
         Ok(name)
     }
 
     /// Parse the name of a type, whose first name is looked up.
     fn type_name(&mut self) -> Result<TypeName<'a>> {
+        let start = self.cur_start();
         let first = self.identifier_reference("a name")?;
         let mut name = TypeName::Identifier(self.alloc(first));
         while self.kind() == TokenKind::Dot && self.nth_kind(1).is_identifier() {
             self.bump();
             let last = self.identifier_name("a name")?;
-            name =
-                TypeName::new_qualified_type_name(name.span().cover(last.span), name, last, self);
+            name = TypeName::new_qualified_type_name(self.end_span(start), name, last, self);
         }
         Ok(name)
     }

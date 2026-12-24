@@ -2,7 +2,8 @@ use std::num::NonZeroUsize;
 use std::sync::{OnceLock, mpsc};
 
 use rayon::prelude::*;
-use robusta_diagnostics::Output;
+
+use crate::output::Output;
 
 /// A destination for one file's streamed output. The process-wide [`Output`]
 /// writes straight to stdio; a [`Buffer`] collects a worker's output so the

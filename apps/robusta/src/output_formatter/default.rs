@@ -1,42 +1,30 @@
-use std::{fmt::Write, path::Path};
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/apps/oxlint/src/output_formatter/default.rs
+
+use std::{fmt::Write, time::Duration};
 
 use robusta_diagnostics::{
     Diagnostic, DiagnosticReporter, DiagnosticResult, FileReport, GraphicalReportHandler,
 };
-use robusta_linter::{RuleId, table::RuleTable};
-use robusta_syntax::line_terminator::{is_line_terminator, split_lines_with_endings};
+use robusta_linter::{RuleTimingRecord, table::RuleTable};
 use rustc_hash::FxHashSet;
-use similar::{ChangeTag, TextDiff};
 
-use crate::{
-    output_formatter::{StreamStyle, plural},
-    parallel::Sink,
-};
+use crate::output_formatter::{ExecutionSummary, InternalFormatter, StreamStyle, plural};
 
-const ANSI_RED: &str = "\x1b[31m";
-const ANSI_GREEN: &str = "\x1b[32m";
-const ANSI_CYAN: &str = "\x1b[36m";
-const ANSI_RESET: &str = "\x1b[0m";
-
-/// The streaming graphical reporter for human-readable diagnostics.
-///
-/// It renders each file's findings through the graphical report handler as
-/// the file's output is written, and owns the unified-diff renderer every
-/// `--diff` preview uses.
-/// The diff is the one piece of human output the shared finding model cannot
-/// express (it needs the before/after source, not a finding), so it stays a
-/// reporter-owned renderer rather than flowing through
-/// [`DiagnosticReporter::render_errors`].
 #[derive(Debug)]
-pub struct DefaultReporter {
-    handler: GraphicalReportHandler,
-    /// Renders a file the tool could not process, which goes to standard error.
-    failure_handler: GraphicalReportHandler,
+pub(super) struct DefaultOutputFormatter {
+    report: StreamStyle,
+    /// The style of standard error, for a file the tool could not process.
+    failure: StreamStyle,
 }
 
-impl DefaultReporter {
-    // Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/apps/oxlint/src/output_formatter/default.rs
-    pub fn all_rules(enabled: &FxHashSet<RuleId>) -> String {
+impl DefaultOutputFormatter {
+    pub(super) fn new(report: &StreamStyle, failure: &StreamStyle) -> Self {
+        Self { report: report.clone(), failure: failure.clone() }
+    }
+}
+
+impl InternalFormatter for DefaultOutputFormatter {
+    fn all_rules(&self, enabled: &FxHashSet<&str>) -> Option<String> {
         let mut output = String::new();
         let table = RuleTable::default();
         for section in &table.sections {
@@ -45,67 +33,94 @@ impl DefaultReporter {
         }
         writeln!(output, "Default: {}", table.turned_on_by_default_count).unwrap();
         writeln!(output, "Total: {}", table.total).unwrap();
-        output
+        Some(output)
     }
 
+    fn execution_summary(&self, summary: &ExecutionSummary) -> Option<String> {
+        let mut output = summary.format_execution_summary() + "\n";
+        if let Some(timings) = summary.rule_timings.as_deref().filter(|timings| !timings.is_empty())
+        {
+            output.push('\n');
+            output.push_str(&render_rule_timings(timings));
+        }
+        Some(output)
+    }
+
+    fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        Box::new(DefaultReporter::new(&self.report, &self.failure))
+    }
+}
+
+/// The per-rule timing table of `--debug=timings`.
+///
+/// `Relative` is a rule's share of the measured total, not of the run.
+fn render_rule_timings(timings: &[RuleTimingRecord]) -> String {
+    const RULE: &str = "Rule";
+    const TIME: &str = "Time (ms)";
+    const RELATIVE: &str = "Relative";
+    const CALLS: &str = "Calls";
+
+    let rule_width =
+        timings.iter().map(|record| record.rule_name.len()).max().unwrap_or(0).max(RULE.len());
+    let calls_width = timings
+        .iter()
+        .map(|record| record.calls.to_string().len())
+        .max()
+        .unwrap_or(0)
+        .max(CALLS.len());
+    let total = timings.iter().map(|record| millis(record.duration)).sum::<f64>();
+
+    let mut table = String::from("Rule timings:\n");
+    let time_width = TIME.len();
+    let relative_width = RELATIVE.len();
+    writeln!(
+        table,
+        "{RULE:<rule_width$}  {TIME:>time_width$}  {RELATIVE:>relative_width$}  \
+         {CALLS:>calls_width$}"
+    )
+    .expect("writing to a String");
+    writeln!(
+        table,
+        "{:-<rule_width$}  {:-<time_width$}  {:-<relative_width$}  {:-<calls_width$}",
+        "", "", "", "",
+    )
+    .expect("writing to a String");
+    for record in timings {
+        let elapsed = millis(record.duration);
+        let relative = if total > 0.0 { elapsed / total * 100.0 } else { 0.0 };
+        writeln!(
+            table,
+            "{:<rule_width$}  {elapsed:>time_width$.3}  {relative:>7.1}%  {:>calls_width$}",
+            record.rule_name, record.calls,
+        )
+        .expect("writing to a String");
+    }
+    table
+}
+
+/// A duration in milliseconds, the unit the timing table reports.
+fn millis(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
+}
+
+/// The streaming graphical reporter for human-readable diagnostics.
+///
+/// It renders each file's findings through the graphical report handler as
+/// the file's output is written.
+#[derive(Debug)]
+struct DefaultReporter {
+    handler: GraphicalReportHandler,
+    /// Renders a file the tool could not process, which goes to standard error.
+    failure_handler: GraphicalReportHandler,
+}
+
+impl DefaultReporter {
     /// A reporter styled for the report's stream and for standard error.
-    pub fn new(report: &StreamStyle, failure: &StreamStyle) -> Self {
+    fn new(report: &StreamStyle, failure: &StreamStyle) -> Self {
         let handler = |style: &StreamStyle| {
             GraphicalReportHandler::new().with_theme(style.theme.clone()).with_links(style.links)
         };
         Self { handler: handler(report), failure_handler: handler(failure) }
-    }
-
-    /// Render a unified diff of a file's candidate source to `out` (stdout).
-    ///
-    /// Lines are split by Robusta's own line-terminator policy, so `\n`, `\r`,
-    /// and `\r\n` all delimit a line and each line keeps the terminator it was
-    /// written with. Only the change detection and hunk grouping come from
-    /// `similar`: unchanged runs longer than twice the context are elided, so a
-    /// file with several distant changes prints several small hunks instead of
-    /// one hunk spanning everything between the first and last change.
-    pub fn print_unified_diff(
-        out: &mut impl Sink,
-        path: &Path,
-        before: &str,
-        after: &str,
-        color: bool,
-    ) {
-        const CONTEXT_LINES: usize = 3;
-        let before_lines = split_lines_with_endings(before).collect::<Vec<_>>();
-        let after_lines = split_lines_with_endings(after).collect::<Vec<_>>();
-        let diff =
-            TextDiff::configure().newline_terminated(true).diff_slices(&before_lines, &after_lines);
-
-        print_styled_line(out, &format!("--- {}", path.display()), ANSI_RED, color);
-        print_styled_line(out, &format!("+++ {}", path.display()), ANSI_GREEN, color);
-        for hunk in diff.grouped_ops(CONTEXT_LINES) {
-            let (Some(first), Some(last)) = (hunk.first(), hunk.last()) else {
-                continue;
-            };
-            let before_range = first.old_range().start..last.old_range().end;
-            let after_range = first.new_range().start..last.new_range().end;
-            print_styled_line(
-                out,
-                &format!(
-                    "@@ -{},{} +{},{} @@",
-                    diff_range_start(before_range.start, before_range.len()),
-                    before_range.len(),
-                    diff_range_start(after_range.start, after_range.len()),
-                    after_range.len()
-                ),
-                ANSI_CYAN,
-                color,
-            );
-            for change in hunk.iter().flat_map(|op| diff.iter_changes(op)) {
-                let (marker, style) = match change.tag() {
-                    ChangeTag::Equal => (' ', None),
-                    ChangeTag::Delete => ('-', Some(ANSI_RED)),
-                    ChangeTag::Insert => ('+', Some(ANSI_GREEN)),
-                };
-                print_diff_line(out, marker, change.value(), style, color);
-            }
-        }
     }
 }
 
@@ -130,10 +145,10 @@ impl DiagnosticReporter for DefaultReporter {
     }
 }
 
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/apps/oxlint/src/output_formatter/default.rs
-/// The totals line, emitted even for a clean run, then the `--max-warnings`
-/// verdict when the warnings exceed it. The blank line separates the totals
-/// from the last rendered finding.
+/// The totals, even for a clean run, then a line if the warnings exceed
+/// `--max-warnings`.
+///
+/// A blank line separates them from the last finding.
 pub(super) fn get_diagnostic_result_output(result: &DiagnosticResult) -> String {
     let warnings = result.warnings_count();
     let errors = result.errors_count();
@@ -155,50 +170,19 @@ pub(super) fn get_diagnostic_result_output(result: &DiagnosticResult) -> String 
     output
 }
 
-fn diff_range_start(start_index: usize, count: usize) -> usize {
-    if count == 0 { start_index } else { start_index + 1 }
-}
-
-fn print_styled_line(out: &mut impl Sink, line: &str, style: &str, color: bool) {
-    if color {
-        out.stdout_line(&format!("{style}{line}{ANSI_RESET}"));
-    } else {
-        out.stdout_line(line);
-    }
-}
-
-fn print_diff_line(
-    out: &mut impl Sink,
-    prefix: char,
-    line: &str,
-    style: Option<&str>,
-    color: bool,
-) {
-    let ending_start = line.bytes().position(is_line_terminator).unwrap_or(line.len());
-    let (content, ending) = line.split_at(ending_start);
-    if color && let Some(style) = style {
-        out.stdout(&format!("{style}{prefix}{content}{ANSI_RESET}{ending}"));
-    } else {
-        out.stdout(&format!("{prefix}{line}"));
-    }
-    if ending.is_empty() {
-        out.stdout_line("");
-        out.stdout_line("\\ No newline at end of file");
-    }
-}
-
 #[cfg(test)]
 mod diagnostic_tests {
-    use std::path::Path;
+    use std::{path::Path, time::Duration};
 
     use robusta_diagnostics::{
         DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, GraphicalTheme,
-        RobustaDiagnostic, labeled_span, primary_labeled_span,
+        RobustaDiagnostic,
     };
+    use robusta_linter::RuleTimingRecord;
     use robusta_span::Span;
 
-    use super::DefaultReporter;
-    use crate::output_formatter::StreamStyle;
+    use super::{DefaultOutputFormatter, DefaultReporter};
+    use crate::output_formatter::{ExecutionSummary, InternalFormatter, StreamStyle};
 
     const RULE: &str = "demo";
 
@@ -215,11 +199,11 @@ mod diagnostic_tests {
     fn report(source: &str, diagnostic: RobustaDiagnostic) -> FileReport {
         let path = Path::new("Example.java");
         let diagnostics = vec![diagnostic.with_error_code(RULE)];
-        FileReport::new(path, DiagnosticService::wrap_diagnostics(path, source, diagnostics))
+        FileReport::new(DiagnosticService::wrap_diagnostics(path, source, diagnostics))
     }
 
     fn render(source: &str, span: Span) -> String {
-        let diagnostic = RobustaDiagnostic::warning("demonstration finding", span);
+        let diagnostic = RobustaDiagnostic::warn("demonstration finding").with_label(span);
         DefaultReporter::new(&plain(), &plain())
             .render_errors(report(source, diagnostic))
             .expect("report should render")
@@ -305,14 +289,13 @@ mod diagnostic_tests {
         let source = "public static final class Example {}\n";
         let public = Span::new(offset(source, "public"), offset(source, "public") + 6);
         let static_span = Span::new(offset(source, "static"), offset(source, "static") + 6);
-        let diagnostic =
-            RobustaDiagnostic::warning("demonstration finding", public.cover(static_span))
-                .with_labels([
-                    primary_labeled_span(static_span, "move this modifier"),
-                    labeled_span(public, "before this modifier"),
-                ])
-                .with_help("Reorder the modifiers.")
-                .with_note("Java uses a customary modifier order.");
+        let diagnostic = RobustaDiagnostic::warn("demonstration finding")
+            .with_labels([
+                static_span.primary_label("move this modifier"),
+                public.label("before this modifier"),
+            ])
+            .with_help("Reorder the modifiers.")
+            .with_note("Java uses a customary modifier order.");
         let rendered = DefaultReporter::new(&plain(), &plain())
             .render_errors(report(source, diagnostic))
             .expect("report should render");
@@ -338,7 +321,7 @@ mod diagnostic_tests {
         let unicode =
             StreamStyle { color: false, theme: GraphicalTheme::unicode_nocolor(), links: false };
         let mut reporter = DefaultReporter::new(&unicode, &plain());
-        let denied = || RobustaDiagnostic::error("denied", Span::empty(0)).with_labels([]);
+        let denied = || RobustaDiagnostic::error("denied");
 
         let failure =
             reporter.render_errors(report("", denied()).with_failure()).expect("failure renders");
@@ -353,7 +336,8 @@ mod diagnostic_tests {
         let source = "class Example { long value = 10l; }\n";
         let span = Span::new(offset(source, "10l"), offset(source, "10l") + 3);
         let title = |links| {
-            let diagnostic = RobustaDiagnostic::warning("demonstration finding", span)
+            let diagnostic = RobustaDiagnostic::warn("demonstration finding")
+                .with_label(span)
                 .with_url("https://robusta.rs/docs/guide/usage/linter/rules/demo");
             let style =
                 StreamStyle { color: false, theme: GraphicalTheme::unicode_nocolor(), links };
@@ -369,5 +353,77 @@ mod diagnostic_tests {
              demonstration finding"
         );
         assert_eq!(title(false), "  ⚠ demo: demonstration finding");
+    }
+
+    /// What the default format closes a run with.
+    fn closing(summary: &ExecutionSummary) -> String {
+        DefaultOutputFormatter::new(&plain(), &plain())
+            .execution_summary(summary)
+            .expect("the default format closes with the summary")
+    }
+
+    fn timing(rule_name: &'static str, micros: u64, calls: u64) -> RuleTimingRecord {
+        RuleTimingRecord { rule_name, duration: Duration::from_micros(micros), calls }
+    }
+
+    /// The table follows the summary line, and each share is of the measured total.
+    #[test]
+    fn the_timing_table_follows_the_summary_and_sizes_its_columns_to_its_rows() {
+        let summary = ExecutionSummary {
+            elapsed: Duration::from_millis(5),
+            files: 2,
+            rules: Some(2),
+            threads: 4,
+            rule_timings: Some(vec![
+                timing("a-very-long-rule-name", 1500, 12_345),
+                timing("short", 500, 7),
+            ]),
+        };
+
+        insta::assert_snapshot!(closing(&summary), @r"
+        Finished in 5ms on 2 files with 2 rules using 4 threads.
+
+        Rule timings:
+        Rule                   Time (ms)  Relative  Calls
+        ---------------------  ---------  --------  -----
+        a-very-long-rule-name      1.500     75.0%  12345
+        short                      0.500     25.0%      7
+        ");
+    }
+
+    /// A run that measured nothing prints no table: an empty one would say the
+    /// rules were free rather than that none ran.
+    #[test]
+    fn an_empty_timing_table_is_not_printed() {
+        let summary = ExecutionSummary {
+            elapsed: Duration::from_millis(5),
+            files: 1,
+            rules: Some(0),
+            threads: 1,
+            rule_timings: Some(Vec::new()),
+        };
+        insta::assert_snapshot!(closing(&summary), @"Finished in 5ms on 1 file with 0 rules using 1 threads.");
+    }
+
+    /// Rules that were dispatched but measured below the clock's resolution
+    /// still get a row, and the shares stay at zero rather than dividing by it.
+    #[test]
+    fn a_zero_duration_table_reports_zero_shares() {
+        let summary = ExecutionSummary {
+            elapsed: Duration::from_millis(5),
+            files: 1,
+            rules: Some(1),
+            threads: 1,
+            rule_timings: Some(vec![timing("idle", 0, 0)]),
+        };
+
+        insta::assert_snapshot!(closing(&summary), @r"
+        Finished in 5ms on 1 file with 1 rules using 1 threads.
+
+        Rule timings:
+        Rule  Time (ms)  Relative  Calls
+        ----  ---------  --------  -----
+        idle      0.000      0.0%      0
+        ");
     }
 }

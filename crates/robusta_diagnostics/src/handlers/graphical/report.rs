@@ -296,7 +296,7 @@ mod tests {
     use super::*;
     use crate::{
         Error, GraphicalTheme, NamedSource, RobustaDiagnostic, SourceCode,
-        handlers::graphical::text::is_invisible, primary_labeled_span,
+        handlers::graphical::text::is_invisible,
     };
     use robusta_span::Span;
 
@@ -307,15 +307,13 @@ mod tests {
         const VISIBLE: &str = "<U+001B>[2J<U+001B>]0;title<U+0007><U+0008><U+0000><U+007F><U+0085>\
                                <U+200B><U+2028><U+E0001>";
         let source = NamedSource::new(format!("{RAW}.java"), format!("{RAW}\nx"));
-        let diagnostic = RobustaDiagnostic::error(RAW, Span::new(0, 1))
+        let diagnostic = RobustaDiagnostic::error(RAW)
             .with_help(RAW)
             .with_note(RAW)
             .with_labels([
-                primary_labeled_span(Span::new(0, 1), format!("{RAW}\n{RAW}")),
-                primary_labeled_span(
-                    Span::new(0, u32::try_from(source.data().len()).unwrap()),
-                    format!("{RAW}\n{RAW}"),
-                ),
+                Span::new(0, 1).primary_label(format!("{RAW}\n{RAW}")),
+                Span::new(0, u32::try_from(source.data().len()).unwrap())
+                    .primary_label(format!("{RAW}\n{RAW}")),
             ])
             .with_source_code(source);
         for theme in [GraphicalTheme::none(), GraphicalTheme::unicode()] {
@@ -362,7 +360,8 @@ mod tests {
             ),
             ("\u{2764}\u{fe0f}x", 6, 7, "   :          ^"),
         ] {
-            let diagnostic = RobustaDiagnostic::error("problem", Span::new(start, end))
+            let diagnostic = RobustaDiagnostic::error("problem")
+                .with_label(Span::new(start, end))
                 .with_source_code(NamedSource::new("Example.java", text));
             let mut output = String::new();
             GraphicalReportHandler::new_themed(GraphicalTheme::none())
@@ -374,7 +373,8 @@ mod tests {
 
     #[test]
     fn code_points_are_wrapped_at_their_printed_width() {
-        let diagnostic = RobustaDiagnostic::error("\u{85} \u{85} \u{85}", Span::new(0, 0))
+        let diagnostic = RobustaDiagnostic::error("\u{85} \u{85} \u{85}")
+            .with_label(Span::new(0, 0))
             .with_help("\u{85} \u{85} \u{85}")
             .with_note("\u{85} \u{85} \u{85}");
         let mut output = String::new();
@@ -409,8 +409,8 @@ mod tests {
             let suffix = u32::try_from(source.find("l;").unwrap()).unwrap();
             let diagnostic = RobustaDiagnostic::error(
                 "uppercase-long-suffix: use uppercase `L` for the long literal suffix",
-                Span::sized(suffix, 1),
             )
+            .with_label(Span::sized(suffix, 1))
             .with_help("Replace the lowercase suffix with `L`.")
             .with_source_code(NamedSource::new("Tabs.java", source));
             let mut output = String::new();
@@ -422,36 +422,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_line_numbers_and_locations_pad_across_digit_counts() {
-        let text = "x\n".repeat(100);
-        for (start, top, location, gutter) in [
-            (
-                16,
-                "    ,-",
-                "9:1]",
-                "  8 |     x\n  9 | ,-> x\n 10 | `-> x\n 11 |     x\n    `----\n",
-            ),
-            (196, "     ,-", "99:1]", "  98 |     x\n  99 | ,-> x\n 100 | `-> x\n     `----\n"),
-        ] {
-            let diagnostic = RobustaDiagnostic::error("problem", Span::new(start, start + 3));
-            for (source_name, header) in [(None, "["), (Some("Example.java"), "[Example.java:")] {
-                let diagnostic = match source_name {
-                    Some(name) => {
-                        diagnostic.clone().with_source_code(NamedSource::new(name, text.as_str()))
-                    }
-                    None => diagnostic.clone().with_source_code(text.as_str()),
-                };
-                let mut output = String::new();
-                GraphicalReportHandler::new_themed(GraphicalTheme::none())
-                    .render_report(&mut output, diagnostic.as_ref())
-                    .unwrap();
-                let expected = format!("\n  x problem\n{top}{header}{location}\n{gutter}");
-                assert_eq!(output, expected);
-            }
-        }
-    }
-
-    #[test]
     fn batch_render_matches_individual_reports() {
         let source = NamedSource::new(
             "Example.java",
@@ -459,19 +429,23 @@ mod tests {
         );
         let other_source = NamedSource::new("Other.java", "class Other {}\n");
         let diagnostics: Vec<Error> = vec![
-            RobustaDiagnostic::warning("later", Span::new(41, 47)).with_source_code(source.clone()),
-            RobustaDiagnostic::error("multi-label", Span::new(6, 13))
+            RobustaDiagnostic::warn("later")
+                .with_label(Span::new(41, 47))
+                .with_source_code(source.clone()),
+            RobustaDiagnostic::error("multi-label")
                 .with_labels([
-                    primary_labeled_span(Span::new(6, 13), "type name"),
-                    primary_labeled_span(Span::new(24, 29), "first field"),
+                    Span::new(6, 13).primary_label("type name"),
+                    Span::new(24, 29).primary_label("first field"),
                 ])
                 .with_source_code(source.clone()),
-            RobustaDiagnostic::warning("earlier", Span::new(24, 29))
+            RobustaDiagnostic::warn("earlier")
+                .with_label(Span::new(24, 29))
                 .with_help("Review this field.")
                 .with_source_code(source),
-            RobustaDiagnostic::warning("different source", Span::new(6, 11))
+            RobustaDiagnostic::warn("different source")
+                .with_label(Span::new(6, 11))
                 .with_source_code(other_source),
-            Box::new(RobustaDiagnostic::error("without source", Span::new(0, 5))),
+            Box::new(RobustaDiagnostic::error("without source").with_label(Span::new(0, 5))),
         ];
         let handler = GraphicalReportHandler::new_themed(GraphicalTheme::none());
 

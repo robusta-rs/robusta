@@ -1,3 +1,5 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_linter/src/rule.rs
+
 use std::fmt;
 use std::sync::Arc;
 
@@ -8,40 +10,15 @@ use robusta_span::Span;
 use crate::context::LintContext;
 use crate::fixer::{Fix, FixKind};
 
-/// Stable, user-facing identity of one lint rule.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct RuleId(&'static str);
-
-impl RuleId {
-    pub const fn new(name: &'static str) -> Self {
-        Self(name)
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        self.0
-    }
-}
-
-impl fmt::Display for RuleId {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.0)
-    }
-}
-
-/// One rule-owned diagnostic and its optional source edit.
+/// One diagnostic and its optional source edit.
 #[derive(Debug, Clone)]
 pub struct LintDiagnostic {
-    pub(crate) rule_id: RuleId,
     pub(crate) diagnostic: RobustaDiagnostic,
     pub(crate) span: Span,
     pub(crate) fix: Option<Fix>,
 }
 
 impl LintDiagnostic {
-    pub const fn rule_id(&self) -> RuleId {
-        self.rule_id
-    }
-
     pub const fn diagnostic(&self) -> &RobustaDiagnostic {
         &self.diagnostic
     }
@@ -104,7 +81,6 @@ impl RuleCategory {
     }
 }
 
-// Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/crates/oxc_linter/src/rule.rs
 impl fmt::Display for RuleCategory {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -157,7 +133,6 @@ impl RuleFixMeta {
         matches!(self, Self::Fixable(_) | Self::Conditional(_))
     }
 
-    // Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/crates/oxc_linter/src/rule.rs
     pub fn emoji(self) -> Option<&'static str> {
         match self {
             Self::None => None,
@@ -201,8 +176,8 @@ impl fmt::Display for RuleFixMeta {
 /// Declaration-time metadata for one lint rule.
 #[derive(Debug, Clone, Copy)]
 pub struct RuleMeta {
-    /// Stable, user-facing identity used in config keys and diagnostics.
-    pub id: RuleId,
+    /// The rule's name in config keys and diagnostics.
+    pub name: &'static str,
     /// One-sentence, user-facing description of what the rule reports.
     pub summary: &'static str,
     pub category: RuleCategory,
@@ -264,9 +239,9 @@ pub trait Rule: DeclaredRule + fmt::Debug + Send + Sync {
 
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>);
 
-    /// The declared rule ID. Do not override.
-    fn id(&self) -> RuleId {
-        self.meta().id
+    /// The declared rule name. Do not override.
+    fn name(&self) -> &'static str {
+        self.meta().name
     }
 }
 
@@ -319,7 +294,7 @@ impl RuleConfiguration {
 impl fmt::Debug for RuleConfiguration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RuleConfiguration")
-            .field("rule_id", &self.rule.id())
+            .field("rule_name", &self.rule.name())
             .field("severity", &self.severity)
             .field("settings", &self.rule.to_configuration())
             .finish()
@@ -328,7 +303,7 @@ impl fmt::Debug for RuleConfiguration {
 
 impl PartialEq for RuleConfiguration {
     fn eq(&self, other: &Self) -> bool {
-        self.rule.id() == other.rule.id()
+        self.rule.name() == other.rule.name()
             && self.severity == other.severity
             && self.rule.to_configuration() == other.rule.to_configuration()
     }
@@ -338,13 +313,23 @@ impl Eq for RuleConfiguration {}
 
 #[cfg(test)]
 mod tests {
+    use markdown::{Options, to_html_with_options};
+
     #[test]
     fn every_registered_rule_has_documentation() {
+        let options = Options::gfm();
         for rule in crate::rules::builtin_rules() {
             assert!(
                 !rule.documentation().trim().is_empty(),
                 "Rule '{}' is missing documentation.",
-                rule.id()
+                rule.name()
+            );
+            let html = to_html_with_options(rule.documentation(), &options).unwrap();
+            assert_ne!(
+                html,
+                "",
+                "Rule '{}' has documentation that renders to nothing.",
+                rule.name()
             );
         }
     }

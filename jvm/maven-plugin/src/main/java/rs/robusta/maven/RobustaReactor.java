@@ -46,8 +46,7 @@ final class RobustaReactor {
         configDirectories = outermost(selected);
     }
 
-    // An enclosing module's run serves the modules inside it: its configuration file applies there
-    // too, and it reports the same CLI version.
+    // An enclosing module's configuration and CLI version apply to the modules inside it.
     private static List<File> outermost(List<File> selected) {
         List<File> outermost = new ArrayList<>();
         for (File candidate : selected) {
@@ -68,8 +67,7 @@ final class RobustaReactor {
     static RobustaReactor get(MavenSession session) throws MojoExecutionException {
         MavenProject owner = session.getTopLevelProject();
         synchronized (owner) {
-            // Modules whose plugin declarations differ load this class in separate realms, so the
-            // shared project holds a JDK map with one reactor per realm's own class.
+            // Modules with different plugin declarations load this class in separate realms.
             String key = RobustaReactor.class.getName() + ".byRealm";
             @SuppressWarnings("unchecked")
             Map<Class<?>, Object> reactors = (Map<Class<?>, Object>) owner.getContextValue(key);
@@ -129,8 +127,7 @@ final class RobustaReactor {
         return directories;
     }
 
-    // Source goals all run from the root, so modules that configure the same arguments run the
-    // same command.
+    // Source goals run from the root, so equal arguments run the same command.
     private static List<String> configuredArguments(MavenProject project, MojoExecution execution) {
         String key = execution.getPlugin().getKey();
         Plugin plugin = project.getPlugin(key);

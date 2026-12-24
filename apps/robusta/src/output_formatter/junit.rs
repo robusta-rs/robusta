@@ -1,39 +1,56 @@
 use std::fmt::Write as _;
 
-use robusta_diagnostics::{FileReport, Info, Severity};
+use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info, Severity};
 
+use super::InternalFormatter;
 use super::xml_utils::escape as xml_escape;
 
-/// Render the JUnit XML document CI result consumers expect: one test suite per
-/// reported file, one test case per finding, error findings as `<error>` and
-/// warning findings as `<failure>`.
-///
-/// Suites keep the run's selection order, which is already sorted by path, so
-/// the document is a function of the sources alone.
-pub(super) fn render(reports: &[&FileReport]) -> String {
+#[derive(Debug)]
+pub(super) struct JUnitOutputFormatter;
+
+impl InternalFormatter for JUnitOutputFormatter {
+    fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        Box::new(JUnitReporter::default())
+    }
+}
+
+/// Holds the run's reports, since the document is written whole.
+#[derive(Default)]
+struct JUnitReporter {
+    reports: Vec<FileReport>,
+}
+
+impl DiagnosticReporter for JUnitReporter {
+    fn finish(&mut self, _: &DiagnosticResult) -> Option<String> {
+        Some(render(&self.reports))
+    }
+
+    fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        self.reports.push(report);
+        None
+    }
+}
+
+/// Render a JUnit XML document with a test suite per reported file and a test
+/// case per finding.
+fn render(reports: &[FileReport]) -> String {
     let mut suites = String::new();
     let mut total_errors = 0usize;
     let mut total_warnings = 0usize;
 
     for report in reports {
+        let infos: Vec<Info> = report.infos().collect();
+        let Some(first) = infos.first() else { continue };
         let mut cases = String::new();
         let mut errors = 0usize;
         let mut warnings = 0usize;
-        let mut tests = 0usize;
 
-        for info in report.infos() {
+        for info in &infos {
             match info.severity {
                 Severity::Error => errors += 1,
-                // JUnit has no third outcome, so advice is counted with the
-                // failures its element joins; leaving it out of both totals
-                // would make `tests` disagree with `errors` plus `failures`.
                 Severity::Warning | Severity::Advice => warnings += 1,
             }
-            tests += 1;
-            test_case(&mut cases, &info);
-        }
-        if tests == 0 {
-            continue;
+            test_case(&mut cases, info);
         }
 
         total_errors += errors;
@@ -42,10 +59,11 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
             suites.push('\n');
         }
         suites.push_str("    <testsuite name=\"");
-        xml_escape(report.path(), &mut suites);
+        xml_escape(&first.filename, &mut suites);
         let _ = write!(
             suites,
-            "\" tests=\"{tests}\" disabled=\"0\" errors=\"{errors}\" failures=\"{warnings}\">"
+            "\" tests=\"{}\" disabled=\"0\" errors=\"{errors}\" failures=\"{warnings}\">",
+            infos.len()
         );
         suites.push_str(&cases);
         suites.push_str("\n    </testsuite>");
@@ -60,11 +78,9 @@ pub(super) fn render(reports: &[&FileReport]) -> String {
     )
 }
 
-/// A warning is a JUnit `failure` and an error is a JUnit `error`: the pair a
-/// result consumer distinguishes, in the direction their names already imply.
+/// The JUnit element of a finding.
 ///
-/// The schema admits no third outcome, so advice joins `failure` — the weaker
-/// of the two — rather than being dropped from a report that counted it.
+/// JUnit has no third outcome, so advice counts as a failure.
 fn element(severity: Severity) -> &'static str {
     match severity {
         Severity::Error => "error",
@@ -107,7 +123,7 @@ mod tests {
             vec![finding(RULELESS, Severity::Warning, "bare finding", 2, 5)],
         );
 
-        insta::assert_snapshot!(render(&[&first, &second]), @r#"
+        insta::assert_snapshot!(render(&[first, second]), @r#"
         <?xml version="1.0" encoding="UTF-8"?>
         <testsuites name="Robusta" tests="3" failures="1" errors="2">
             <testsuite name="src/First.java" tests="2" disabled="0" errors="2" failures="0">
@@ -133,7 +149,7 @@ mod tests {
             "src/C.java",
             vec![finding(DEMO_RULE, Severity::Advice, "consider this", 2, 5)],
         );
-        let rendered = render(&[&report]);
+        let rendered = render(&[report]);
         assert!(rendered.contains("tests=\"1\""), "advice is still a test case: {rendered}");
         assert!(rendered.contains("failures=\"1\""), "advice counts as a failure: {rendered}");
         assert!(rendered.contains("<failure"), "advice uses the failure element: {rendered}");
@@ -142,7 +158,7 @@ mod tests {
     #[test]
     fn a_clean_run_is_a_complete_empty_document() {
         let clean = report_with("src/Clean.java", Vec::new());
-        insta::assert_snapshot!(render(&[&clean]), @r###"
+        insta::assert_snapshot!(render(&[clean]), @r###"
         <?xml version="1.0" encoding="UTF-8"?>
         <testsuites name="Robusta" tests="0" failures="0" errors="0">
 

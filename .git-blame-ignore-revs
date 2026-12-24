@@ -1,3 +1,5 @@
+# Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/.git-blame-ignore-revs
+
 # This file lists revisions of large-scale formatting/style changes so that
 # they can be excluded from git blame results.
 #

@@ -21,14 +21,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Pins the published goal surface against the shared fixed-command table.
- *
- * <p>{@link RobustaFixedCommand} is the one statement of the command surface, and both adapters
- * compile it in. Maven's descriptor cannot be generated from it — a goal name and its description
- * are compile-time annotations and Javadoc on each mojo — so every mojo restates one row. This
- * test is what makes that restatement safe: it reads the descriptor out of the published jar and
- * holds it to the shared table, so a row and its mojo cannot drift apart, and so a command added
- * or renamed on the Gradle side cannot leave the Maven side behind.
+ * Holds the published descriptor to {@link RobustaFixedCommand}, since Maven reads each goal's name
+ * and description from annotations and Javadoc.
  */
 class GoalSurfaceFunctionalTest {
     private static final Pattern MOJO = Pattern.compile("<mojo>(.*?)</mojo>", Pattern.DOTALL);

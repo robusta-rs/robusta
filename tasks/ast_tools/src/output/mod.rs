@@ -6,6 +6,7 @@ use cow_utils::CowUtils;
 use proc_macro2::TokenStream;
 
 mod rust;
+mod yaml;
 
 pub use rust::print_rust;
 use rust::rust_fmt;
@@ -17,10 +18,11 @@ pub fn output_path(krate: &str, path: &str) -> String {
 }
 
 /// Add a generated file warning to top of file.
-fn add_header(code: &str, generator_path: &str) -> String {
+fn add_header(code: &str, generator_path: &str, comment_start: &str) -> String {
+    let generator_path = generator_path.cow_replace('\\', "/");
     format!(
-        "// Auto-generated code, DO NOT EDIT DIRECTLY!\n\
-        // To edit this generated file you have to edit `{generator_path}`.\n\n\
+        "{comment_start} Auto-generated code, DO NOT EDIT DIRECTLY!\n\
+        {comment_start} To edit this generated file you have to edit `{generator_path}`.\n\n\
         {code}"
     )
 }
@@ -44,8 +46,7 @@ impl Output {
     ///
     /// Returns an error if the output does not parse or cannot be formatted.
     pub fn into_raw(self, generator_path: &str) -> io::Result<RawOutput> {
-        let generator_path = generator_path.cow_replace('\\', "/");
-        let content = print_rust(&self.code, &generator_path)?;
+        let content = print_rust(&self.code, generator_path)?;
         Ok(RawOutput { path: self.path, content })
     }
 }

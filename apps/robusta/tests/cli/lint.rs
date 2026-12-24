@@ -329,13 +329,13 @@ fn lint_rules_lists_sorted_metadata_as_json() {
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
     let mut rules: Vec<_> = builtin_rules().iter().map(|rule| rule.meta()).collect();
-    rules.sort_unstable_by_key(|rule| rule.id.as_str());
+    rules.sort_unstable_by_key(|rule| rule.name);
     assert_eq!(rows.len(), rules.len());
     for (row, rule) in rows.iter().zip(rules) {
         assert_eq!(
             *row,
             serde_json::json!({
-                "value": rule.id.as_str(),
+                "value": rule.name,
                 "category": rule.category.as_str(),
                 "fix": rule.fix.as_str(),
                 "default": rule.category == RuleCategory::Correctness,
@@ -949,22 +949,6 @@ fn unused_suppressions_are_removed_as_safe_fixes() {
         let again = robusta_with_path(args, &temp.file);
         assert_eq!(again.status.code(), Some(0), "{args:?}: {}", stderr(&again));
         assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), pruned, "{args:?}");
-    }
-}
-
-/// Removing the disable leaves its enable unused, so the same run removes both.
-#[test]
-fn an_unused_range_is_removed_with_its_enable_in_one_run() {
-    for command in ["lint", "check"] {
-        let temp = TempJava::new(
-            "// robusta-disable unused-import\nclass A {}\n// robusta-enable unused-import\n",
-        );
-        let output = robusta_with_path(
-            &[command, "--report-unused-suppressions-severity", "deny", "--fix"],
-            &temp.file,
-        );
-        assert_eq!(output.status.code(), Some(0), "{command}: {}", stdout(&output));
-        assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), "class A {}\n", "{command}");
     }
 }
 

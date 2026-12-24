@@ -1,13 +1,35 @@
-use robusta_diagnostics::{FileReport, Info};
+use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info};
 
-use super::{run_infos, severity_label};
+use super::default::get_diagnostic_result_output;
+use super::{ExecutionSummary, InternalFormatter, severity_label};
 
-pub(super) fn render(reports: &[&FileReport]) -> String {
-    let mut out = String::new();
-    for info in run_infos(reports) {
-        azure_devops_annotation(&mut out, &info);
+#[derive(Debug)]
+pub(super) struct AzureDevOpsOutputFormatter;
+
+impl InternalFormatter for AzureDevOpsOutputFormatter {
+    fn execution_summary(&self, summary: &ExecutionSummary) -> Option<String> {
+        Some(summary.format_execution_summary() + "\n")
     }
-    out
+
+    fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        Box::new(AzureDevOpsReporter)
+    }
+}
+
+struct AzureDevOpsReporter;
+
+impl DiagnosticReporter for AzureDevOpsReporter {
+    fn finish(&mut self, result: &DiagnosticResult) -> Option<String> {
+        Some(get_diagnostic_result_output(result))
+    }
+
+    fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        let mut out = String::new();
+        for info in report.infos() {
+            azure_devops_annotation(&mut out, &info);
+        }
+        Some(out)
+    }
 }
 
 fn azure_devops_annotation(out: &mut String, info: &Info) {
@@ -62,7 +84,7 @@ mod tests {
                 finding(AZURE_ESCAPE_RULE, Severity::Error, "use 100%;]\r\n然后 stop", 3, 7),
             ],
         );
-        insta::assert_snapshot!(render(&[&report]), @"
+        insta::assert_snapshot!(AzureDevOpsReporter.render_errors(report).unwrap(), @"
         ##vso[task.logissue type=error;sourcepath=src/A%AZP25%3B%5D%0D%0A雪.java;linenumber=1;columnnumber=1;code=format;]file is not formatted%3B run `robusta format --fix`
         ##vso[task.logissue type=warning;sourcepath=src/A%AZP25%3B%5D%0D%0A雪.java;linenumber=2;columnnumber=5;code=demo;]warning
         ##vso[task.logissue type=error;sourcepath=src/A%AZP25%3B%5D%0D%0A雪.java;linenumber=3;columnnumber=7;code=rule%AZP25%3B%5D%0D%0A规则;]use 100%AZP25%3B%5D%0D%0A然后 stop
@@ -72,6 +94,6 @@ mod tests {
     #[test]
     fn clean_report_is_empty() {
         let report = report_with("src/Clean.java", Vec::new());
-        assert_eq!(render(&[&report]), "");
+        assert_eq!(AzureDevOpsReporter.render_errors(report).unwrap(), "");
     }
 }

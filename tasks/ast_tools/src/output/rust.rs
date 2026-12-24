@@ -7,7 +7,7 @@ use std::{
 
 use lazy_regex::{Captures, Lazy, Regex, lazy_regex, regex::Replacer};
 
-use crate::{invalid, workspace_root};
+use crate::invalid;
 
 use super::add_header;
 
@@ -21,7 +21,7 @@ pub fn print_rust(code: &str, generator_path: &str) -> io::Result<String> {
         .map_err(|error| invalid(format!("generated code does not parse: {error}\n{code}")))?;
     let code = prettyplease::unparse(&file);
     let code = COMMENT_REGEX.replace_all(&code, CommentReplacer).to_string();
-    rust_fmt(&add_header(&code, generator_path))
+    rust_fmt(&add_header(&code, generator_path, "//"))
 }
 
 /// Format Rust code with the workspace's pinned `rustfmt` and settings.
@@ -31,7 +31,6 @@ pub fn rust_fmt(source_text: &str) -> io::Result<String> {
     // `cargo +<toolchain>` sets `RUSTUP_TOOLCHAIN`, which would override the toolchain file.
     let mut rustfmt = Command::new("rustfmt")
         .args(["--edition", "2024"])
-        .current_dir(workspace_root())
         .env_remove("RUSTUP_TOOLCHAIN")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

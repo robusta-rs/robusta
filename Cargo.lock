@@ -753,6 +753,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0ceec5bc11778974d1bcb055b18002eba7f4b3518b6a0081b3af5f21666da9ad"
 
 [[package]]
+name = "markdown"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a5cab8f2cadc416a82d2e783a1946388b31654d391d1c7d92cc1f03e295b1deb"
+dependencies = [
+ "unicode-id",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1138,6 +1147,7 @@ version = "0.0.0"
 dependencies = [
  "convert_case",
  "cow-utils",
+ "indexmap",
  "lazy-regex",
  "oxc_index",
  "phf_codegen",
@@ -1333,6 +1343,7 @@ dependencies = [
  "cow-utils",
  "robusta_cli",
  "robusta_config",
+ "robusta_tasks_common",
  "serde_json",
 ]
 
@@ -1356,6 +1367,7 @@ dependencies = [
  "cow-utils",
  "insta",
  "lazy-regex",
+ "markdown",
  "oxc-schemars",
  "robusta_allocator",
  "robusta_ast",
@@ -1450,6 +1462,7 @@ dependencies = [
 name = "robusta_tasks_common"
 version = "0.0.0"
 dependencies = [
+ "project-root",
  "walkdir 3.1.1",
 ]
 
@@ -1780,6 +1793,12 @@ name = "unicode-general-category"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b993bddc193ae5bd0d623b49ec06ac3e9312875fdae725a975c51db1cc1677f"
+
+[[package]]
+name = "unicode-id"
+version = "0.3.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "65dd75ab2d9d379dbe86d4059e91d8b5a6e7054865eaba1ddbfc7a817ff96392"
 
 [[package]]
 name = "unicode-ident"

@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/2bc8e89e398c36ddb6aca3322a22bf7007fbdeef/crates/oxc_diagnostics/src/named_source.rs
+// Copied from https://github.com/oxc-project/oxc/blob/2bc8e89e398c36ddb6aca3322a22bf7007fbdeef/crates/oxc_diagnostics/src/named_source.rs
 
 use std::fmt;
 
@@ -30,12 +30,6 @@ impl<S: SourceCode, N: AsRef<str>> NamedSource<S, N> {
     #[must_use]
     pub fn new(name: N, source: S) -> Self {
         Self { source, name }
-    }
-
-    /// The name given to this source.
-    #[must_use]
-    pub fn name(&self) -> &str {
-        self.name.as_ref()
     }
 }
 

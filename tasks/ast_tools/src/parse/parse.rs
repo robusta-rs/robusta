@@ -2,7 +2,6 @@ use std::io;
 
 use oxc_index::IndexVec;
 use quote::ToTokens;
-use rustc_hash::FxHashMap;
 use syn::{
     Attribute, Expr, ExprLit, Field, GenericArgument, Generics, Ident, ItemStruct, Lit, Meta,
     PathArguments, Type, Variant, Visibility as SynVisibility, punctuated::Punctuated,
@@ -24,6 +23,7 @@ use crate::{
             visit::{VisitEnum, VisitStruct, VisitVec},
         },
     },
+    utils::FxIndexSet,
 };
 
 use super::{
@@ -32,21 +32,15 @@ use super::{
 };
 
 /// Parse [`Skeleton`]s into [`TypeDef`]s and return [`Schema`].
-pub fn parse(skeletons: Vec<Skeleton>, files: IndexVec<FileId, File>) -> io::Result<Schema> {
-    let mut parser = Parser {
-        type_names: FxHashMap::default(),
-        names: skeletons.iter().map(|skeleton| skeleton.name().to_string()).collect(),
-        extra_types: Vec::new(),
-    };
-    for (type_id, name) in parser.names.iter_enumerated() {
-        if parser.type_names.insert(name.clone(), type_id).is_some() {
-            return Err(invalid(format!("2 types with same name: {name}")));
-        }
-    }
+pub fn parse(
+    type_names: FxIndexSet<String>,
+    skeletons: IndexVec<TypeId, Skeleton>,
+    files: IndexVec<FileId, File>,
+) -> io::Result<Schema> {
+    let mut parser = Parser { type_names, extra_types: Vec::new() };
 
     let mut types = IndexVec::with_capacity(skeletons.len());
-    for (index, skeleton) in skeletons.into_iter().enumerate() {
-        let type_id = TypeId::from_usize(index);
+    for (type_id, skeleton) in skeletons.into_iter_enumerated() {
         types.push(match skeleton {
             Skeleton::Struct(skeleton) => parser.parse_struct(type_id, skeleton)?,
             Skeleton::Enum(skeleton) => parser.parse_enum(type_id, skeleton)?,
@@ -55,7 +49,15 @@ pub fn parse(skeletons: Vec<Skeleton>, files: IndexVec<FileId, File>) -> io::Res
     types.extend(parser.extra_types);
     set_inherited_by(&mut types)?;
 
-    Ok(Schema { types, type_names: parser.type_names, files })
+    // Generate `HashMap` mapping name of type to its `TypeId`
+    let type_names = parser
+        .type_names
+        .into_iter()
+        .enumerate()
+        .map(|(type_id, type_name)| (type_name, TypeId::from_usize(type_id)))
+        .collect();
+
+    Ok(Schema { types, type_names, files })
 }
 
 /// Populate `inherited_by` on enums, the reverse mapping of `inherits`.
@@ -78,10 +80,8 @@ fn set_inherited_by(types: &mut IndexVec<TypeId, TypeDef>) -> io::Result<()> {
 
 /// Types parser.
 struct Parser {
-    /// Mapping from the name of every type found so far to its [`TypeId`].
-    type_names: FxHashMap<String, TypeId>,
-    /// Name of every type found so far.
-    names: IndexVec<TypeId, String>,
+    /// Name of every type found so far, indexed by [`TypeId`].
+    type_names: FxIndexSet<String>,
     /// Types with no definition in the source files: primitives and containers.
     extra_types: Vec<TypeDef>,
 }
@@ -203,14 +203,14 @@ impl Parser {
     }
 
     /// Get the [`TypeId`] of the enum an `INHERIT(EnumName<'a>)` marker variant names.
-    fn parse_inherit_marker(&self, variant: &Variant, enum_name: &str) -> io::Result<TypeId> {
+    fn parse_inherit_marker(&mut self, variant: &Variant, enum_name: &str) -> io::Result<TypeId> {
         let bad_marker = || invalid(format!("{enum_name}: `INHERIT` must name an enum"));
         let [field] = variant.fields.iter().collect::<Vec<_>>()[..] else {
             return Err(bad_marker());
         };
         let Type::Path(path) = &field.ty else { return Err(bad_marker()) };
         let segment = path.path.segments.last().ok_or_else(bad_marker)?;
-        self.type_names.get(&segment.ident.to_string()).copied().ok_or_else(bad_marker)
+        self.type_id(&segment.ident.to_string(), enum_name).map_err(|_| bad_marker())
     }
 
     /// Parse enum variant to [`VariantDef`].
@@ -244,14 +244,14 @@ impl Parser {
         let unknown = || invalid(format!("{owner}: unknown type `{}`", ty.to_token_stream()));
         match ty {
             Type::Reference(reference) => match reference.elem.as_ref() {
-                Type::Path(path) if path.path.is_ident("str") => self.primitive("&str", owner),
+                Type::Path(path) if path.path.is_ident("str") => self.type_id("&str", owner),
                 _ => Err(unknown()),
             },
             Type::Path(path) => {
                 let segment = path.path.segments.last().ok_or_else(unknown)?;
                 let name = segment.ident.to_string();
                 let PathArguments::AngleBracketed(args) = &segment.arguments else {
-                    return self.named_type(&name, owner);
+                    return self.type_id(&name, owner);
                 };
                 let inner = args.args.iter().find_map(|arg| match arg {
                     GenericArgument::Type(ty) => Some(ty),
@@ -262,25 +262,18 @@ impl Parser {
                         let inner_type_id = self.parse_type(inner, owner)?;
                         self.container(&name, inner_type_id, owner)
                     }
-                    None => self.named_type(&name, owner),
+                    None => self.type_id(&name, owner),
                 }
             }
             _ => Err(unknown()),
         }
     }
 
-    /// Get the [`TypeId`] of a type with no type arguments.
-    fn named_type(&mut self, name: &str, owner: &str) -> io::Result<TypeId> {
-        match self.type_names.get(name) {
-            Some(&type_id) => Ok(type_id),
-            None => self.primitive(name, owner),
-        }
-    }
-
-    /// Get the [`TypeId`] of a primitive, creating its [`TypeDef`] on first use.
-    fn primitive(&mut self, name: &str, owner: &str) -> io::Result<TypeId> {
-        if let Some(&type_id) = self.type_names.get(name) {
-            return Ok(type_id);
+    /// Get the [`TypeId`] of a type with no type arguments, creating the [`TypeDef`] of a
+    /// primitive on first use.
+    fn type_id(&mut self, name: &str, owner: &str) -> io::Result<TypeId> {
+        if let Some(type_id) = self.type_names.get_index_of(name) {
+            return Ok(TypeId::from_usize(type_id));
         }
         let name = match name {
             "bool" => "bool",
@@ -302,9 +295,9 @@ impl Parser {
         inner_type_id: TypeId,
         owner: &str,
     ) -> io::Result<TypeId> {
-        let name = format!("{wrapper}<{}>", self.names[inner_type_id]);
-        if let Some(&type_id) = self.type_names.get(&name) {
-            return Ok(type_id);
+        let name = format!("{wrapper}<{}>", self.type_names[inner_type_id.index()]);
+        if let Some(type_id) = self.type_names.get_index_of(&name) {
+            return Ok(TypeId::from_usize(type_id));
         }
         let layout = Layout::default();
         let build: fn(TypeId, String, TypeId, Layout) -> TypeDef = match wrapper {
@@ -331,8 +324,9 @@ impl Parser {
         name: String,
         build: impl FnOnce(TypeId, String) -> TypeDef,
     ) -> TypeId {
-        let type_id = self.names.push(name.clone());
-        self.type_names.insert(name.clone(), type_id);
+        let type_id = TypeId::from_usize(self.type_names.len());
+        let was_inserted = self.type_names.insert(name.clone());
+        assert!(was_inserted, "{name}");
         self.extra_types.push(build(type_id, name));
         type_id
     }

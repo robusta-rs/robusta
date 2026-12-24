@@ -18,35 +18,29 @@ impl<'a> Parser<'a> {
         &mut self,
         parent: VariableDeclarationParent,
     ) -> Result<Box<'a, LocalVariableDeclaration<'a>>> {
+        let start = self.cur_start();
         let modifiers = self.modifiers()?;
         let ty = self.variable_type()?;
-        let start = modifiers.first().map_or_else(|| ty.span(), robusta_span::GetSpan::span);
         let first = self.variable_declarator_id("a variable name")?;
         let declarators = self.declarator_list(first)?;
-        let end = match parent {
-            VariableDeclarationParent::For => declarators.last().expect("declarator").span,
-            VariableDeclarationParent::Statement => {
-                let semicolon =
-                    self.expect(TokenKind::Semicolon, "`;` after the variable declaration")?;
-                Self::validate_local_variable_type_inference(&ty, &declarators)?;
-                semicolon.span
-            }
-        };
-        Ok(LocalVariableDeclaration::boxed(start.cover(end), modifiers, ty, declarators, self))
+        if matches!(parent, VariableDeclarationParent::Statement) {
+            self.expect(TokenKind::Semicolon, "`;` after the variable declaration")?;
+            Self::validate_local_variable_type_inference(&ty, &declarators)?;
+        }
+        Ok(LocalVariableDeclaration::boxed(self.end_span(start), modifiers, ty, declarators, self))
     }
 
     /// Build the declaration of the one variable an enhanced `for` header, a
     /// resource, or a type pattern declares (JLS §14.14.2, §14.20.3, §14.30.1).
     pub(crate) fn single_variable_declaration(
         &self,
+        start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
         ty: VariableType<'a>,
         declarator: VariableDeclarator<'a>,
     ) -> LocalVariableDeclaration<'a> {
-        let start = modifiers.first().map_or_else(|| ty.span(), robusta_span::GetSpan::span);
-        let span = start.cover(declarator.span);
         let declarators = Vec::from_iter_in([declarator], self);
-        LocalVariableDeclaration::new(span, modifiers, ty, declarators, self)
+        LocalVariableDeclaration::new(self.end_span(start), modifiers, ty, declarators, self)
     }
 
     pub(crate) fn validate_local_variable_type_inference(
@@ -84,14 +78,14 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn field_rest(
         &mut self,
+        start: u32,
         modifiers: Vec<'a, Modifier>,
         ty: Type<'a>,
         first: BindingIdentifier<'a>,
     ) -> Result<Box<'a, FieldDeclaration<'a>>> {
-        let start = modifiers.first().map_or_else(|| ty.span(), robusta_span::GetSpan::span);
         let declarators = self.declarator_list(first)?;
-        let end = self.expect(TokenKind::Semicolon, "`;` after the field declaration")?.span;
-        Ok(FieldDeclaration::boxed(start.cover(end), modifiers, ty, declarators, self))
+        self.expect(TokenKind::Semicolon, "`;` after the field declaration")?;
+        Ok(FieldDeclaration::boxed(self.end_span(start), modifiers, ty, declarators, self))
     }
 
     fn declarator_list(
@@ -109,15 +103,12 @@ impl<'a> Parser<'a> {
 
     fn declarator_rest(&mut self, name: BindingIdentifier<'a>) -> Result<VariableDeclarator<'a>> {
         let dims = self.variable_declarator_dims(&name)?;
-        let mut span = dims.last().map_or(name.span, |last| name.span.cover(last.span));
         let init = if self.eat(TokenKind::Assign).is_some() {
-            let init = self.variable_initializer()?;
-            span = span.cover(init.span());
-            Some(init)
+            Some(self.variable_initializer()?)
         } else {
             None
         };
-        Ok(VariableDeclarator::new(span, name, dims, init, self))
+        Ok(VariableDeclarator::new(self.end_span(name.span.start), name, dims, init, self))
     }
 
     fn variable_initializer(&mut self) -> Result<VariableInitializer<'a>> {
@@ -130,7 +121,7 @@ impl<'a> Parser<'a> {
 
     /// Parse an array initializer with optional trailing comma (JLS §10.6).
     pub(crate) fn array_initializer(&mut self) -> Result<ArrayInitializer<'a>> {
-        let start = self.expect(TokenKind::LBrace, "`{` to open the array initializer")?.span;
+        let open = self.expect(TokenKind::LBrace, "`{` to open the array initializer")?.span;
         let mut elements = Vec::new_in(self);
         let mut missing_comma = false;
         if self.eat(TokenKind::Comma).is_none() {
@@ -142,14 +133,12 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        let end = self
-            .expect_list_closing(
-                TokenKind::RBrace,
-                missing_comma.then_some("`,`"),
-                "`}` to close the array initializer",
-                start,
-            )?
-            .span;
-        Ok(ArrayInitializer::new(start.cover(end), elements, self))
+        self.expect_list_closing(
+            TokenKind::RBrace,
+            missing_comma.then_some("`,`"),
+            "`}` to close the array initializer",
+            open,
+        )?;
+        Ok(ArrayInitializer::new(self.end_span(open.start), elements, self))
     }
 }

@@ -1,29 +1,52 @@
-use robusta_diagnostics::{FileReport, Info};
+use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info};
 
-use super::severity_label;
 use super::xml_utils::escape as xml_escape;
+use super::{InternalFormatter, severity_label};
 
-/// Render the Checkstyle XML document: one line, one `<file>` element per
-/// reported file, and `version="4.3"`. That version is the marker ESLint's
-/// checkstyle formatter established for this element set, and every emitter of
-/// it writes: it names the document shape a consumer should expect, not a tool
-/// release that produced the document.
-pub(super) fn render(reports: &[&FileReport]) -> String {
+#[derive(Debug)]
+pub(super) struct CheckstyleOutputFormatter;
+
+impl InternalFormatter for CheckstyleOutputFormatter {
+    fn get_diagnostic_reporter(&self) -> Box<dyn DiagnosticReporter> {
+        Box::new(CheckstyleReporter::default())
+    }
+}
+
+/// Holds the run's reports, since the document is written whole.
+#[derive(Default)]
+struct CheckstyleReporter {
+    reports: Vec<FileReport>,
+}
+
+impl DiagnosticReporter for CheckstyleReporter {
+    fn finish(&mut self, _: &DiagnosticResult) -> Option<String> {
+        Some(render(&self.reports))
+    }
+
+    fn render_errors(&mut self, report: FileReport) -> Option<String> {
+        self.reports.push(report);
+        None
+    }
+}
+
+/// Render the Checkstyle XML document on one line.
+///
+/// `4.3` is the version of the format, as ESLint's formatter writes it.
+fn render(reports: &[FileReport]) -> String {
     let mut files = String::new();
     for report in reports {
+        let infos: Vec<Info> = report.infos().collect();
         // A file with nothing to say gets no element, so the document never
         // carries an empty `<file>`.
-        if report.diagnostics().is_empty() {
-            continue;
-        }
+        let Some(first) = infos.first() else { continue };
         if !files.is_empty() {
             files.push(' ');
         }
         files.push_str("<file name=\"");
-        xml_escape(report.path(), &mut files);
+        xml_escape(&first.filename, &mut files);
         files.push_str("\">");
-        for info in report.infos() {
-            checkstyle_error(&mut files, &info);
+        for info in &infos {
+            checkstyle_error(&mut files, info);
         }
         files.push_str("</file>");
     }
@@ -63,11 +86,11 @@ mod tests {
                 finding(DEMO_RULE, Severity::Error, "use <T> & \"quotes\"", 3, 7),
             ],
         );
-        insta::assert_snapshot!(render(&[&report]), @r#"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/C.java"><error line="1" column="1" severity="error" message="file is not formatted; run `robusta format --fix`" source="format" /><error line="3" column="7" severity="error" message="use &lt;T&gt; &amp; &quot;quotes&quot;" source="demo" /></file></checkstyle>"#);
+        insta::assert_snapshot!(render(&[report]), @r#"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/C.java"><error line="1" column="1" severity="error" message="file is not formatted; run `robusta format --fix`" source="format" /><error line="3" column="7" severity="error" message="use &lt;T&gt; &amp; &quot;quotes&quot;" source="demo" /></file></checkstyle>"#);
     }
 
-    /// The whole document is one line, and only the `<file>` elements are
-    /// separated — by a single space.
+    /// The whole document is one line, with a single space between the `<file>`
+    /// elements.
     #[test]
     fn one_space_separates_the_files_and_nothing_else() {
         let first = report_with(
@@ -76,14 +99,14 @@ mod tests {
         );
         let second = report_with("src/Second.java", vec![format_diagnostic()]);
 
-        insta::assert_snapshot!(render(&[&first, &second]), @r#"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/First.java"><error line="2" column="5" severity="warning" message="first" source="demo" /></file> <file name="src/Second.java"><error line="1" column="1" severity="error" message="file is not formatted; run `robusta format --fix`" source="format" /></file></checkstyle>"#);
+        insta::assert_snapshot!(render(&[first, second]), @r#"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/First.java"><error line="2" column="5" severity="warning" message="first" source="demo" /></file> <file name="src/Second.java"><error line="1" column="1" severity="error" message="file is not formatted; run `robusta format --fix`" source="format" /></file></checkstyle>"#);
     }
 
     #[test]
     fn a_clean_run_is_a_complete_empty_document() {
         let clean = report_with("src/Clean.java", Vec::new());
         insta::assert_snapshot!(
-            render(&[&clean]),
+            render(&[clean]),
             @r###"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"></checkstyle>"###
         );
     }

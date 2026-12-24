@@ -1,7 +1,5 @@
 use std::process::{ExitCode, Termination};
 
-use robusta_diagnostics::Output;
-
 mod agent_detection;
 mod baseline;
 mod command;
@@ -10,11 +8,14 @@ mod config_loader;
 mod core;
 mod lint;
 mod mode;
+mod output;
 mod output_formatter;
 mod parallel;
 mod result;
 mod run;
 mod walk;
+
+use output::Output;
 
 pub use config_file::ConfigFile;
 pub use output_formatter::get_all_rules_json;

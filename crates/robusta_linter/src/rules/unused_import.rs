@@ -1,11 +1,17 @@
 use robusta_ast::{AstKind, ImportDeclaration, ImportKind};
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
-use robusta_semantic::{AstNode, ReferenceKind, Symbol, SymbolKind};
-use robusta_span::ContentEq;
+use robusta_semantic::{AstNode, ReferenceKind, Symbol};
+use robusta_span::{ContentEq, Span};
 
 use crate::utils::delete_import;
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+
+fn unused_import_diagnostic(name: &str, span: Span) -> RobustaDiagnostic {
+    RobustaDiagnostic::warn(format!("imported name `{name}` is never used"))
+        .with_help("Remove the unused import.")
+        .with_label(span)
+}
 
 declare_robusta_lint! {
     /// Reports a single type or single static import whose imported simple name
@@ -18,7 +24,6 @@ declare_robusta_lint! {
     /// class-path or module-graph resolution to decide, so this file-local rule
     /// deliberately leaves them alone.
     UnusedImport {
-        id: UNUSED_IMPORT_ID,
         rule: UNUSED_IMPORT,
         summary: "Reports single imports whose imported name is never referenced.",
         category: Correctness,
@@ -29,8 +34,6 @@ declare_robusta_lint! {
 
 impl Rule for UnusedImport {
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
-        // The import symbol is declared on its own `ImportDeclaration` node, so a
-        // rule visit reasons about exactly this one import.
         let AstKind::ImportDeclaration(import) = node.kind() else {
             return;
         };
@@ -39,19 +42,17 @@ impl Rule for UnusedImport {
             return;
         }
 
-        let scoping = context.scoping();
-        // The name borrows AST storage (`'ast`), not the scoping borrow, so
-        // collect it and the source span before reporting mutably.
-        let unused = scoping
-            .symbols_for_declaration(node.id())
-            .find(|(_, symbol)| matches!(symbol.kind(), SymbolKind::Import(_)))
-            .filter(|(symbol_id, _)| !scoping.symbol_is_referenced(*symbol_id))
-            .filter(|(_, symbol)| !shares_import_reference(context, import, symbol))
-            .map(|(_, symbol)| (symbol.name(), symbol.name_span()));
-
-        let Some((name, name_span)) = unused else {
+        let Some(symbol_id) = import.local.as_ref().and_then(|local| local.symbol_id.get()) else {
             return;
         };
+        let scoping = context.scoping();
+        let symbol = scoping.symbol(symbol_id);
+        if scoping.symbol_is_referenced(symbol_id)
+            || shares_import_reference(context, import, symbol)
+        {
+            return;
+        }
+        let (name, name_span) = (symbol.name(), symbol.name_span());
 
         // A Javadoc reference is a real use; deleting the import would break the
         // documentation reference, so the deletion would not be meaning-preserving.
@@ -59,11 +60,8 @@ impl Rule for UnusedImport {
             return;
         }
 
-        let message = format!("imported name `{name}` is never used");
-        let diagnostic =
-            RobustaDiagnostic::warning(message, name_span).with_help("Remove the unused import.");
         let fix = delete_import(context, import.span);
-        context.diagnostic_with_fix(diagnostic, |_| fix);
+        context.diagnostic_with_fix(unused_import_diagnostic(name, name_span), |_| fix);
     }
 }
 
@@ -285,6 +283,26 @@ class Names {
     fn honors_line_suppressions() {
         Tester::new(&UNUSED_IMPORT)
             .passes("import java.util.List; // robusta-disable-line\nclass A {}");
+    }
+
+    #[test]
+    fn reports_imports_beside_comments_that_suppress_nothing() {
+        for source in [
+            "// robusta-disable unused-import\nimport java.util.List;\nimport java.util.Map;\n\
+             // robusta-enable unused-import\nclass A {}",
+            "import java.util.List; // robusta-disable-next-line unused-import\n\
+             import java.util.Map;\nclass A {}",
+            "/* robusta-disable-next-line */ import java.util.List;\nimport java.util.Map;\n\
+             class A {}",
+        ] {
+            let report = Tester::new(&UNUSED_IMPORT).reports(source);
+            for name in ["List", "Map"] {
+                assert!(
+                    report.contains(&format!("imported name `{name}` is never used")),
+                    "{report}"
+                );
+            }
+        }
     }
 
     // --- Javadoc references keep the import ------------------------------

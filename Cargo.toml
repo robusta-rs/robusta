@@ -145,6 +145,7 @@ website_common = { path = "tasks/website_common" } # Website utilities
 robusta_cli = { path = "apps/robusta" } # Formatter and linter CLI
 
 # Relaxed version so the user can decide which version to use.
+indexmap = "2" # Ordered hash map
 proc-macro2 = "1" # Proc macro API
 quote = "1" # Quasi-quoting for macros
 rustc-hash = "2" # Fast hash algorithm
@@ -171,6 +172,7 @@ insta = "1.48.0" # Snapshot testing
 itertools = "0.16.0" # Iterator utilities
 itoa = "1.0.18" # Integer to string
 lazy-regex = "3.6.0" # Lazy regex compilation
+markdown = "1.0.0" # Markdown parsing
 memchr = "2.8.2" # Fast byte searching
 mimalloc-safe = "0.2.0" # Fast allocator
 oxc_index = { version = "5.0.0", features = ["nonmax"] } # Type-safe indices

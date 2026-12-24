@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use cow_utils::CowUtils;
 use robusta_config::normalize_path;
-use robusta_diagnostics::Output;
 use robusta_formatter::Options;
 use robusta_linter::{ConfigStoreBuilder, LintFilter, Linter, RunOptions};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -16,6 +15,7 @@ use crate::{
         config::{FormatOverrides, FormatPolicy, editorconfig},
         format_config::FormatConfig,
     },
+    output::Output,
 };
 
 /// A file selected for processing, with only the command features resolved

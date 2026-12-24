@@ -82,8 +82,7 @@ public final class RobustaPlugin implements Plugin<Project> {
                                 .getInnerRuns()
                                 .add(new RobustaSourceRuns.Run(task));
                         } else {
-                            // The enclosing project's configuration file applies here too, and its
-                            // run reports the same CLI version.
+                            // The enclosing project's configuration and CLI version apply here.
                             task.setEnabled(false);
                         }
                     }

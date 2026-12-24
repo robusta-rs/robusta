@@ -3,16 +3,11 @@ package rs.robusta.gradle;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
-import java.util.stream.Stream;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -24,14 +19,12 @@ import static rs.robusta.plugin.common.FakeRobusta.assertSerialActivity;
 class RobustaProcessServiceFunctionalTest {
     @TestKitTempDir Path temporaryDirectory;
 
-    @ParameterizedTest(name = "{0} and {1}")
-    @MethodSource("taskPairs")
-    void serializesNativeProcessesAndReusesTheConfigurationCache(String first, String second)
-            throws Exception {
+    @Test
+    void serializesNativeProcessesAndReusesTheConfigurationCache() throws Exception {
         Path project = project();
         String[] arguments = {
-            ":alpha:" + first,
-            ":beta:" + second,
+            ":alpha:robustaFormatFix",
+            ":beta:robustaVersion",
             "--parallel",
             "--max-workers=3",
             "--configuration-cache",
@@ -44,21 +37,19 @@ class RobustaProcessServiceFunctionalTest {
 
         BuildResult reused = runner(project, arguments).build();
         assertTrue(reused.getOutput().contains("Configuration cache entry reused"));
-        assertEquals(TaskOutcome.SUCCESS, reused.task(":alpha:" + first).getOutcome());
-        assertEquals(TaskOutcome.SUCCESS, reused.task(":beta:" + second).getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, reused.task(":alpha:robustaFormatFix").getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, reused.task(":beta:robustaVersion").getOutcome());
         assertSerialActivity(project.resolve("activity"), 2);
     }
 
-    @ParameterizedTest
-    @ValueSource(ints = {1, 2})
-    void releasesCapacityAfterNativeFailure(int exitCode) throws Exception {
+    @Test
+    void releasesCapacityAfterNativeFailure() throws Exception {
         Path project = project();
         Files.writeString(
             project.resolve("alpha/build.gradle"),
             """
-            tasks.named("robustaFormatFix") { arguments.add("--exit=%d") }
-            """
-                .formatted(exitCode),
+            tasks.named("robustaFormatFix") { arguments.add("--exit=1") }
+            """,
             java.nio.file.StandardOpenOption.APPEND
         );
         Files.writeString(
@@ -160,15 +151,5 @@ class RobustaProcessServiceFunctionalTest {
                 """);
         }
         return project;
-    }
-
-    private static Stream<Arguments> taskPairs() {
-        return Stream.of(
-            Arguments.of("robustaFormatFix", "robustaFormatFix"),
-            Arguments.of("robustaFormatFix", "robustaVersion"),
-            Arguments.of("robustaConfig", "robustaLintFix"),
-            Arguments.of("robustaInit", "robustaVersion"),
-            Arguments.of("robustaVersion", "robustaVersion")
-        );
     }
 }

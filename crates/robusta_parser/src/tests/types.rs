@@ -227,23 +227,21 @@ fn interior_type_annotations_continue_type_lookahead() {
                       for (Map.@A Entry<K, V> x : list) {}\
                       boolean b = o instanceof Map.@A Entry<?, ?> m;\
                   } }";
-    let (statements, _) = first_method_statements(&allocator, source);
+    let statements = first_method_statements(&allocator, source);
 
     let Statement::LocalVariable(local) = &statements[0] else { panic!("local") };
     let Some(entry) = local.ty.as_class_type() else { panic!("class type") };
     assert_eq!(class_type_names(entry), ["java", "util", "Map", "Entry"]);
     assert_eq!(class_type_annotations(class_type_parts(entry)[3]).len(), 1);
 
-    let Statement::LocalVariable(cast) = &statements[1] else { panic!("local") };
-    let Some(VariableInitializer::Cast(cast)) = &cast.declarators[0].init else { panic!("cast") };
+    let VariableInitializer::Cast(cast) = initializer(&statements[1]) else { panic!("cast") };
     assert!(matches!(&cast.operand, Expression::Identifier(_)));
 
     // The type argument lookahead reads the annotated argument.
     assert!(matches!(&statements[2], Statement::LocalVariable(_)));
     assert!(matches!(&statements[3], Statement::EnhancedFor(_)));
 
-    let Statement::LocalVariable(test) = &statements[4] else { panic!("local") };
-    let Some(VariableInitializer::Instanceof(test)) = &test.declarators[0].init else {
+    let VariableInitializer::Instanceof(test) = initializer(&statements[4]) else {
         panic!("instanceof")
     };
     assert!(matches!(&test.rhs, InstanceofRhs::TypePattern(_)));
@@ -284,8 +282,7 @@ fn parses_dimensions_after_declarator_names() {
     let Statement::For(counted) = &statements[2] else { panic!("for") };
     let Some(ForInit::Declaration(init)) = &counted.init else { panic!("for declaration") };
     assert_eq!(init.declarators[1].dims.len(), 1);
-    let Statement::Expression(call) = &statements[3] else { panic!("call") };
-    let Expression::MethodCall(call) = &call.expression else { panic!("call") };
+    let Expression::MethodCall(call) = expression_stmt(&statements[3]) else { panic!("call") };
     let Expression::Lambda(lambda) = &call.args[0] else { panic!("lambda") };
     assert_eq!(lambda.params.items[0].span.source_text(source), "int p[]");
 }
@@ -432,7 +429,7 @@ fn parses_generic_wildcard_and_array_types() {
 #[test]
 fn parses_var_in_inferred_variable_type_positions() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  var message = read(); \

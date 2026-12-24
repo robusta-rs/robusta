@@ -42,7 +42,6 @@ pub struct ScopingInner<'cell> {
     /// Once a symbol is redeclared, there are at least two entries here. The first
     /// entry is the original declaration, and the rest are redeclarations.
     symbol_redeclarations: ArenaHashMap<'cell, SymbolId, ArenaVec<'cell, Redeclaration>>,
-    declaration_symbols: ArenaHashMap<'cell, NodeId, ArenaVec<'cell, SymbolId>>,
 }
 
 // These relationship families have complete flat owners before indexing.
@@ -73,34 +72,20 @@ impl<'cell> ScopingInner<'cell> {
             resolved_references: ArenaVec::new_in(&allocator),
             bindings: IndexVec::new(),
             symbol_redeclarations: ArenaHashMap::new_in(allocator),
-            declaration_symbols: ArenaHashMap::new_in(allocator),
         }
     }
 
     fn index_symbols(
         &mut self,
         allocator: &'cell Allocator,
-        symbols: &IndexVec<SymbolId, Symbol<'cell>>,
+        symbols: usize,
         parts: &[(SymbolId, Span)],
     ) {
         self.symbol_parts = relationship_lists(
             allocator,
-            symbols.len(),
+            symbols,
             parts.iter().map(|&(symbol_id, part)| (symbol_id.index(), part)),
         );
-        let declared =
-            symbols.iter_enumerated().map(|(id, symbol)| (symbol.declaration_node_id, id));
-        let redeclared = self.symbol_redeclarations.iter().flat_map(|(&id, redeclarations)| {
-            redeclarations[1..].iter().map(move |redeclaration| (redeclaration.declaration, id))
-        });
-        self.declaration_symbols =
-            ArenaHashMap::with_capacity_in(symbols.len() + redeclared.clone().count(), allocator);
-        for (node_id, id) in declared.chain(redeclared) {
-            self.declaration_symbols
-                .entry(node_id)
-                .or_insert_with(|| ArenaVec::with_capacity_in(1, &allocator))
-                .push(id);
-        }
     }
 
     fn index_references(
@@ -235,6 +220,8 @@ pub struct Symbol<'a> {
     pub(crate) scope_id: ScopeId,
     pub(crate) declaration_node_id: NodeId,
     pub(crate) is_private: bool,
+    /// Whether its scope already bound this name when it was declared.
+    pub(crate) name_was_bound: bool,
 }
 
 impl<'a> Symbol<'a> {
@@ -288,6 +275,10 @@ pub enum ReferenceKind {
 impl ReferenceKind {
     pub const fn is_read(self) -> bool {
         !matches!(self, Self::Write)
+    }
+
+    pub const fn is_write(self) -> bool {
+        matches!(self, Self::Write | Self::ReadWrite)
     }
 }
 
@@ -344,10 +335,8 @@ impl<'a> Reference<'a> {
 
 /// Scope tree, symbol table, and resolved references for one compilation unit.
 ///
-/// Alongside the tables, two lookup indexes answer the queries that name
-/// resolution and the lint rules ask repeatedly, so neither of them scans a whole
-/// table: `bindings` maps a scope's simple names to their declared symbols, and
-/// `declaration_symbols` maps a declaration node to the symbols it introduces.
+/// Alongside the tables, `bindings` maps a scope's simple names to their declared
+/// symbols, so neither name resolution nor a lint rule scans the symbol table.
 #[derive(Debug)]
 pub struct Scoping<'a> {
     pub(crate) scopes: IndexVec<ScopeId, Scope>,
@@ -436,19 +425,6 @@ impl<'a> Scoping<'a> {
             .chain(redeclarations.iter().map(|redeclaration| redeclaration.declaration))
     }
 
-    pub fn symbols_for_declaration(
-        &self,
-        node_id: NodeId,
-    ) -> impl Iterator<Item = (SymbolId, &Symbol<'a>)> + '_ {
-        self.cell
-            .borrow_dependent()
-            .declaration_symbols
-            .get(&node_id)
-            .into_iter()
-            .flatten()
-            .map(move |&symbol_id| (symbol_id, &self.symbols[symbol_id]))
-    }
-
     /// Same-name symbols in a scope, in source order.
     pub fn symbols_for_name(
         &self,
@@ -478,6 +454,11 @@ impl<'a> Scoping<'a> {
         self.references_for_symbol(symbol_id).any(|reference| reference.kind.is_read())
     }
 
+    /// Whether an assignment or an update targets the symbol.
+    pub fn symbol_is_mutated(&self, symbol_id: SymbolId) -> bool {
+        self.references_for_symbol(symbol_id).any(|reference| reference.kind.is_write())
+    }
+
     pub fn symbol_is_referenced(&self, symbol_id: SymbolId) -> bool {
         !self.resolved_reference_ids(symbol_id).is_empty()
     }
@@ -504,10 +485,11 @@ impl<'a> Scoping<'a> {
         let (name, scope_id) = (symbol.name, symbol.scope_id);
         let symbol_id = self.symbols.push(symbol);
         self.cell.with_dependent_mut(|(allocator, _), inner| {
-            inner.bindings[scope_id]
+            let symbols = inner.bindings[scope_id]
                 .entry(name)
-                .or_insert_with(|| ArenaVec::with_capacity_in(1, &allocator))
-                .push(symbol_id);
+                .or_insert_with(|| ArenaVec::with_capacity_in(1, &allocator));
+            self.symbols[symbol_id].name_was_bound = !symbols.is_empty();
+            symbols.push(symbol_id);
         });
         symbol_id
     }
@@ -539,7 +521,7 @@ impl<'a> Scoping<'a> {
 
     pub(crate) fn index_symbols(&mut self, parts: &[(SymbolId, Span)]) {
         self.cell.with_dependent_mut(|(allocator, _), inner| {
-            inner.index_symbols(allocator, &self.symbols, parts);
+            inner.index_symbols(allocator, self.symbols.len(), parts);
         });
     }
 

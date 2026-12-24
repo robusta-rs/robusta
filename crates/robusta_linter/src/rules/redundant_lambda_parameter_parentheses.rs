@@ -2,9 +2,16 @@ use robusta_ast::AstKind;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
 use robusta_semantic::AstNode;
+use robusta_span::Span;
 
 use crate::utils::keep_interior;
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+
+fn redundant_lambda_parameter_parentheses_diagnostic(span: Span) -> RobustaDiagnostic {
+    RobustaDiagnostic::warn("parentheses around the concise lambda parameter are redundant")
+        .with_help("Remove the parentheses around this parameter.")
+        .with_label(span)
+}
 
 declare_robusta_lint! {
     /// Reports parentheses around one concise lambda parameter: `(value) ->
@@ -15,7 +22,6 @@ declare_robusta_lint! {
     /// multi-parameter lists stay parenthesized because they use different
     /// grammar productions.
     RedundantLambdaParameterParentheses {
-        id: REDUNDANT_LAMBDA_PARAMETER_PARENTHESES_ID,
         rule: REDUNDANT_LAMBDA_PARAMETER_PARENTHESES,
         summary: "Reports parentheses around one concise lambda parameter.",
         category: Style,
@@ -43,11 +49,7 @@ impl Rule for RedundantLambdaParameterParentheses {
             return;
         }
 
-        let diagnostic = RobustaDiagnostic::warning(
-            "parentheses around the concise lambda parameter are redundant",
-            lambda.params.span,
-        )
-        .with_help("Remove the parentheses around this parameter.");
+        let diagnostic = redundant_lambda_parameter_parentheses_diagnostic(lambda.params.span);
         context.diagnostic_with_fix(diagnostic, |fixer| {
             keep_interior(fixer, lambda.params.span, "(", ")")
         });

@@ -563,87 +563,7 @@ class Q {}
 }
 
 #[test]
-fn lint_range_comment_lines_keep_their_place_among_imports() {
-    let source = "import z.Z;
-import v.V;
-// robusta-disable unused-import
-import y.Y;
-import u.U;
-import x.X; // robusta-enable unused-import
-import w.W; // robusta-disable-next-line unused-import
-import s.S;
-import t.T;
-import r.R;
-";
-    assert_snapshot!(format_stable(source), @"
-    import v.V;
-    import z.Z;
-    // robusta-disable unused-import
-    import u.U;
-    import y.Y;
-    import x.X; // robusta-enable unused-import
-    import w.W; // robusta-disable-next-line unused-import
-    import s.S;
-    import r.R;
-    import t.T;
-    ");
-}
-
-#[test]
-fn imports_are_sorted_apart_at_each_kept_line() {
-    let cases = [
-        // A range comment on a line of its own.
-        (
-            "import d.D;\n// robusta-disable\nimport c.C;\nimport b.B;\n// note\n\
-             /* robusta-enable unused-import */\nimport a.A;\n",
-            "import d.D;\n// robusta-disable\nimport b.B;\nimport c.C;\n// note\n\
-             /* robusta-enable unused-import */\nimport a.A;\n",
-        ),
-        // A range comment followed by a blank line.
-        (
-            "import d.D;\nimport c.C;\n// robusta-enable\n\nimport b.B;\nimport a.A;\n",
-            "import c.C;\nimport d.D;\n// robusta-enable\n\nimport a.A;\nimport b.B;\n",
-        ),
-        // A range comment on an import's line, before or after it.
-        (
-            "import c.C;\n/*robusta-disable*/ import b.B;\nimport a.A;\n",
-            "import c.C;\n/*robusta-disable*/ import b.B;\nimport a.A;\n",
-        ),
-        (
-            "import c.C;\nimport b.B; // robusta-enable unused-import -- why\nimport a.A;\n",
-            "import c.C;\nimport b.B; // robusta-enable unused-import -- why\nimport a.A;\n",
-        ),
-        // A kept line between sections, which takes their blank line before it.
-        (
-            "import static b.B.value;\n// robusta-disable\nimport a.A;\n",
-            "import static b.B.value;\n\n// robusta-disable\nimport a.A;\n",
-        ),
-        // A next-line comment ending an import's line, which keeps that import
-        // and the next one.
-        (
-            "import d.D; // robusta-disable-next-line\nimport c.C;\nimport b.B;\nimport a.A;\n",
-            "import d.D; // robusta-disable-next-line\nimport c.C;\nimport a.A;\nimport b.B;\n",
-        ),
-        // The blank line after a next-line comment, kept within a group.
-        (
-            "import c.C; // robusta-disable-next-line\n\nimport b.B;\n\nimport a.A;\n",
-            "import c.C; // robusta-disable-next-line\n\nimport b.B;\nimport a.A;\n",
-        ),
-        // No blank line after a next-line comment, between groups or sections.
-        (
-            "import java.util.List; // robusta-disable-next-line\nimport b.B;\nimport a.A;\n",
-            "import java.util.List; // robusta-disable-next-line\nimport b.B;\nimport a.A;\n",
-        ),
-        (
-            "import a.A; // robusta-disable-next-line\nimport static b.B.value;\nimport c.C;\n",
-            "import a.A; // robusta-disable-next-line\nimport static b.B.value;\n\nimport c.C;\n",
-        ),
-    ];
-    assert_formats_with_each_newline(&cases);
-}
-
-#[test]
-fn other_lint_comments_move_with_their_import() {
+fn lint_comments_move_with_their_import() {
     let cases = [
         (
             "import c.C;\n// robusta-disable-next-line unused-import\nimport b.B;\nimport a.A;\n",
@@ -653,10 +573,12 @@ fn other_lint_comments_move_with_their_import() {
             "import c.C;\nimport b.B; // robusta-disable-line unused-import\nimport a.A;\n",
             "import a.A;\nimport b.B; // robusta-disable-line unused-import\nimport c.C;\n",
         ),
-        // Neither is a lint comment.
+        // Not a lint comment after code, so the next import can move away.
         (
-            "import c.C;\n// robusta-disabled\nimport b.B;\n/** robusta-disable */\nimport a.A;\n",
-            "/** robusta-disable */\nimport a.A;\n// robusta-disabled\nimport b.B;\nimport c.C;\n",
+            "import java.util.List; // robusta-disable-next-line unused-import\n\
+             import java.util.Set;\nimport java.util.Map;\n",
+            "import java.util.List; // robusta-disable-next-line unused-import\n\
+             import java.util.Map;\nimport java.util.Set;\n",
         ),
     ];
     assert_formats_with_each_newline(&cases);

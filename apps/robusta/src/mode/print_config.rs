@@ -1,12 +1,12 @@
 use std::path::Path;
 
-use robusta_diagnostics::Output;
 use robusta_linter::LintConfigFile;
 
 use crate::command::ConfigOptions;
 use crate::config_file::{ConfigFile, FormatSection};
 use crate::config_loader::Config;
 use crate::core::options::to_format_config;
+use crate::output::Output;
 use crate::result::CliRunResult;
 use crate::walk::{SelectionFeatures, config_for_input};
 

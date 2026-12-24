@@ -3,7 +3,7 @@ use std::fmt::Write;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::{RuleCategory, RuleFixMeta, RuleId, rules::builtin_rules};
+use crate::{RuleCategory, RuleFixMeta, rules::builtin_rules};
 
 pub struct RuleTable {
     pub sections: Vec<RuleTableSection>,
@@ -40,7 +40,7 @@ impl RuleTable {
             .map(|rule| {
                 let meta = rule.meta();
                 RuleTableRow {
-                    name: meta.id.as_str(),
+                    name: meta.name,
                     category: meta.category,
                     documentation: rule.documentation(),
                     settings_schema: generator.as_deref_mut().and_then(|g| rule.settings_schema(g)),
@@ -83,7 +83,7 @@ impl RuleTable {
 }
 
 impl RuleTableSection {
-    fn render_markdown_table_inner(&self, enabled: Option<&FxHashSet<RuleId>>) -> String {
+    fn render_markdown_table_inner(&self, enabled: Option<&FxHashSet<&str>>) -> String {
         const FIX: usize = 8;
         const DEFAULT: usize = 7;
         const ENABLED: usize = 8;
@@ -108,11 +108,8 @@ impl RuleTableSection {
                 if row.turned_on_by_default { ("✅", DEFAULT - 1) } else { ("", DEFAULT) };
             let (fix_emoji, fix_width) = Self::calculate_fix_emoji_width(row.autofix.emoji(), FIX);
             if let Some(enabled) = enabled {
-                let (mark, enabled_width) = if enabled.contains(&RuleId::new(name)) {
-                    ("✅", ENABLED - 1)
-                } else {
-                    ("", ENABLED)
-                };
+                let (mark, enabled_width) =
+                    if enabled.contains(name) { ("✅", ENABLED - 1) } else { ("", ENABLED) };
                 writeln!(
                     s,
                     "| {name:<rule_width$} | {default:<default_width$} | {mark:<enabled_width$} | {fix_emoji:<fix_width$} |"
@@ -146,26 +143,31 @@ impl RuleTableSection {
         self.render_markdown_table_inner(None)
     }
 
-    pub fn render_markdown_table_cli(&self, enabled: &FxHashSet<RuleId>) -> String {
+    pub fn render_markdown_table_cli(&self, enabled: &FxHashSet<&str>) -> String {
         self.render_markdown_table_inner(Some(enabled))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use markdown::{Options, to_html_with_options};
+
     use super::*;
 
     #[test]
     fn documentation_tables_omit_only_the_enabled_column() {
+        let options = Options::gfm();
         let table = RuleTable::default();
         let mut names = FxHashSet::default();
         for section in &table.sections {
-            let enabled = section.rows.iter().map(|row| RuleId::new(row.name)).collect();
+            let enabled = section.rows.iter().map(|row| row.name).collect();
             let docs = section.render_markdown_table();
             let cli = section.render_markdown_table_cli(&enabled);
             assert!(!docs.contains("Enabled?"));
             assert!(cli.contains("Enabled?"));
             assert_eq!(docs.lines().count(), 4 + section.rows.len());
+            let html = to_html_with_options(&docs, &options).unwrap();
+            assert!(html.contains("<table>"));
             for row in &section.rows {
                 assert!(names.insert(row.name));
                 assert!(docs.contains(row.name));

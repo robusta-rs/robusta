@@ -1,3 +1,5 @@
+<!-- Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/ARCHITECTURE.md -->
+
 # Architecture
 
 ## System Overview
@@ -77,7 +79,7 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
   - Line helpers
   - Node, scope, symbol, and reference index types
   - Usable without depending on the tree
-- **Dependencies**: `robusta_ast_macros`, `robusta_span`
+- **Dependencies**: `robusta_allocator`, `robusta_ast_macros`, `robusta_span`
 
 #### robusta_ast
 
@@ -87,6 +89,17 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
   - Comments held outside the tree
   - Memory layout checked at compile time
 - **Dependencies**: `robusta_allocator`, `robusta_ast_macros`, `robusta_span`, `robusta_syntax`
+
+##### AST Design Principles
+
+The Robusta AST has no generic identifier node. Each role a name plays has its own type:
+
+- `BindingIdentifier` - for what a declaration declares, such as `x` in `int x`
+- `IdentifierReference` - for a name looked up in the enclosing scopes, such as `System` in `System.out`
+- `IdentifierName` - for a name that is never looked up, such as `out` in `System.out`
+- `LabelIdentifier` - for a statement label, such as `outer` in `break outer`
+
+This distinction follows how the Java Language Specification gives names their meaning, and provides better type safety.
 
 #### robusta_ast_macros
 
@@ -108,12 +121,12 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
 
 #### robusta_diagnostics
 
-- **Purpose**: Diagnostic protocol, graphical renderer, and output routing
+- **Purpose**: Error reporting and diagnostic infrastructure
 - **Key Features**:
+  - Error messages with source context
+  - Graphical and JSON output
   - One protocol for every diagnostic producer
-  - Graphical renderer for human reports
-  - Fallible stdout and stderr writers
-- **Dependencies**: `robusta_span`, `robusta_syntax`
+- **Dependencies**: `robusta_span`
 
 ### Core Processing Layer
 
@@ -161,7 +174,7 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
   - Flattened AST nodes with parent links
   - Arena-owned relationship indexes
   - Analysis bounded by the compilation unit
-- **Dependencies**: `robusta_ast`, `robusta_ast_visit`, `robusta_allocator`, `robusta_javadoc`, `robusta_span`, `robusta_str`, `robusta_syntax`
+- **Dependencies**: `robusta_ast`, `robusta_ast_visit`, `robusta_allocator`, `robusta_diagnostics`, `robusta_javadoc`, `robusta_span`, `robusta_str`, `robusta_syntax`
 
 #### robusta_formatter_core
 
@@ -191,7 +204,7 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
   - Dispatch bucketed by AST node kind
   - Non-overlapping span replacements
   - Safe and unsafe fixes, with unsafe fixes written and previewed only under `--unsafe-fixes`
-- **Dependencies**: `robusta_semantic`, `robusta_ast`, `robusta_config`, `robusta_diagnostics`, `robusta_macros`, `robusta_allocator`, `robusta_span`, `robusta_syntax`
+- **Dependencies**: `robusta_semantic`, `robusta_ast`, `robusta_config`, `robusta_diagnostics`, `robusta_lexer`, `robusta_macros`, `robusta_allocator`, `robusta_span`, `robusta_str`, `robusta_syntax`
 
 ### Application Layer
 
@@ -202,6 +215,7 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
   - Verbs `check`, `format`, `lint`, `init`, and `config`
   - Command-specific execution variants
   - Parallel processing with input-order results
+  - Fallible stdout and stderr writers
   - `.editorconfig` fallback for omitted formatter values
   - One terminal-outcome to exit-code mapping
 - **Dependencies**: All core components
@@ -294,6 +308,7 @@ Source Text → Arena Allocator → AST Nodes → Visitors → Results
 ### Language Choice
 
 - **Rust**: Chosen for native speed and single-binary distribution
+- **MSRV**: N-2 policy for stability
 
 ### Memory Model
 
@@ -369,7 +384,6 @@ Source Text → Arena Allocator → AST Nodes → Visitors → Results
 
 - **Formatter Coverage**: Continued expansion of formatting policy
 - **Rule Set**: More sound file-local lint rules
-- **Distribution**: Complete build-tool delivery
 
 ### Scalability Concerns
 
@@ -384,15 +398,22 @@ Source Text → Arena Allocator → AST Nodes → Visitors → Results
 
 ### Test Infrastructure
 
-Repository task crates provide focused quality gates:
+Repository task crates, snapshot tests, and a separate ecosystem repository provide focused quality gates:
 
 - **Conformance**: Java source-level compilation checks for built-in fixes
 - **Coverage**: Corpus parsing, formatter idempotency, and token and comment preservation
 - **AST Tools**: Generated node kinds, traversal, and formatter node wrappers with committed-artifact drift checks
+- **Snapshot Testing**: CLI, linter, formatter, and diagnostics output snapshots for regression prevention
+- **Ecosystem CI**: Formatting and lint fixes on real Java projects, in [robusta-ecosystem-ci](https://github.com/robusta-rs/robusta-ecosystem-ci)
 
 ### Build and Development Tools
 
+- **Rust**: MSRV 1.98.0+ with clippy and rustfmt integration
 - **Benchmark**: Criterion benchmarks for individual stages and the full pipeline
-- **Track Memory Allocations**: Deterministic arena-growth measurements by pipeline stage
+- **Track Memory Allocations**: System and arena allocation measurements by pipeline stage
 - **Website**: `robusta.schema.json` with its drift check, and CLI and configuration reference pages generated from the argument parser and schema
 - **Just**: Command runner for development tasks (`just --list` for available commands)
+- **Cross-platform**: Support for Linux, macOS, and Windows
+- **CI/CD**: Automated testing, building, and publishing pipelines
+
+For detailed development guidelines, see [CONTRIBUTING.md](./CONTRIBUTING.md) and [AGENTS.md](./AGENTS.md).

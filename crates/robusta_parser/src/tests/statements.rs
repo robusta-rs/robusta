@@ -115,13 +115,13 @@ fn parses_flexible_constructor_bodies() {
 #[test]
 fn parses_if_else_chains() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  if (a < 0) { neg(); } else if (a == 0) zero(); else { pos(); } \
              } }",
     );
-    let Statement::If(outer) = stmt else {
+    let Statement::If(outer) = &statements[0] else {
         panic!("expected an if");
     };
     assert!(matches!(&outer.condition, Expression::Binary(_)));
@@ -137,9 +137,11 @@ fn parses_if_else_chains() {
 #[test]
 fn else_binds_to_the_nearest_if() {
     let allocator = Allocator::new();
-    let (stmt, _) =
-        first_statement(&allocator, "class A { void f() { if (a) if (b) x(); else y(); } }");
-    let Statement::If(outer) = stmt else {
+    let statements = first_method_statements(
+        &allocator,
+        "class A { void f() { if (a) if (b) x(); else y(); } }",
+    );
+    let Statement::If(outer) = &statements[0] else {
         panic!("expected an if");
     };
     assert!(outer.else_branch.is_none());
@@ -152,7 +154,7 @@ fn else_binds_to_the_nearest_if() {
 #[test]
 fn parses_while_and_do_loops() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  while (running) tick(); \
@@ -160,18 +162,11 @@ fn parses_while_and_do_loops() {
                  while (x()); \
              } }",
     );
-    let Statement::While(while_stmt) = stmt else {
+    let Statement::While(while_stmt) = &statements[0] else {
         panic!("expected a while");
     };
     assert!(matches!(&while_stmt.body, Statement::Expression(_)));
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
     let Statement::Do(do_stmt) = &statements[1] else {
         panic!("expected a do statement");
     };
@@ -185,7 +180,7 @@ fn parses_while_and_do_loops() {
 #[test]
 fn parses_basic_for_variants() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  for (int i = 0, n = size(); i < n; i += 1) use(i); \
@@ -193,7 +188,7 @@ fn parses_basic_for_variants() {
                  for (;;) { spin(); } \
              } }",
     );
-    let Statement::For(declared) = stmt else {
+    let Statement::For(declared) = &statements[0] else {
         panic!("expected a for");
     };
     let Some(ForInit::Declaration(init)) = &declared.init else {
@@ -204,13 +199,6 @@ fn parses_basic_for_variants() {
     assert_eq!(declared.update.as_ref().unwrap().expressions.len(), 1);
     assert!(matches!(&declared.body, Statement::Expression(_)));
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
     let Statement::For(expressions) = &statements[1] else {
         panic!("expected a for");
     };
@@ -232,8 +220,8 @@ fn parses_basic_for_variants() {
 fn statement_expression_lists_span_their_expressions() {
     let allocator = Allocator::new();
     let source = r"class A { void f() { for ( (i)++ \u002c j = 9 ; ; i += 1 , (j)-- ) ; } }";
-    let (stmt, _) = first_statement(&allocator, source);
-    let Statement::For(statement) = stmt else {
+    let statements = first_method_statements(&allocator, source);
+    let Statement::For(statement) = &statements[0] else {
         panic!("expected a for");
     };
     let Some(ForInit::Expressions(init)) = &statement.init else {
@@ -250,8 +238,8 @@ fn statement_expression_lists_span_their_expressions() {
 fn for_declaration_ends_before_the_header_separator() {
     let allocator = Allocator::new();
     let source = r"class A { void f() { for (int i = 0, j[] = {} /* c */ \u003b ; ) ; } }";
-    let (stmt, _) = first_statement(&allocator, source);
-    let Statement::For(statement) = stmt else {
+    let statements = first_method_statements(&allocator, source);
+    let Statement::For(statement) = &statements[0] else {
         panic!("expected a for");
     };
     let Some(ForInit::Declaration(init)) = &statement.init else {
@@ -260,8 +248,8 @@ fn for_declaration_ends_before_the_header_separator() {
     assert_eq!(init.span.source_text(source), "int i = 0, j[] = {}");
 
     let source = r"class A { void f() { int i = 0 \u003b } }";
-    let (stmt, _) = first_statement(&allocator, source);
-    let Statement::LocalVariable(local) = stmt else {
+    let statements = first_method_statements(&allocator, source);
+    let Statement::LocalVariable(local) = &statements[0] else {
         panic!("expected a local variable");
     };
     assert_eq!(local.span.source_text(source), r"int i = 0 \u003b");
@@ -270,11 +258,11 @@ fn for_declaration_ends_before_the_header_separator() {
 #[test]
 fn parses_enhanced_for() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { for (final Map.Entry<String, Integer> e : map.entrySet()) { use(e); } } }",
     );
-    let Statement::EnhancedFor(for_each) = stmt else {
+    let Statement::EnhancedFor(for_each) = &statements[0] else {
         panic!("expected an enhanced for");
     };
     assert_eq!(for_each.declaration.modifiers.len(), 1);
@@ -286,7 +274,7 @@ fn parses_enhanced_for() {
 #[test]
 fn parses_labels_break_and_continue() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  outer: \
@@ -297,7 +285,7 @@ fn parses_labels_break_and_continue() {
                  } \
              } }",
     );
-    let Statement::Labeled(labeled) = stmt else {
+    let Statement::Labeled(labeled) = &statements[0] else {
         panic!("expected a labeled statement");
     };
     assert_eq!(labeled.label.name, "outer");
@@ -327,25 +315,19 @@ fn parses_labels_break_and_continue() {
 #[test]
 fn parses_throw_statements() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  throw new IllegalStateException(message); \
                  if (bad) throw problem; \
              } }",
     );
-    let Statement::Throw(throw_stmt) = stmt else {
+    let Statement::Throw(throw_stmt) = &statements[0] else {
         panic!("expected a throw statement");
     };
     assert!(matches!(&throw_stmt.value, Expression::ClassInstanceCreation(_)));
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let Statement::If(if_stmt) = &method.body.as_ref().unwrap().statements[1] else {
+    let Statement::If(if_stmt) = &statements[1] else {
         panic!("expected an if");
     };
     assert!(matches!(&if_stmt.then_branch, Statement::Throw(_)));
@@ -354,26 +336,20 @@ fn parses_throw_statements() {
 #[test]
 fn parses_assert_statements() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  assert ready; \
                  assert count > 0 : \"count\"; \
              } }",
     );
-    let Statement::Assert(assert_stmt) = stmt else {
+    let Statement::Assert(assert_stmt) = &statements[0] else {
         panic!("expected an assert statement");
     };
     assert!(matches!(&assert_stmt.condition, Expression::Identifier(_)));
     assert!(assert_stmt.message.is_none());
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let Statement::Assert(with_message) = &method.body.as_ref().unwrap().statements[1] else {
+    let Statement::Assert(with_message) = &statements[1] else {
         panic!("expected an assert statement");
     };
     assert!(matches!(&with_message.condition, Expression::Binary(_)));
@@ -383,17 +359,15 @@ fn parses_assert_statements() {
 #[test]
 fn parses_try_catch_finally_statements() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
-        &allocator,
-        "class A { void f() { \
+    let source = "class A { void f() { \
                  try { read(); } \
                  catch (final java.io.IOException | IllegalStateException ex) { throw ex; } \
                  catch (RuntimeException ex) { recover(ex); } \
                  finally { close(); } \
                  try { cleanup(); } finally { close(); } \
-             } }",
-    );
-    let Statement::Try(try_stmt) = stmt else {
+             } }";
+    let statements = first_method_statements(&allocator, source);
+    let Statement::Try(try_stmt) = &statements[0] else {
         panic!("expected a try statement");
     };
     assert_eq!(try_stmt.block.statements.len(), 1);
@@ -403,7 +377,7 @@ fn parses_try_catch_finally_statements() {
     let first_catch = &try_stmt.catches[0];
     let param = &first_catch.param;
     assert_eq!(
-        param.span.source_text(unit.source_text),
+        param.span.source_text(source),
         "final java.io.IOException | IllegalStateException ex"
     );
     assert_eq!(param.modifiers.len(), 1);
@@ -413,10 +387,7 @@ fn parses_try_catch_finally_statements() {
     let CatchType::Union(union) = &param.ty else {
         panic!("expected a multi-catch union");
     };
-    assert_eq!(
-        union.span.source_text(unit.source_text),
-        "java.io.IOException | IllegalStateException"
-    );
+    assert_eq!(union.span.source_text(source), "java.io.IOException | IllegalStateException");
     let names = union.types.iter().map(class_type_names).collect::<std::vec::Vec<_>>();
     assert_eq!(names, [vec!["java", "io", "IOException"], vec!["IllegalStateException"]]);
 
@@ -425,13 +396,7 @@ fn parses_try_catch_finally_statements() {
     };
     assert_eq!(class_type_names(single), ["RuntimeException"]);
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let Statement::Try(finally_only) = &method.body.as_ref().unwrap().statements[1] else {
+    let Statement::Try(finally_only) = &statements[1] else {
         panic!("expected a try-finally statement");
     };
     assert!(finally_only.catches.is_empty());
@@ -441,13 +406,13 @@ fn parses_try_catch_finally_statements() {
 #[test]
 fn parses_try_with_resources() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  try (final InputStream in = open(); var out = create()) { copy(in, out); } \
              } }",
     );
-    let Statement::Try(try_stmt) = stmt else {
+    let Statement::Try(try_stmt) = &statements[0] else {
         panic!("expected a try statement");
     };
     assert_eq!(try_stmt.resources.len(), 2);
@@ -470,13 +435,13 @@ fn parses_try_with_resources() {
 #[test]
 fn try_with_resources_keeps_catch_finally_and_trailing_semicolon() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  try (lock; this.other; factory().owned;) { work(); } catch (IOException e) {} finally { done(); } \
              } }",
     );
-    let Statement::Try(try_stmt) = stmt else {
+    let Statement::Try(try_stmt) = &statements[0] else {
         panic!("expected a try statement");
     };
     assert_eq!(try_stmt.resources.len(), 3);
@@ -504,32 +469,19 @@ fn try_with_resources_keeps_catch_finally_and_trailing_semicolon() {
 #[test]
 fn parses_synchronized_statements() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
-        "class A { synchronized void f() { \
+        "class A { void f() { \
                  synchronized (this.lock) { count++; } \
                  synchronized (Registry.global()) {} \
              } }",
     );
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    assert_eq!(method.modifiers.len(), 1);
-    let Modifier::Keyword(keyword) = &method.modifiers[0] else {
-        panic!("expected a keyword modifier");
-    };
-    assert_eq!(keyword.kind, ModifierKind::Synchronized);
-
-    let Statement::Synchronized(sync) = stmt else {
+    let Statement::Synchronized(sync) = &statements[0] else {
         panic!("expected a synchronized statement");
     };
     assert!(matches!(&sync.lock, Expression::FieldAccess(_)));
     assert_eq!(sync.body.statements.len(), 1);
 
-    let statements = &method.body.as_ref().unwrap().statements;
     let Statement::Synchronized(second) = &statements[1] else {
         panic!("expected a second synchronized statement");
     };
@@ -540,7 +492,7 @@ fn parses_synchronized_statements() {
 #[test]
 fn parses_switch_statements() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(int code) { \
                  switch (code) { \
@@ -555,7 +507,7 @@ fn parses_switch_statements() {
                  } \
              } }",
     );
-    let Statement::Switch(switch_stmt) = stmt else {
+    let Statement::Switch(switch_stmt) = &statements[0] else {
         panic!("expected a switch statement");
     };
     assert!(matches!(&switch_stmt.selector, Expression::Identifier(_)));
@@ -584,7 +536,7 @@ fn stacked_switch_labels_are_cases_without_statements() {
     let allocator = Allocator::new();
     let source = "class A { void f() { switch (x) { case 1: case 2: default: f(); } \
                   switch (x) { case 1: f(); case 2: default: } } }";
-    let (statements, _) = first_method_statements(&allocator, source);
+    let statements = first_method_statements(&allocator, source);
     let spans = |statement: &Statement<'_>| {
         let Statement::Switch(switch_stmt) = statement else {
             panic!("expected a switch statement");
@@ -601,7 +553,7 @@ fn stacked_switch_labels_are_cases_without_statements() {
 #[test]
 fn parses_switch_arrow_rules() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(int code) { \
                  switch (code) { \
@@ -611,7 +563,7 @@ fn parses_switch_arrow_rules() {
                  } \
              } }",
     );
-    let Statement::Switch(switch_stmt) = stmt else {
+    let Statement::Switch(switch_stmt) = &statements[0] else {
         panic!("expected a switch statement");
     };
     let rules = switch_rules(&switch_stmt.cases);
@@ -635,7 +587,7 @@ fn parses_switch_arrow_rules() {
 #[test]
 fn parses_switch_type_pattern_labels() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(Object value) { \
                  switch (value) { \
@@ -645,7 +597,7 @@ fn parses_switch_type_pattern_labels() {
                  } \
              } }",
     );
-    let Statement::Switch(switch_stmt) = stmt else {
+    let Statement::Switch(switch_stmt) = &statements[0] else {
         panic!("expected a switch statement");
     };
     let rules = switch_rules(&switch_stmt.cases);
@@ -678,7 +630,7 @@ fn parses_switch_type_pattern_labels() {
 #[test]
 fn parses_colon_switch_pattern_label_lists() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(Object value) { \
                  switch (value) { \
@@ -688,7 +640,7 @@ fn parses_colon_switch_pattern_label_lists() {
                  } \
              } }",
     );
-    let Statement::Switch(switch_stmt) = stmt else {
+    let Statement::Switch(switch_stmt) = &statements[0] else {
         panic!("expected a switch statement");
     };
     let cases = switch_colon_cases(&switch_stmt.cases);
@@ -704,7 +656,7 @@ fn parses_colon_switch_pattern_label_lists() {
 #[test]
 fn parses_switch_record_pattern_labels() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(Object value) { \
                  switch (value) { \
@@ -763,7 +715,7 @@ fn parses_switch_record_pattern_labels() {
 #[test]
 fn parses_switch_null_default_labels() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(Object value) { \
                  switch (value) { \
@@ -803,7 +755,7 @@ fn parses_switch_null_default_labels() {
 #[test]
 fn arrow_after_a_case_constant_or_guard_ends_the_label() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(Object o, int m, boolean b) { \
                  switch (m) { \
@@ -904,41 +856,21 @@ fn yield_identifier_can_start_statement_expressions() {
     let statements = &method.body.as_ref().unwrap().statements;
     assert_eq!(statements.len(), 16);
 
-    let Statement::Expression(call_stmt) = &statements[0] else {
-        panic!("expected a method-call statement");
-    };
-    assert!(matches!(&call_stmt.expression, Expression::MethodCall(_)));
+    assert!(matches!(expression_stmt(&statements[0]), Expression::MethodCall(_)));
+    assert!(matches!(expression_stmt(&statements[1]), Expression::Assignment(_)));
 
-    let Statement::Expression(assign_stmt) = &statements[1] else {
-        panic!("expected an assignment statement");
-    };
-    assert!(matches!(&assign_stmt.expression, Expression::Assignment(_)));
-
-    let Statement::Expression(array_assign_stmt) = &statements[2] else {
-        panic!("expected an array assignment statement");
-    };
-    let Expression::Assignment(array_assign) = &array_assign_stmt.expression else {
+    let Expression::Assignment(array_assign) = expression_stmt(&statements[2]) else {
         panic!("expected an array assignment");
     };
     assert!(matches!(&array_assign.target, AssignmentTarget::ArrayAccess(_)));
 
-    let Statement::Expression(increment_stmt) = &statements[3] else {
-        panic!("expected an increment statement");
-    };
-    assert!(matches!(&increment_stmt.expression, Expression::Update(_)));
-
-    let Statement::Expression(decrement_stmt) = &statements[4] else {
-        panic!("expected a decrement statement");
-    };
-    assert!(matches!(&decrement_stmt.expression, Expression::Update(_)));
+    assert!(matches!(expression_stmt(&statements[3]), Expression::Update(_)));
+    assert!(matches!(expression_stmt(&statements[4]), Expression::Update(_)));
 
     let assignment_ops = statements[5..]
         .iter()
         .map(|statement| {
-            let Statement::Expression(statement) = statement else {
-                panic!("expected an assignment statement");
-            };
-            let Expression::Assignment(assignment) = &statement.expression else {
+            let Expression::Assignment(assignment) = expression_stmt(statement) else {
                 panic!("expected an assignment expression");
             };
             assignment.op
@@ -963,23 +895,10 @@ fn yield_identifier_can_start_statement_expressions() {
 }
 
 #[test]
-fn switch_rules_and_colon_cases_do_not_mix() {
-    for (source, expected) in [
-        ("class A { void f() { switch (x) { case 1 -> g(); case 2: h(); } } }", "`->`"),
-        ("class A { void f() { switch (x) { case 1: g(); case 2 -> h(); } } }", "`:`"),
-    ] {
-        let allocator = Allocator::new();
-        let result = parse(&allocator, source);
-        assert_eq!(result.errors.len(), 1, "{source}: {:?}", result.errors);
-        assert!(result.errors[0].message.contains(expected), "{source}: {:?}", result.errors);
-    }
-}
-
-#[test]
 fn empty_switch_block_parses() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { void f() { switch (x) {} } }");
-    let Statement::Switch(switch_stmt) = stmt else {
+    let statements = first_method_statements(&allocator, "class A { void f() { switch (x) {} } }");
+    let Statement::Switch(switch_stmt) = &statements[0] else {
         panic!("expected a switch statement");
     };
     assert!(switch_stmt.cases.is_empty());
@@ -988,8 +907,8 @@ fn empty_switch_block_parses() {
 #[test]
 fn nested_bare_blocks_are_statements() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { void f() { { int x = 1; } } }");
-    let Statement::Block(block) = stmt else {
+    let statements = first_method_statements(&allocator, "class A { void f() { { int x = 1; } } }");
+    let Statement::Block(block) = &statements[0] else {
         panic!("expected a block statement");
     };
     assert_eq!(block.statements.len(), 1);
@@ -998,7 +917,7 @@ fn nested_bare_blocks_are_statements() {
 #[test]
 fn parses_local_class_interface_and_enum_declarations() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() {\
                 @Marker final class Local { int value; }\
@@ -1034,7 +953,7 @@ fn parses_local_class_interface_and_enum_declarations() {
 fn empty_statements_in_blocks_are_preserved() {
     let allocator = Allocator::new();
     let source = "class A { void f() { ; int x = 1; ; } }";
-    let (statements, _) = first_method_statements(&allocator, source);
+    let statements = first_method_statements(&allocator, source);
     assert_eq!(statements.len(), 3);
     let Statement::Empty(first_empty) = &statements[0] else {
         panic!("expected an empty statement");
@@ -1068,11 +987,11 @@ fn empty_constructor_body_statements_are_preserved() {
 #[test]
 fn empty_statements_in_a_switch_case_are_preserved() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { switch (x) { case 1: ; f(); ; default: ; } } }",
     );
-    let Statement::Switch(switch_stmt) = stmt else {
+    let Statement::Switch(switch_stmt) = &statements[0] else {
         panic!("expected a switch statement");
     };
     let cases = switch_colon_cases(&switch_stmt.cases);

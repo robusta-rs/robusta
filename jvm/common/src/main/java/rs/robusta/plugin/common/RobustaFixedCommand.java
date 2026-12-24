@@ -7,16 +7,9 @@ import java.util.List;
 import java.util.function.Function;
 
 /**
- * The fixed Robusta commands every build-tool adapter exposes.
+ * The commands both plugins expose.
  *
- * <p>One product surface, so one table. Each row carries everything an adapter needs to present
- * the command: the name it takes in each build tool, the sentence describing it, and the native
- * command line it runs. An adapter contributes only the framework mechanics around a row —
- * registering a Gradle task, declaring a Maven goal — never the row's contents.
- *
- * <p>Both published names are spelled out rather than derived from one another. The projection
- * between them is mechanical, but a published name that follows a computed value changes
- * silently when the computation does, so each is stated where it can be read and reviewed.
+ * <p>Both names are written out, so that neither changes by accident.
  */
 public enum RobustaFixedCommand {
     /** Verify formatting and lint findings. */
@@ -150,11 +143,10 @@ public enum RobustaFixedCommand {
     }
 
     /**
-     * Requires the arguments appended to a verification command to leave it verifying, since its
-     * fix command is the one that writes.
+     * Rejects {@code --fix} for a verification command, whose fix command writes instead.
      *
      * @param extraArguments parsed arguments appended to this command's own
-     * @param name how the surrounding build tool names a command, used only in the failure message
+     * @param name how the build tool names a command, for the failure message
      * @throws RobustaPluginException when the check, format, or lint command gets {@code --fix}
      */
     public void requireVerifying(

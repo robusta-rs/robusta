@@ -53,6 +53,6 @@ impl<'a> FancySpan<'a> {
     }
 
     pub(super) fn len(&self) -> usize {
-        self.span.len() as usize
+        self.span.size() as usize
     }
 }

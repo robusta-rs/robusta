@@ -15,7 +15,7 @@ The Java formatter walks a parsed `CompilationUnit` and builds the IR that `robu
 
 - `print/import_declaration.rs` formats each import of a run, then `sort_imports_chunk` reorders their formatted elements in place
 - The configured order is `ImportOrder` in `ir_transform/sort_imports/options.rs`, and `import_sort_key` places an import in it
-- The rustdoc of `sort_imports_chunk` says which lines keep their place
+- The rustdoc of `sort_imports_chunk` says which comments move with an import
 
 ### Format Javadoc (`formatter/javadoc/`)
 

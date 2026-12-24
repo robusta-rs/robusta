@@ -1,7 +1,7 @@
 parser_misc Summary:
-AST Parsed     : 25/25 (100.00%)
-Positive Passed: 25/25 (100.00%)
-Negative Passed: 189/189 (100.00%)
+AST Parsed     : 28/28 (100.00%)
+Positive Passed: 28/28 (100.00%)
+Negative Passed: 223/223 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -49,6 +49,26 @@ Negative Passed: 189/189 (100.00%)
    ,-[misc/fail/annotated-primitive-method-reference.java:1:26]
  1 | class A { void f() { r = @A int::valueOf; } }
    :                          ^
+   `----
+
+  x expected an expression
+   ,-[misc/fail/annotation-arguments-at-eof.java:1:22]
+ 1 | class A { void f() { @A(
+   :                      ^
+   `----
+
+  x expected `}` to close the block
+   ,-[misc/fail/annotation-arguments-at-eof.java:2:1]
+ 1 | class A { void f() { @A(
+   :                    |
+   :                    `-- Opened here
+   `----
+
+  x expected `}` to close the type body
+   ,-[misc/fail/annotation-arguments-at-eof.java:2:1]
+ 1 | class A { void f() { @A(
+   :         |
+   :         `-- Opened here
    `----
 
   x expected an expression
@@ -271,6 +291,12 @@ Negative Passed: 189/189 (100.00%)
    :                      ^^^^^
    `----
 
+  x expected a class, interface, enum, record, or annotation interface declaration
+   ,-[misc/fail/at-sign-after-class.java:1:12]
+ 1 | class A {} @
+   :            ^
+   `----
+
   x this expression cannot be used as a statement
    ,-[misc/fail/binary-expression-statement.java:1:22]
  1 | class A { void f() { x + 1; } }
@@ -430,6 +456,12 @@ Negative Passed: 189/189 (100.00%)
    `----
 
   x constructors are not valid in compact source files
+   ,-[misc/fail/compact-source-file-constructor-after-helper-type.java:1:32]
+ 1 | class Helper {} void main() {} Script() {}
+   :                                ^^^^^^
+   `----
+
+  x constructors are not valid in compact source files
    ,-[misc/fail/compact-source-file-constructor.java:1:16]
  1 | void main() {} Script() {}
    :                ^^^^^^
@@ -500,6 +532,104 @@ Negative Passed: 189/189 (100.00%)
    :                          ^
    `----
 
+  x expected a member name
+   ,-[misc/fail/diff-markers-after-error.java:2:9]
+ 1 | class A {
+ 2 |     int ;
+   :         |
+   :         `-- a member name expected here
+ 3 | }
+   `----
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-after-error.java:5:1]
+ 4 | class B {
+ 5 | <<<<<<< HEAD
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the code that we're merging into
+ 6 | =======
+   : ^^^|^^^
+   :    `-- between this marker and `>>>>>>>` is the incoming code
+ 7 |     String s = "a;
+ 8 | >>>>>>> b
+   : ^^^|^^^
+   :    `-- this marker concludes the conflict region
+ 9 | }
+   `----
+  help: Conflict markers indicate that a merge was started but could not be completed due to merge conflicts.
+        To resolve a conflict, keep only the code you want and then delete the lines containing conflict markers.
+        If you're having merge conflicts after pulling new code, the top section is the code you already had and the bottom section is the remote code.
+        If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
+        If you have nested conflicts, resolve the outermost conflict first.
+
+  x expected an expression
+   ,-[misc/fail/diff-markers-after-operand.java:3:3]
+ 2 |     int v = a
+ 3 | <<<<<<< HEAD
+   :   ^^
+ 4 |         + 1;
+   `----
+
+  x expected a name
+   ,-[misc/fail/diff-markers-after-operand.java:5:1]
+ 4 |         + 1;
+ 5 | =======
+   : ^|
+   :  `-- a name expected here
+ 6 |         + 2;
+   `----
+
+  x expected a name
+   ,-[misc/fail/diff-markers-after-operand.java:7:1]
+ 6 |         + 2;
+ 7 | >>>>>>> b
+   : |
+   : `-- a name expected here
+ 8 | }
+   `----
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-base-without-separator.java:2:1]
+ 1 | class A {
+ 2 | <<<<<<< HEAD
+   : ^^^|^^^
+   :    `-- between this marker and `|||||||` is the code that we're merging into
+ 3 |     int a;
+ 4 | ||||||| base
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the base code (what the two refs diverged from)
+ 5 | }
+   `----
+  help: This conflict marker appears to be incomplete (missing `=======` or `>>>>>>>`).
+        Check if the conflict markers were accidentally modified or partially deleted.
+
+  x expected a name
+   ,-[misc/fail/diff-markers-base-without-start.java:2:1]
+ 1 | class A {
+ 2 | ||||||| base
+   : ^|
+   :  `-- a name expected here
+ 3 |     int a;
+   `----
+
+  x expected a name
+   ,-[misc/fail/diff-markers-base-without-start.java:4:1]
+ 3 |     int a;
+ 4 | =======
+   : ^|
+   :  `-- a name expected here
+ 5 |     int b;
+   `----
+
+  x expected a name
+   ,-[misc/fail/diff-markers-base-without-start.java:6:1]
+ 5 |     int b;
+ 6 | >>>>>>> b
+   : |
+   : `-- a name expected here
+ 7 | }
+   `----
+
   x encountered a Git conflict marker
    ,-[misc/fail/diff-markers-diff3.java:2:1]
  1 | class DiffMarkersDiff3 {
@@ -529,6 +659,141 @@ Negative Passed: 189/189 (100.00%)
         If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
         If you have nested conflicts, resolve the outermost conflict first.
 
+  x expected a member name
+   ,-[misc/fail/diff-markers-in-comments-and-strings.java:3:9]
+ 2 | // <<<<<<< HEAD
+ 3 |     int ;
+   :         |
+   :         `-- a member name expected here
+ 4 | /*
+   `----
+
+  x expected a member name
+   ,-[misc/fail/diff-markers-in-comments-and-strings.java:7:9]
+ 6 | */
+ 7 |     int ;
+   :         |
+   :         `-- a member name expected here
+ 8 |     String a = "<<<<<<< HEAD";
+   `----
+
+  x expected a member name
+    ,-[misc/fail/diff-markers-in-comments-and-strings.java:9:9]
+  8 |     String a = "<<<<<<< HEAD";
+  9 |     int ;
+    :         |
+    :         `-- a member name expected here
+ 10 |     String b = """
+    `----
+
+  x expected a member name
+    ,-[misc/fail/diff-markers-in-comments-and-strings.java:14:9]
+ 13 | """;
+ 14 |     int ;
+    :         |
+    :         `-- a member name expected here
+ 15 | }
+    `----
+
+  x expected an expression
+   ,-[misc/fail/diff-markers-in-expressions.java:2:17]
+ 1 | class A {
+ 2 |     int a = 1 <<<<<<< 2;
+   :                 ^^
+ 3 |     int b = 1 + <<<<<<< 2;
+   `----
+
+  x expected an expression
+   ,-[misc/fail/diff-markers-in-expressions.java:3:17]
+ 2 |     int a = 1 <<<<<<< 2;
+ 3 |     int b = 1 + <<<<<<< 2;
+   :                 ^^
+ 4 | }
+   `----
+
+  x expected a name
+   ,-[misc/fail/diff-markers-indented.java:2:3]
+ 1 | class A {
+ 2 |   <<<<<<< HEAD
+   :   ^|
+   :    `-- a name expected here
+ 3 |     int a;
+   `----
+
+  x expected a name
+   ,-[misc/fail/diff-markers-indented.java:4:1]
+ 3 |     int a;
+ 4 | =======
+   : ^|
+   :  `-- a name expected here
+ 5 |     int b;
+   `----
+
+  x expected a name
+   ,-[misc/fail/diff-markers-indented.java:6:1]
+ 5 |     int b;
+ 6 | >>>>>>> b
+   : |
+   : `-- a name expected here
+ 7 | }
+   `----
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-longer.java:2:1]
+ 1 | class A {
+ 2 | <<<<<<<<< a
+   : ^^^^|^^^^
+   :     `-- between this marker and `=======` is the code that we're merging into
+ 3 | =======
+ 4 | =========
+   : ^^^^|^^^^
+   :     `-- between this marker and `>>>>>>>` is the incoming code
+ 5 | >>>>>>>
+ 6 | >>>>>>>>> b
+   : ^^^^|^^^^
+   :     `-- this marker concludes the conflict region
+ 7 | }
+   `----
+  help: Conflict markers indicate that a merge was started but could not be completed due to merge conflicts.
+        To resolve a conflict, keep only the code you want and then delete the lines containing conflict markers.
+        If you're having merge conflicts after pulling new code, the top section is the code you already had and the bottom section is the remote code.
+        If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
+        If you have nested conflicts, resolve the outermost conflict first.
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-nested.java:2:1]
+ 1 | class A {
+ 2 | <<<<<<< OUTER
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the code that we're merging into
+ 3 | <<<<<<< INNER
+ 4 |     int a;
+ 5 | =======
+   : ^^^|^^^
+   :    `-- between this marker and `>>>>>>>` is the incoming code
+ 6 |     int b;
+ 7 | >>>>>>> INNER
+   : ^^^|^^^
+   :    `-- this marker concludes the conflict region
+ 8 | =======
+   `----
+  help: Conflict markers indicate that a merge was started but could not be completed due to merge conflicts.
+        To resolve a conflict, keep only the code you want and then delete the lines containing conflict markers.
+        If you're having merge conflicts after pulling new code, the top section is the code you already had and the bottom section is the remote code.
+        If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
+        If you have nested conflicts, resolve the outermost conflict first.
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-other-lengths.java:2:1]
+ 1 | class A {
+ 2 | <<<<<<< HEAD
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the code that we're merging into
+ 3 | =========
+   `----
+  help: This conflict marker appears to be incomplete (missing `=======` or `>>>>>>>`).
+        Check if the conflict markers were accidentally modified or partially deleted.
+
   x encountered a Git conflict marker
    ,-[misc/fail/diff-markers-parameter-list.java:3:1]
  2 |     void f(int a
@@ -550,6 +815,133 @@ Negative Passed: 189/189 (100.00%)
         If you're having merge conflicts after pulling new code, the top section is the code you already had and the bottom section is the remote code.
         If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
         If you have nested conflicts, resolve the outermost conflict first.
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-separator-in-text-block.java:2:1]
+ 1 | class A {
+ 2 | <<<<<<< HEAD
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the code that we're merging into
+ 3 |     String s = """
+   `----
+  help: This conflict marker appears to be incomplete (missing `=======` or `>>>>>>>`).
+        Check if the conflict markers were accidentally modified or partially deleted.
+
+  x expected a name
+   ,-[misc/fail/diff-markers-six-characters.java:2:1]
+ 1 | class A {
+ 2 | <<<<<< HEAD
+   : ^|
+   :  `-- a name expected here
+ 3 |     int a;
+   `----
+
+  x expected a name
+   ,-[misc/fail/diff-markers-six-characters.java:4:1]
+ 3 |     int a;
+ 4 | ======
+   : ^|
+   :  `-- a name expected here
+ 5 |     int b;
+   `----
+
+  x expected a name
+   ,-[misc/fail/diff-markers-six-characters.java:6:1]
+ 5 |     int b;
+ 6 | >>>>>> b
+   : |
+   : `-- a name expected here
+ 7 | }
+   `----
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-top-level.java:1:1]
+ 1 | <<<<<<< HEAD
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the code that we're merging into
+ 2 | class A {}
+ 3 | =======
+   : ^^^|^^^
+   :    `-- between this marker and `>>>>>>>` is the incoming code
+ 4 | class B {}
+ 5 | >>>>>>> branch
+   : ^^^|^^^
+   :    `-- this marker concludes the conflict region
+   `----
+  help: Conflict markers indicate that a merge was started but could not be completed due to merge conflicts.
+        To resolve a conflict, keep only the code you want and then delete the lines containing conflict markers.
+        If you're having merge conflicts after pulling new code, the top section is the code you already had and the bottom section is the remote code.
+        If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
+        If you have nested conflicts, resolve the outermost conflict first.
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-two-separators.java:2:1]
+ 1 | class A {
+ 2 | <<<<<<< HEAD
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the code that we're merging into
+ 3 | =======
+ 4 |     int a;
+ 5 | =======
+   : ^^^|^^^
+   :    `-- between this marker and `>>>>>>>` is the incoming code
+ 6 | >>>>>>> b
+   : ^^^|^^^
+   :    `-- this marker concludes the conflict region
+ 7 | }
+   `----
+  help: Conflict markers indicate that a merge was started but could not be completed due to merge conflicts.
+        To resolve a conflict, keep only the code you want and then delete the lines containing conflict markers.
+        If you're having merge conflicts after pulling new code, the top section is the code you already had and the bottom section is the remote code.
+        If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
+        If you have nested conflicts, resolve the outermost conflict first.
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-without-end.java:2:1]
+ 1 | class A {
+ 2 | <<<<<<< HEAD
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the code that we're merging into
+ 3 |     int a;
+ 4 | =======
+   : ^^^|^^^
+   :    `-- between this marker and `>>>>>>>` is the incoming code
+ 5 |     int b;
+   `----
+  help: Conflict markers indicate that a merge was started but could not be completed due to merge conflicts.
+        To resolve a conflict, keep only the code you want and then delete the lines containing conflict markers.
+        If you're having merge conflicts after pulling new code, the top section is the code you already had and the bottom section is the remote code.
+        If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
+        If you have nested conflicts, resolve the outermost conflict first.
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-without-separator.java:2:1]
+ 1 | class A {
+ 2 | <<<<<<< HEAD
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the code that we're merging into
+ 3 |     int a;
+   `----
+  help: This conflict marker appears to be incomplete (missing `=======` or `>>>>>>>`).
+        Check if the conflict markers were accidentally modified or partially deleted.
+
+  x expected a name
+   ,-[misc/fail/diff-markers-without-start.java:3:1]
+ 2 |     int a;
+ 3 | =======
+   : ^|
+   :  `-- a name expected here
+ 4 |     int b;
+   `----
+
+  x expected a name
+   ,-[misc/fail/diff-markers-without-start.java:5:1]
+ 4 |     int b;
+ 5 | >>>>>>> b
+   : |
+   : `-- a name expected here
+ 6 | }
+   `----
 
   x encountered a Git conflict marker
     ,-[misc/fail/diff-markers.java:12:1]
@@ -838,6 +1230,13 @@ Negative Passed: 189/189 (100.00%)
    :           ^^^^^^^^^
    `----
 
+  x expected `;` after the field declaration
+   ,-[misc/fail/field-without-semicolon.java:1:17]
+ 1 | class A { int x }
+   :                 |
+   :                 `-- `;` after the field declaration expected here
+   `----
+
   x expected a class name
    ,-[misc/fail/float-class-name.java:1:7]
  1 | class float {}
@@ -1047,6 +1446,12 @@ Negative Passed: 189/189 (100.00%)
    :                                 ^^^^^
    `----
 
+  x expected an expression
+   ,-[misc/fail/local-variable-as-if-body.java:1:33]
+ 1 | class A { void f() { if (ready) int local = 1; } }
+   :                                 ^^^
+   `----
+
   x expected a class name
    ,-[misc/fail/long-class-name.java:1:7]
  1 | class long {}
@@ -1094,6 +1499,31 @@ Negative Passed: 189/189 (100.00%)
    :                        `-- `;` after the import expected here
    `----
 
+  x expected end of file after the module declaration
+   ,-[misc/fail/module-then-class.java:1:23]
+ 1 | module example.app {} class Extra {}
+   :                       ^^^^^
+   `----
+
+  x expected an expression
+   ,-[misc/fail/new-arguments-at-eof.java:2:1]
+ 1 | class A { void f() { new Foo(
+   `----
+
+  x expected `}` to close the block
+   ,-[misc/fail/new-arguments-at-eof.java:2:1]
+ 1 | class A { void f() { new Foo(
+   :                    |
+   :                    `-- Opened here
+   `----
+
+  x expected `}` to close the type body
+   ,-[misc/fail/new-arguments-at-eof.java:2:1]
+ 1 | class A { void f() { new Foo(
+   :         |
+   :         `-- Opened here
+   `----
+
   x expected a compact source member name
    ,-[misc/fail/non-sealed-spaced.java:1:5]
  1 | non - sealed class A {}
@@ -1104,6 +1534,63 @@ Negative Passed: 189/189 (100.00%)
   x expected at least one method declaration in a compact source file
    ,-[misc/fail/non-sealed-spaced.java:2:1]
  1 | non - sealed class A {}
+   `----
+
+  x expected a name
+   ,-[misc/fail/operators-in-first-column.java:2:1]
+ 1 | class A {
+ 2 | << a;
+   : ^|
+   :  `-- a name expected here
+ 3 | >> a;
+   `----
+
+  x expected a name
+   ,-[misc/fail/operators-in-first-column.java:3:1]
+ 2 | << a;
+ 3 | >> a;
+   : |
+   : `-- a name expected here
+ 4 | >>> a;
+   `----
+
+  x expected a name
+   ,-[misc/fail/operators-in-first-column.java:4:1]
+ 3 | >> a;
+ 4 | >>> a;
+   : |
+   : `-- a name expected here
+ 5 | == a;
+   `----
+
+  x expected a name
+   ,-[misc/fail/operators-in-first-column.java:5:1]
+ 4 | >>> a;
+ 5 | == a;
+   : ^|
+   :  `-- a name expected here
+ 6 | }
+   `----
+
+  x expected `)` to close the parenthesised expression
+   ,-[misc/fail/parenthesized-name-at-eof.java:2:1]
+ 1 | class A { void f() { Runnable r = (x
+   :                                   |
+   :                                   `-- Opened here
+   `----
+
+  x expected `}` to close the block
+   ,-[misc/fail/parenthesized-name-at-eof.java:2:1]
+ 1 | class A { void f() { Runnable r = (x
+   :                    |
+   :                    `-- Opened here
+   `----
+
+  x expected `}` to close the type body
+   ,-[misc/fail/parenthesized-name-at-eof.java:2:1]
+ 1 | class A { void f() { Runnable r = (x
+   :         |
+   :         `-- Opened here
    `----
 
   x this expression cannot be assigned to
@@ -1279,6 +1766,72 @@ Negative Passed: 189/189 (100.00%)
    :                    `-- a member name expected here
    `----
 
+  x expected a name
+   ,-[misc/fail/stray-brace-after-import.java:2:1]
+ 1 | import a.B;
+ 2 | }
+   : |
+   : `-- a name expected here
+   `----
+
+  x expected at least one method declaration in a compact source file
+   ,-[misc/fail/stray-brace-after-import.java:3:1]
+ 2 | }
+   `----
+
+  x expected a name
+   ,-[misc/fail/stray-brace-after-method-body.java:3:2]
+ 2 |     IO.println(1);
+ 3 | }}
+   :  |
+   :  `-- a name expected here
+   `----
+
+  x expected a name
+   ,-[misc/fail/stray-brace-after-method.java:2:1]
+ 1 | void main() {}
+ 2 | }
+   : |
+   : `-- a name expected here
+   `----
+
+  x expected a name
+   ,-[misc/fail/stray-brace-after-modifier.java:2:1]
+ 1 | public // c
+ 2 | }
+   : |
+   : `-- a name expected here
+   `----
+
+  x expected at least one method declaration in a compact source file
+   ,-[misc/fail/stray-brace-after-modifier.java:3:1]
+ 2 | }
+   `----
+
+  x expected a compact source member name
+   ,-[misc/fail/stray-brace-after-name.java:1:3]
+ 1 | x }
+   :   |
+   :   `-- a compact source member name expected here
+   `----
+
+  x expected at least one method declaration in a compact source file
+   ,-[misc/fail/stray-brace-after-name.java:2:1]
+ 1 | x }
+   `----
+
+  x expected a name
+   ,-[misc/fail/stray-brace.java:1:1]
+ 1 | }
+   : |
+   : `-- a name expected here
+   `----
+
+  x expected at least one method declaration in a compact source file
+   ,-[misc/fail/stray-brace.java:2:1]
+ 1 | }
+   `----
+
   x expected `->` after the switch label
    ,-[misc/fail/switch-rule-then-statement-group.java:1:56]
  1 | class A { void f() { switch (x) { case 1 -> f(); case 2: g(); } } }
@@ -1296,6 +1849,13 @@ Negative Passed: 189/189 (100.00%)
    ,-[misc/fail/switch-statement-before-label.java:1:44]
  1 | class A { void f() { switch (x) { f(); } } }
    :                                            ^
+   `----
+
+  x expected `:` after the switch label
+   ,-[misc/fail/switch-statement-group-then-rule.java:1:55]
+ 1 | class A { void f() { switch (x) { case 1: g(); case 2 -> h(); } } }
+   :                                                       ^|
+   :                                                        `-- `:` after the switch label expected here
    `----
 
   x expected `{` to open a block
@@ -1320,6 +1880,25 @@ Negative Passed: 189/189 (100.00%)
    ,-[misc/fail/try-without-catch-or-finally.java:1:26]
  1 | class A { void f() { try { read(); } } }
    :                          ^^^^^^^^^^^
+   `----
+
+  x expected an expression
+   ,-[misc/fail/type-arguments-at-eof.java:2:1]
+ 1 | class A { void f() { List<
+   `----
+
+  x expected `}` to close the block
+   ,-[misc/fail/type-arguments-at-eof.java:2:1]
+ 1 | class A { void f() { List<
+   :                    |
+   :                    `-- Opened here
+   `----
+
+  x expected `}` to close the type body
+   ,-[misc/fail/type-arguments-at-eof.java:2:1]
+ 1 | class A { void f() { List<
+   :         |
+   :         `-- Opened here
    `----
 
   x expected `;` after the return statement

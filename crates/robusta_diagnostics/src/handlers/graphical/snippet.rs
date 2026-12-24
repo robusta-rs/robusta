@@ -1,9 +1,8 @@
 //! Source-snippet layout.
 //!
 //! [`render_snippets`](GraphicalReportHandler::render_snippets) reads every
-//! label's span through the caller's forward scanner and merges overlapping
-//! spans into contexts. Batch rendering reuses that scanner across every
-//! diagnostic for one source.
+//! label's span in a single forward scan and merges overlapping spans into
+//! contexts.
 //! [`render_context`](GraphicalReportHandler::render_context) then draws one
 //! context: the `[file:line:col]` header, each source line (via
 //! [`render_line_text`](GraphicalReportHandler::render_line_text)), and the
@@ -310,20 +309,19 @@ mod tests {
 
         use robusta_span::Span;
 
-        use crate::{RobustaDiagnostic, unlabeled_span};
+        use crate::RobustaDiagnostic;
 
         let mut source = String::new();
         for line in 1..=line_count {
             writeln!(source, "line{line:04}();").unwrap();
         }
         let span = Span::new(0, u32::try_from(source.len()).unwrap() - 1);
-        let mut labels = vec![unlabeled_span(span)];
+        let mut labels = vec![span];
         if inner_label {
-            labels.push(unlabeled_span(Span::new(12 * 14, 12 * 14 + 4)));
+            labels.push(Span::new(12 * 14, 12 * 14 + 4));
         }
-        let diagnostic = RobustaDiagnostic::warning("long span", span)
-            .with_labels(labels)
-            .with_source_code(source);
+        let diagnostic =
+            RobustaDiagnostic::warn("long span").with_labels(labels).with_source_code(source);
         let mut output = String::new();
         GraphicalReportHandler::new_themed(theme)
             .render_report(&mut output, diagnostic.as_ref())

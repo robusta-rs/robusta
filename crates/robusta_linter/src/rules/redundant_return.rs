@@ -8,6 +8,12 @@ use crate::fixer::{RuleFix, RuleFixer};
 use crate::utils::{removal_span, replace_delimiters};
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
+fn redundant_return_diagnostic(span: Span) -> RobustaDiagnostic {
+    RobustaDiagnostic::warn("the trailing return is redundant")
+        .with_help("Remove the trailing `return` statement.")
+        .with_label(span)
+}
+
 declare_robusta_lint! {
     /// Reports a `return;` that ends its method, constructor, or lambda body.
     ///
@@ -29,7 +35,6 @@ declare_robusta_lint! {
     /// stops at a `try` statement whose `finally` block is not known to
     /// complete normally.
     RedundantReturn {
-        id: REDUNDANT_RETURN_ID,
         rule: REDUNDANT_RETURN,
         summary: "Reports a no-value return that ends a void method, constructor, or void-compatible lambda block.",
         category: Pedantic,
@@ -52,11 +57,8 @@ impl Rule for RedundantReturn {
             context.nodes().parent_kind(node.id()),
             AstKind::Block(_) | AstKind::SwitchCase(_)
         );
-        let message = "the trailing return is redundant";
-        let diagnostic = RobustaDiagnostic::warning(message, statement.span)
-            .with_help("Remove the trailing `return` statement.");
         let comments = context.has_comments_between(statement.span);
-        context.diagnostic_with_fix(diagnostic, |fixer| {
+        context.diagnostic_with_fix(redundant_return_diagnostic(statement.span), |fixer| {
             build_fix(fixer, statement.span, needs_block, comments)
         });
     }

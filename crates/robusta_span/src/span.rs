@@ -1,5 +1,9 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_span/src/span.rs
+
 use robusta_allocator::{Allocator, Dummy};
 use robusta_ast_macros::ast;
+
+use crate::LabeledSpan;
 
 /// A half-open byte range `[start, end)` into the source text.
 #[ast]
@@ -22,14 +26,15 @@ impl Span {
         Self { start: offset, end: offset }
     }
 
-    /// A span of `len` bytes starting at `start`.
+    /// A span of `size` bytes starting at `start`.
     #[inline]
-    pub const fn sized(start: u32, len: u32) -> Self {
-        Self { start, end: start + len }
+    pub const fn sized(start: u32, size: u32) -> Self {
+        Self { start, end: start + size }
     }
 
+    /// The number of bytes covered by this span.
     #[inline]
-    pub const fn len(self) -> u32 {
+    pub const fn size(self) -> u32 {
         self.end - self.start
     }
 
@@ -57,6 +62,25 @@ impl Span {
     pub fn cover(self, other: Span) -> Span {
         Span::new(self.start.min(other.start), self.end.max(other.end))
     }
+
+    /// Creates a [`LabeledSpan`] covering this span with the given label. Use
+    /// [`Span::primary_label`] for the diagnostic's primary span.
+    #[must_use]
+    pub fn label(self, label: impl Into<String>) -> LabeledSpan {
+        LabeledSpan::new_with_span(Some(label.into()), self)
+    }
+
+    /// Creates a primary [`LabeledSpan`] covering this span with the given label.
+    #[must_use]
+    pub fn primary_label(self, label: impl Into<String>) -> LabeledSpan {
+        LabeledSpan::new_primary_with_span(Some(label.into()), self)
+    }
+
+    /// Creates a primary [`LabeledSpan`] covering this span.
+    #[must_use]
+    pub fn primary(self) -> LabeledSpan {
+        LabeledSpan::new_primary_with_span(None, self)
+    }
 }
 
 /// Access to an AST node's source span.
@@ -71,7 +95,12 @@ impl GetSpan for Span {
     }
 }
 
-// Adapted from https://github.com/oxc-project/oxc/blob/777d2d1b5cb7845740dd734bf85f420bc5c3e3a5/crates/oxc_span/src/span.rs
+impl From<Span> for LabeledSpan {
+    fn from(span: Span) -> Self {
+        Self::underline(span)
+    }
+}
+
 impl<'a> Dummy<'a> for Span {
     /// Create a dummy [`Span`].
     #[expect(clippy::inline_always)]
@@ -92,7 +121,7 @@ mod tests {
         let b = Span::new(8, 13);
         assert_eq!(a.source_text(src), "package");
         assert_eq!(b.source_text(src), "a.b.c");
-        assert_eq!(b.len(), 5);
+        assert_eq!(b.size(), 5);
         assert_eq!(a.cover(b), Span::new(0, 13));
     }
 }

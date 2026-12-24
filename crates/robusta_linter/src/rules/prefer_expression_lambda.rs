@@ -8,6 +8,12 @@ use robusta_syntax::unicode_escape::skip_whitespace;
 use crate::fixer::Fix;
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
+fn prefer_expression_lambda_diagnostic(span: Span) -> RobustaDiagnostic {
+    RobustaDiagnostic::warn("lambda block only returns a value")
+        .with_help("Replace the block with its returned expression.")
+        .with_label(span)
+}
+
 declare_robusta_lint! {
     /// Reports a lambda block that only returns a value:
     /// `x -> { return x + 1; }` is `x -> x + 1`.
@@ -21,7 +27,6 @@ declare_robusta_lint! {
     /// an overloaded call ambiguous or select another overload. Any other
     /// expression keeps the same targets, so its fix is safe.
     PreferExpressionLambda {
-        id: PREFER_EXPRESSION_LAMBDA_ID,
         rule: PREFER_EXPRESSION_LAMBDA,
         summary: "Reports lambda blocks that only return a value.",
         category: Style,
@@ -46,9 +51,7 @@ impl Rule for PreferExpressionLambda {
         let fix_kind =
             if value.is_statement_expression() { FixKind::UNSAFE_FIX } else { FixKind::SAFE_FIX };
 
-        let message = "lambda block only returns a value";
-        let diagnostic = RobustaDiagnostic::warning(message, block.span)
-            .with_help("Replace the block with its returned expression.");
+        let diagnostic = prefer_expression_lambda_diagnostic(block.span);
         let deletions = frame_deletions(context, block.span, statement.span, value.span());
         context.diagnostic_with_fix_of_kind(diagnostic, fix_kind, |fixer| {
             fixer.noop().extend(Vec::from(deletions.map(Fix::delete)))

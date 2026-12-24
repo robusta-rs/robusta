@@ -1,11 +1,12 @@
 use std::{
+    borrow::Cow,
     collections::BTreeMap,
     fs, io,
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
-use robusta_linter::{FixKind, RuleId};
+use robusta_linter::FixKind;
 use robusta_tasks_common::walk_error;
 use serde::Deserialize;
 use walkdir::WalkDir;
@@ -65,7 +66,7 @@ pub struct UnitReport {
     pub release: u16,
     pub files: usize,
     /// Findings per rule, fixable or not.
-    pub findings: BTreeMap<&'static str, usize>,
+    pub findings: BTreeMap<Cow<'static, str>, usize>,
     /// Files the pipeline could not read, lint, or fix, with the reason.
     pub unfixed: Vec<String>,
     pub trees: Vec<TreeReport>,
@@ -117,7 +118,7 @@ pub struct FileErrors {
     /// The file as `javac` names it, or empty when no file was named.
     pub file: String,
     /// Fix counts per rule and kind.
-    pub fixes: BTreeMap<(&'static str, &'static str), usize>,
+    pub fixes: BTreeMap<(Cow<'static, str>, &'static str), usize>,
     pub errors: String,
 }
 
@@ -128,7 +129,7 @@ struct SourceFile {
     path: String,
     source: String,
     /// The rule and kind of every fix offered for the file.
-    fixes: Vec<(RuleId, FixKind)>,
+    fixes: Vec<(Cow<'static, str>, FixKind)>,
     /// The fixed text at each ceiling, or none when unchanged.
     fixed: [Option<String>; CEILINGS.len()],
     applied: [usize; CEILINGS.len()],
@@ -257,13 +258,14 @@ fn fix_files(directory: &Path, report: &mut UnitReport) -> Result<Vec<SourceFile
 
 fn fix_file(
     file: &mut SourceFile,
-    findings: &mut BTreeMap<&'static str, usize>,
+    findings: &mut BTreeMap<Cow<'static, str>, usize>,
 ) -> Result<(), String> {
     let diagnostics = pipeline::lint(&file.source)?;
     for diagnostic in &diagnostics {
-        *findings.entry(diagnostic.rule_id().as_str()).or_default() += 1;
+        let rule = diagnostic.diagnostic().code.clone().unwrap_or_default();
+        *findings.entry(rule.clone()).or_default() += 1;
         if let Some(fix) = diagnostic.fix() {
-            file.fixes.push((diagnostic.rule_id(), fix.kind));
+            file.fixes.push((rule, fix.kind));
         }
     }
 
@@ -367,9 +369,9 @@ impl Unit<'_> {
                 let mut fixes = BTreeMap::new();
                 let source = self.files.iter().find(|source| source.path == file);
                 if let (Some(index), Some(source)) = (ceiling, source) {
-                    for &(rule, kind) in &source.fixes {
-                        if CEILINGS[index].1.can_apply(kind) {
-                            *fixes.entry((rule.as_str(), kind.as_str())).or_default() += 1;
+                    for (rule, kind) in &source.fixes {
+                        if CEILINGS[index].1.can_apply(*kind) {
+                            *fixes.entry((rule.clone(), kind.as_str())).or_default() += 1;
                         }
                     }
                 }
@@ -395,7 +397,7 @@ fn self_test(javac: &Javac, dir: &Path) -> SelfTest {
     let file = SourceFile {
         path: path.clone(),
         source: SOURCE.to_owned(),
-        fixes: vec![(RuleId::new("self-test"), FixKind::SAFE_FIX)],
+        fixes: vec![(Cow::Borrowed("self-test"), FixKind::SAFE_FIX)],
         fixed: std::array::from_fn(|_| Some(BROKEN.to_owned())),
         applied: [1; CEILINGS.len()],
     };
@@ -406,7 +408,8 @@ fn self_test(javac: &Javac, dir: &Path) -> SelfTest {
             tree.variant == CEILINGS[0].0
                 && !tree.passed()
                 && errors.iter().any(|error| {
-                    error.file == path && error.fixes.contains_key(&("self-test", "fix"))
+                    error.file == path
+                        && error.fixes.contains_key(&(Cow::Borrowed("self-test"), "fix"))
                 })
         }
         _ => false,

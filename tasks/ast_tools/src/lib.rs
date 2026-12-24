@@ -19,7 +19,7 @@ pub mod parse;
 pub mod schema;
 mod utils;
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::{fs, io};
 
 use proc_macro2::TokenStream;
@@ -39,6 +39,9 @@ const AST_MACROS_CRATE_PATH: &str = "crates/robusta_ast_macros";
 
 /// Path to `robusta_ast_visit` crate.
 const AST_VISIT_CRATE_PATH: &str = "crates/robusta_ast_visit";
+
+/// Path to write AST changes filter list to.
+const AST_CHANGES_WATCH_LIST_PATH: &str = ".github/generated/ast_changes_watch_list.yml";
 
 /// Derives (for use with `#[generate_derive]`).
 const DERIVES: &[&(dyn Derive + Sync)] = &[
@@ -64,12 +67,6 @@ const GENERATORS: &[&(dyn Generator + Sync)] = &[
     &generators::FormatterFormatGenerator,
 ];
 
-/// The workspace root, derived from this crate's manifest location.
-#[must_use]
-pub fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
 /// Render every generated source, formatted, with its path relative to the
 /// workspace root.
 ///
@@ -77,7 +74,7 @@ pub fn workspace_root() -> PathBuf {
 ///
 /// Returns an error if the schema breaks a rule a generator relies on, or a
 /// generated source does not parse or cannot be formatted.
-pub fn generate(mut schema: Schema) -> io::Result<Vec<RawOutput>> {
+pub fn generate(mut schema: Schema, root_path: &Path) -> io::Result<Vec<RawOutput>> {
     let runners = codegen::get_runners();
     for runner in &runners {
         runner.prepare(&mut schema);
@@ -87,7 +84,7 @@ pub fn generate(mut schema: Schema) -> io::Result<Vec<RawOutput>> {
         outputs.extend(runner.run(&schema)?);
     }
     outputs.push(generate_proc_macro().into_raw(file!())?);
-    outputs.push(generate_updated_proc_macro(&runners)?);
+    outputs.push(generate_updated_proc_macro(&runners, root_path)?);
     outputs.sort_unstable_by(|output1, output2| output1.path.cmp(&output2.path));
     Ok(outputs)
 }
@@ -129,7 +126,10 @@ fn generate_proc_macro() -> Output {
 ///
 /// Unfortunately we can't add a separate generated file for this, as proc macros can only be declared
 /// in the main `lib.rs` of a proc macro crate. So we have to edit the existing file.
-fn generate_updated_proc_macro(runners: &[GeneratorOrDerive]) -> io::Result<RawOutput> {
+fn generate_updated_proc_macro(
+    runners: &[GeneratorOrDerive],
+    root_path: &Path,
+) -> io::Result<RawOutput> {
     // Get all attrs which derives/generators use
     let mut attrs = runners.iter().flat_map(|runner| runner.attrs()).copied().collect::<Vec<_>>();
     attrs.extend(ATTRIBUTES);
@@ -139,7 +139,7 @@ fn generate_updated_proc_macro(runners: &[GeneratorOrDerive]) -> io::Result<RawO
     // Load `robusta_ast_macros` crate's `lib.rs` file.
     // Substitute list of used attrs into `#[proc_macro_derive(Ast, attributes(...))]`.
     let path = format!("{AST_MACROS_CRATE_PATH}/src/lib.rs");
-    let code = fs::read_to_string(workspace_root().join(&path))?;
+    let code = fs::read_to_string(root_path.join(&path))?;
     let bad_macro = || invalid(format!("{path}: no `Ast` derive to update"));
     let (start, end) = code.split_once("#[proc_macro_derive(").ok_or_else(bad_macro)?;
     let (_, end) = end.split_once(")]").ok_or_else(bad_macro)?;
@@ -149,16 +149,19 @@ fn generate_updated_proc_macro(runners: &[GeneratorOrDerive]) -> io::Result<RawO
     RawOutput::from_rust_string(path, &code)
 }
 
-/// Write every generated source under `workspace_root`.
+/// Write every generated source.
 ///
 /// # Errors
 ///
 /// Returns an error if the AST sources cannot be read, an output cannot be
 /// formatted, or an output cannot be written.
-pub fn write_generated(workspace_root: &Path) -> io::Result<()> {
-    let schema = parse::parse_files(&find::source_paths(workspace_root), workspace_root)?;
-    for output in generate(schema)? {
-        output.write_to_file(workspace_root)?;
+pub fn write_generated() -> io::Result<()> {
+    let (crate_paths, source_paths, root_path) = find::find_crates_and_files();
+    let schema = parse::parse_files(&source_paths, &root_path)?;
+    let mut outputs = generate(schema, &root_path)?;
+    outputs.push(RawOutput::yaml_watch_list(&outputs, crate_paths));
+    for output in outputs {
+        output.write_to_file(&root_path)?;
     }
     Ok(())
 }
@@ -169,6 +172,8 @@ pub(crate) fn invalid(message: String) -> io::Error {
 
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+
     use cow_utils::CowUtils;
 
     use crate::{
@@ -177,16 +182,17 @@ mod tests {
         schema::{Def, StructDef, Visibility},
     };
 
-    use super::{Schema, find::source_paths, generate, utils::snake_case, workspace_root};
+    use super::{Schema, find::find_crates_and_files, generate, utils::snake_case};
 
-    fn schema() -> Schema {
-        let root = workspace_root();
-        parse_files(&source_paths(&root), &root).expect("AST sources should parse")
+    fn schema() -> (Schema, PathBuf) {
+        let (_, source_paths, root_path) = find_crates_and_files();
+        let schema = parse_files(&source_paths, &root_path).expect("AST sources should parse");
+        (schema, root_path)
     }
 
     #[test]
     fn every_visited_type_reaches_all_generated_sources() {
-        let mut schema = schema();
+        let (mut schema, root_path) = schema();
         AstKindGenerator.prepare(&mut schema);
         let names = schema.visited().map(|item| item.name().to_string()).collect::<Vec<_>>();
         assert!(!names.is_empty(), "the AST should declare types");
@@ -195,7 +201,7 @@ mod tests {
             .filter(|item| item.kind.has_kind)
             .map(|item| item.name.clone())
             .collect::<Vec<_>>();
-        let generated = generate(schema).expect("generated sources should format");
+        let generated = generate(schema, &root_path).expect("generated sources should format");
         let source = |path: &str| {
             &generated.iter().find(|output| output.path.ends_with(path)).expect("an output").content
         };
@@ -252,7 +258,7 @@ mod tests {
 
     #[test]
     fn every_node_but_the_modifiers_has_a_kind_and_an_id_after_its_span() {
-        let mut schema = schema();
+        let (mut schema, _) = schema();
         AstKindGenerator.prepare(&mut schema);
         AssertLayoutsGenerator.prepare(&mut schema);
         let without_kind = schema

@@ -17,16 +17,14 @@ impl<'a> Parser<'a> {
             self.array_type_dimensions()?
         };
         let throws = self.throws_clause()?;
-        let (body, end) = if self.kind() == TokenKind::LBrace {
-            let block = self.block()?;
-            let end = block.span.end;
-            (Some(block), end)
+        let body = if self.kind() == TokenKind::LBrace {
+            Some(self.block()?)
         } else {
-            let semi = self.expect(TokenKind::Semicolon, "a method body or `;`")?;
-            (None, semi.span.end)
+            self.expect(TokenKind::Semicolon, "a method body or `;`")?;
+            None
         };
         Ok(MethodDeclaration::boxed(
-            Span::new(start, end),
+            self.end_span(start),
             modifiers,
             type_params,
             return_type,
@@ -50,7 +48,7 @@ impl<'a> Parser<'a> {
         let throws = self.throws_clause()?;
         let body = self.constructor_body()?;
         Ok(ConstructorDeclaration::boxed(
-            Span::new(start, body.span.end),
+            self.end_span(start),
             modifiers,
             type_params,
             name,
@@ -63,18 +61,12 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn compact_constructor_rest(
         &mut self,
+        start: u32,
         modifiers: Vec<'a, Modifier>,
     ) -> Result<Box<'a, CompactConstructorDeclaration<'a>>> {
         let name = self.identifier_name("a compact constructor name")?;
-        let start = modifiers.first().map_or(name.span, robusta_span::GetSpan::span);
         let body = self.constructor_body()?;
-        Ok(CompactConstructorDeclaration::boxed(
-            start.cover(body.span),
-            modifiers,
-            name,
-            body,
-            self,
-        ))
+        Ok(CompactConstructorDeclaration::boxed(self.end_span(start), modifiers, name, body, self))
     }
 
     fn formal_parameters(&mut self) -> Result<FormalParameters<'a>> {
@@ -83,6 +75,7 @@ impl<'a> Parser<'a> {
         let mut params = Vec::new_in(self);
         if self.kind() != TokenKind::RParen {
             loop {
+                let start = self.cur_start();
                 let modifiers = self.modifiers()?;
                 let ty = self.ty()?;
                 let varargs = if self.at_receiver_name() {
@@ -93,10 +86,10 @@ impl<'a> Parser<'a> {
                             "Move the receiver parameter to the start of the parameter list.",
                         ));
                     }
-                    receiver = Some(self.receiver_parameter(modifiers, ty)?);
+                    receiver = Some(self.receiver_parameter(start, modifiers, ty)?);
                     false
                 } else {
-                    let param = self.formal_parameter(modifiers, ty)?;
+                    let param = self.formal_parameter(start, modifiers, ty)?;
                     let varargs = param.varargs;
                     params.push(param);
                     varargs
@@ -113,13 +106,13 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        let close = self.expect_list_closing(
+        self.expect_list_closing(
             TokenKind::RParen,
             Some("`,`"),
             "`)` to close the parameter list",
             open.span,
         )?;
-        Ok(FormalParameters::new(open.span.cover(close.span), receiver, params, self))
+        Ok(FormalParameters::new(self.end_span(open.span.start), receiver, params, self))
     }
 
     /// `this` or `Identifier . this` after a type.
@@ -132,6 +125,7 @@ impl<'a> Parser<'a> {
 
     fn receiver_parameter(
         &mut self,
+        start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
         ty: Type<'a>,
     ) -> Result<Box<'a, ReceiverParameter<'a>>> {
@@ -142,23 +136,21 @@ impl<'a> Parser<'a> {
             self.bump();
             Some(qualifier)
         };
-        let this = self.expect(TokenKind::This, "`this`")?.span;
-        let start = modifiers.first().map_or_else(|| ty.span(), robusta_span::GetSpan::span);
-        Ok(ReceiverParameter::boxed(start.cover(this), modifiers, ty, qualifier, self))
+        self.expect(TokenKind::This, "`this`")?;
+        Ok(ReceiverParameter::boxed(self.end_span(start), modifiers, ty, qualifier, self))
     }
 
     fn formal_parameter(
         &mut self,
+        start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
         ty: Type<'a>,
     ) -> Result<FormalParameter<'a>> {
         let (varargs_annotations, varargs) = self.varargs_marker()?;
         let name = self.variable_declarator_id("a parameter name")?;
         let dims = self.parameter_dims(varargs, &name)?;
-        let start = modifiers.first().map_or_else(|| ty.span(), robusta_span::GetSpan::span);
-        let end = dims.last().map_or(name.span, |last| last.span);
         Ok(FormalParameter::new(
-            start.cover(end),
+            self.end_span(start),
             modifiers,
             Some(ty.into()),
             varargs,

@@ -2,9 +2,16 @@ use robusta_ast::{AstKind, ConstructorInvocationKind, Statement};
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
 use robusta_semantic::AstNode;
+use robusta_span::Span;
 
 use crate::utils::{follows_documentation, removal_span};
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+
+fn redundant_super_call_diagnostic(span: Span) -> RobustaDiagnostic {
+    RobustaDiagnostic::warn("the explicit leading super call is redundant")
+        .with_help("Remove this call; Java inserts it implicitly.")
+        .with_label(span)
+}
 
 declare_robusta_lint! {
     /// Reports an explicit `super();` that Java would insert implicitly:
@@ -26,7 +33,6 @@ declare_robusta_lint! {
     /// type declaration could come next, since deleting it could attach the
     /// comment to that declaration.
     RedundantSuperCall {
-        id: REDUNDANT_SUPER_CALL_ID,
         rule: REDUNDANT_SUPER_CALL,
         summary: "Reports an explicit leading `super()` equivalent to the implicit constructor invocation.",
         category: Pedantic,
@@ -54,12 +60,9 @@ impl Rule for RedundantSuperCall {
         }
 
         // Comments around the deleted call stay in place.
-        let message = "the explicit leading super call is redundant";
-        let diagnostic = RobustaDiagnostic::warning(message, invocation.span)
-            .with_help("Remove this call; Java inserts it implicitly.");
         let keep = follows_documentation(context.comments(), invocation.span)
             && could_reach_local_type(&constructor.body.statements[1..]);
-        context.diagnostic_with_fix(diagnostic, |fixer| {
+        context.diagnostic_with_fix(redundant_super_call_diagnostic(invocation.span), |fixer| {
             if keep {
                 fixer.noop()
             } else {

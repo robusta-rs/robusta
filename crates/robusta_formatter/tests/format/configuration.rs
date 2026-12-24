@@ -696,9 +696,6 @@ String odd = """
     a\\\u00e9""";
 String backslash = """
     a\u005c\u005c""";
-String lineBreak = """
-    a\u000a    b""";
-String openerLineBreak = """\u000a    a""";
 }"#;
     let options = Options { text_blocks: true, ..Options::default() };
 
@@ -732,33 +729,37 @@ String openerLineBreak = """\u000a    a""";
         """
         a\u005c\u005c\
         """;
-      String lineBreak =
-        """
-        a\u000a    b\
-        """;
-      String openerLineBreak =
-        """\u000a    a\
-        """;
     }
     "#);
 }
 
 #[test]
-fn text_block_lines_after_escaped_line_breaks_take_tab_indentation() {
-    let source = "class A {\nString s = \"\"\"\\u000a    a\\u000a      b\"\"\";\n}";
-    let options = Options { indent_style: IndentStyle::Tab, ..Options::default() };
-    assert_snapshot!(format_stable_with_options(source, &options), @r#"
-    class A {
-    	String s = """\u000a		a\u000a		  b""";
+fn text_blocks_setting_keeps_the_closing_delimiter_of_one_with_an_escaped_line_break() {
+    let source = r#"class Shop {
+    String menu = """
+            Tea\u000a            Green""";
+    String oneLine = """\u000a    Tea\u000a    """;
+    void ship(Order order) {
+        if (order.isOpen() && menu == """
+            Tea\u000a            Green""") send(order);
     }
-    "#);
-
-    let options = Options { text_blocks: true, ..options };
+}"#;
+    let options = Options { text_blocks: true, ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @r#"
-    class A {
-    	String s =
-    		"""\u000a		a\u000a		  b\
-    		""";
+    class Shop {
+      String menu =
+        """
+                Tea\u000a            Green""";
+      String oneLine =
+        """\u000a    Tea\u000a    """;
+
+      void ship(Order order) {
+        if (order.isOpen()
+            && menu
+              == """
+                Tea\u000a            Green""")
+          send(order);
+      }
     }
     "#);
 }
@@ -2107,8 +2108,8 @@ fn cr_line_endings_stay_apart_from_an_escaped_line_feed_after_them() {
     let formatted = format_raw(source, &cr);
     assert_eq!(
         formatted,
-        "class A {\rString s = \"\"\"\ra\r \\u000ab\"\"\";\r/* c\r \\u000a d */\r\
-         String t = \"\"\"\ra\\u000ab\"\"\";\r/* e\\u000a f */\r}\r"
+        "class A {\rString s = \"\"\"\r    a\r \\u000a    b\"\"\";\r/* c\r \\u000a d */\r\
+         String t = \"\"\"\r    a\r\\u000a    b\"\"\";\r/* e\\u000a f */\r}\r"
     );
     assert_eq!(format_raw(&formatted, &cr), formatted);
     robusta_formatter::detect_code_removal(source, &formatted).unwrap();
@@ -2117,8 +2118,9 @@ fn cr_line_endings_stay_apart_from_an_escaped_line_feed_after_them() {
         "class A {\nString s = \"\"\"\n    a\n\\u000a    b\"\"\";\n/* c\n\\u000a d */\n}\n";
     for (line_ending, newline) in [(LineEnding::Lf, "\n"), (LineEnding::Crlf, "\r\n")] {
         let options = Options { line_ending, ..options.clone() };
-        let expected = "class A {\nString s = \"\"\"\na\n\\u000ab\"\"\";\n/* c\n\\u000a d */\n}\n"
-            .cow_replace('\n', newline);
+        let expected =
+            "class A {\nString s = \"\"\"\n    a\n\\u000a    b\"\"\";\n/* c\n\\u000a d */\n}\n"
+                .cow_replace('\n', newline);
         assert_eq!(format_raw(source, &options), expected);
     }
 }

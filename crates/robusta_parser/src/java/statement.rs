@@ -3,47 +3,29 @@ use crate::*;
 
 impl<'a> Parser<'a> {
     pub(crate) fn constructor_body(&mut self) -> Result<Block<'a>> {
-        let start = self.expect(TokenKind::LBrace, "`{` to open a constructor body")?.span;
-        let mut statements = Vec::new_in(self);
+        let start = self.cur_start();
         let mut seen_invocation = false;
-        loop {
-            if let Some(semi) = self.eat(TokenKind::Semicolon) {
-                statements.push(self.empty_statement(semi.span));
-                continue;
-            }
-            if matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
-                break;
-            }
-            // JLS §8.8.7 allows constructor invocations after a prologue.
-            let statement = if self.at_constructor_invocation() {
+        let statements = self.braced_list(
+            "`{` to open a constructor body",
+            "`}` to close the constructor body",
+            |parser| {
+                // JLS §8.8.7 allows constructor invocations after a prologue.
+                if !parser.at_constructor_invocation() {
+                    return parser.statement(StatementContext::StatementList);
+                }
                 if seen_invocation {
-                    Err(diagnostics::message_with_help(
+                    return Err(diagnostics::message_with_help(
                         "only one constructor invocation is allowed",
-                        self.cur().span,
+                        parser.cur().span,
                         "Remove the additional constructor invocation.",
-                    ))
-                } else {
-                    self.constructor_invocation().map(|invocation| {
-                        seen_invocation = true;
-                        Statement::ConstructorInvocation(invocation)
-                    })
+                    ));
                 }
-            } else {
-                self.block_statement()
-            };
-            match statement {
-                Ok(statement) => statements.push(statement),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(false);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        let end = self
-            .expect_closing(TokenKind::RBrace, "`}` to close the constructor body", start)?
-            .span;
-        Ok(Block::new(start.cover(end), statements, self))
+                let invocation = parser.constructor_invocation()?;
+                seen_invocation = true;
+                Ok(Statement::ConstructorInvocation(invocation))
+            },
+        )?;
+        Ok(Block::new(self.end_span(start), statements, self))
     }
 
     fn at_constructor_invocation(&self) -> bool {
@@ -137,7 +119,7 @@ impl<'a> Parser<'a> {
     }
 
     fn constructor_invocation(&mut self) -> Result<Box<'a, ConstructorInvocation<'a>>> {
-        let start = self.cur().span;
+        let start = self.cur_start();
         let type_args;
         let (qualifier, kind) = if self.at_qualified_constructor_invocation() {
             let qualifier = self.constructor_invocation_qualifier()?;
@@ -155,9 +137,16 @@ impl<'a> Parser<'a> {
             };
             (None, kind)
         };
-        let (args, _) = self.argument_list()?;
-        let end = self.expect(TokenKind::Semicolon, "`;` after the constructor invocation")?.span;
-        Ok(ConstructorInvocation::boxed(start.cover(end), qualifier, type_args, kind, args, self))
+        let args = self.argument_list()?;
+        self.expect(TokenKind::Semicolon, "`;` after the constructor invocation")?;
+        Ok(ConstructorInvocation::boxed(
+            self.end_span(start),
+            qualifier,
+            type_args,
+            kind,
+            args,
+            self,
+        ))
     }
 
     fn constructor_invocation_qualifier(&mut self) -> Result<Expression<'a>> {
@@ -172,55 +161,23 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn empty_statement(&self, span: Span) -> Statement<'a> {
-        Statement::new_empty_statement(span, self)
-    }
-
     pub(crate) fn block(&mut self) -> Result<Block<'a>> {
-        let start = self.expect(TokenKind::LBrace, "`{` to open a block")?.span;
-        let mut statements = Vec::new_in(self);
-        loop {
-            if let Some(semi) = self.eat(TokenKind::Semicolon) {
-                statements.push(self.empty_statement(semi.span));
-                continue;
-            }
-            if matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
-                break;
-            }
-            match self.block_statement() {
-                Ok(statement) => statements.push(statement),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(false);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        let end = self.expect_closing(TokenKind::RBrace, "`}` to close the block", start)?.span;
-        Ok(Block::new(start.cover(end), statements, self))
+        let start = self.cur_start();
+        let statements =
+            self.braced_list("`{` to open a block", "`}` to close the block", |parser| {
+                parser.statement(StatementContext::StatementList)
+            })?;
+        Ok(Block::new(self.end_span(start), statements, self))
     }
 
-    fn block_statement(&mut self) -> Result<Statement<'a>> {
-        if self.at_yield_statement() {
-            return self.yield_statement();
-        }
-        if self.at_local_type_declaration_start() {
-            let modifiers = self.type_modifiers()?;
-            return Ok(Statement::from(self.local_type_declaration_rest(modifiers)?));
-        }
-        if self.at_local_variable_declaration() {
-            return Ok(Statement::LocalVariable(
-                self.local_variable_declaration(VariableDeclarationParent::Statement)?,
-            ));
-        }
-        self.statement()
-    }
-
-    fn statement(&mut self) -> Result<Statement<'a>> {
+    /// Parse a statement, or in a [`StatementContext::StatementList`] also a local type or variable
+    /// declaration (JLS §14.2, §14.5).
+    fn statement(&mut self, context: StatementContext) -> Result<Statement<'a>> {
+        let in_list = context == StatementContext::StatementList;
         match self.kind() {
             TokenKind::Semicolon => {
                 let semi = self.bump();
-                Ok(self.empty_statement(semi.span))
+                Ok(Statement::new_empty_statement(semi.span, self))
             }
             TokenKind::LBrace => {
                 let block = self.block()?;
@@ -236,23 +193,48 @@ impl<'a> Parser<'a> {
             TokenKind::Throw => self.throw_statement(),
             TokenKind::Assert => self.assert_statement(),
             TokenKind::Try => self.try_statement(),
-            TokenKind::Synchronized => self.synchronized_statement(),
             TokenKind::Return => self.return_statement(),
-            TokenKind::Yield if self.at_yield_statement() => self.yield_statement(),
+            TokenKind::Yield if !self.yield_starts_statement_expression() => self.yield_statement(),
+            TokenKind::At
+            | TokenKind::Class
+            | TokenKind::Interface
+            | TokenKind::Enum
+            | TokenKind::Record
+            | TokenKind::Sealed
+            | TokenKind::Non
+            | TokenKind::Public
+            | TokenKind::Protected
+            | TokenKind::Private
+            | TokenKind::Abstract
+            | TokenKind::Default
+            | TokenKind::Static
+            | TokenKind::Final
+            | TokenKind::Native
+            | TokenKind::Strictfp
+            | TokenKind::Synchronized
+            | TokenKind::Transient
+            | TokenKind::Volatile
+                if in_list && self.at_type_declaration_start_with_modifiers() =>
+            {
+                let start = self.cur_start();
+                let modifiers = self.modifiers()?;
+                Ok(Statement::from(self.local_type_declaration_rest(start, modifiers)?))
+            }
+            _ if in_list && self.at_local_variable_declaration() => Ok(Statement::LocalVariable(
+                self.local_variable_declaration(VariableDeclarationParent::Statement)?,
+            )),
+            // After the declarations, since `synchronized` is also a modifier.
+            TokenKind::Synchronized => self.synchronized_statement(),
             // `case` and `default` cannot be statement-label names.
             kind if kind.is_identifier() && self.nth_kind(1) == TokenKind::Colon => {
                 self.labeled_statement()
             }
             _ => {
+                let start = self.cur_start();
                 let expression = self.expression()?;
                 Self::require_statement_expression(&expression)?;
-                let end =
-                    self.expect(TokenKind::Semicolon, "`;` after the expression statement")?.span;
-                Ok(Statement::new_expression_statement(
-                    expression.span().cover(end),
-                    expression,
-                    self,
-                ))
+                self.expect(TokenKind::Semicolon, "`;` after the expression statement")?;
+                Ok(Statement::new_expression_statement(self.end_span(start), expression, self))
             }
         }
     }
@@ -269,50 +251,45 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parse the statement governed by a control-flow header.
-    fn embedded_statement(&mut self) -> Result<Statement<'a>> {
-        if let Some(semi) = self.eat(TokenKind::Semicolon) {
-            return Ok(self.empty_statement(semi.span));
-        }
-        self.statement()
-    }
-
     fn if_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         let open = self.expect(TokenKind::LParen, "`(` after `if`")?.span;
         let condition = self.expression()?;
         self.expect_closing(TokenKind::RParen, "`)` after the `if` condition", open)?;
-        let then_branch = self.embedded_statement()?;
+        let then_branch = self.statement(StatementContext::Embedded)?;
         // `else` binds to the nearest unmatched `if`.
         let else_branch = if self.eat(TokenKind::Else).is_some() {
-            Some(self.embedded_statement()?)
+            Some(self.statement(StatementContext::Embedded)?)
         } else {
             None
         };
-        let end = else_branch.as_ref().map_or_else(|| then_branch.span(), GetSpan::span);
-        Ok(Statement::new_if_statement(start.cover(end), condition, then_branch, else_branch, self))
+        Ok(Statement::new_if_statement(
+            self.end_span(start),
+            condition,
+            then_branch,
+            else_branch,
+            self,
+        ))
     }
 
     /// Parse arrow rules or colon cases (JLS §14.11).
     fn switch_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
-        let (selector, cases, end) = self.switch_rest()?;
-        Ok(Statement::new_switch_statement(start.cover(end), selector, cases, self))
+        let start = self.cur_start();
+        self.bump();
+        let (selector, cases) = self.switch_rest()?;
+        Ok(Statement::new_switch_statement(self.end_span(start), selector, cases, self))
     }
 
     /// Parse the selector and block after `switch`, shared by the statement and expression.
-    /// Return the selector, the cases, and the closing brace span.
-    pub(crate) fn switch_rest(
-        &mut self,
-    ) -> Result<(Expression<'a>, Vec<'a, SwitchItem<'a>>, Span)> {
+    pub(crate) fn switch_rest(&mut self) -> Result<(Expression<'a>, Vec<'a, SwitchItem<'a>>)> {
         let open = self.expect(TokenKind::LParen, "`(` after `switch`")?.span;
         let selector = self.expression()?;
         self.expect_closing(TokenKind::RParen, "`)` after the `switch` selector", open)?;
         let open = self.expect(TokenKind::LBrace, "`{` to open the `switch` block")?.span;
         let cases = self.switch_cases()?;
-        let end =
-            self.expect_closing(TokenKind::RBrace, "`}` to close the `switch` block", open)?.span;
-        Ok((selector, cases, end))
+        self.expect_closing(TokenKind::RBrace, "`}` to close the `switch` block", open)?;
+        Ok((selector, cases))
     }
 
     fn switch_cases(&mut self) -> Result<Vec<'a, SwitchItem<'a>>> {
@@ -320,7 +297,7 @@ impl<'a> Parser<'a> {
         if matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
             return Ok(cases);
         }
-        let start = self.cur().span;
+        let start = self.cur_start();
         let first_label = self.switch_label()?;
         let is_rule = match self.kind() {
             TokenKind::Arrow => true,
@@ -341,55 +318,47 @@ impl<'a> Parser<'a> {
             let case = if is_rule { self.switch_rule() } else { self.switch_case() };
             match case {
                 Ok(case) => cases.push(case),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(true);
-                }
-                Err(error) => return Err(error),
+                Err(error) => self.recover_body_item(error, true)?,
             }
         }
         Ok(cases)
     }
 
     fn switch_rule(&mut self) -> Result<SwitchItem<'a>> {
-        let start = self.cur().span;
+        let start = self.cur_start();
         let label = self.switch_label()?;
         self.switch_rule_after_label(start, label)
     }
 
     fn switch_rule_after_label(
         &mut self,
-        start: Span,
+        start: u32,
         label: Option<SwitchLabel<'a>>,
     ) -> Result<SwitchItem<'a>> {
         self.expect(TokenKind::Arrow, "`->` after the switch label")?;
-        let (body, end) = match self.kind() {
+        let body = match self.kind() {
             TokenKind::LBrace => {
                 let block = self.block()?;
-                let end = block.span;
-                (SwitchRuleBody::Block(self.alloc(block)), end)
+                SwitchRuleBody::Block(self.alloc(block))
             }
             TokenKind::Throw => {
                 let stmt = self.throw_statement()?;
                 let Statement::Throw(throw_stmt) = stmt else {
                     unreachable!("throw_statement returns a throw statement");
                 };
-                let end = throw_stmt.span;
-                (SwitchRuleBody::Throw(throw_stmt), end)
+                SwitchRuleBody::Throw(throw_stmt)
             }
             _ => {
                 let expression = self.expression()?;
-                let semicolon =
-                    self.expect(TokenKind::Semicolon, "`;` after the switch rule expression")?.span;
-                let end = expression.span().cover(semicolon);
-                (SwitchRuleBody::from(expression), end)
+                self.expect(TokenKind::Semicolon, "`;` after the switch rule expression")?;
+                SwitchRuleBody::from(expression)
             }
         };
-        Ok(SwitchItem::new_switch_rule(start.cover(end), label, body, self))
+        Ok(SwitchItem::new_switch_rule(self.end_span(start), label, body, self))
     }
 
     fn switch_case(&mut self) -> Result<SwitchItem<'a>> {
-        let start = self.cur().span;
+        let start = self.cur_start();
         let label = self.switch_label()?;
         self.switch_case_after_label(start, label)
     }
@@ -397,33 +366,13 @@ impl<'a> Parser<'a> {
     /// Parse the statements up to the next label (JLS §14.11.1).
     fn switch_case_after_label(
         &mut self,
-        start: Span,
+        start: u32,
         label: Option<SwitchLabel<'a>>,
     ) -> Result<SwitchItem<'a>> {
-        let colon = self.expect(TokenKind::Colon, "`:` after the switch label")?.span;
-        let mut statements = Vec::new_in(self);
-        loop {
-            if let Some(semi) = self.eat(TokenKind::Semicolon) {
-                statements.push(self.empty_statement(semi.span));
-                continue;
-            }
-            if matches!(
-                self.kind(),
-                TokenKind::Case | TokenKind::Default | TokenKind::RBrace | TokenKind::Eof
-            ) {
-                break;
-            }
-            match self.block_statement() {
-                Ok(statement) => statements.push(statement),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(true);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        let end = statements.last().map_or_else(|| colon, GetSpan::span);
-        Ok(SwitchItem::new_switch_case(start.cover(end), label, statements, self))
+        self.expect(TokenKind::Colon, "`:` after the switch label")?;
+        let statements =
+            self.body_items(true, |parser| parser.statement(StatementContext::StatementList))?;
+        Ok(SwitchItem::new_switch_case(self.end_span(start), label, statements, self))
     }
 
     /// Parse a label, `None` for `default`.
@@ -445,15 +394,14 @@ impl<'a> Parser<'a> {
     /// Parse `case` alternatives using conditional expressions.
     /// Constant-expression validity requires semantic analysis.
     fn case_label(&mut self) -> Result<SwitchLabel<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         if self.at_pattern() {
             return self.case_pattern_label_after_case(start);
         }
         let mut constants = Vec::new_in(self);
         let mut has_default = false;
-        let constant = self.conditional_expression()?;
-        let mut end = constant.span();
-        constants.push(constant);
+        constants.push(self.conditional_expression()?);
         while self.eat(TokenKind::Comma).is_some() {
             if self.kind() == TokenKind::Default {
                 let default = self.bump();
@@ -466,17 +414,14 @@ impl<'a> Parser<'a> {
                     ));
                 }
                 has_default = true;
-                end = default.span;
                 break;
             }
-            let constant = self.conditional_expression()?;
-            end = constant.span();
-            constants.push(constant);
+            constants.push(self.conditional_expression()?);
         }
-        Ok(SwitchLabel::new_case_label(start.cover(end), constants, has_default, self))
+        Ok(SwitchLabel::new_case_label(self.end_span(start), constants, has_default, self))
     }
 
-    fn case_pattern_label_after_case(&mut self, start: Span) -> Result<SwitchLabel<'a>> {
+    fn case_pattern_label_after_case(&mut self, start: u32) -> Result<SwitchLabel<'a>> {
         let mut patterns = Vec::new_in(self);
         loop {
             patterns.push(self.pattern()?);
@@ -497,53 +442,54 @@ impl<'a> Parser<'a> {
         } else {
             None
         };
-        let end = guard.as_ref().map_or_else(
-            || patterns.last().expect("case pattern label is non-empty").span(),
-            GetSpan::span,
-        );
-        Ok(SwitchLabel::new_case_pattern_label(start.cover(end), patterns, guard, self))
+        Ok(SwitchLabel::new_case_pattern_label(self.end_span(start), patterns, guard, self))
     }
 
     fn while_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         let open = self.expect(TokenKind::LParen, "`(` after `while`")?.span;
         let condition = self.expression()?;
         self.expect_closing(TokenKind::RParen, "`)` after the `while` condition", open)?;
-        let body = self.embedded_statement()?;
-        Ok(Statement::new_while_statement(start.cover(body.span()), condition, body, self))
+        let body = self.statement(StatementContext::Embedded)?;
+        Ok(Statement::new_while_statement(self.end_span(start), condition, body, self))
     }
 
     fn do_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
-        let body = self.embedded_statement()?;
+        let start = self.cur_start();
+        self.bump();
+        let body = self.statement(StatementContext::Embedded)?;
         self.expect(TokenKind::While, "`while` after the `do` body")?;
         let open = self.expect(TokenKind::LParen, "`(` after `while`")?.span;
         let condition = self.expression()?;
         self.expect_closing(TokenKind::RParen, "`)` after the `do` condition", open)?;
-        let end = self.expect(TokenKind::Semicolon, "`;` after the `do` statement")?.span;
-        Ok(Statement::new_do_statement(start.cover(end), body, condition, self))
+        self.expect(TokenKind::Semicolon, "`;` after the `do` statement")?;
+        Ok(Statement::new_do_statement(self.end_span(start), body, condition, self))
     }
 
     /// Parse basic or enhanced `for` (JLS §14.14).
     /// A colon after the variable and its dimensions identifies the enhanced form.
     fn for_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         let open = self.expect(TokenKind::LParen, "`(` after `for`")?.span;
         if self.at_enhanced_for() {
+            let declaration_start = self.cur_start();
             let modifiers = self.modifiers()?;
             let ty = self.variable_type()?;
             let name = self.variable_declarator_id("the loop variable name")?;
             let dims = self.variable_declarator_dims(&name)?;
             Self::reject_var_dims(&ty, &dims)?;
-            let span = dims.last().map_or(name.span, |last| name.span.cover(last.span));
+            let span = self.end_span(name.span.start);
             let declarator = VariableDeclarator::new(span, name, dims, None, self);
-            let declaration = self.single_variable_declaration(modifiers, ty, declarator);
+            let declaration =
+                self.single_variable_declaration(declaration_start, modifiers, ty, declarator);
             self.expect(TokenKind::Colon, "`:` in the enhanced `for` header")?;
             let iterable = self.expression()?;
             self.expect_closing(TokenKind::RParen, "`)` to close the `for` header", open)?;
-            let body = self.embedded_statement()?;
+            let body = self.statement(StatementContext::Embedded)?;
             return Ok(Statement::new_enhanced_for_statement(
-                start.cover(body.span()),
+                self.end_span(start),
                 declaration,
                 iterable,
                 body,
@@ -576,15 +522,8 @@ impl<'a> Parser<'a> {
             Some(self.statement_expression_list()?)
         };
         self.expect_closing(TokenKind::RParen, "`)` to close the `for` header", open)?;
-        let body = self.embedded_statement()?;
-        Ok(Statement::new_for_statement(
-            start.cover(body.span()),
-            init,
-            condition,
-            update,
-            body,
-            self,
-        ))
+        let body = self.statement(StatementContext::Embedded)?;
+        Ok(Statement::new_for_statement(self.end_span(start), init, condition, update, body, self))
     }
 
     /// Check for an enhanced `for` header.
@@ -599,60 +538,64 @@ impl<'a> Parser<'a> {
 
     /// Parse comma-separated `for` statement expressions (JLS §14.14.1).
     fn statement_expression_list(&mut self) -> Result<StatementExpressionList<'a>> {
-        let start = self.cur().span;
+        let start = self.cur_start();
         let mut expressions = Vec::new_in(self);
-        let end = loop {
+        loop {
             let expression = self.expression()?;
             Self::require_statement_expression(&expression)?;
-            let end = expression.span();
             expressions.push(expression);
             if self.eat(TokenKind::Comma).is_none() {
-                break end;
+                break;
             }
-        };
-        Ok(StatementExpressionList::new(start.cover(end), expressions, self))
+        }
+        Ok(StatementExpressionList::new(self.end_span(start), expressions, self))
     }
 
     fn break_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         let label = if self.kind().is_identifier() {
             Some(self.label_identifier("a label")?)
         } else {
             None
         };
-        let end = self.expect(TokenKind::Semicolon, "`;` after `break`")?.span;
-        Ok(Statement::new_break_statement(start.cover(end), label, self))
+        self.expect(TokenKind::Semicolon, "`;` after `break`")?;
+        Ok(Statement::new_break_statement(self.end_span(start), label, self))
     }
 
     fn continue_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         let label = if self.kind().is_identifier() {
             Some(self.label_identifier("a label")?)
         } else {
             None
         };
-        let end = self.expect(TokenKind::Semicolon, "`;` after `continue`")?.span;
-        Ok(Statement::new_continue_statement(start.cover(end), label, self))
+        self.expect(TokenKind::Semicolon, "`;` after `continue`")?;
+        Ok(Statement::new_continue_statement(self.end_span(start), label, self))
     }
 
     fn throw_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         let value = self.expression()?;
-        let end = self.expect(TokenKind::Semicolon, "`;` after the throw statement")?.span;
-        Ok(Statement::new_throw_statement(start.cover(end), value, self))
+        self.expect(TokenKind::Semicolon, "`;` after the throw statement")?;
+        Ok(Statement::new_throw_statement(self.end_span(start), value, self))
     }
 
     fn assert_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         let condition = self.expression()?;
         let message =
             if self.eat(TokenKind::Colon).is_some() { Some(self.expression()?) } else { None };
-        let end = self.expect(TokenKind::Semicolon, "`;` after the assert statement")?.span;
-        Ok(Statement::new_assert_statement(start.cover(end), condition, message, self))
+        self.expect(TokenKind::Semicolon, "`;` after the assert statement")?;
+        Ok(Statement::new_assert_statement(self.end_span(start), condition, message, self))
     }
 
     fn try_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.expect(TokenKind::Try, "`try`")?.span;
+        let start = self.cur_start();
+        self.expect(TokenKind::Try, "`try`")?;
         let (resources, resources_trailing_semicolon) = if self.kind() == TokenKind::LParen {
             self.resource_specification()?
         } else {
@@ -672,11 +615,8 @@ impl<'a> Parser<'a> {
                 block.span,
             ));
         }
-        let end = finally_block
-            .as_ref()
-            .map_or_else(|| catches.last().map_or(block.span, GetSpan::span), GetSpan::span);
         Ok(Statement::new_try_statement(
-            start.cover(end),
+            self.end_span(start),
             resources,
             resources_trailing_semicolon,
             block,
@@ -712,15 +652,16 @@ impl<'a> Parser<'a> {
     /// Parse a resource declaration, name, or field access (JLS §14.20.3).
     fn resource(&mut self) -> Result<Resource<'a>> {
         if self.at_local_variable_declaration() {
+            let start = self.cur_start();
             let modifiers = self.modifiers()?;
             let ty = self.variable_type()?;
             let name = self.variable_declarator_id("the resource name")?;
             self.expect(TokenKind::Assign, "`=` in the resource declaration")?;
             let init = self.expression()?;
-            let span = name.span.cover(init.span());
+            let span = self.end_span(name.span.start);
             let declarator =
                 VariableDeclarator::new(span, name, Vec::new_in(self), Some(init.into()), self);
-            let declaration = self.single_variable_declaration(modifiers, ty, declarator);
+            let declaration = self.single_variable_declaration(start, modifiers, ty, declarator);
             Ok(Resource::Declaration(self.alloc(declaration)))
         } else {
             let expression = self.expression()?;
@@ -737,62 +678,60 @@ impl<'a> Parser<'a> {
     }
 
     fn catch_clause(&mut self) -> Result<CatchClause<'a>> {
-        let start = self.expect(TokenKind::Catch, "`catch`")?.span;
+        let start = self.cur_start();
+        self.expect(TokenKind::Catch, "`catch`")?;
         let open = self.expect(TokenKind::LParen, "`(` after `catch`")?.span;
         let param = self.catch_parameter()?;
         self.expect_closing(TokenKind::RParen, "`)` after the catch parameter", open)?;
         let block = self.block()?;
-        Ok(CatchClause::new(start.cover(block.span), param, block, self))
+        Ok(CatchClause::new(self.end_span(start), param, block, self))
     }
 
     /// Parse `{VariableModifier} CatchType VariableDeclaratorId` (JLS §14.20).
     fn catch_parameter(&mut self) -> Result<CatchParameter<'a>> {
+        let start = self.cur_start();
         let modifiers = self.modifiers()?;
         let first = self.class_type()?;
         let ty = if self.kind() == TokenKind::Pipe {
-            let mut span = first.span();
+            let types_start = first.span().start;
             let mut types = Vec::new_in(self);
             types.push(first);
             while self.eat(TokenKind::Pipe).is_some() {
-                let ty = self.class_type()?;
-                span = span.cover(ty.span());
-                types.push(ty);
+                types.push(self.class_type()?);
             }
-            CatchType::new_union_type(span, types, self)
+            CatchType::new_union_type(self.end_span(types_start), types, self)
         } else {
             CatchType::from(first)
         };
         let name = self.variable_declarator_id("the catch parameter name")?;
-        let start = modifiers.first().map_or(ty.span(), GetSpan::span);
-        Ok(CatchParameter::new(start.cover(name.span), modifiers, ty, name, self))
+        Ok(CatchParameter::new(self.end_span(start), modifiers, ty, name, self))
     }
 
     fn synchronized_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.expect(TokenKind::Synchronized, "`synchronized`")?.span;
+        let start = self.cur_start();
+        self.expect(TokenKind::Synchronized, "`synchronized`")?;
         let open = self.expect(TokenKind::LParen, "`(` after `synchronized`")?.span;
         let lock = self.expression()?;
         self.expect_closing(TokenKind::RParen, "`)` after the synchronized lock", open)?;
         let body = self.block()?;
-        Ok(Statement::new_synchronized_statement(start.cover(body.span), lock, body, self))
+        Ok(Statement::new_synchronized_statement(self.end_span(start), lock, body, self))
     }
 
     fn return_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         let value =
             if self.kind() == TokenKind::Semicolon { None } else { Some(self.expression()?) };
-        let end = self.expect(TokenKind::Semicolon, "`;` after the return statement")?.span;
-        Ok(Statement::new_return_statement(start.cover(end), value, self))
+        self.expect(TokenKind::Semicolon, "`;` after the return statement")?;
+        Ok(Statement::new_return_statement(self.end_span(start), value, self))
     }
 
     fn yield_statement(&mut self) -> Result<Statement<'a>> {
-        let start = self.bump().span;
+        let start = self.cur_start();
+        self.bump();
         let value = self.expression()?;
-        let end = self.expect(TokenKind::Semicolon, "`;` after the yield statement")?.span;
-        Ok(Statement::new_yield_statement(start.cover(end), value, self))
-    }
-
-    fn at_yield_statement(&self) -> bool {
-        self.kind() == TokenKind::Yield && !self.yield_starts_statement_expression()
+        self.expect(TokenKind::Semicolon, "`;` after the yield statement")?;
+        Ok(Statement::new_yield_statement(self.end_span(start), value, self))
     }
 
     // A variable named `yield` can start a statement expression.
@@ -813,9 +752,9 @@ impl<'a> Parser<'a> {
     fn labeled_statement(&mut self) -> Result<Statement<'a>> {
         let label = self.label_identifier("a label")?;
         self.expect(TokenKind::Colon, "`:` after the label")?;
-        let statement = self.embedded_statement()?;
+        let statement = self.statement(StatementContext::Embedded)?;
         Ok(Statement::new_labeled_statement(
-            label.span.cover(statement.span()),
+            self.end_span(label.span.start),
             label,
             statement,
             self,

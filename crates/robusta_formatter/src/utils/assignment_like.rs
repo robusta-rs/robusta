@@ -12,13 +12,15 @@ use crate::print::call_like_expression::direct_call::{DirectCall, direct_call_ar
 use crate::print::lambda_expression::body_takes_layouts;
 use crate::print::text_block::{breaks_before_text_block, is_text_block};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
-use crate::utils::member_chain::starting_chain;
+use crate::utils::member_chain::{
+    MovedInOperand, starting_chain, write_closing_brackets_group, write_moved_in_operand,
+};
 use crate::utils::statement_body::format_on_wrapped_line;
 use robusta_ast::{
     AssignmentExpression, Comment, ElementValue, ElementValuePair, Expression, VariableDeclarator,
 };
-use robusta_formatter_core::{GroupId, format_args, write};
-use robusta_span::GetSpan;
+use robusta_formatter_core::{GroupId, GroupMode, format_args, write};
+use robusta_span::{GetSpan, Span};
 
 #[derive(Clone, Copy)]
 pub enum AssignmentLike<'a, 'b> {
@@ -56,6 +58,16 @@ pub fn left_trailing_comments<'a>(
         if before_operator.iter().any(Comment::preceded_by_newline) { &[] } else { before_operator }
     } else {
         end_of_line_comments
+    }
+}
+
+impl GetSpan for AssignmentLike<'_, '_> {
+    fn span(&self) -> Span {
+        match self {
+            Self::VariableDeclarator(declarator) => declarator.span,
+            Self::AssignmentExpression(assignment) => assignment.span,
+            Self::ElementValuePair(pair) => pair.span,
+        }
     }
 }
 
@@ -155,9 +167,15 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    fn operator_end(&self, f: &JavaFormatter<'_, 'a>) -> u32 {
+    /// Position just past the operator when a comment is pending before the right side;
+    /// `None` otherwise, nothing to hide or reorder then.
+    fn commented_operator_position(&self, f: &JavaFormatter<'_, 'a>) -> Option<u32> {
+        let comments = f.comments();
+        if !comments.has_comment_before(self.right_start()) {
+            return None;
+        }
         // Every assignment operator ends with its only `=`.
-        f.comments().position_after_character(self.left_end(), b'=')
+        Some(comments.position_after_character(self.left_end(), b'='))
     }
 
     fn has_only_left_hand_side(&self) -> bool {
@@ -206,12 +224,6 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         if is_kept { run } else { &[] }
     }
 
-    /// The right side's leading comments that the operator's line does not take.
-    fn leading_after_operator_line(&self, f: &JavaFormatter<'_, 'a>) -> &'a [Comment] {
-        let run = self.operator_line_run(self.operator_end(f), f).len();
-        &f.comments().comments_before(self.right_start())[run..]
-    }
-
     fn write_right(&self, f: &mut JavaFormatter<'_, 'a>) {
         match self {
             Self::VariableDeclarator(declarator) => {
@@ -222,16 +234,17 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    /// The layout of the right side. An annotation's value has its own: an
-    /// array or a text block starts on the operator's line, and any other
-    /// value moves to the next line where it does not fit there.
+    /// The layout of the right side, which the `leading` comments lead. An
+    /// annotation's value has its own: an array or a text block starts on the
+    /// operator's line, and any other value moves to the next line where it does
+    /// not fit there.
     fn layout(
         &self,
         has_line_comment_on_operator_line: bool,
+        leading: &[Comment],
         f: &JavaFormatter<'_, 'a>,
     ) -> AssignmentLikeLayout {
         let right = self.right_expression();
-        let leading = self.leading_after_operator_line(f);
         if has_line_comment_on_operator_line || starts_next_line(leading, right.as_deref(), f) {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
@@ -302,14 +315,17 @@ pub fn starts_next_line_after_comments<'c>(
 /// The code follows in `indent_if_group_breaks` with the same id. With
 /// `nests_layouts`, the code is a lambda whose body takes the layouts after its
 /// `->`, each tried with the lambda on the operator's line and then on the
-/// next line.
+/// next line. `mode` tells whether the line break stays flat while a layout
+/// around it is measured.
 pub fn layouts_line_break<'a>(
     group_id: GroupId,
     nests_layouts: bool,
+    mode: GroupMode,
 ) -> impl Format<'a, JavaFormatContext<'a>> {
     format_with(move |f| {
         group(&indent(&soft_line_break_or_space()))
             .with_group_id(Some(group_id))
+            .with_mode(mode)
             .tries_layouts()
             .nests_layouts(nests_layouts)
             .fmt(f);
@@ -369,24 +385,30 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
         // The layout depends on how the left side formats, so it goes to a scratch buffer first.
         // The left side's trailing run stops at the operator: comments past it print after the
         // operator or lead the right side.
-        let operator_end = self.operator_end(f);
-        let keeps_operator_line = self.keeps_operator_line(operator_end, f);
-        let view_limit = f.context_mut().comments_mut().limit_comments_up_to(operator_end);
+        let operator_end = self.commented_operator_position(f);
+        let keeps_operator_line = operator_end.is_some_and(|end| self.keeps_operator_line(end, f));
+        let view_limit =
+            operator_end.map(|end| f.context_mut().comments_mut().limit_comments_up_to(end));
         let formatted_left = f.format_to_vec(|f| {
             self.write_left(f);
-            self.write_left_trailing_comments(f);
+            if operator_end.is_some() {
+                self.write_left_trailing_comments(f);
+            }
         });
-        f.context_mut().comments_mut().restore_view_limit(view_limit);
+        if let Some(view_limit) = view_limit {
+            f.context_mut().comments_mut().restore_view_limit(view_limit);
+        }
         let left_end = self.left_end();
         let riding_comment = self.riding_comment(f);
-        let operator_line_run = self.operator_line_run(operator_end, f);
+        let operator_line_run = operator_end.map_or(&[][..], |end| self.operator_line_run(end, f));
+        // The comments after the run lead the right side.
+        let leading = &f.comments().comments_before(self.right_start())[operator_line_run.len()..];
         // A line comment on the operator's line, before it (printed by the left side) or after
         // it (the run): the pending `line_suffix` must be followed by the break.
         // Kept on its own line, the operator's line holds only the comments after it.
-        let operator_line_run = if keeps_operator_line {
-            f.comments().comments_trailing_on_line_after(operator_end)
-        } else {
-            operator_line_run
+        let operator_line_run = match operator_end {
+            Some(end) if keeps_operator_line => f.comments().comments_trailing_on_line_after(end),
+            _ => operator_line_run,
         };
         let has_line_comment_on_operator_line =
             operator_line_run.last().is_some_and(Comment::is_line)
@@ -405,7 +427,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
             .last()
             .is_some_and(Comment::is_block)
             .then(|| f.state().group_id("operator_line_comments"));
-        let layout = match self.layout(has_line_comment_on_operator_line, f) {
+        let layout = match self.layout(has_line_comment_on_operator_line, leading, f) {
             // The code such comments lead starts the next line where it does not fit after them.
             AssignmentLikeLayout::FirstThatFits(_) if comment_break.is_some() => {
                 AssignmentLikeLayout::BreakAfterOperator
@@ -418,6 +440,11 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
                 f.write_element(element);
             }
         });
+        // The code after an assignment in parentheses follows the closing
+        // brackets that end its value, or they move in to line up with it.
+        let brackets = f.context_mut().take_closing_brackets_group(self.span());
+        let moved_in = f.context_mut().take_moved_in_operand(self.span());
+        let joined_value = moved_in.and_then(|moved_in| moved_in.joined_value);
         let right_expression = self.right_expression();
         let right = format_with(|f| {
             // A lambda needs the layout inside its `write`, as an operand does,
@@ -431,6 +458,15 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
             }
             self.write_right(f);
         });
+        let right = format_with(|f| write_closing_brackets_group(&right, brackets, f));
+        let right = format_with(|f| match (moved_in, layout, &right_expression) {
+            (Some(moved_in), AssignmentLikeLayout::FirstThatFits(line), Some(value)) => {
+                let (span, assignment_line) = (value.span(), Some(line));
+                let moved_in = MovedInOperand { span, assignment_line, ..moved_in };
+                write_moved_in_operand(value, &right, moved_in, f);
+            }
+            _ => right.fmt(f),
+        });
         // A lambda whose body takes the layouts too tries each of them with the
         // lambda on the operator's line, then on the next line.
         let nests_layouts = matches!(
@@ -442,10 +478,23 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
                             f: &mut JavaFormatter<'_, 'a>| {
             match layout {
                 AssignmentLikeLayout::FirstThatFits(group_id) => {
+                    let line_break = |mode| layouts_line_break(group_id, nests_layouts, mode);
+                    let line_break = format_with(|f| match joined_value {
+                        Some(id) => write!(
+                            f,
+                            [
+                                if_group_breaks(&line_break(GroupMode::MeasureFlat))
+                                    .with_group_id(Some(id)),
+                                if_group_fits_on_line(&line_break(GroupMode::Flat))
+                                    .with_group_id(Some(id)),
+                            ]
+                        ),
+                        None => line_break(GroupMode::Flat).fmt(f),
+                    });
                     write!(
                         f,
                         [
-                            layouts_line_break(group_id, nests_layouts),
+                            line_break,
                             line_suffix_boundary(),
                             indent_if_group_breaks(&right, group_id)
                         ]
@@ -501,8 +550,12 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
                 write_layout(&right, f);
             }
         });
+        // Where the code after the value's brackets chooses among layouts, the
+        // left side breaks only after the line does so after the operator.
+        let left_mode =
+            if joined_value.is_some() { GroupMode::MeasureFlat } else { GroupMode::Flat };
         let inner_content = format_once(|f| {
-            write!(f, [group(&left)]);
+            write!(f, [group(&left).with_mode(left_mode)]);
             format_on_wrapped_line(wrapped, &rest, f);
         });
         write!(f, [group(&inner_content)]);

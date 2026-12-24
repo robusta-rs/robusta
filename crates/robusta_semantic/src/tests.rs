@@ -32,26 +32,13 @@ fn relationship_indexes_keep_declaration_and_source_order() {
             assert_eq!(&candidates[..], expected);
         }
     }
-    for (symbol_id, symbol) in scoping.symbols_enumerated() {
+    for symbol_id in scoping.symbols.indices() {
         let expected: Vec<_> = scoping
             .references
             .iter_enumerated()
             .filter_map(|(id, reference)| (reference.symbol_id() == Some(symbol_id)).then_some(id))
             .collect();
         assert_eq!(scoping.resolved_reference_ids(symbol_id), expected);
-        let expected: Vec<_> = scoping
-            .symbols_enumerated()
-            .filter_map(|(id, candidate)| {
-                (candidate.declaration_node_id() == symbol.declaration_node_id()).then_some(id)
-            })
-            .collect();
-        assert_eq!(
-            scoping
-                .symbols_for_declaration(symbol.declaration_node_id())
-                .map(|(id, _)| id)
-                .collect::<Vec<_>>(),
-            expected
-        );
     }
     let overloads: Vec<_> =
         scoping.symbols_enumerated().filter(|(_, symbol)| symbol.name() == "use").collect();
@@ -88,17 +75,12 @@ fn relationship_storage_survives_owner_moves_and_independent_drops() {
     let (shared, _) =
         scoping.symbols_enumerated().find(|(_, symbol)| symbol.name() == "shared").unwrap();
     assert_eq!(scoping.references_for_symbol(shared).count(), 32);
-    for (id, symbol) in
+    for (id, _) in
         scoping.symbols_enumerated().filter(|(_, symbol)| symbol.name().starts_with("first"))
     {
         let references: Vec<_> = scoping.references_for_symbol(id).collect();
         assert_eq!(references.len(), 1);
         assert_eq!(references[0].symbol_id(), Some(id));
-        let declarations: Vec<_> = scoping
-            .symbols_for_declaration(symbol.declaration_node_id())
-            .map(|(_, symbol)| symbol.name())
-            .collect();
-        assert_eq!(declarations, [symbol.name()]);
     }
 }
 

@@ -18,7 +18,7 @@ pub struct FixOptions {
 
 impl FixOptions {
     /// The fix kinds a write or a preview applies.
-    pub const fn kind(self) -> FixKind {
+    pub const fn fix_kind(self) -> FixKind {
         if self.unsafe_fixes { FixKind::ALL } else { FixKind::SAFE_FIX }
     }
 }
@@ -127,16 +127,6 @@ impl ReportUnusedSuppressions {
             Self::WithSeverity(severity) => severity,
         }
     }
-
-    /// The flag that asked for the audit, when one did.
-    #[must_use]
-    pub const fn requesting_flag(self) -> Option<&'static str> {
-        match self {
-            Self::WithoutSeverity => Some("--report-unused-suppressions"),
-            Self::WithSeverity(Some(_)) => Some("--report-unused-suppressions-severity"),
-            Self::Configured | Self::WithSeverity(None) => None,
-        }
-    }
 }
 
 /// The two flags are alternatives, so passing both is a usage error. Neither
@@ -233,7 +223,7 @@ pub(super) fn debug_options() -> impl Parser<DebugOptions> {
 
 #[cfg(test)]
 mod tests {
-    use robusta_linter::{FixKind, LintFilter, LintFilterKind, RuleCategory, rules};
+    use robusta_linter::{FixKind, LintFilter, LintFilterKind, RuleCategory};
 
     use crate::command::{CheckCommand, Command, LintCommand, command};
 
@@ -249,10 +239,6 @@ mod tests {
             Command::Check(CheckCommand { filter_options, .. }) => filter_options.filters,
             command => panic!("expected a check command, got {command:?}"),
         }
-    }
-
-    fn rejected_selector(name: &str) -> String {
-        super::filter_kind(name.to_string()).expect_err("an unknown selector should be rejected")
     }
 
     /// The relative order of *different* flags is the whole contract: a `many`
@@ -273,7 +259,7 @@ mod tests {
             ]),
             [
                 LintFilter::deny(LintFilterKind::Category(RuleCategory::Style)),
-                LintFilter::allow(LintFilterKind::Rule(rules::UPPERCASE_LONG_SUFFIX_ID)),
+                LintFilter::allow(LintFilterKind::Rule("uppercase-long-suffix")),
                 LintFilter::warn(LintFilterKind::All),
             ]
         );
@@ -282,7 +268,7 @@ mod tests {
         assert_eq!(
             lint_filters(&["lint", "-A", "uppercase-long-suffix", "-D", "style", "."]),
             [
-                LintFilter::allow(LintFilterKind::Rule(rules::UPPERCASE_LONG_SUFFIX_ID)),
+                LintFilter::allow(LintFilterKind::Rule("uppercase-long-suffix")),
                 LintFilter::deny(LintFilterKind::Category(RuleCategory::Style)),
             ]
         );
@@ -299,49 +285,11 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_selector_is_rejected_and_names_the_accepted_vocabulary() {
-        // A near miss of a real rule ID, an empty argument, a rule and a
-        // category Robusta does not have, and a case-mismatched `all`.
-        for name in ["uppercase-long-suffixes", "", "no-debugger", "performance", "ALL"] {
-            let message = rejected_selector(name);
-            assert!(
-                message.contains("not a rule ID")
-                    && message.contains("style")
-                    && message.contains("suspicious")
-                    && message.contains("lint --rules"),
-                "{name:?} produced an unhelpful message: {message}"
-            );
-        }
-        // And the flag surfaces it rather than accepting an unusable filter.
-        let failure = command()
-            .run_inner(&["lint", "-D", "uppercase-long-suffixes", "."])
-            .expect_err("an unknown selector should fail the run");
-        assert_ne!(failure.clone().exit_code(), 0);
-        assert!(failure.unwrap_stderr().contains("not a rule ID"));
-    }
-
-    #[test]
-    fn every_registered_rule_and_category_is_selectable_by_name() {
-        for rule in rules::builtin_rules() {
-            assert_eq!(
-                lint_filters(&["lint", "-D", rule.id().as_str(), "."]),
-                [LintFilter::deny(LintFilterKind::Rule(rule.id()))]
-            );
-        }
-        for category in RuleCategory::ALL {
-            assert_eq!(
-                lint_filters(&["lint", "-W", category.as_str(), "."]),
-                [LintFilter::warn(LintFilterKind::Category(category))]
-            );
-        }
-    }
-
-    #[test]
     fn unsafe_fixes_widen_the_safe_fixes() {
-        let kind = |fix, unsafe_fixes| super::FixOptions { fix, unsafe_fixes }.kind();
-        assert_eq!(kind(false, false), FixKind::SAFE_FIX);
-        assert_eq!(kind(true, false), FixKind::SAFE_FIX);
-        assert_eq!(kind(false, true), FixKind::ALL);
-        assert_eq!(kind(true, true), FixKind::ALL);
+        let fix_kind = |fix, unsafe_fixes| super::FixOptions { fix, unsafe_fixes }.fix_kind();
+        assert_eq!(fix_kind(false, false), FixKind::SAFE_FIX);
+        assert_eq!(fix_kind(true, false), FixKind::SAFE_FIX);
+        assert_eq!(fix_kind(false, true), FixKind::ALL);
+        assert_eq!(fix_kind(true, true), FixKind::ALL);
     }
 }

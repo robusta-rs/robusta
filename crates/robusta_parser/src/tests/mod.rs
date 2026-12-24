@@ -11,28 +11,8 @@ mod recovery;
 mod statements;
 mod types;
 
-/// The single statement of `void f() { … }` in `source`.
-fn first_statement<'a>(
-    allocator: &'a Allocator,
-    source: &'a str,
-) -> (&'a Statement<'a>, &'a CompilationUnit<'a>) {
-    let result = parse(allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
-    let unit = allocator.alloc(result.unit);
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    (&method.body.as_ref().unwrap().statements[0], unit)
-}
-
 /// The statements of the first `void f() { ... }`-style method in `source`.
-fn first_method_statements<'a>(
-    allocator: &'a Allocator,
-    source: &'a str,
-) -> (&'a [Statement<'a>], &'a CompilationUnit<'a>) {
+fn first_method_statements<'a>(allocator: &'a Allocator, source: &'a str) -> &'a [Statement<'a>] {
     let result = parse(allocator, source);
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     let unit = allocator.alloc(result.unit);
@@ -42,7 +22,7 @@ fn first_method_statements<'a>(
     let ClassMember::Method(method) = &class.body.members[0] else {
         panic!("expected a method");
     };
-    (&method.body.as_ref().unwrap().statements[..], unit)
+    &method.body.as_ref().unwrap().statements
 }
 
 /// The arrow rules of a switch whose cases are all rules.
@@ -142,11 +122,22 @@ fn leading_annotations<'s, 'a>(ty: &'s Type<'a>) -> &'s [Annotation<'a>] {
     }
 }
 
-fn assignment_value<'a>(stmt: &'a Statement<'a>) -> &'a Expression<'a> {
+fn expression_stmt<'a>(stmt: &'a Statement<'a>) -> &'a Expression<'a> {
     let Statement::Expression(expr_stmt) = stmt else {
         panic!("expected an expression statement");
     };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
+    &expr_stmt.expression
+}
+
+fn initializer<'a>(stmt: &'a Statement<'a>) -> &'a VariableInitializer<'a> {
+    let Statement::LocalVariable(local) = stmt else {
+        panic!("expected a local variable");
+    };
+    local.declarators[0].init.as_ref().expect("expected an initializer")
+}
+
+fn assignment_value<'a>(stmt: &'a Statement<'a>) -> &'a Expression<'a> {
+    let Expression::Assignment(assignment) = expression_stmt(stmt) else {
         panic!("expected an assignment");
     };
     &assignment.value
