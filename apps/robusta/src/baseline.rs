@@ -4,12 +4,13 @@ use std::io;
 use std::marker::PhantomData;
 use std::path::{Component, Path, PathBuf};
 
-use robusta_diagnostics::Severity;
+use robusta_diagnostics::{Error, RobustaDiagnostic, Severity};
 use robusta_linter::{LintDiagnostic, Rule, rules};
 use rustc_hash::FxHashSet;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
+use crate::output_formatter::OutputFormat;
 use crate::walk::SelectedFile;
 
 pub const FILE_NAME: &str = "robusta-suppressions.json";
@@ -175,13 +176,34 @@ fn is_deleted(path: &Path) -> bool {
 /// What one analyzed or deleted file contributes to the run's verdict on the
 /// baseline.
 pub struct FileRecord {
-    pub key: String,
+    key: String,
     /// Error findings per rule after inline suppressions, before the baseline.
     found: BTreeMap<&'static str, usize>,
     /// Rules with an allowance this file exceeded.
     exceeded: usize,
     /// The file's obsolete allowances.
-    pub stale: Vec<Stale>,
+    stale: Vec<Stale>,
+}
+
+impl FileRecord {
+    /// Whether the file no longer needs all of its allowances.
+    pub fn is_obsolete(&self) -> bool {
+        !self.stale.is_empty()
+    }
+
+    /// One error for each obsolete allowance.
+    ///
+    /// The errors have no label, so their messages name the path.
+    pub fn diagnostics(&self, reporter: OutputFormat) -> Vec<Error> {
+        let diagnostics = self
+            .stale
+            .iter()
+            .map(|stale| {
+                RobustaDiagnostic::error(stale.message(&self.key)).with_error_code(stale.rule)
+            })
+            .collect();
+        reporter.wrap_diagnostics(Path::new(&self.key), "", diagnostics)
+    }
 }
 
 /// The run's verdict on the baseline.
@@ -193,8 +215,8 @@ pub struct Settlement {
 }
 
 /// One allowance larger than the errors that remain.
-pub struct Stale {
-    pub rule: &'static str,
+struct Stale {
+    rule: &'static str,
     allowed: usize,
     /// The errors that remain, or `None` when the file no longer exists.
     found: Option<usize>,
@@ -202,7 +224,7 @@ pub struct Stale {
 
 impl Stale {
     /// The message for the file `key` names.
-    pub fn message(&self, key: &str) -> String {
+    fn message(&self, key: &str) -> String {
         let Self { allowed, .. } = self;
         let errors = if *allowed == 1 { "error" } else { "errors" };
         let remaining = match self.found {

@@ -1,86 +1,22 @@
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 use std::io::{self, Read};
 use std::iter::Peekable;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use std::vec;
 
-use robusta_allocator::{Allocator, AllocatorPool};
-use robusta_diagnostics::{
-    DiagnosticResult, DiagnosticService, FileReport, RobustaDiagnostic, Severity,
-};
-use robusta_formatter::Options;
-use robusta_linter::{FixKind, LintDiagnostic, LintOptions, Linter, RuleTimingStore, apply_fixes};
-use robusta_semantic::SemanticBuilder;
+use robusta_allocator::AllocatorPool;
+use robusta_diagnostics::{DiagnosticResult, DiagnosticService, FileReport};
+use robusta_linter::{FixKind, Linter, RuleTimingStore};
 
 use crate::baseline::{self, Baseline};
 use crate::output::Output;
 use crate::output_formatter::{ExecutionSummary, OutputFormat, OutputFormatter, ReportStream};
 use crate::result::CliRunResult;
-use crate::run::{FormatExecution, format_source, verify_formatted_source};
+use crate::run::FormatExecution;
+use crate::service::{Fault, FileOutcome, FileRun, process_one};
 use crate::walk::{SelectedFile, selected_files};
 use crate::{command, mode, output_formatter, parallel, walk};
-
-/// Whether a failed file is the source's fault or the tool's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Fault {
-    Source,
-    Tool,
-}
-
-impl Fault {
-    /// A tool failure outranks a source failure.
-    const fn merge(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Source, Self::Source) => Self::Source,
-            _ => Self::Tool,
-        }
-    }
-
-    const fn result(self) -> CliRunResult {
-        match self {
-            Self::Source => CliRunResult::SourceRejected,
-            Self::Tool => CliRunResult::FileProcessingFailed,
-        }
-    }
-}
-
-/// A failure that ends processing of one file.
-pub enum FileFailure {
-    /// Java that parsing or semantic analysis rejected. Once a fix has run,
-    /// `source` is the fixed text the errors point into.
-    Rejected { source: String, errors: Vec<RobustaDiagnostic> },
-    /// A read, write, or transformation the tool could not carry out.
-    Tool { message: String },
-}
-
-impl FileFailure {
-    pub(super) fn rejected(source: &str, errors: Vec<RobustaDiagnostic>) -> Self {
-        Self::Rejected { source: source.to_owned(), errors }
-    }
-
-    fn tool(path: &Path, error: &impl fmt::Display) -> Self {
-        Self::Tool { message: format!("{}: {error}", path.display()) }
-    }
-
-    const fn fault(&self) -> Fault {
-        match self {
-            Self::Rejected { .. } => Fault::Source,
-            Self::Tool { .. } => Fault::Tool,
-        }
-    }
-
-    fn report(&self, reporter: OutputFormat, display_path: &Path) -> FileReport {
-        match self {
-            Self::Rejected { source, errors } => {
-                output_formatter::rejected_source_report(reporter, display_path, source, errors)
-            }
-            Self::Tool { message } => {
-                output_formatter::tool_failure_report(reporter, display_path, message)
-            }
-        }
-    }
-}
 
 /// What a run does with source and the baseline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +35,7 @@ impl Execution {
         }
     }
 
-    const fn is_write(self) -> bool {
+    pub const fn is_write(self) -> bool {
         matches!(
             self,
             Self::Check(FixExecution::Write { .. }, _)
@@ -108,7 +44,7 @@ impl Execution {
         )
     }
 
-    const fn preview_output(self) -> Option<PreviewOutput> {
+    pub const fn preview_output(self) -> Option<PreviewOutput> {
         match self {
             Self::Check(FixExecution::Preview { output, .. }, _)
             | Self::Format(FormatExecution::Preview(output))
@@ -254,32 +190,6 @@ fn finish_diagnostics(
     }
 }
 
-struct FileOutcome {
-    /// What processing leaves for standard output: a preview of the file, or
-    /// the document of a stdin fix. Its report then goes to standard error.
-    output: String,
-    /// The file's diagnostics, before `--quiet` and `--silent` filter them.
-    report: Option<FileReport>,
-    /// A processing failure, which `report` reports.
-    fault: Option<Fault>,
-    /// What an analyzed file contributes to the verdict on the baseline.
-    baseline: Option<baseline::FileRecord>,
-}
-
-/// What every file in one run is processed and reported with.
-struct FileRun<'run> {
-    execution: Execution,
-    report_unused_suppressions: Option<Severity>,
-    rule_timings: Option<&'run RuleTimingStore>,
-    baseline: Option<&'run Baseline>,
-    /// The document read under `--stdin-filepath`, in place of the file's contents.
-    stdin: Option<&'run str>,
-    reporter: OutputFormat,
-    warning_options: &'run command::WarningOptions,
-    color: output_formatter::ColorPolicy,
-    allocator_pool: AllocatorPool,
-}
-
 /// The run's diagnostics and totals as file outcomes arrive.
 struct RunReport {
     service: DiagnosticService,
@@ -334,9 +244,9 @@ impl RunReport {
         if let Some(file_fault) = outcome.fault {
             self.fault = Some(self.fault.map_or(file_fault, |first| first.merge(file_fault)));
         }
-        let is_obsolete = |record: &baseline::FileRecord| !record.stale.is_empty();
         if self.will_update_baseline()
-            && (!self.held.is_empty() || outcome.baseline.as_ref().is_some_and(is_obsolete))
+            && (!self.held.is_empty()
+                || outcome.baseline.as_ref().is_some_and(baseline::FileRecord::is_obsolete))
         {
             self.held.push(outcome);
             return;
@@ -355,10 +265,12 @@ impl RunReport {
     fn write(&mut self, out: &mut Output, outcome: FileOutcome) {
         let FileOutcome { output, mut report, baseline, .. } = outcome;
         if let Some(record) = &baseline
-            && !record.stale.is_empty()
+            && record.is_obsolete()
             && !self.will_update_baseline()
         {
-            report = Some(output_formatter::with_stale_allowances(self.reporter, report, record));
+            report
+                .get_or_insert_with(|| FileReport::new(Vec::new()))
+                .add_diagnostics(record.diagnostics(self.reporter));
         }
         // A failure goes to standard error: rendered there by the default
         // reporter, and as a line beside any other report on standard output.
@@ -553,7 +465,6 @@ impl CliRunner {
             baseline: baseline.as_ref(),
             stdin: stdin.as_deref(),
             reporter,
-            warning_options,
             color,
             allocator_pool: AllocatorPool::new(rayon::current_num_threads()),
         };
@@ -615,7 +526,7 @@ fn settle_baseline(
     totals.write_held(out);
     let complete = totals.fault.is_none();
     let settlement = baseline.settle(std::mem::take(&mut totals.baseline_records), complete);
-    let silent = run.warning_options.silent;
+    let silent = totals.silent;
     if settlement.exceeded > 0 && !silent {
         let (allowances, their) =
             if settlement.exceeded == 1 { ("allowance", "its") } else { ("allowances", "their") };
@@ -659,284 +570,6 @@ fn resolved_rule_count(files: &[SelectedFile]) -> Option<usize> {
     counts.all(|count| count == first).then_some(first)
 }
 
-#[derive(Debug, Clone, Copy)]
-enum DiagnosticSource {
-    Original,
-    Candidate,
-}
-
-struct ProcessedFile {
-    original: String,
-    candidate: String,
-    diagnostics: Vec<LintDiagnostic>,
-    diagnostic_source: DiagnosticSource,
-    /// In a preview whose fixes change the original, the original's own
-    /// diagnostics, which the run counts as it would without the preview,
-    /// while it reports those the fixes leave.
-    found: Option<Vec<LintDiagnostic>>,
-    /// Whether formatting alone would change the original, which a run that
-    /// writes nothing leaves as a formatting violation.
-    unformatted: bool,
-}
-
-impl ProcessedFile {
-    fn diagnostic_source(&self) -> &str {
-        match self.diagnostic_source {
-            DiagnosticSource::Original => &self.original,
-            DiagnosticSource::Candidate => &self.candidate,
-        }
-    }
-}
-
-fn process_one(file: &SelectedFile, run: &FileRun<'_>) -> FileOutcome {
-    match processed_outcome(file, run) {
-        Ok(outcome) => outcome,
-        Err(failure) => failed_outcome(file, run, &failure),
-    }
-}
-
-/// Report a processing failure.
-fn failed_outcome(file: &SelectedFile, run: &FileRun<'_>, failure: &FileFailure) -> FileOutcome {
-    let report = Some(failure.report(run.reporter, &file.display_path));
-    FileOutcome { output: String::new(), report, fault: Some(failure.fault()), baseline: None }
-}
-
-fn processed_outcome(file: &SelectedFile, run: &FileRun<'_>) -> Result<FileOutcome, FileFailure> {
-    let execution = run.execution;
-    let mut processed = process_file(file, run)?;
-    let changed = processed.candidate != processed.original;
-    if execution.is_write() && run.stdin.is_none() && changed {
-        std::fs::write(&file.path, &processed.candidate)
-            .map_err(|error| FileFailure::tool(&file.display_path, &error))?;
-    }
-    // Filter after fixing, so an allowance never blocks a fix. A file the run
-    // does not lint says nothing about its allowances.
-    let baseline = run.baseline.filter(|_| file.linter().is_some()).and_then(|baseline| {
-        let record = baseline.apply(&file.path, &mut processed.diagnostics);
-        match &mut processed.found {
-            Some(found) => baseline.apply(&file.path, found),
-            None => record,
-        }
-    });
-
-    let report = processed_report(file, run, &processed);
-    let output = processed_output(file, run, processed, changed);
-    Ok(FileOutcome { output, report, fault: None, baseline })
-}
-
-/// Report what processing left of a file's diagnostics.
-fn processed_report(
-    file: &SelectedFile,
-    run: &FileRun<'_>,
-    processed: &ProcessedFile,
-) -> Option<FileReport> {
-    let unformatted = processed.unformatted && !run.execution.is_write();
-    let format = unformatted.then(output_formatter::format_diagnostic);
-    let preview = run.execution.preview_output().is_some();
-    // A preview exits as the run without it would, so it counts the original's
-    // diagnostics while it reports those its fixes leave.
-    let found = preview.then(|| {
-        let found = processed.found.as_ref().unwrap_or(&processed.diagnostics);
-        let found = found.iter().map(LintDiagnostic::diagnostic);
-        format.iter().chain(found).map(|diagnostic| diagnostic.severity).collect()
-    });
-    // With the default reporter, the diff or path a preview writes stands for
-    // the `format` diagnostic.
-    let format = format.filter(|_| !preview || run.reporter != OutputFormat::Default);
-    let source = processed.diagnostic_source();
-    let format = format
-        .map(|format| run.reporter.wrap_format_diagnostic(&file.display_path, source, format));
-    let lint = processed.diagnostics.iter().map(LintDiagnostic::diagnostic).cloned().collect();
-    output_formatter::file_report(run.reporter, &file.display_path, source, format, lint, found)
-}
-
-fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile, FileFailure> {
-    let original = match run.stdin {
-        Some(source) => source.to_owned(),
-        None => read_source(&file.path, &file.display_path)?,
-    };
-    // Every file under `format`, and a file `check` formats but does not lint.
-    let (Execution::Check(fix, _) | Execution::Lint(fix, _), Some(linter)) =
-        (run.execution, file.linter())
-    else {
-        let options = file.format_options().expect("selection drops a file no tool processes");
-        let candidate = format_source(&run.allocator_pool, &original, options)?;
-        return Ok(ProcessedFile {
-            unformatted: candidate != original,
-            original,
-            candidate,
-            diagnostics: Vec::new(),
-            diagnostic_source: DiagnosticSource::Original,
-            found: None,
-        });
-    };
-    let pass = LintPass {
-        linter,
-        report_unused_suppressions: run.report_unused_suppressions,
-        timings: run.rule_timings,
-        allocator_pool: &run.allocator_pool,
-    };
-    let options = file.format_options();
-    // The original as the run without fixes sees it: its findings and, where
-    // the run formats, its formatted form.
-    let (found, formatted) = match options {
-        Some(options) => {
-            let Analysis { formatted, diagnostics } = analyze_source(&original, options, pass)?;
-            (diagnostics, Some(formatted))
-        }
-        None => (lint_source(&original, pass)?, None),
-    };
-    let unformatted = formatted.as_ref().is_some_and(|formatted| *formatted != original);
-    let (fix_kind, preview) = match fix {
-        FixExecution::Verify => {
-            return Ok(ProcessedFile {
-                candidate: formatted.unwrap_or_else(|| original.clone()),
-                original,
-                diagnostics: found,
-                diagnostic_source: DiagnosticSource::Original,
-                found: None,
-                unformatted,
-            });
-        }
-        FixExecution::Preview { fix_kind, .. } => (fix_kind, true),
-        FixExecution::Write { fix_kind } => (fix_kind, false),
-    };
-    let fixed = transform_lint_source(&file.display_path, &original, found, pass, fix_kind)?;
-    let fixed = match (options, formatted) {
-        (Some(options), Some(formatted)) => format_fixed_source(fixed, formatted, options, pass)?,
-        _ => fixed,
-    };
-    Ok(ProcessedFile {
-        original,
-        candidate: fixed.code,
-        diagnostics: fixed.diagnostics,
-        diagnostic_source: DiagnosticSource::Candidate,
-        found: fixed.found.filter(|_| preview),
-        unformatted,
-    })
-}
-
-/// What a processed file leaves for standard output.
-fn processed_output(
-    file: &SelectedFile,
-    run: &FileRun<'_>,
-    processed: ProcessedFile,
-    changed: bool,
-) -> String {
-    match run.execution.preview_output() {
-        Some(PreviewOutput::Diff) if changed => output_formatter::unified_diff(
-            &file.display_path,
-            &processed.original,
-            &processed.candidate,
-            ReportStream::Stdout.color(&run.color),
-        ),
-        Some(PreviewOutput::ListDifferent) if changed => {
-            format!("{}\n", file.display_path.display())
-        }
-        // A stdin document goes to stdout even when unchanged.
-        None if run.stdin.is_some() && run.execution.is_write() => processed.candidate,
-        _ => String::new(),
-    }
-}
-
-/// Passes a fix run makes at most, which stops fixes that undo each other.
-const MAX_FIX_PASSES: usize = 10;
-
-/// A source after its fixes.
-struct Fixed {
-    code: String,
-    /// The diagnostics that remain in `code`.
-    diagnostics: Vec<LintDiagnostic>,
-    /// The source's own diagnostics, where `code` differs from it.
-    found: Option<Vec<LintDiagnostic>>,
-}
-
-/// Apply the fixes of `found`, the diagnostics of `source`, then lint and fix
-/// the result again until a pass changes nothing or [`MAX_FIX_PASSES`] passes
-/// ran, so a fix that was skipped or that another fix exposed applies in the
-/// same run.
-fn transform_lint_source(
-    path: &Path,
-    source: &str,
-    found: Vec<LintDiagnostic>,
-    pass: LintPass<'_>,
-    fix_kind: FixKind,
-) -> Result<Fixed, FileFailure> {
-    let mut candidate = source.to_owned();
-    let mut remaining = None;
-    for _ in 0..MAX_FIX_PASSES {
-        let diagnostics = remaining.as_ref().unwrap_or(&found);
-        let fixed = apply_fixes(&candidate, diagnostics, fix_kind)
-            .map_err(|error| FileFailure::tool(path, &error))?;
-        if fixed.code == candidate {
-            break;
-        }
-        let fixed = fixed.code.into_owned();
-        remaining = Some(lint_source(&fixed, pass)?);
-        candidate = fixed;
-    }
-    Ok(match remaining {
-        Some(diagnostics) => Fixed { code: candidate, diagnostics, found: Some(found) },
-        None => Fixed { code: candidate, diagnostics: found, found: None },
-    })
-}
-
-/// Format a source after its lint fixes, given the source's own `formatted`
-/// form, and lint the result again where formatting changed it.
-fn format_fixed_source(
-    fixed: Fixed,
-    formatted: String,
-    options: &Options,
-    pass: LintPass<'_>,
-) -> Result<Fixed, FileFailure> {
-    let code = match fixed.found {
-        Some(_) => format_source(pass.allocator_pool, &fixed.code, options)?,
-        None => formatted,
-    };
-    if code == fixed.code {
-        return Ok(fixed);
-    }
-    let diagnostics = if pass.is_empty() { Vec::new() } else { lint_source(&code, pass)? };
-    Ok(Fixed { code, diagnostics, found: Some(fixed.found.unwrap_or(fixed.diagnostics)) })
-}
-
-struct Analysis {
-    formatted: String,
-    diagnostics: Vec<LintDiagnostic>,
-}
-
-fn analyze_source(
-    source: &str,
-    options: &Options,
-    pass: LintPass<'_>,
-) -> Result<Analysis, FileFailure> {
-    with_parsed_source(pass.allocator_pool, source, |allocator, result| {
-        let unit = &result.unit;
-        let diagnostics = if pass.is_empty() { Vec::new() } else { pass.run(result)? };
-        let formatted = robusta_formatter::format_compilation_unit(allocator, unit, options);
-        verify_formatted_source(source, &formatted, options);
-        Ok(Analysis { formatted, diagnostics })
-    })?
-}
-
-/// Run `operation` over a cleanly parsed tree, in an arena leased from
-/// `allocator_pool` that holds the tree and returns to the pool afterwards.
-///
-/// A recovered tree fails too: formatting and linting need source the parser
-/// accepted whole.
-pub fn with_parsed_source<T>(
-    allocator_pool: &AllocatorPool,
-    source: &str,
-    operation: impl FnOnce(&Allocator, &robusta_parser::ParseResult<'_>) -> T,
-) -> Result<T, FileFailure> {
-    let allocator = allocator_pool.get();
-    let result = robusta_parser::parse(&allocator, source);
-    if result.status != robusta_parser::ParseStatus::Clean {
-        return Err(FileFailure::rejected(source, result.errors));
-    }
-    Ok(operation(&allocator, &result))
-}
-
 fn read_stdin(out: &mut Output) -> Result<String, CliRunResult> {
     let mut source = String::new();
     io::stdin().read_to_string(&mut source).map_err(|error| {
@@ -946,82 +579,9 @@ fn read_stdin(out: &mut Output) -> Result<String, CliRunResult> {
     Ok(source)
 }
 
-// Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/apps/oxfmt/src/core/utils.rs
-fn read_source(path: &Path, display_path: &Path) -> Result<String, FileFailure> {
-    let bytes = std::fs::read(path).map_err(|error| FileFailure::tool(display_path, &error))?;
-    if simdutf8::basic::from_utf8(&bytes).is_err() {
-        return Err(FileFailure::tool(
-            display_path,
-            &io::Error::new(io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"),
-        ));
-    }
-    // SAFETY: simdutf8 validated these exact bytes, which have not been modified.
-    Ok(unsafe { String::from_utf8_unchecked(bytes) })
-}
-
-/// What every lint pass over one file shares.
-#[derive(Clone, Copy)]
-struct LintPass<'run> {
-    linter: &'run Linter,
-    report_unused_suppressions: Option<Severity>,
-    timings: Option<&'run RuleTimingStore>,
-    allocator_pool: &'run AllocatorPool,
-}
-
-impl LintPass<'_> {
-    /// Whether the pass runs no rule and audits no suppression, so `check`
-    /// formats the file without analyzing it.
-    fn is_empty(&self) -> bool {
-        self.linter.is_empty() && self.report_unused_suppressions.is_none()
-    }
-
-    /// Lint cleanly parsed source, or fail with the errors semantic analysis
-    /// finds, without running any rule.
-    fn run(
-        self,
-        result: &robusta_parser::ParseResult<'_>,
-    ) -> Result<Vec<LintDiagnostic>, FileFailure> {
-        let ret = SemanticBuilder::new().build(&result.unit);
-        if !ret.diagnostics.is_empty() {
-            return Err(FileFailure::rejected(result.unit.source_text, ret.diagnostics));
-        }
-        Ok(self.linter.lint_with_options(
-            &ret.semantic,
-            LintOptions {
-                report_unused_suppressions: self.report_unused_suppressions,
-                timings: self.timings,
-            },
-        ))
-    }
-}
-
-fn lint_source(source: &str, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
-    with_parsed_source(pass.allocator_pool, source, |_, result| pass.run(result))?
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn every_parse_returns_an_empty_arena_for_the_next_file() {
-        let pool = AllocatorPool::new(1);
-
-        let used = with_parsed_source(&pool, "class A {}\n", |allocator, _| allocator.used_bytes());
-        assert!(used.is_ok_and(|used| used > 0));
-        let retained = {
-            let arena = pool.get();
-            assert_eq!(arena.used_bytes(), 0);
-            arena.capacity()
-        };
-        assert!(retained > 0);
-
-        let failed = with_parsed_source(&pool, "class {\n", |_, _| ());
-        assert!(matches!(failed, Err(FileFailure::Rejected { .. })));
-        let arena = pool.get();
-        assert_eq!(arena.used_bytes(), 0);
-        assert_eq!(arena.capacity(), retained);
-    }
 
     fn resolve(
         fix_options: command::FixOptions,

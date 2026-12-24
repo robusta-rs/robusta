@@ -1,9 +1,5 @@
-use robusta_allocator::AllocatorPool;
-use robusta_formatter::Options;
-
 use crate::lint::{
-    CliRunner, Execution, FileFailure, PreviewOutput, SourceCommand, redundant_safe_preview,
-    rule_execution, with_parsed_source,
+    CliRunner, Execution, PreviewOutput, SourceCommand, redundant_safe_preview, rule_execution,
 };
 use crate::output::Output;
 use crate::result::CliRunResult;
@@ -144,46 +140,6 @@ fn format_execution(
         (false, None) => FormatExecution::Verify,
     };
     Ok(Execution::Format(execution))
-}
-
-pub fn format_source(
-    allocator_pool: &AllocatorPool,
-    source: &str,
-    options: &Options,
-) -> Result<String, FileFailure> {
-    with_parsed_source(allocator_pool, source, |allocator, result| {
-        let formatted =
-            robusta_formatter::format_compilation_unit(allocator, &result.unit, options);
-        verify_formatted_source(source, &formatted, options);
-        formatted
-    })
-}
-
-/// Run the opt-in formatter safety nets at the application boundary, on each
-/// file's final output. Both features are off by default: the source-integrity
-/// pass lexes each revision once and parses one that has a documentation
-/// comment, while idempotency deliberately pays for a second parse and format
-/// only when requested.
-#[cfg_attr(
-    not(all(feature = "detect_code_removal", feature = "check_idempotency")),
-    expect(unused_variables)
-)]
-pub fn verify_formatted_source(source: &str, formatted: &str, options: &Options) {
-    #[cfg(feature = "detect_code_removal")]
-    if let Err(error) = robusta_formatter::detect_code_removal(source, formatted) {
-        unreachable!("formatter source-integrity failure:\n{error}");
-    }
-
-    #[cfg(feature = "check_idempotency")]
-    {
-        let failure = match robusta_formatter::check_idempotency(formatted, options) {
-            Err(error) => Some(format!("formatted output parse diagnostics: {error:?}")),
-            Ok(report) => report.failure_message(),
-        };
-        if let Some(error) = failure {
-            unreachable!("formatter idempotency failure:\n{error}");
-        }
-    }
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ mod output_formatter;
 mod parallel;
 mod result;
 mod run;
+mod service;
 mod walk;
 
 use output::Output;
