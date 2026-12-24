@@ -36,13 +36,26 @@ jobs:
         id: checkout
         uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
 
-      # The tests of `robusta_ast_tools` format what it generates with `rustfmt`.
-      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
-        with:
-          components: rustfmt
-          save-cache: ${{ github.ref_name == 'main' }}
-          cache-key: warm
+      - parallel:
+          # The tests of `robusta_ast_tools` format what it generates with `rustfmt`.
+          - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
+            with:
+              components: rustfmt
+              save-cache: ${{ github.ref_name == 'main' }}
+              cache-key: warm
 
+          # The distribution the Maven functional suite's `mvnw` downloads.
+          # Saved only on `main`, and only when the key changes. PRs restore `main`'s cache.
+          - &restore-maven-wrapper
+            name: Restore Maven Wrapper distribution
+            id: maven-wrapper-cache
+            uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+            with:
+              path: ~/.m2/wrapper
+              key: maven-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('jvm/maven-plugin/src/functionalTest/resources/wrapper/.mvn/wrapper/maven-wrapper.properties') }}
+
+      # Not in the group above, because it reads `event.json`, which every step of `setup-rust` rewrites.
+      # https://github.com/actions/runner/issues/4641
       - &gradle-cache
         name: Cache Gradle dependencies
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
@@ -51,16 +64,6 @@ jobs:
           # A saved entry is never replaced, so do not save one which a failed job left incomplete.
           # The action reads this again when it saves, after the job's other steps.
           cache-read-only: ${{ github.ref_name != 'main' || job.status != 'success' }}
-
-      # The distribution the Maven functional suite's `mvnw` downloads.
-      # Saved only on `main`, and only when the key changes. PRs restore `main`'s cache.
-      - &restore-maven-wrapper
-        name: Restore Maven Wrapper distribution
-        id: maven-wrapper-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/wrapper
-          key: maven-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('jvm/maven-plugin/src/functionalTest/resources/wrapper/.mvn/wrapper/maven-wrapper.properties') }}
 
       - run: cargo ck
 
@@ -71,19 +74,20 @@ jobs:
 
       - run: git diff --exit-code # Must commit everything
 
-      - &build-cli
-        name: Build Robusta CLI and plugin test fake
-        id: cli-build
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}
-        run: cargo build --locked --bin robusta --bin robusta_plugin_fake
+      - parallel:
+          - &build-cli
+            name: Build Robusta CLI and plugin test fake
+            id: cli-build
+            if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+            working-directory: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}
+            run: cargo build --locked --bin robusta --bin robusta_plugin_fake
 
-      # Runs in the job that saves the Linux Gradle cache, so that the cache holds
-      # the released Robusta binary which only this check and `autofix.yml` resolve.
-      - name: Check Java formatting and lint
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' && runner.os == 'Linux' && runner.arch == 'X64' }}
-        working-directory: jvm
-        run: ./gradlew :robustaCheck
+          # Runs in the job that saves the Linux Gradle cache, so that the cache holds
+          # the released Robusta binary which only this check and `autofix.yml` resolve.
+          - name: Check Java formatting and lint
+            if: ${{ !cancelled() && steps.checkout.outcome == 'success' && runner.os == 'Linux' && runner.arch == 'X64' }}
+            working-directory: jvm
+            run: ./gradlew :robustaCheck
 
       # Both plugins are published coordinates, so both get the same gate. The
       # Maven functional suite drives a real `mvnw` build — the cost the release
@@ -166,6 +170,7 @@ jobs:
     name: Test Windows
     runs-on: windows-latest
     env: *test-env
+    # Keep steps sequential to avoid event.json locking: https://github.com/actions/runner/issues/4641
     steps:
       - run: git config --system core.longpaths true
       - name: Checkout
@@ -213,16 +218,20 @@ jobs:
       - name: Checkout
         uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
 
-      # The published plugin runs on Java 8, 11, and 17 consumer daemons, so all three
-      # must be present. The last entry becomes JAVA_HOME and builds the plugin itself.
-      - name: Provision consumer JVMs
-        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
-        with:
-          distribution: temurin
-          java-version: |
-            8
-            11
-            17
+      - parallel:
+          # The published plugin runs on Java 8, 11, and 17 consumer daemons, so all three
+          # must be present. The last entry becomes JAVA_HOME and builds the plugin itself.
+          - name: Provision consumer JVMs
+            uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+            with:
+              distribution: temurin
+              java-version: |
+                8
+                11
+                17
+
+          - name: Build plugin test fake
+            run: cargo build --locked --bin robusta_plugin_fake
 
       # Restore the cache which "Test Linux" saves on `main` under the same key.
       # It resolves these dependencies too.
@@ -231,9 +240,6 @@ jobs:
         with:
           cache-provider: basic
           cache-read-only: true
-
-      - name: Build plugin test fake
-        run: cargo build --locked --bin robusta_plugin_fake
 
       # Gradle does not scan the runner tool cache, so each provisioned JDK is named
       # explicitly; a missing one is skipped rather than silently unverified.
@@ -324,30 +330,31 @@ jobs:
 
       - name: Check if conformance should run
         id: filter
-        uses: ./.github/actions/check-changes
+        uses: $/.github/actions/check-changes
         with:
           packages: robusta_coverage,robusta_conformance
           paths: tasks/coverage/,tasks/common/,tasks/conformance/
           token: ${{ secrets.GITHUB_TOKEN }}
           pr-number: ${{ github.event.pull_request.number }}
 
-      # The compatibility contract compiles emitted fixes with `--release 8`
-      # through `--release 25`, which requires a JDK that can target every level.
-      # Provision it explicitly so the guarantee never depends on whatever the
-      # runner happens to preinstall.
-      - name: Provision Temurin JDK 25
-        if: steps.filter.outputs.changed == 'true'
-        uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
-        with:
-          distribution: temurin
-          java-version: "25"
+      - parallel:
+          # The compatibility contract compiles emitted fixes with `--release 8`
+          # through `--release 25`, which requires a JDK that can target every level.
+          # Provision it explicitly so the guarantee never depends on whatever the
+          # runner happens to preinstall.
+          - name: Provision Temurin JDK 25
+            if: steps.filter.outputs.changed == 'true'
+            uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+            with:
+              distribution: temurin
+              java-version: "25"
 
-      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
-        if: steps.filter.outputs.changed == 'true'
-        with:
-          cache-key: conformance
-          save-cache: ${{ github.ref_name == 'main' }}
-          tools: just
+          - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
+            if: steps.filter.outputs.changed == 'true'
+            with:
+              cache-key: conformance
+              save-cache: ${{ github.ref_name == 'main' }}
+              tools: just
 
       - name: Check Conformance
         if: steps.filter.outputs.changed == 'true'
@@ -360,7 +367,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-      - uses: ./.github/actions/check-changes
+      - uses: $/.github/actions/check-changes
         id: filter
         with:
           packages: robusta_track_memory_allocations
