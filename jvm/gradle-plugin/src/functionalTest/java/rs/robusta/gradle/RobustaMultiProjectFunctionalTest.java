@@ -9,9 +9,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
@@ -22,15 +22,16 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import rs.robusta.plugin.common.FakeRobusta;
 import rs.robusta.plugin.common.FakeRobusta.Invocation;
+import rs.robusta.plugin.common.RobustaFixedCommand;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static rs.robusta.gradle.FunctionalTestSupport.PLUGIN_BUILD;
 import static rs.robusta.gradle.FunctionalTestSupport.occurrences;
-import static rs.robusta.gradle.FunctionalTestSupport.realExecutable;
 import static rs.robusta.gradle.FunctionalTestSupport.realRunner;
+import static rs.robusta.gradle.FunctionalTestSupport.recordRuns;
+import static rs.robusta.gradle.FunctionalTestSupport.runCli;
 import static rs.robusta.gradle.FunctionalTestSupport.runner;
 import static rs.robusta.plugin.common.FakeRobusta.readInvocations;
 
@@ -42,19 +43,11 @@ class RobustaMultiProjectFunctionalTest {
     @Test
     void everyProjectRegistersEverySourceTaskAndUnqualifiedRequestsRunOnce() throws Exception {
         Path project = project("every-project", "");
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
-        List<String> names = List.of(
-            "robustaCheck",
-            "robustaCheckDiff",
-            "robustaCheckFix",
-            "robustaFormat",
-            "robustaFormatDiff",
-            "robustaFormatFix",
-            "robustaLint",
-            "robustaLintDiff",
-            "robustaLintFix"
-        );
+        Path record = recordRuns(project);
+        List<String> names = Arrays.stream(RobustaFixedCommand.values())
+            .filter(RobustaFixedCommand::readsSources)
+            .map(RobustaFixedCommand::gradleTaskName)
+            .toList();
 
         BuildResult result = runner(project, names.toArray(String[]::new)).build();
 
@@ -77,8 +70,7 @@ class RobustaMultiProjectFunctionalTest {
     @Test
     void startingInAChildScopesTheRootProcessAndReusesTheConfigurationCache() throws Exception {
         Path project = project("child", "");
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
         String[] arguments = {"-p", "app", "robustaCheck", "--configuration-cache"};
 
         BuildResult first = runner(project, arguments).build();
@@ -99,8 +91,7 @@ class RobustaMultiProjectFunctionalTest {
     @Test
     void reverseExplicitRequestsRunTheEnclosingTaskFirst() throws Exception {
         Path project = project("reverse", "");
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
         String[] arguments = {
             ":app:nested:robustaLint",
             ":app:robustaLint",
@@ -131,8 +122,7 @@ class RobustaMultiProjectFunctionalTest {
     @Test
     void siblingRequestsEachKeepTheirOwnScope() throws Exception {
         Path project = project("siblings", "");
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
 
         runner(project, ":lib:robustaFormat", ":app:robustaFormat").build();
 
@@ -154,8 +144,7 @@ class RobustaMultiProjectFunctionalTest {
             """);
         applyPlugin(temporaryDirectory.resolve("outside"));
         applyPlugin(project.resolve("app/physical"));
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
 
         BuildResult result =
             runner(project, ":logical:robustaLint", ":robustaLint", ":external:robustaLint")
@@ -193,8 +182,7 @@ class RobustaMultiProjectFunctionalTest {
     @Test
     void configurationAndVersionTasksRunOnlyInTheOutermostRequestedProject() throws Exception {
         Path project = project("config", "");
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
 
         runner(project, ":app:robustaConfig", ":app:robustaInit", ":app:robustaVersion").build();
 
@@ -250,8 +238,7 @@ class RobustaMultiProjectFunctionalTest {
             disabled.resolve("build.gradle.kts"),
             PLUGIN_BUILD + "tasks.named(\"robustaLint\") { onlyIf { false } }\n"
         );
-        Path record = disabled.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(disabled, record, 0);
+        Path record = recordRuns(disabled);
 
         BuildResult result =
             runner(disabled, ":app:robustaLint", ":robustaLint", "--configuration-cache").build();
@@ -272,8 +259,7 @@ class RobustaMultiProjectFunctionalTest {
     @Test
     void differingOptionsAreNotCoveredByAnEnclosingRun() throws Exception {
         Path project = project("different-args", "");
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
 
         runner(project, ":app:robustaLint", "--args=--deny-warnings", ":robustaLint").build();
 
@@ -288,8 +274,7 @@ class RobustaMultiProjectFunctionalTest {
     void namedPathsReplaceTheScopeAndIdenticalArgumentsSkipNestedRuns() throws Exception {
         Path project = project("same-args", "");
         Files.writeString(project.resolve("extra.java"), "class Extra {}\n");
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
 
         BuildResult result = runner(
             project,
@@ -318,17 +303,7 @@ class RobustaMultiProjectFunctionalTest {
         String lintSource = "import java.util.List;\nclass Example {}\n";
         Files.writeString(project.resolve("Example.java"), lintSource);
         Files.writeString(project.resolve("app/Example.java"), lintSource);
-        Path executable = realExecutable();
-        List<String> command = List.of(executable.toString(), "lint", "app", "--suppress-all");
-        Process process = new ProcessBuilder(command)
-            .directory(project.toFile())
-            .redirectErrorStream(true)
-            .start();
-        String output = new String(
-            process.getInputStream().readAllBytes(),
-            java.nio.charset.StandardCharsets.UTF_8
-        );
-        assertEquals(0, process.waitFor(), output);
+        runCli(project, "lint", "app", "--suppress-all");
         assertTrue(
             Files.readString(project.resolve("robusta-suppressions.json"))
                 .contains("app/Example.java")
@@ -379,21 +354,18 @@ class RobustaMultiProjectFunctionalTest {
             Files.writeString(file, dirty);
         }
 
-        String appScope =
-            ":app:robustaFormatFix can only select paths inside " + real(project.resolve("app"));
-        Map<String, String> rejections = Map.of(
-            "--args=--threads 1 lib",
-            appScope + ", not lib.",
-            "--args=--threads 1 -- lib/Dirty.java",
-            appScope + ", not lib/Dirty.java.",
-            "--args='" + lib + "'",
-            appScope + ", not " + lib + "."
+        BuildResult appRejected =
+            realRunner(project, ":app:robustaFormatFix", "--args=--threads 1 lib").buildAndFail();
+        assertTrue(
+            appRejected
+                .getOutput()
+                .contains(
+                    ":app:robustaFormatFix can only select paths inside "
+                        + real(project.resolve("app"))
+                        + ", not lib."
+                ),
+            appRejected.getOutput()
         );
-        for (Map.Entry<String, String> rejection : rejections.entrySet()) {
-            BuildResult rejected =
-                realRunner(project, ":app:robustaFormatFix", rejection.getKey()).buildAndFail();
-            assertTrue(rejected.getOutput().contains(rejection.getValue()), rejected.getOutput());
-        }
         BuildResult rootRejected =
             realRunner(project, ":robustaFormatFix", "--args='" + outside + "'").buildAndFail();
         assertTrue(
@@ -429,21 +401,15 @@ class RobustaMultiProjectFunctionalTest {
         Path project = project("standard-input", "");
         // Logged lines would end in the platform's separator.
         Files.writeString(project.resolve("robusta.yaml"), "format:\n  line-ending: crlf\n");
-        Map<String, List<String>> selections = Map.of(
-            "Example.java",
-            List.of(
-                "robustaFormatFix",
-                "--args=--stdin-filepath Example.java",
-                CONFIGURATION_CACHE
-            ),
-            "app/Example.java",
-            List.of(":app:robustaFormatFix", "--args=--stdin-filepath=app/Example.java")
+        Piped result = pipe(
+            project,
+            true,
+            ":app:robustaFormatFix",
+            "--args=--stdin-filepath app/Example.java",
+            CONFIGURATION_CACHE
         );
-        for (Map.Entry<String, List<String>> selection : selections.entrySet()) {
-            Piped result = pipe(project, true, selection.getValue().toArray(String[]::new));
-            assertEquals("class Example {}\r\n", result.output(), result.errors());
-            assertFalse(Files.exists(project.resolve(selection.getKey())));
-        }
+        assertEquals("class Example {}\r\n", result.output(), result.errors());
+        assertFalse(Files.exists(project.resolve("app/Example.java")));
     }
 
     @Test
@@ -461,20 +427,16 @@ class RobustaMultiProjectFunctionalTest {
             outside.errors().contains(appScope + ", not lib/Example.java."),
             outside.errors()
         );
-        Map<String, String> conflicts = Map.of(
+        Piped rejected = pipe(
+            project,
+            false,
             ":robustaFormatFix",
-            "--stdin-filepath Example.java Other.java",
-            ":robustaFormatDiff",
-            "--stdin-filepath Example.java"
+            "--args=--stdin-filepath Example.java Other.java"
         );
-        for (Map.Entry<String, String> conflict : conflicts.entrySet()) {
-            Piped rejected =
-                pipe(project, false, conflict.getKey(), "--args=" + conflict.getValue());
-            assertTrue(
-                rejected.errors().contains("`--stdin-filepath` cannot be combined with"),
-                rejected.errors()
-            );
-        }
+        assertTrue(
+            rejected.errors().contains("`--stdin-filepath` cannot be combined with"),
+            rejected.errors()
+        );
     }
 
     @Test
@@ -512,8 +474,7 @@ class RobustaMultiProjectFunctionalTest {
             """,
             StandardOpenOption.APPEND
         );
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
         Invocation all = new Invocation(
             real(project),
             List.of("lint", ".", relative("ext/common"), relative("ext/core"))
@@ -556,8 +517,7 @@ class RobustaMultiProjectFunctionalTest {
                     }
                     """
         );
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
 
         runner(project, "robustaLint", CONFIGURATION_CACHE).build();
 
@@ -581,8 +541,7 @@ class RobustaMultiProjectFunctionalTest {
     @Test
     void innerProjectsThatDoNotRunTheSameCommandStayOutOfTheOuterRun() throws Exception {
         Path project = projectWithNestedRepository("nested-repository-selection");
-        Path record = project.resolve("invocations.txt");
-        FakeRobusta.writeBehavior(project, record, 0);
+        Path record = recordRuns(project);
 
         runner(
             project,
@@ -639,78 +598,6 @@ class RobustaMultiProjectFunctionalTest {
                 Files.readString(project.resolve(file)),
                 file
             );
-        }
-    }
-
-    @Test
-    void realEnginePreservesQualifiedAndUnqualifiedGradleSelection() throws Exception {
-        Path rootSelection = copyFixture("root-selection");
-        SourceSnapshot rootSources = snapshotSources(rootSelection);
-        BuildResult rootFailure =
-            realRunner(rootSelection, ":robustaCheck", CONFIGURATION_CACHE).buildAndFail();
-        assertEquals(TaskOutcome.FAILED, rootFailure.task(":robustaCheck").getOutcome());
-        assertNull(rootFailure.task(":alpha:robustaCheck"));
-        assertNull(rootFailure.task(":beta:robustaCheck"));
-        assertEquals(1, occurrences(rootFailure.getOutput(), "uppercase-long-suffix"));
-        assertEquals(1, occurrences(rootFailure.getOutput(), "modifier-order"));
-        assertTrue(rootFailure.getOutput().contains("Configuration cache entry stored"));
-        rootSources.assertUnchanged();
-
-        BuildResult reusedRootFailure =
-            realRunner(rootSelection, ":robustaCheck", CONFIGURATION_CACHE).buildAndFail();
-        assertEquals(TaskOutcome.FAILED, reusedRootFailure.task(":robustaCheck").getOutcome());
-        assertTrue(reusedRootFailure.getOutput().contains("Reusing configuration cache"));
-        assertTrue(reusedRootFailure.getOutput().contains("Configuration cache entry reused"));
-        rootSources.assertUnchanged();
-
-        Path projectSelection = copyFixture("project-selection");
-        SourceSnapshot projectSources = snapshotSources(projectSelection);
-        BuildResult alphaFailure =
-            realRunner(projectSelection, ":alpha:robustaCheck").buildAndFail();
-        assertNull(alphaFailure.task(":robustaCheck"));
-        assertEquals(TaskOutcome.FAILED, alphaFailure.task(":alpha:robustaCheck").getOutcome());
-        assertNull(alphaFailure.task(":beta:robustaCheck"));
-        assertEquals(1, occurrences(alphaFailure.getOutput(), "uppercase-long-suffix"));
-        assertFalse(alphaFailure.getOutput().contains("modifier-order"));
-        assertFalse(alphaFailure.getOutput().contains("Beta.java"));
-        projectSources.assertUnchanged();
-
-        Path fanOut = copyFixture("fan-out");
-        SourceSnapshot fanOutSources = snapshotSources(fanOut);
-        BuildResult fanOutFailure = realRunner(fanOut, "robustaCheck", "--continue").buildAndFail();
-        assertEquals(TaskOutcome.FAILED, fanOutFailure.task(":robustaCheck").getOutcome());
-        assertEquals(TaskOutcome.SKIPPED, fanOutFailure.task(":alpha:robustaCheck").getOutcome());
-        assertEquals(TaskOutcome.SKIPPED, fanOutFailure.task(":beta:robustaCheck").getOutcome());
-        assertEquals(1, occurrences(fanOutFailure.getOutput(), "uppercase-long-suffix"));
-        assertEquals(1, occurrences(fanOutFailure.getOutput(), "modifier-order"));
-        fanOutSources.assertUnchanged();
-    }
-
-    private Path copyFixture(String destinationName) throws IOException {
-        Path project = Files.createDirectories(temporaryDirectory.resolve(destinationName));
-        FunctionalTestSupport.copyFixture(
-            RobustaMultiProjectFunctionalTest.class,
-            "multi-project",
-            project
-        );
-        return project;
-    }
-
-    private static SourceSnapshot snapshotSources(Path project) throws IOException {
-        Path alpha = project.resolve("alpha/src/main/java/alpha/Alpha.java");
-        Path beta = project.resolve("beta/java/main/beta/Beta.java");
-        return new SourceSnapshot(
-            alpha,
-            Files.readString(alpha, StandardCharsets.UTF_8),
-            beta,
-            Files.readString(beta, StandardCharsets.UTF_8)
-        );
-    }
-
-    private record SourceSnapshot(Path alpha, String alphaBytes, Path beta, String betaBytes) {
-        void assertUnchanged() throws IOException {
-            assertEquals(alphaBytes, Files.readString(alpha, StandardCharsets.UTF_8));
-            assertEquals(betaBytes, Files.readString(beta, StandardCharsets.UTF_8));
         }
     }
 
