@@ -22,14 +22,15 @@ impl Span {
         Self { start: offset, end: offset }
     }
 
-    /// A span of `len` bytes starting at `start`.
+    /// A span of `size` bytes starting at `start`.
     #[inline]
-    pub const fn sized(start: u32, len: u32) -> Self {
-        Self { start, end: start + len }
+    pub const fn sized(start: u32, size: u32) -> Self {
+        Self { start, end: start + size }
     }
 
+    /// The number of bytes covered by this span.
     #[inline]
-    pub const fn len(self) -> u32 {
+    pub const fn size(self) -> u32 {
         self.end - self.start
     }
 
@@ -92,7 +93,7 @@ mod tests {
         let b = Span::new(8, 13);
         assert_eq!(a.source_text(src), "package");
         assert_eq!(b.source_text(src), "a.b.c");
-        assert_eq!(b.len(), 5);
+        assert_eq!(b.size(), 5);
         assert_eq!(a.cover(b), Span::new(0, 13));
     }
 }

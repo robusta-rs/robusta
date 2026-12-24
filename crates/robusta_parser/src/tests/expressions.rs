@@ -327,7 +327,7 @@ fn parses_class_instance_creations() {
     assert_eq!(class_type_names(&diamond.ty), ["java", "util", "ArrayList"]);
     let empty = diamond.ty.type_arguments().unwrap();
     assert!(empty.is_diamond());
-    assert_eq!(empty.span.end - empty.span.start, 2);
+    assert_eq!(empty.span.size(), 2);
 
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");

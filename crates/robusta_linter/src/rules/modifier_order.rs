@@ -88,7 +88,7 @@ fn check_run(modifiers: &[Modifier<'_>], context: &mut LintContext<'_, '_, '_>) 
     let first = keyword_modifier(&modifiers[0]).span;
     let last = keyword_modifier(&modifiers[modifiers.len() - 1]).span;
     let span = Span::new(first.start, last.end);
-    let mut replacement = String::with_capacity(span.len() as usize);
+    let mut replacement = String::with_capacity(span.size() as usize);
     for (index, modifier) in sorted.iter().enumerate() {
         replacement.push_str(modifier.span.source_text(context.source_text()));
         if let Some(next) = modifiers.get(index + 1) {

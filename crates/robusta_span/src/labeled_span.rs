@@ -67,7 +67,7 @@ impl LabeledSpan {
     /// Returns the number of bytes this `LabeledSpan` covers.
     #[must_use]
     pub const fn len(&self) -> u32 {
-        self.span.len()
+        self.span.size()
     }
 
     /// True if this `LabeledSpan` is empty.
