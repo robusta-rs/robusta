@@ -10,7 +10,7 @@ use robusta_span::Span;
 use rustc_hash::FxHashSet;
 
 use crate::baseline;
-use crate::parallel::Sink;
+use crate::output::Output;
 
 mod agent;
 mod azure_devops;
@@ -28,7 +28,7 @@ mod unix;
 mod xml_utils;
 
 pub use self::color::{ColorChoice, ColorPolicy, StreamStyle};
-pub use self::diff::print_unified_diff;
+pub use self::diff::unified_diff;
 pub use self::json::get_all_rules_json;
 
 /// The code of [`format_diagnostic`], which no rule has.
@@ -131,7 +131,7 @@ pub enum ReportStream {
 }
 
 impl ReportStream {
-    pub fn write(self, out: &mut impl Sink, text: &str) {
+    pub fn write(self, out: &mut Output, text: &str) {
         match self {
             Self::Stdout => out.stdout(text),
             Self::Stderr => out.stderr(text),
