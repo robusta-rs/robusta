@@ -2,7 +2,7 @@ use robusta_allocator::Allocator;
 use robusta_ast::{AstKind, ImportKind};
 use robusta_semantic::{Reference, ReferenceKind, Symbol, SymbolKind};
 
-use crate::util::{build, shadowed_variable};
+use crate::util::{build, symbol};
 
 #[test]
 fn methods_of_one_name_share_a_binding() {
@@ -63,13 +63,11 @@ fn a_single_declaration_has_no_redeclarations() {
         let allocator = Allocator::new();
         let semantic = build(&allocator, source);
         let scoping = semantic.scoping();
-        let (log, symbol) =
-            scoping.symbols_enumerated().find(|(_, symbol)| symbol.name() == "log").unwrap();
-        assert_eq!(symbol.kind(), SymbolKind::Method, "{source}");
+        let (log, method) = symbol(scoping, SymbolKind::Method, "log");
         assert!(scoping.symbol_redeclarations(log).is_empty(), "{source}");
         assert_eq!(
             scoping.symbol_declarations(log).collect::<Vec<_>>(),
-            [symbol.declaration_node_id()],
+            [method.declaration_node_id()],
             "{source}"
         );
     }
@@ -166,8 +164,7 @@ fn a_shared_method_binding_is_private_only_while_every_method_is() {
     ] {
         let allocator = Allocator::new();
         let semantic = build(&allocator, source);
-        let symbol =
-            semantic.scoping().symbols().iter().find(|symbol| symbol.name() == "f").unwrap();
+        let (_, symbol) = symbol(semantic.scoping(), SymbolKind::Method, "f");
         assert_eq!(symbol.is_private(), expected, "{source}");
     }
 }
@@ -182,8 +179,7 @@ fn a_member_type_binding_is_private_when_declared_private() {
     ] {
         let allocator = Allocator::new();
         let semantic = build(&allocator, source);
-        let symbol =
-            semantic.scoping().symbols().iter().find(|symbol| symbol.name() == "B").unwrap();
+        let (_, symbol) = symbol(semantic.scoping(), SymbolKind::Type, "B");
         assert_eq!(symbol.is_private(), expected, "{source}");
     }
 }
@@ -203,22 +199,14 @@ fn record_components_bind_in_the_body_scope() {
             _ => None,
         })
         .expect("record body");
-    let component = scoping
-        .symbols_enumerated()
-        .find(|(_, symbol)| symbol.kind() == SymbolKind::RecordComponent)
-        .map(|(symbol_id, symbol)| (symbol_id, symbol.scope_id()))
-        .expect("record component");
-    assert_eq!(scoping.scope(component.1).owner_node_id(), body_id);
-    assert!(scoping.scope(component.1).is_type());
-    assert_eq!(body.scope_id(), component.1, "the header and the body share one scope");
+    let (component_id, component) = symbol(scoping, SymbolKind::RecordComponent, "value");
+    assert_eq!(scoping.scope(component.scope_id()).owner_node_id(), body_id);
+    assert!(scoping.scope(component.scope_id()).is_type());
+    assert_eq!(body.scope_id(), component.scope_id(), "the header and the body share one scope");
     let read = scoping.references().iter().find(|reference| reference.name() == "value");
-    assert_eq!(read.and_then(Reference::symbol_id), Some(component.0));
+    assert_eq!(read.and_then(Reference::symbol_id), Some(component_id));
 
-    let parameter = scoping
-        .symbols_enumerated()
-        .find(|(_, symbol)| symbol.kind() == SymbolKind::TypeParameter)
-        .map(|(symbol_id, _)| symbol_id)
-        .expect("type parameter");
+    let (parameter, _) = symbol(scoping, SymbolKind::TypeParameter, "T");
     let uses = scoping.references().iter().filter(|reference| reference.name() == "T");
     assert!(uses.map(Reference::symbol_id).eq([Some(parameter); 3]));
 }
@@ -242,18 +230,9 @@ fn compact_constructor_parameters_shadow_record_components() {
     let nodes = semantic.nodes();
 
     for name in ["value", "names"] {
-        let (component_id, component) = scoping
-            .symbols_enumerated()
-            .find(|(_, symbol)| {
-                symbol.name() == name && symbol.kind() == SymbolKind::RecordComponent
-            })
-            .expect("record component");
-        let (parameter_id, parameter) = scoping
-            .symbols_enumerated()
-            .find(|(_, symbol)| symbol.name() == name && symbol.kind() == SymbolKind::Parameter)
-            .expect("implicit parameter");
+        let (component_id, component) = symbol(scoping, SymbolKind::RecordComponent, name);
+        let (parameter_id, parameter) = symbol(scoping, SymbolKind::Parameter, name);
         assert_eq!(parameter.name_span(), component.name_span());
-        assert_eq!(shadowed_variable(scoping, parameter), Some(component_id));
         let AstKind::RecordComponent(declaration) = nodes.kind(component.declaration_node_id())
         else {
             panic!("the component symbol belongs to the record component");

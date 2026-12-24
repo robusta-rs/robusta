@@ -72,10 +72,6 @@ impl<'a> AstNodes<'a> {
         self.kind(self.parent_id(id))
     }
 
-    pub fn parent_node(&self, id: NodeId) -> &AstNode<'a> {
-        self.get_node(self.parent_id(id))
-    }
-
     #[inline]
     pub fn get_node(&self, id: NodeId) -> &AstNode<'a> {
         &self.nodes[id]

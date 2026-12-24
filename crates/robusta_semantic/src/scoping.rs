@@ -484,11 +484,6 @@ impl<'a> Scoping<'a> {
             .map(|&reference_id| self.reference(reference_id))
     }
 
-    /// A plain assignment does not make a local's value observed.
-    pub fn symbol_is_read(&self, symbol_id: SymbolId) -> bool {
-        self.references_for_symbol(symbol_id).any(|reference| reference.kind.is_read())
-    }
-
     /// Whether an assignment or an update targets the symbol.
     pub fn symbol_is_mutated(&self, symbol_id: SymbolId) -> bool {
         self.references_for_symbol(symbol_id).any(|reference| reference.kind.is_write())

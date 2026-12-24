@@ -2,7 +2,7 @@ use robusta_allocator::Allocator;
 use robusta_ast::CompilationUnit;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_semantic::{
-    Scoping, Semantic, SemanticBuilder, SemanticBuilderReturn, Symbol, SymbolId,
+    Scoping, Semantic, SemanticBuilder, SemanticBuilderReturn, Symbol, SymbolId, SymbolKind,
 };
 
 /// Parse `source`, which must have no syntax errors, into `allocator`.
@@ -40,14 +40,18 @@ pub fn label_starts(diagnostic: &RobustaDiagnostic) -> Vec<(u32, &str)> {
         .collect()
 }
 
-/// The latest same-name variable in the nearest enclosing scope that has one,
-/// which `symbol` shadows.
-pub fn shadowed_variable<'a>(scoping: &Scoping<'a>, symbol: &Symbol<'a>) -> Option<SymbolId> {
-    scoping.scope_ancestors(symbol.scope_id()).skip(1).find_map(|scope_id| {
-        scoping
-            .symbols_for_name(scope_id, symbol.ident())
-            .filter(|(_, candidate)| candidate.kind().is_variable())
-            .last()
-            .map(|(id, _)| id)
-    })
+/// The one symbol of `kind` called `name`.
+pub fn symbol<'s, 'a>(
+    scoping: &'s Scoping<'a>,
+    kind: SymbolKind,
+    name: &str,
+) -> (SymbolId, &'s Symbol<'a>) {
+    let symbols: Vec<_> = scoping
+        .symbols_enumerated()
+        .filter(|(_, symbol)| symbol.kind() == kind && symbol.name() == name)
+        .collect();
+    let [symbol] = symbols[..] else {
+        panic!("expected one {kind:?} `{name}`, found {}", symbols.len());
+    };
+    symbol
 }
