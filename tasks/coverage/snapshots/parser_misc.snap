@@ -1,7 +1,7 @@
 parser_misc Summary:
 AST Parsed     : 25/25 (100.00%)
 Positive Passed: 25/25 (100.00%)
-Negative Passed: 189/189 (100.00%)
+Negative Passed: 190/190 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -1045,6 +1045,12 @@ Negative Passed: 189/189 (100.00%)
    ,-[misc/fail/local-class-as-if-body.java:1:33]
  1 | class A { void f() { if (ready) class Local {} } }
    :                                 ^^^^^
+   `----
+
+  x expected an expression
+   ,-[misc/fail/local-variable-as-if-body.java:1:33]
+ 1 | class A { void f() { if (ready) int local = 1; } }
+   :                                 ^^^
    `----
 
   x expected a class name

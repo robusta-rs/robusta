@@ -49,6 +49,7 @@ use robusta_syntax::{
 };
 
 mod ast_builder;
+mod context;
 mod cursor;
 mod error_handler;
 mod modifiers;
@@ -58,6 +59,7 @@ mod java;
 mod diagnostics;
 
 use ast_builder::ParserAstBuilder;
+use context::StatementContext;
 use diagnostics::{ParserDiagnostic, Result};
 use error_handler::FatalError;
 
