@@ -70,12 +70,14 @@ impl FileFailure {
         }
     }
 
-    fn report(&self, display_path: &Path) -> FileReport {
+    fn report(&self, reporter: OutputFormat, display_path: &Path) -> FileReport {
         match self {
             Self::Rejected { source, errors } => {
-                output_formatter::rejected_source_report(display_path, source, errors)
+                output_formatter::rejected_source_report(reporter, display_path, source, errors)
             }
-            Self::Tool { message } => output_formatter::tool_failure_report(display_path, message),
+            Self::Tool { message } => {
+                output_formatter::tool_failure_report(reporter, display_path, message)
+            }
         }
     }
 }
@@ -356,7 +358,7 @@ impl RunReport {
             && !record.stale.is_empty()
             && !self.will_update_baseline()
         {
-            report = Some(output_formatter::with_stale_allowances(report, record));
+            report = Some(output_formatter::with_stale_allowances(self.reporter, report, record));
         }
         // A failure goes to standard error: rendered there by the default
         // reporter, and as a line beside any other report on standard output.
@@ -689,13 +691,13 @@ impl ProcessedFile {
 fn process_one(file: &SelectedFile, run: &FileRun<'_>) -> FileOutcome {
     match processed_outcome(file, run) {
         Ok(outcome) => outcome,
-        Err(failure) => failed_outcome(file, &failure),
+        Err(failure) => failed_outcome(file, run, &failure),
     }
 }
 
 /// Report a processing failure.
-fn failed_outcome(file: &SelectedFile, failure: &FileFailure) -> FileOutcome {
-    let report = Some(failure.report(&file.display_path));
+fn failed_outcome(file: &SelectedFile, run: &FileRun<'_>, failure: &FileFailure) -> FileOutcome {
+    let report = Some(failure.report(run.reporter, &file.display_path));
     FileOutcome { output: String::new(), report, fault: Some(failure.fault()), baseline: None }
 }
 
@@ -745,7 +747,7 @@ fn processed_report(
     let format = format
         .map(|format| run.reporter.wrap_format_diagnostic(&file.display_path, source, format));
     let lint = processed.diagnostics.iter().map(LintDiagnostic::diagnostic).cloned().collect();
-    output_formatter::file_report(&file.display_path, source, format, lint, found)
+    output_formatter::file_report(run.reporter, &file.display_path, source, format, lint, found)
 }
 
 fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile, FileFailure> {

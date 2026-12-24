@@ -1272,9 +1272,11 @@ name = "robusta_diagnostics"
 version = "0.0.0"
 dependencies = [
  "bytecount",
+ "cow-utils",
  "insta",
  "itoa",
  "memchr",
+ "percent-encoding",
  "robusta_span",
  "smallvec",
  "textwrap",

@@ -1147,6 +1147,46 @@ fn the_sarif_reporter_encodes_artifact_paths_as_uri_references() {
 }
 
 #[test]
+fn a_jetbrains_terminal_gets_file_urls_except_where_a_format_needs_the_path() {
+    let temp = TempProject::new();
+    temp.write("Caf\u{e9} one/Example.java", "class Example { int value; }\n");
+    temp.write("Caf\u{e9} one/Broken.java", "class Broken {\n");
+    let env = [("TERMINAL_EMULATOR", "JetBrains-JediTerm")];
+    let run = |reporter, env: &[_]| {
+        robusta_in_dir_with_env(&["check", "--reporter", reporter, "."], &temp.dir, env)
+    };
+
+    let dir = presentation_path(&working_dir_spelling(&temp.dir));
+    let root = if cfg!(windows) { "file:///" } else { "file://" };
+    for reporter in ["default", "unix"] {
+        let report = stdout(&run(reporter, &env));
+        for name in ["Example", "Broken"] {
+            let url = format!("{root}{dir}/Caf%C3%A9%20one/{name}.java:");
+            assert!(report.contains(&url), "{reporter}: no {url} in {report}");
+        }
+    }
+    for reporter in ["gitlab", "sarif"] {
+        assert_eq!(stdout(&run(reporter, &env)), stdout(&run(reporter, &[])), "{reporter}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_url_names_a_symlink_rather_than_its_target() {
+    let temp = TempProject::new();
+    let target = temp.write("Target.java", "class Target { int value; }\n");
+    std::os::unix::fs::symlink(&target, temp.dir.join("Alias.java"))
+        .expect("failed to create file symlink");
+
+    let env = [("TERMINAL_EMULATOR", "JetBrains-JediTerm")];
+    let args = ["format", "--reporter", "unix", "Alias.java"];
+    let report = stdout(&robusta_in_dir_with_env(&args, &temp.dir, &env));
+
+    let dir = presentation_path(&working_dir_spelling(&temp.dir));
+    assert!(report.starts_with(&format!("file://{dir}/Alias.java:")), "{report}");
+}
+
+#[test]
 fn lint_sarif_reporter_describes_declared_rules() {
     let temp = TempProject::new();
     temp.write("robusta.yaml", "lint:\n  rules:\n    modifier-order: warn\n");

@@ -1,6 +1,12 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_diagnostics/src/service.rs
 
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf, absolute},
+    sync::Arc,
+};
+
+use cow_utils::CowUtils;
+use percent_encoding::AsciiSet;
 
 use crate::{
     Error, FileReport, NamedSource, RobustaDiagnostic, Severity,
@@ -87,13 +93,14 @@ impl DiagnosticService {
     }
 
     /// Attach the source code and display path to diagnostics, converting them
-    /// into [`Error`]s.
+    /// into [`Error`]s. See [`named_source`](Self::named_source) for `takes_url`.
     pub fn wrap_diagnostics(
         path: &Path,
         source_text: &str,
         diagnostics: Vec<RobustaDiagnostic>,
+        takes_url: bool,
     ) -> Vec<Error> {
-        let source = Self::named_source(path, source_text);
+        let source = Self::named_source(path, source_text, takes_url);
         diagnostics
             .into_iter()
             .map(|diagnostic| diagnostic.with_source_code(Arc::clone(&source)))
@@ -103,8 +110,21 @@ impl DiagnosticService {
     /// The source code and display path [`wrap_diagnostics`](Self::wrap_diagnostics)
     /// attaches. The path is the one the run displays, already relative and
     /// normalized to forward slashes.
-    pub fn named_source(path: &Path, source_text: &str) -> Arc<NamedSource<String>> {
-        Arc::new(NamedSource::new(path.to_string_lossy().into_owned(), source_text.to_owned()))
+    ///
+    /// JetBrains terminals do not reliably link a relative path, so a report
+    /// that `takes_url` names the file by its URL there.
+    pub fn named_source(
+        path: &Path,
+        source_text: &str,
+        takes_url: bool,
+    ) -> Arc<NamedSource<String>> {
+        let is_jetbrains =
+            std::env::var("TERMINAL_EMULATOR").is_ok_and(|x| x.eq("JetBrains-JediTerm"));
+
+        let path_display = if takes_url && is_jetbrains { from_file_path(path) } else { None }
+            .unwrap_or_else(|| path.to_string_lossy().into_owned());
+
+        Arc::new(NamedSource::new(path_display, source_text.to_owned()))
     }
 
     /// Count one file's diagnostics, then render those `--quiet` and
@@ -143,9 +163,52 @@ impl DiagnosticService {
     }
 }
 
+// The following from_file_path implementation is from tower-lsp-community/tower-lsp-server
+// available under the MIT License or Apache 2.0 License.
+//
+// Copyright (c) 2023 Eyal Kalderon
+// https://github.com/tower-lsp-community/tower-lsp-server/blob/85506ddcbd108c514438e0b62e0eb858c812adcf/src/uri_ext.rs
+
+const ASCII_SET: AsciiSet =
+    // RFC3986 allows only alphanumeric characters, `-`, `.`, `_`, and `~` in the path.
+    percent_encoding::NON_ALPHANUMERIC
+        .remove(b'-')
+        .remove(b'.')
+        .remove(b'_')
+        .remove(b'~')
+        // we do not want path separators to be percent-encoded
+        .remove(b'/');
+
+fn from_file_path(path: &Path) -> Option<String> {
+    // Unlike `canonicalize`, this names a symlink rather than its target.
+    let path = absolute(path).ok()?;
+
+    if cfg!(windows) {
+        // we want to write a triple-slash path for Windows paths
+        // it's a shorthand for `file://localhost/C:/Windows` with the `localhost` omitted.
+        let mut components = path.components();
+        let drive = components.next()?;
+
+        Some(format!(
+            "file:///{}{}",
+            drive.as_os_str().to_string_lossy().cow_replace('\\', "/"),
+            // Skip encoding ":" in the drive "C:/".
+            percent_encoding::utf8_percent_encode(
+                &components.collect::<PathBuf>().to_string_lossy().cow_replace('\\', "/"),
+                &ASCII_SET
+            )
+        ))
+    } else {
+        Some(format!(
+            "file://{}",
+            percent_encoding::utf8_percent_encode(&path.to_string_lossy(), &ASCII_SET)
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
 
     use robusta_span::Span;
@@ -153,9 +216,68 @@ mod tests {
     use crate::{
         FileReport, RobustaDiagnostic, Severity,
         reporter::{DiagnosticReporter, DiagnosticResult},
+        service::from_file_path,
     };
 
     use super::DiagnosticService;
+
+    fn with_schema(path: &str) -> String {
+        const EXPECTED_SCHEMA: &str = if cfg!(windows) { "file:///" } else { "file://" };
+        format!("{EXPECTED_SCHEMA}{path}")
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn test_path_to_uri() {
+        let paths = [
+            PathBuf::from("/some/path/to/file.txt"),
+            PathBuf::from("/some/path/to/file with spaces.txt"),
+            PathBuf::from("/some/path/[[...rest]]/file.txt"),
+            PathBuf::from("/some/path/to/файл.txt"),
+            PathBuf::from("/some/path/to/文件.txt"),
+        ];
+
+        let expected = [
+            with_schema("/some/path/to/file.txt"),
+            with_schema("/some/path/to/file%20with%20spaces.txt"),
+            with_schema("/some/path/%5B%5B...rest%5D%5D/file.txt"),
+            with_schema("/some/path/to/%D1%84%D0%B0%D0%B9%D0%BB.txt"),
+            with_schema("/some/path/to/%E6%96%87%E4%BB%B6.txt"),
+        ];
+
+        for (path, expected) in paths.iter().zip(expected) {
+            let uri = from_file_path(path).unwrap();
+            assert_eq!(uri, expected);
+        }
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn test_path_to_uri_windows() {
+        // The CLI hands over display paths, which use forward slashes.
+        let paths = [
+            PathBuf::from("C:\\some\\path\\to\\file.txt"),
+            PathBuf::from("C:/some/path/to/file.txt"),
+            PathBuf::from("C:\\some\\path\\to\\file with spaces.txt"),
+            PathBuf::from("C:\\some\\path\\[[...rest]]\\file.txt"),
+            PathBuf::from("C:\\some\\path\\to\\файл.txt"),
+            PathBuf::from("C:\\some\\path\\to\\文件.txt"),
+        ];
+
+        let expected = [
+            with_schema("C:/some/path/to/file.txt"),
+            with_schema("C:/some/path/to/file.txt"),
+            with_schema("C:/some/path/to/file%20with%20spaces.txt"),
+            with_schema("C:/some/path/%5B%5B...rest%5D%5D/file.txt"),
+            with_schema("C:/some/path/to/%D1%84%D0%B0%D0%B9%D0%BB.txt"),
+            with_schema("C:/some/path/to/%E6%96%87%E4%BB%B6.txt"),
+        ];
+
+        for (path, expected) in paths.iter().zip(expected) {
+            let uri = from_file_path(path).unwrap();
+            assert_eq!(uri, expected);
+        }
+    }
 
     /// Records the messages of each batch it renders.
     struct BatchReporter(Arc<Mutex<Vec<Vec<String>>>>);
@@ -180,7 +302,7 @@ mod tests {
                 RobustaDiagnostic::error(message).with_label(Span::empty(0)).with_severity(severity)
             })
             .collect();
-        FileReport::new(DiagnosticService::wrap_diagnostics(path, "", diagnostics))
+        FileReport::new(DiagnosticService::wrap_diagnostics(path, "", diagnostics, false))
     }
 
     fn service() -> (DiagnosticService, Arc<Mutex<Vec<Vec<String>>>>) {
