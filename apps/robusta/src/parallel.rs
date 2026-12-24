@@ -9,7 +9,7 @@ use rayon::prelude::*;
 /// This must run before either phase: discovery sizes its walker from the
 /// pool, and a late initialization would let the first parallel iterator
 /// choose a different count from `--threads`.
-pub fn initialize(threads: Option<usize>) {
+pub fn init_rayon(threads: Option<usize>) {
     static POOL: OnceLock<()> = OnceLock::new();
     POOL.get_or_init(|| {
         let count = resolve_thread_count(threads);
@@ -18,11 +18,6 @@ pub fn initialize(threads: Option<usize>) {
             .build_global()
             .expect("rayon was initialized before the CLI runtime options");
     });
-}
-
-/// The worker count shared by every parallel phase of the run.
-pub fn thread_count() -> usize {
-    rayon::current_num_threads()
 }
 
 /// Results a worker sends together. Each send can wake the receiving thread,
