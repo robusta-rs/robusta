@@ -4,6 +4,8 @@ mod ast_types_bitset;
 mod binder;
 mod builder;
 mod checker;
+mod completion;
+mod constant_evaluation;
 mod diagnostics;
 mod node;
 mod pattern_scope;
@@ -13,8 +15,8 @@ use std::{cell::OnceCell, ops::RangeBounds};
 
 pub use ast_types_bitset::AstTypesBitset;
 pub use builder::{SemanticBuilder, SemanticBuilderReturn};
+pub use completion::block_can_complete_normally;
 pub use node::{AstNode, AstNodes};
-pub use pattern_scope::{Unresolved, block_can_complete_normally};
 pub use robusta_syntax::{node::NodeId, reference::ReferenceId, scope::ScopeId, symbol::SymbolId};
 pub use scoping::{Redeclaration, Reference, ReferenceKind, Scope, Scoping, Symbol, SymbolKind};
 

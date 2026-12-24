@@ -205,6 +205,41 @@ impl SymbolKind {
                 | Self::PatternVariable
         )
     }
+
+    /// Whether a reference of kind `reference` can name a symbol of this kind.
+    pub(crate) const fn can_be_referenced_by(self, reference: ReferenceKind) -> bool {
+        match reference {
+            ReferenceKind::Type => matches!(
+                self,
+                Self::Type
+                    | Self::TypeParameter
+                    | Self::Import(ImportKind::SingleType | ImportKind::SingleStatic)
+            ),
+            ReferenceKind::Method => {
+                matches!(self, Self::Method | Self::Import(ImportKind::SingleStatic))
+            }
+            ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::ReadWrite => {
+                self.is_variable()
+                    || matches!(
+                        self,
+                        Self::Type
+                            | Self::TypeParameter
+                            | Self::Import(ImportKind::SingleType | ImportKind::SingleStatic)
+                    )
+            }
+        }
+    }
+
+    /// The rank of this kind among the symbols of one name in a scope. Lookup
+    /// takes the lowest.
+    pub(crate) const fn lookup_priority(self) -> u8 {
+        match self {
+            kind if kind.is_variable() => 0,
+            Self::Method | Self::Type | Self::TypeParameter => 1,
+            Self::Import(_) => 2,
+            _ => 3,
+        }
+    }
 }
 
 /// One binding, usable by its simple name within [`Scoping::symbol_parts`].

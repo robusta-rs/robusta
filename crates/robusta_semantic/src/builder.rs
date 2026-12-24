@@ -11,12 +11,11 @@ use std::{
 use robusta_ast::{
     AnnotationInterfaceDeclaration, AnnotationInterfaceElementDeclaration, ArrayAccess,
     AssignmentExpression, AssignmentTarget, AstKind, BindingIdentifier, Callee, CatchParameter,
-    ClassDeclaration, ClassType, CompactConstructorDeclaration, CompilationUnit,
-    CompilationUnitContent, EnumConstant, EnumDeclaration, FieldAccess, FormalParameter,
-    IdentifierReference, ImportDeclaration, ImportKind, InterfaceDeclaration, MethodDeclaration,
-    ModifierKind, RecordComponent, RecordDeclaration, SimpleClassType, Statement, Type,
-    TypeDeclarationKind, TypeName, TypeParameter, UpdateExpression, VariableDeclarator,
-    VariableInitializer,
+    ClassDeclaration, CompactConstructorDeclaration, CompilationUnit, CompilationUnitContent,
+    EnumConstant, EnumDeclaration, FieldAccess, FormalParameter, IdentifierReference,
+    ImportDeclaration, InterfaceDeclaration, MethodDeclaration, RecordComponent, RecordDeclaration,
+    SimpleClassType, Statement, TypeDeclarationKind, TypeName, TypeParameter, UpdateExpression,
+    VariableDeclarator,
 };
 use robusta_ast_visit::Visit;
 use robusta_diagnostics::RobustaDiagnostic;
@@ -26,11 +25,8 @@ use robusta_syntax::operator::AssignOp;
 
 use crate::{
     AstNodes, NodeId, Reference, ReferenceKind, ScopeId, Scoping, Semantic, Symbol, SymbolId,
-    SymbolKind,
-    binder::{Binder, has_modifier},
-    checker,
+    SymbolKind, binder::Binder, checker, completion::can_complete_normally,
     diagnostics::redeclaration,
-    pattern_scope::{NameContext, NameValue, can_complete_normally},
 };
 
 /// Builds [`Semantic`] in one traversal of a compilation unit.
@@ -369,7 +365,10 @@ impl<'a> SemanticBuilder<'a> {
 
     /// The binding of `reference`'s name, and a pattern variable that takes
     /// its place if a part that may not hold does.
-    fn resolve(&self, reference: &Reference<'a>) -> (Option<SymbolId>, Option<SymbolId>) {
+    pub(crate) fn resolve(
+        &self,
+        reference: &Reference<'a>,
+    ) -> (Option<SymbolId>, Option<SymbolId>) {
         match self.lookup(reference, true) {
             Some((possible, true)) => {
                 (self.lookup(reference, false).map(|(id, _)| id), Some(possible))
@@ -388,84 +387,15 @@ impl<'a> SemanticBuilder<'a> {
             // Ties keep the first.
             self.scoping
                 .symbols_for_name(scope_id, reference.name)
-                .filter(|(_, symbol)| compatible(symbol.kind, reference.kind))
+                .filter(|(_, symbol)| symbol.kind.can_be_referenced_by(reference.kind))
                 .filter_map(|(id, symbol)| {
                     let (part, possible) = self.part_at(id, position)?;
-                    let rank = (symbol_priority(symbol.kind), Reverse(part.start));
+                    let rank = (symbol.kind.lookup_priority(), Reverse(part.start));
                     (with_possible || !possible).then_some((id, possible, rank))
                 })
                 .min_by_key(|&(.., rank)| rank)
                 .map(|(id, possible, _)| (id, possible))
         })
-    }
-
-    /// Whether `scope_id` is the body of a type that may inherit fields
-    /// (JLS 8.2, 9.2).
-    fn may_inherit_fields(&self, scope_id: ScopeId) -> bool {
-        let scope = self.scoping.scope(scope_id);
-        scope.is_type
-            && match self.nodes.parent_kind(scope.owner_node_id) {
-                AstKind::ClassDeclaration(class) => {
-                    class.superclass.is_some() || !class.interfaces.is_empty()
-                }
-                AstKind::InterfaceDeclaration(interface) => !interface.extends.is_empty(),
-                AstKind::EnumDeclaration(declaration) => !declaration.interfaces.is_empty(),
-                AstKind::RecordDeclaration(record) => !record.interfaces.is_empty(),
-                AstKind::AnnotationInterfaceDeclaration(_) | AstKind::CompilationUnit(_) => false,
-                // An anonymous class or an enum constant's body.
-                _ => true,
-            }
-    }
-}
-
-impl<'a> NameContext<'a> for SemanticBuilder<'a> {
-    fn name_value(&self, name: &IdentifierReference<'a>) -> NameValue<'a> {
-        let reference = self.scoping.reference(name.reference_id());
-        let scope_id = reference.scope_id;
-        let (Some(symbol_id), None) = self.resolve(reference) else {
-            return NameValue::Unknown;
-        };
-        let symbol = &self.scoping.symbols[symbol_id];
-        // A class between the name and its declaration may inherit a field
-        // that shadows the declaration (JLS 6.4.1).
-        if self
-            .scoping
-            .scope_ancestors(scope_id)
-            .take_while(|&id| id != symbol.scope_id)
-            .any(|id| self.may_inherit_fields(id))
-        {
-            return NameValue::Unknown;
-        }
-        let AstKind::VariableDeclarator(declarator) = self.nodes.kind(symbol.declaration_node_id)
-        else {
-            return if symbol.kind.is_variable() {
-                NameValue::Variable
-            } else {
-                NameValue::Unknown
-            };
-        };
-        let (modifiers, ty) = match self.nodes.parent_kind(symbol.declaration_node_id) {
-            AstKind::FieldDeclaration(field) => (&field.modifiers, Some(&field.ty)),
-            // A constant initializer gives `var` a primitive or `String` type.
-            AstKind::LocalVariableDeclaration(local) => (&local.modifiers, local.ty.as_type()),
-            _ => return NameValue::Variable,
-        };
-        // Interface fields are implicitly final (JLS 9.3).
-        let is_final = has_modifier(modifiers, ModifierKind::Final)
-            || matches!(
-                self.nodes.kind(self.scoping.scope(symbol.scope_id).owner_node_id),
-                AstKind::InterfaceBody(_) | AstKind::AnnotationInterfaceBody(_)
-            );
-        match declarator.init.as_ref().and_then(VariableInitializer::as_expression) {
-            Some(initializer)
-                if is_final
-                    && declarator.dims.is_empty()
-                    && ty.is_none_or(is_primitive_or_string) =>
-            {
-                NameValue::Initialized { start: declarator.span.start, initializer }
-            }
-            _ => NameValue::Variable,
-        }
     }
 }
 
@@ -817,48 +747,4 @@ pub const fn is_type_scope(kind: AstKind<'_>) -> bool {
             | AstKind::EnumBody(_)
             | AstKind::AnnotationInterfaceBody(_)
     )
-}
-
-/// The types a constant variable can have (JLS 4.12.4).
-fn is_primitive_or_string(ty: &Type<'_>) -> bool {
-    if matches!(ty, Type::Primitive(_)) {
-        return true;
-    }
-    ty.as_class_type().is_some_and(|ty| {
-        ty.name() == "String"
-            && (ty.qualifier().is_none()
-                || ty.self_and_qualifiers().map(ClassType::name).eq(["String", "lang", "java"]))
-    })
-}
-
-const fn compatible(symbol: SymbolKind, reference: ReferenceKind) -> bool {
-    match reference {
-        ReferenceKind::Type => matches!(
-            symbol,
-            SymbolKind::Type
-                | SymbolKind::TypeParameter
-                | SymbolKind::Import(ImportKind::SingleType | ImportKind::SingleStatic)
-        ),
-        ReferenceKind::Method => {
-            matches!(symbol, SymbolKind::Method | SymbolKind::Import(ImportKind::SingleStatic))
-        }
-        ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::ReadWrite => {
-            symbol.is_variable()
-                || matches!(
-                    symbol,
-                    SymbolKind::Type
-                        | SymbolKind::TypeParameter
-                        | SymbolKind::Import(ImportKind::SingleType | ImportKind::SingleStatic)
-                )
-        }
-    }
-}
-
-const fn symbol_priority(symbol: SymbolKind) -> u8 {
-    match symbol {
-        kind if kind.is_variable() => 0,
-        SymbolKind::Method | SymbolKind::Type | SymbolKind::TypeParameter => 1,
-        SymbolKind::Import(_) => 2,
-        _ => 3,
-    }
 }
