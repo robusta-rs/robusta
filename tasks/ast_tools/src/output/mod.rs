@@ -4,12 +4,12 @@ use std::{fs, io, path::Path};
 
 use cow_utils::CowUtils;
 use proc_macro2::TokenStream;
+use robusta_tasks_common::rust_fmt;
 
 mod rust;
 mod yaml;
 
 pub use rust::print_rust;
-use rust::rust_fmt;
 
 /// Get path for an output.
 #[must_use]

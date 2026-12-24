@@ -433,8 +433,8 @@ mod tests {
 
     use super::{RuleComment, SuppressedRule, Suppression, SuppressionOrigin, Suppressions};
     use crate::{
-        FixKind, LintOptions, Linter, Rule, RuleConfiguration, apply_fixes,
-        rules::{self, MODIFIER_ORDER, REDUNDANT_SEMICOLONS, UPPERCASE_LONG_SUFFIX},
+        FixKind, LintOptions, Linter, RuleConfiguration, apply_fixes,
+        rules::{self, ModifierOrder, RedundantSemicolons, RuleEnum, UppercaseLongSuffix},
     };
 
     #[test]
@@ -605,40 +605,42 @@ mod tests {
         let parsed = robusta_parser::parse(&allocator, source);
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
-        Linter::new([
-            RuleConfiguration::new(&MODIFIER_ORDER, Severity::Warning),
-            RuleConfiguration::new(&REDUNDANT_SEMICOLONS, Severity::Warning),
-            RuleConfiguration::new(&UPPERCASE_LONG_SUFFIX, Severity::Warning),
-        ])
-        .lint_with_options(&semantic, options)
+        Linter::new(RULES.map(|rule| RuleConfiguration::new(rule, Severity::Warning)))
+            .lint_with_options(&semantic, options)
     }
 
-    const RULES: [&dyn Rule; 3] = [&MODIFIER_ORDER, &REDUNDANT_SEMICOLONS, &UPPERCASE_LONG_SUFFIX];
+    const RULES: [RuleEnum; 3] = [
+        RuleEnum::ModifierOrder(ModifierOrder),
+        RuleEnum::RedundantSemicolons(RedundantSemicolons),
+        RuleEnum::UppercaseLongSuffix(UppercaseLongSuffix),
+    ];
 
     /// The unused-suppression findings of an audited pass over `rules`.
-    fn audit(source: &str, rules: &[&'static dyn Rule]) -> Vec<crate::LintDiagnostic> {
+    fn audit(source: &str, rules: &[RuleEnum]) -> Vec<crate::LintDiagnostic> {
         let allocator = Allocator::new();
         let parsed = robusta_parser::parse(&allocator, source);
         assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
-        Linter::new(rules.iter().map(|rule| RuleConfiguration::new(*rule, Severity::Warning)))
-            .lint_with_options(
-                &semantic,
-                LintOptions {
-                    report_unused_suppressions: Some(Severity::Warning),
-                    ..LintOptions::default()
-                },
-            )
-            .into_iter()
-            .filter(|diagnostic| {
-                diagnostic.diagnostic().code.as_deref() == Some(super::UNUSED_SUPPRESSION_ID)
-            })
-            .collect()
+        Linter::new(
+            rules.iter().cloned().map(|rule| RuleConfiguration::new(rule, Severity::Warning)),
+        )
+        .lint_with_options(
+            &semantic,
+            LintOptions {
+                report_unused_suppressions: Some(Severity::Warning),
+                ..LintOptions::default()
+            },
+        )
+        .into_iter()
+        .filter(|diagnostic| {
+            diagnostic.diagnostic().code.as_deref() == Some(super::UNUSED_SUPPRESSION_ID)
+        })
+        .collect()
     }
 
     /// Audit with every built-in rule enabled.
     fn audit_all(source: &str) -> Vec<crate::LintDiagnostic> {
-        audit(source, rules::builtin_rules())
+        audit(source, &rules::RULES)
     }
 
     fn apply(source: &str, diagnostics: &[crate::LintDiagnostic], fix_kind: FixKind) -> String {
@@ -1196,7 +1198,7 @@ mod tests {
             @SuppressWarnings({\"robusta:modifier-order\", \"robusta:no-such-rule\", \"all\"})\n\
             int value; // robusta-disable-line\n\
             }\n";
-        for rules in [&[][..], &[&UPPERCASE_LONG_SUFFIX as &dyn Rule][..], &RULES[..]] {
+        for rules in [&[][..], &RULES[2..], &RULES[..]] {
             assert_eq!(
                 messages(&audit(source, rules)),
                 [

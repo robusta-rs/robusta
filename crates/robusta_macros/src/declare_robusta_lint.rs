@@ -5,10 +5,8 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{
     Attribute, Error, Expr, ExprLit, Ident, Lit, LitStr, Meta, MetaNameValue, Result, Token, Type,
-    braced, bracketed,
+    braced,
     parse::{Parse, ParseStream},
-    punctuated::Punctuated,
-    token::Bracket,
 };
 
 pub struct LintRuleMeta {
@@ -17,14 +15,10 @@ pub struct LintRuleMeta {
     /// The doc comments as one string, a line per comment without its leading space.
     documentation: String,
     name: Ident,
-    instance: Ident,
     summary: LitStr,
     category: Ident,
     fix: Expr,
-    /// The node kinds `run` matches on, or `None` for every node.
-    node_types: Option<Vec<Ident>>,
-    /// The settings type and its default registry value.
-    settings: Option<(Type, Expr)>,
+    settings: Option<Type>,
 }
 
 impl Parse for LintRuleMeta {
@@ -42,11 +36,9 @@ impl Parse for LintRuleMeta {
         let name: Ident = input.parse()?;
         let content;
         braced!(content in input);
-        let mut instance = None;
         let mut summary = None;
         let mut category = None;
         let mut fix = None;
-        let mut node_types = None;
         let mut settings = None;
         let mut keys = Vec::new();
 
@@ -58,12 +50,10 @@ impl Parse for LintRuleMeta {
             }
             content.parse::<Token![:]>()?;
             match key.to_string().as_str() {
-                "rule" => instance = Some(content.parse()?),
                 "summary" => summary = Some(content.parse()?),
                 "category" => category = Some(content.parse()?),
                 "fix" => fix = Some(content.parse()?),
-                "node_types" => node_types = Some(parse_node_types(&content)?),
-                "settings" => settings = Some(assignment(&content)?),
+                "settings" => settings = Some(content.parse()?),
                 _ => return Err(Error::new_spanned(key, "unexpected key in rule declaration")),
             }
             content.parse::<Token![,]>()?;
@@ -76,11 +66,9 @@ impl Parse for LintRuleMeta {
             attributes,
             documentation,
             name,
-            instance: instance.ok_or_else(|| missing("rule"))?,
             summary: summary.ok_or_else(|| missing("summary"))?,
             category: category.ok_or_else(|| missing("category"))?,
             fix: fix.ok_or_else(|| missing("fix"))?,
-            node_types: node_types.ok_or_else(|| missing("node_types"))?,
             settings,
         })
     }
@@ -91,117 +79,52 @@ pub fn rule_name_converter() -> Converter {
 }
 
 pub fn declare_robusta_lint(metadata: LintRuleMeta) -> TokenStream {
-    let LintRuleMeta {
-        attributes,
-        documentation,
-        name,
-        instance,
-        summary,
-        category,
-        fix,
-        node_types,
-        settings,
-    } = metadata;
+    let LintRuleMeta { attributes, documentation, name, summary, category, fix, settings } =
+        metadata;
 
     let rule_name = rule_name_converter().convert(name.to_string());
-    let (fields, value) = match &settings {
-        Some((settings, default)) => {
-            (quote! { { settings: #settings } }, quote! { #name { settings: #default } })
-        }
-        None => (quote! { ; }, quote! { #name }),
+    let fields = if let Some(settings) = &settings {
+        quote! { { settings: Box<#settings> } }
+    } else {
+        quote! { ; }
     };
-    let has_config = settings.is_some();
-    let settings_schema = settings.map(|(settings, _)| {
+    let config = settings.map(|settings| {
         quote! {
+            const HAS_CONFIG: bool = true;
+
             fn settings_schema(
-                &self,
                 generator: &mut ::schemars::SchemaGenerator,
             ) -> Option<::schemars::schema::Schema> {
                 Some(generator.subschema_for::<#settings>())
             }
         }
     });
-    let node_types = if let Some(kinds) = node_types {
-        quote! {{
-            static NODE_TYPES: ::robusta_semantic::AstTypesBitset =
-                ::robusta_semantic::AstTypesBitset::from_types(&[
-                    #(::robusta_ast::AstType::#kinds),*
-                ]);
-            ::core::option::Option::Some(&NODE_TYPES)
-        }}
-    } else {
-        quote! { ::core::option::Option::None }
-    };
 
     let output = quote! {
+        use crate::RuleMeta;
+
         #(#attributes)*
-        #[derive(Debug, Default)]
+        #[derive(Debug, Default, Clone)]
         pub struct #name #fields
 
-        /// Registry instance dispatched for the rule's declared node kinds.
-        pub static #instance: #name = #value;
+        impl RuleMeta for #name {
+            const NAME: &'static str = #rule_name;
 
-        impl crate::DeclaredRule for #name {
-            fn documentation(&self) -> &'static str {
+            const SUMMARY: &'static str = #summary;
+
+            const CATEGORY: crate::RuleCategory = crate::RuleCategory::#category;
+
+            const FIX: crate::RuleFixMeta = #fix;
+
+            fn documentation() -> &'static str {
                 #documentation
             }
 
-            fn meta(&self) -> &'static crate::RuleMeta {
-                static META: crate::RuleMeta = crate::RuleMeta {
-                    name: #rule_name,
-                    summary: #summary,
-                    category: crate::RuleCategory::#category,
-                    fix: #fix,
-                };
-                &META
-            }
-
-            fn node_types(&self) -> Option<&'static ::robusta_semantic::AstTypesBitset> {
-                #node_types
-            }
-
-            fn has_config(&self) -> bool {
-                #has_config
-            }
-
-            #settings_schema
-
-            fn configure(
-                &self,
-                value: ::serde_json::Value,
-            ) -> Result<::std::sync::Arc<dyn crate::Rule>, ::serde_json::Error> {
-                let rule = <#name as crate::Rule>::from_configuration(value)?;
-                Ok(::std::sync::Arc::new(rule))
-            }
+            #config
         }
     };
 
     TokenStream::from(output)
-}
-
-/// Parses `left = right`.
-fn assignment<L: Parse, R: Parse>(input: ParseStream<'_>) -> Result<(L, R)> {
-    let left = input.parse()?;
-    input.parse::<Token![=]>()?;
-    Ok((left, input.parse()?))
-}
-
-/// Parses `any` or a bracketed, non-empty list of node kinds.
-fn parse_node_types(input: ParseStream<'_>) -> Result<Option<Vec<Ident>>> {
-    if !input.peek(Bracket) {
-        let any: Ident = input.parse()?;
-        if any != "any" {
-            return Err(Error::new_spanned(any, "expected `any` or a list of node kinds"));
-        }
-        return Ok(None);
-    }
-    let content;
-    bracketed!(content in input);
-    let kinds = Punctuated::<Ident, Token![,]>::parse_terminated(&content)?;
-    if kinds.is_empty() {
-        return Err(Error::new(content.span(), "expected at least one node kind"));
-    }
-    Ok(Some(kinds.into_iter().collect()))
 }
 
 /// The text of a `#[doc = "..."]` attribute.

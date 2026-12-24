@@ -66,6 +66,7 @@ just fmt             # Format code (run after modifications)
 just test            # Run unit/integration tests
 just conformance     # Run coverage tests (alias: cargo coverage)
 just ready           # Optional broad checkpoint (see below)
+cargo lintgen        # Update the lint rule registry and node filters (robusta_linter rule changes)
 just ast             # Update generated files (robusta_ast changes)
 just config-schema   # Update robusta.schema.json (config or rule changes)
 just jvmgen          # Update the JVM policy (robusta_config traversal or CLI option changes)

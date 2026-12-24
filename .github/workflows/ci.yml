@@ -415,6 +415,33 @@ jobs:
           git diff --exit-code ||
           (echo 'AST changes caused the "generated" code to get outdated. Have you forgotten to run the `just ast` command and/or commit generated codes?' && exit 1)
 
+  lintgen:
+    name: Linter changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
+      - uses: $/.github/actions/check-changes
+        id: filter
+        with:
+          packages: robusta_linter
+          paths: tasks/linter_codegen/,tasks/common/,.github/workflows/ci.yml,.rustfmt.toml
+          token: ${{ secrets.GITHUB_TOKEN }}
+          pr-number: ${{ github.event.pull_request.number }}
+
+      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
+        if: steps.filter.outputs.changed == 'true'
+        with:
+          components: rustfmt
+          cache-key: lintgen
+          save-cache: ${{ github.ref_name == 'main' }}
+
+      - name: Check linter changes
+        if: steps.filter.outputs.changed == 'true'
+        run: |
+          cargo lintgen
+          git diff --exit-code ||
+          (echo 'Linter generated files have changed. Run `cargo lintgen`, then commit the generated files.' && exit 1)
+
   msrv:
     name: MSRV
     runs-on: ubuntu-latest

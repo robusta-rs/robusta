@@ -28,6 +28,7 @@ install-hook:
 # When ready, run the same CI commands
 ready:
   git diff --exit-code --quiet
+  cargo lintgen
   just fmt
   just check
   just test

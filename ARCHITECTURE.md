@@ -275,7 +275,7 @@ Source Text → Arena Allocator → AST Nodes → Visitors → Results
 #### Linter Performance Implementation
 
 - Semantic analysis performs one shared preorder traversal; rules never walk the AST independently
-- Each AST node is dispatched only to rules that declare an interest in that node kind
+- Each AST node is dispatched only to rules that act on that node kind
 
 ### Correctness
 

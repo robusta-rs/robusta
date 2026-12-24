@@ -26,34 +26,31 @@ declare_robusta_lint! {
     /// google-java-format's discipline of reordering modifier tokens without
     /// moving annotations or the trivia between modifier positions.
     ModifierOrder {
-        rule: MODIFIER_ORDER,
         summary: "Reports keyword modifiers that are not in Java's customary order.",
         category: Style,
         fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
-        node_types: [
-            ClassDeclaration,
-            InterfaceDeclaration,
-            EnumDeclaration,
-            EnumConstant,
-            RecordDeclaration,
-            RecordComponent,
-            AnnotationInterfaceDeclaration,
-            AnnotationInterfaceElementDeclaration,
-            FieldDeclaration,
-            MethodDeclaration,
-            ConstructorDeclaration,
-            CompactConstructorDeclaration,
-            FormalParameter,
-            CatchParameter,
-            LocalVariableDeclaration,
-        ],
     }
 }
 
 impl Rule for ModifierOrder {
     fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
-        let Some(modifiers) = modifier_list(node.kind()) else {
-            return;
+        let modifiers: &[Modifier<'_>] = match node.kind() {
+            AstKind::ClassDeclaration(node) => &node.modifiers,
+            AstKind::InterfaceDeclaration(node) => &node.modifiers,
+            AstKind::EnumDeclaration(node) => &node.modifiers,
+            AstKind::RecordDeclaration(node) => &node.modifiers,
+            AstKind::AnnotationInterfaceDeclaration(node) => &node.modifiers,
+            AstKind::EnumConstant(node) => &node.modifiers,
+            AstKind::RecordComponent(node) => &node.modifiers,
+            AstKind::AnnotationInterfaceElementDeclaration(node) => &node.modifiers,
+            AstKind::FieldDeclaration(node) => &node.modifiers,
+            AstKind::MethodDeclaration(node) => &node.modifiers,
+            AstKind::ConstructorDeclaration(node) => &node.modifiers,
+            AstKind::CompactConstructorDeclaration(node) => &node.modifiers,
+            AstKind::FormalParameter(node) => &node.modifiers,
+            AstKind::CatchParameter(node) => &node.modifiers,
+            AstKind::LocalVariableDeclaration(node) => &node.modifiers,
+            _ => return,
         };
 
         for run in modifiers.split(|modifier| matches!(modifier, Modifier::Annotation(_))) {
@@ -134,25 +131,6 @@ fn modifier_rank(kind: ModifierKind) -> u8 {
     }
 }
 
-fn modifier_list(kind: AstKind<'_>) -> Option<&[Modifier<'_>]> {
-    if let Some(declaration) = kind.as_type_declaration_kind() {
-        return Some(declaration.modifiers());
-    }
-    Some(match kind {
-        AstKind::EnumConstant(node) => &node.modifiers,
-        AstKind::RecordComponent(node) => &node.modifiers,
-        AstKind::AnnotationInterfaceElementDeclaration(node) => &node.modifiers,
-        AstKind::FieldDeclaration(node) => &node.modifiers,
-        AstKind::MethodDeclaration(node) => &node.modifiers,
-        AstKind::ConstructorDeclaration(node) => &node.modifiers,
-        AstKind::CompactConstructorDeclaration(node) => &node.modifiers,
-        AstKind::FormalParameter(node) => &node.modifiers,
-        AstKind::CatchParameter(node) => &node.modifiers,
-        AstKind::LocalVariableDeclaration(node) => &node.modifiers,
-        _ => return None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -165,7 +143,7 @@ mod tests {
                       static default abstract private protected public class A { \
                       static/* first */abstract/* second */public int value; }";
 
-        let report = Tester::new(&MODIFIER_ORDER).fixes(
+        let report = Tester::new(ModifierOrder::NAME).fixes(
             source,
             "public protected private abstract default static final sealed non-sealed transient \
              volatile synchronized native strictfp class A { \
@@ -180,7 +158,7 @@ mod tests {
 
     #[test]
     fn reorders_each_run_in_place_around_comments_and_annotations() {
-        let report = Tester::new(&MODIFIER_ORDER).fixes(
+        let report = Tester::new(ModifierOrder::NAME).fixes(
             "class Example {
     static /* shared */ public final int LIMIT = 1;
     static @Deprecated final public int oldLimit = 2;
@@ -202,7 +180,7 @@ mod tests {
     #[test]
     fn orders_final_before_sealed_and_non_sealed() {
         // Invalid Java: final, sealed, and non-sealed exclude each other.
-        let tester = Tester::new(&MODIFIER_ORDER);
+        let tester = Tester::new(ModifierOrder::NAME);
         tester.passes("final sealed class A {}");
         tester.passes("final non-sealed class A {}");
         tester.passes("sealed non-sealed class A {}");
@@ -216,13 +194,13 @@ mod tests {
 
     #[test]
     fn ignores_requires_directive_modifiers() {
-        Tester::new(&MODIFIER_ORDER)
+        Tester::new(ModifierOrder::NAME)
             .passes("module m { requires static transitive a; requires transitive static b; }");
     }
 
     #[test]
     fn annotations_bound_independent_keyword_runs() {
-        let report = Tester::new(&MODIFIER_ORDER).fixes(
+        let report = Tester::new(ModifierOrder::NAME).fixes(
             "static final @Deprecated private public class A {}",
             "static final @Deprecated public private class A {}",
         );
@@ -232,7 +210,7 @@ mod tests {
 
     #[test]
     fn preserves_original_modifier_spelling_when_reordering() {
-        let report = Tester::new(&MODIFIER_ORDER)
+        let report = Tester::new(ModifierOrder::NAME)
             .fixes(r"static p\u0075blic class A {}", r"p\u0075blic static class A {}");
 
         insta::assert_snapshot!(report, @r#"1:1: warning[modifier-order]: modifiers are not in the canonical order ("static p\\u0075blic")"#);
@@ -249,7 +227,7 @@ mod tests {
             }
         }";
 
-        let report = Tester::new(&MODIFIER_ORDER).fixes(
+        let report = Tester::new(ModifierOrder::NAME).fixes(
             source,
             r"public class A {
             public static int field;

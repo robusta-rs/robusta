@@ -2,7 +2,10 @@ use std::{fmt, path::Path};
 
 use robusta_diagnostics::Severity;
 
-use crate::{LintFilter, Rule, RuleCategory, RuleConfiguration, RuleSeverityConfig, rules};
+use crate::{
+    LintFilter, RuleCategory, RuleConfiguration, RuleSeverityConfig,
+    rules::{RULES, RuleEnum},
+};
 
 use super::{
     Config, LintConfigFile, LintOverride, LintRules, OptionsConfig, RuleConfig, RunOptions,
@@ -24,12 +27,12 @@ pub struct ConfigStoreBuilder {
 impl Default for ConfigStoreBuilder {
     fn default() -> Self {
         Self {
-            rules: rules::builtin_rules()
+            rules: RULES
                 .iter()
                 .filter_map(|rule| {
-                    default_category_severity(rule.meta().category)
+                    default_category_severity(rule.category())
                         .severity()
-                        .map(|severity| (RuleConfiguration::new(*rule, severity), true))
+                        .map(|severity| (RuleConfiguration::new(rule.clone(), severity), true))
                 })
                 .collect(),
             overrides: Vec::new(),
@@ -58,9 +61,9 @@ impl ConfigStoreBuilder {
             }
         }
         let mut rules = Vec::new();
-        for rule in rules::builtin_rules() {
+        for rule in RULES.iter() {
             let config = rule_configs.remove(rule.name()).unwrap_or_else(|| {
-                let category = rule.meta().category;
+                let category = rule.category();
                 RuleConfig::Severity(
                     categories
                         .get(category.as_str())
@@ -68,7 +71,7 @@ impl ConfigStoreBuilder {
                         .unwrap_or_else(|| default_category_severity(category)),
                 )
             });
-            let (configured, enabled) = configure_rule(*rule, config)?;
+            let (configured, enabled) = configure_rule(rule, config)?;
             // An `allow` rule without settings is the same as one left out.
             if enabled || configured.rule().to_configuration().is_some() {
                 rules.push((configured, enabled));
@@ -93,18 +96,17 @@ impl ConfigStoreBuilder {
         if filters.is_empty() {
             return self;
         }
-        let builtin = rules::builtin_rules();
         let mut entries =
-            builtin.iter().map(|rule| rule_entry(&self.rules, *rule).cloned()).collect::<Vec<_>>();
+            RULES.iter().map(|rule| rule_entry(&self.rules, rule).cloned()).collect::<Vec<_>>();
 
         for filter in filters {
             let severity = filter.severity().severity();
-            for (rule, entry) in builtin.iter().zip(&mut entries) {
-                if filter.kind().matches(*rule) {
+            for (rule, entry) in RULES.iter().zip(&mut entries) {
+                if filter.kind().matches(rule) {
                     let configured = entry.take();
                     *entry = severity.map(|severity| {
                         let configured = configured.map_or_else(
-                            || RuleConfiguration::new(*rule, severity),
+                            || RuleConfiguration::new(rule.clone(), severity),
                             |(configured, _)| configured.with_severity(severity),
                         );
                         (configured, true)
@@ -128,10 +130,10 @@ impl ConfigStoreBuilder {
     /// The resolved options and rules, at `allow` for every rule that does not run.
     pub fn resolve_final_config_file(&self) -> LintConfigFile {
         let rule_configs = LintRules::new(
-            rules::builtin_rules()
+            RULES
                 .iter()
                 .map(|rule| {
-                    let entry = rule_entry(&self.rules, *rule)
+                    let entry = rule_entry(&self.rules, rule)
                         .map(|(configured, enabled)| (configured, *enabled));
                     (rule.name().to_string(), rule_config(entry))
                 })
@@ -174,9 +176,9 @@ impl ConfigStoreBuilder {
 fn resolve_override(config: LintOverride) -> Result<ResolvedOverride, ConfigBuilderError> {
     let LintOverride { files, exclude_files, rules: mut rule_configs } = config;
     let mut rules = Vec::new();
-    for rule in rules::builtin_rules() {
+    for rule in RULES.iter() {
         if let Some(config) = rule_configs.remove(rule.name()) {
-            let (configured, enabled) = configure_rule(*rule, config)?;
+            let (configured, enabled) = configure_rule(rule, config)?;
             rules.push((rule.name(), enabled.then_some(configured)));
         }
     }
@@ -194,7 +196,7 @@ fn reject_unknown_rules(rule_configs: &LintRules) -> Result<(), ConfigBuilderErr
 
 /// The rule configured by `config`, and whether it runs.
 fn configure_rule(
-    rule: &dyn Rule,
+    rule: &RuleEnum,
     config: RuleConfig,
 ) -> Result<(RuleConfiguration, bool), ConfigBuilderError> {
     let (severity, settings) = match config {
@@ -205,12 +207,14 @@ fn configure_rule(
         return Err(ConfigBuilderError::UnexpectedSettings(rule.name()));
     }
     let value = settings.map_or(serde_json::Value::Null, serde_json::Value::Object);
-    let configured = RuleConfiguration::configured(rule, value, Severity::Warning)
+    let configured = rule
+        .from_configuration(value)
         .map_err(|error| ConfigBuilderError::InvalidSettings { rule: rule.name(), error })?;
-    Ok(match severity.severity() {
-        Some(severity) => (configured.with_severity(severity), true),
-        None => (configured, false),
-    })
+    let severity = severity.severity();
+    Ok((
+        RuleConfiguration::new(configured, severity.unwrap_or(Severity::Warning)),
+        severity.is_some(),
+    ))
 }
 
 /// A rule's value as `lint.rules` writes it, at `allow` when the rule does not run.
@@ -270,7 +274,10 @@ mod tests {
     use serde_json::json;
 
     use super::ConfigStoreBuilder;
-    use crate::{LintFilter, LintFilterKind, RuleCategory, rules};
+    use crate::{
+        LintFilter, LintFilterKind, RuleCategory,
+        rules::{RULES, RuleEnum},
+    };
 
     fn builder(lint: serde_json::Value) -> ConfigStoreBuilder {
         let lint = serde_json::from_value(lint).expect("lint config should deserialize");
@@ -326,7 +333,7 @@ mod tests {
         // Enable one the config never mentioned, keeping the configured one.
         assert_eq!(
             filtered(lint, &[deny("modifier-order")]),
-            [("uppercase-long-suffix", Severity::Warning), ("modifier-order", Severity::Error)]
+            [("modifier-order", Severity::Error), ("uppercase-long-suffix", Severity::Warning)]
         );
         // Remove a configured rule.
         assert_eq!(filtered(lint, &[allow("uppercase-long-suffix")]).len(), 0);
@@ -365,14 +372,13 @@ mod tests {
     #[test]
     fn a_category_filter_selects_exactly_its_category_and_all_selects_everything() {
         let lint = ConfigStoreBuilder::default();
-        let builtin = rules::builtin_rules();
 
-        assert_eq!(filtered(&lint, &[warn("all")]).len(), builtin.len());
+        assert_eq!(filtered(&lint, &[warn("all")]).len(), RULES.len());
         for category in RuleCategory::ALL {
             let selected = filtered(&lint, &[allow("all"), warn(category.as_str())]);
-            let expected = builtin
+            let expected = RULES
                 .iter()
-                .filter(|rule| rule.meta().category == category)
+                .filter(|rule| rule.category() == category)
                 .map(|rule| (rule.name(), Severity::Warning))
                 .collect::<Vec<_>>();
             assert_eq!(selected, expected, "{} selected the wrong rules", category.as_str());
@@ -384,7 +390,7 @@ mod tests {
     #[test]
     fn filters_preserve_the_registry_order_of_the_enabled_set() {
         let lint = ConfigStoreBuilder::default();
-        let registry = rules::builtin_rules().iter().map(|rule| rule.name()).collect::<Vec<_>>();
+        let registry = RULES.iter().map(RuleEnum::name).collect::<Vec<_>>();
 
         let forward = filtered(&lint, &[deny("all")]);
         let piecemeal =

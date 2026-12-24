@@ -1,6 +1,9 @@
 use std::{fs, path::Path};
 
-use robusta_linter::{FixKind, Rule, rules};
+use robusta_linter::{
+    FixKind,
+    rules::{self, RuleEnum},
+};
 
 use crate::{CEILINGS, CompileFailure, FixtureReport, TestRunner, pipeline};
 
@@ -27,7 +30,7 @@ impl TestCase {
         let declared = parse_rule_header(&source)
             .ok_or_else(|| format!("missing `{HEADER_PREFIX}<rule-id>` header line"))?;
         let rule = rules::find_builtin_rule(declared)
-            .map(Rule::name)
+            .map(RuleEnum::name)
             .ok_or_else(|| format!("header names unknown rule `{declared}`"))?;
         Ok(Self { name, rule, source })
     }
