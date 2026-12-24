@@ -17,15 +17,10 @@ use robusta_ast::Comment;
 use robusta_formatter_core::{FormatElement, GroupId, LabelId, Tag, normalize_newlines_in, write};
 
 use robusta_span::Span;
-use robusta_syntax::line_terminator::{
-    contains_line_terminator, split_lines, split_lines_with_endings,
-};
+use robusta_syntax::line_terminator::{contains_line_terminator, split_lines};
 
 use crate::formatter::javadoc::{format_javadoc_comment, javadoc_options};
-use crate::source_text::{
-    ends_with_escaped_carriage_return, merges_with_line_break_after, merges_with_line_break_before,
-    starts_with_escaped_line_feed,
-};
+use crate::source_text::{merges_with_line_break_after, spell_line_breaks};
 
 /// Whether `current` and `next` are alignable block comments with nothing
 /// between them. Nestled comments stay adjacent, as written.
@@ -555,62 +550,6 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatCommentText {
         }
         f.write_element(FormatElement::Tag(Tag::EndLabelled));
     }
-}
-
-/// `content` spelling each of its line breaks once printed (JLS §3.4). A line
-/// break that a line terminator and a Unicode escape spell together, such as
-/// `\r` before `\u000a`, is written as its escape alone, and a space keeps
-/// apart two line breaks that would otherwise print as one.
-fn spell_line_breaks<'a>(content: &'a str, f: &JavaFormatter<'_, 'a>) -> &'a str {
-    let line_ending = f.options().line_ending;
-    let mut spelled = String::new();
-    let mut last_end = 0;
-    let mut end = 0;
-    // A line whose line break its escaped `\r` spells alone, which then ends
-    // the text before the next line break.
-    let mut joined_line = None;
-    for line in split_lines_with_endings(content) {
-        let line_text = line.trim_end_matches(['\r', '\n']);
-        let start = end + line_text.len();
-        end += line.len();
-        let before = joined_line.take().filter(|_| line_text.is_empty()).unwrap_or(line_text);
-        // An escaped `\n` after the line break may follow a `\r` it takes.
-        let after = &content[end..];
-        let printed_after = after
-            .strip_prefix('\r')
-            .filter(|rest| starts_with_escaped_line_feed(rest))
-            .unwrap_or(after);
-        let (space_before, terminator, space_after) = match &line[line_text.len()..] {
-            "" => break,
-            "\n" if ends_with_escaped_carriage_return(line_text) => {
-                let separate = starts_with_escaped_line_feed(printed_after);
-                if !separate {
-                    joined_line = Some(line_text);
-                }
-                (separate, "", false)
-            }
-            "\r" if starts_with_escaped_line_feed(after) => {
-                (ends_with_escaped_carriage_return(before), "", false)
-            }
-            terminator => (
-                merges_with_line_break_after(before, line_ending),
-                terminator,
-                merges_with_line_break_before(printed_after, line_ending),
-            ),
-        };
-        if space_before || terminator.is_empty() || space_after {
-            spelled.push_str(&content[last_end..start]);
-            spelled.push_str(if space_before { " " } else { "" });
-            spelled.push_str(terminator);
-            spelled.push_str(if space_after { " " } else { "" });
-            last_end = end;
-        }
-    }
-    if last_end == 0 {
-        return content;
-    }
-    spelled.push_str(&content[last_end..]);
-    f.allocator().alloc_str(&spelled)
 }
 
 /// A comment a printer selected, marked printed and written in place: a line

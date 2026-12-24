@@ -36,7 +36,6 @@ Trailing whitespace stays out of the output because the printer holds a space or
 
 - At an ordinary line break (`hard_line_break`, `empty_line`, or a soft line in a broken group), a pending space is dropped, and the next line's indentation stays pending, so a line left empty gets none
 - A multiline `Text` prints each of its lines as written, and every line after the first starts at column 0
-- `line_indent` writes the pending indentation and space, then the indentation a line starting there would take, so its emitter writes content after it
 
 The emitter writes `Text` and `token` content already trimmed.
 

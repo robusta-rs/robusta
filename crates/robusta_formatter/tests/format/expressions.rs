@@ -2399,43 +2399,65 @@ fn text_block_lines_keep_the_white_space_the_compiler_keeps() {
 }
 
 #[test]
-fn text_block_lines_after_escaped_line_breaks_take_the_indentation_of_the_others() {
-    let source = r#"class A {
-String reindented = """\u000a        a\u000a          b\u000a        """;
-String blank = """
-        a\u000a\u000a        b\u000a   \u000a
-        c
-        """;
+fn text_blocks_with_an_escaped_line_break_print_as_written() {
+    let source = r#"class Shop {
+    String menu = """
+            Tea\u000a            Green
+            """;
+    String blank = """
+            Tea\u000a\u000a            Green  
+   \u000a
+            """;
+    String oneLine = """\u000a    Tea\u000a      Green""";
+    String escapedBackslash = """
+            Tea\\u000a            Green
+            """;
+    String otherEscape = """
+            Caf\u00e9\u0020            Green
+            """;
+    void ship(Order order) {
+        if ("""
+            Tea\u000a            Green
+            """.isEmpty()) send(order);
+    }
 }"#;
     assert_snapshot!(fmt(source), @r#"
-    class A {
-      String reindented = """\u000a    a\u000a      b\u000a    """;
+    class Shop {
+      String menu = """
+                Tea\u000a            Green
+                """;
       String blank = """
-        a\u000a\u000a    b\u000a\u000a
-        c
+                Tea\u000a\u000a            Green  
+       \u000a
+                """;
+      String oneLine = """\u000a    Tea\u000a      Green""";
+      String escapedBackslash = """
+        Tea\\u000a            Green
         """;
+      String otherEscape = """
+        Caf\u00e9\u0020            Green
+        """;
+
+      void ship(Order order) {
+        if ("""
+                Tea\u000a            Green
+                """.isEmpty()) send(order);
+      }
     }
     "#);
 
-    // A line terminator and an escape that spell one line break together
-    // print as the escape alone.
-    let source = "class A {\nString a = \"\"\"\r\\u000a    a\"\"\";\n\
-                  String b = \"\"\"\n    a\\u000d\n    b\"\"\";\n}";
-    assert_snapshot!(fmt(source), @r#"
-    class A {
-      String a = """\u000a    a""";
-      String b = """
-        a\u000d    b""";
+    // A line terminator and an escape beside it may spell one line break (JLS
+    // §3.4). The text changes only where the printed one would not.
+    for (source, expected) in [
+        ("a\\u000d\n    b", "a\\u000d\n    b"),
+        ("a\r\\u000a    b", "a\\u000a    b"),
+        ("a\\u000d\r\n    b", "a\\u000d \n    b"),
+        ("a\\u000d   \\u000a    b", "a\\u000d   \\u000a    b"),
+    ] {
+        let block =
+            |text: &str| format!("class A {{\n  String s = \"\"\"\n    {text}\"\"\";\n}}\n");
+        assert_eq!(fmt(&block(source)), block(expected));
     }
-    "#);
-
-    // A blank line after an escaped `\r` keeps a space, so that the line
-    // break after it stays a line break of its own.
-    let source = "class A {\nString a = \"\"\"\n    a\\u000d\n\n    b\"\"\";\n\
-                  String b = \"\"\"\n    a\\u000d   \\u000a    b\"\"\";\n}";
-    let formatted = "class A {\n  String a = \"\"\"\n    a\\u000d \n    b\"\"\";\n  \
-                     String b = \"\"\"\n    a\\u000d \\u000a    b\"\"\";\n}\n";
-    assert_eq!(fmt(source), formatted);
 }
 
 #[test]
@@ -2509,8 +2531,8 @@ fn text_block_lambda_bodies_stay_on_the_arrow_line() {
         chain = a -> () -> """
           text
           """;
-        supplier = () ->
-          """\u000a      a text block written on one line that is too wide for it\u000a      """;
+        supplier =
+          () -> """\u000a    a text block written on one line that is too wide for it\u000a    """;
       }
     }
     "#);

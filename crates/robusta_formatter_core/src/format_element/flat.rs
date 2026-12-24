@@ -525,7 +525,7 @@ impl<'a> Analyzer<'a> {
                     }
                     flat.0 |= UNKNOWN;
                 }
-                FormatElement::LineSuffixBoundary | FormatElement::LineIndent => {
+                FormatElement::LineSuffixBoundary => {
                     flat.0 |= UNKNOWN;
                 }
                 FormatElement::Interned(content) => {

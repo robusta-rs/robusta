@@ -78,7 +78,7 @@ use crate::utils::{is_header_condition, keyword_end};
 use robusta_allocator::Vec;
 use robusta_ast::*;
 use robusta_formatter_core::{
-    FormatElement, FormatElements, GroupId, GroupMode, format_args, text_width, write,
+    FormatElement, FormatElements, GroupId, GroupMode, Tag, format_args, text_width, write,
 };
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::UnaryOp;
@@ -978,12 +978,23 @@ fn last_operand_that_closes_on_own_line<'a>(
     closes_on_own_line(&operand, f).then(|| operand.span())
 }
 
-/// Whether `elements` hold a line break or a choice of layouts, such as
-/// grouped arguments, whose expanded variants break.
+/// Whether `elements` hold a line break, in a multi-line text or not, or a
+/// choice of layouts, such as grouped arguments, whose expanded variants break.
 pub fn may_break(elements: &[FormatElement<'_>]) -> bool {
+    let mut suffix_depth = 0usize;
     elements.may_directly_break()
         || elements.iter().any(|element| match element {
+            FormatElement::Tag(Tag::StartLineSuffix) => {
+                suffix_depth += 1;
+                false
+            }
+            FormatElement::Tag(Tag::EndLineSuffix) => {
+                suffix_depth -= 1;
+                false
+            }
+            _ if suffix_depth > 0 => false,
             FormatElement::BestFitting(_) => true,
+            FormatElement::Text { .. } => element.will_break(),
             FormatElement::Interned(interned) => may_break(interned),
             _ => false,
         })

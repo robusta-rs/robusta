@@ -11,9 +11,11 @@ use robusta_formatter_core::{LineEnding, SourceText};
 use robusta_span::Span;
 use robusta_syntax::{
     identifier::is_horizontal_whitespace,
-    line_terminator::contains_line_terminator,
+    line_terminator::{contains_line_terminator, split_lines_with_endings},
     unicode_escape::{SourceBytes, skip_whitespace, unicode_escape},
 };
+
+use crate::JavaFormatter;
 
 /// Where the first `character` in `text` ends, written as itself or as a
 /// Unicode escape.
@@ -47,7 +49,7 @@ pub fn line_breaks(text: &str) -> impl Iterator<Item = u8> + '_ {
 /// Whether a line break printed as `line_ending` right before `text` would
 /// form one line break with it: a `\r` before a `\n` written as a Unicode
 /// escape (JLS §3.4).
-pub fn merges_with_line_break_before(text: &str, line_ending: LineEnding) -> bool {
+fn merges_with_line_break_before(text: &str, line_ending: LineEnding) -> bool {
     line_ending.is_carriage_return() && starts_with_escaped_line_feed(text)
 }
 
@@ -59,13 +61,13 @@ pub fn merges_with_line_break_after(text: &str, line_ending: LineEnding) -> bool
 }
 
 /// Whether `text` starts with a `\n` written as a Unicode escape.
-pub fn starts_with_escaped_line_feed(text: &str) -> bool {
+fn starts_with_escaped_line_feed(text: &str) -> bool {
     unicode_escape(text.as_bytes(), 0).is_some_and(|(value, _)| value == u32::from(b'\n'))
 }
 
 /// Whether `text`, which starts where a Unicode escape may, ends with a `\r`
 /// written as one.
-pub fn ends_with_escaped_carriage_return(text: &str) -> bool {
+fn ends_with_escaped_carriage_return(text: &str) -> bool {
     // Only the scan from the start knows which backslashes begin an escape.
     if !matches!(text.as_bytes(), [.., b'0', b'0', b'0', b'd' | b'D']) {
         return false;
@@ -77,6 +79,74 @@ pub fn ends_with_escaped_carriage_return(text: &str) -> bool {
         start = end;
     }
     escaped
+}
+
+/// Whether a Unicode escape spells a line break in `text`, which starts where
+/// one may, alone or together with a line terminator beside it.
+pub fn has_escaped_line_break(text: &str) -> bool {
+    let mut start = 0;
+    text.contains("\\u")
+        && SourceBytes::new(text).any(|(byte, end)| {
+            let escaped = matches!(byte, b'\r' | b'\n') && end - start > 1;
+            start = end;
+            escaped
+        })
+}
+
+/// `text` spelling each of its line breaks once printed (JLS §3.4). A line
+/// break that a line terminator and a Unicode escape spell together, such as
+/// `\r` before `\u000a`, is written as its escape alone, and a space keeps
+/// apart two line breaks that would otherwise print as one.
+pub fn spell_line_breaks<'a>(text: &'a str, f: &JavaFormatter<'_, 'a>) -> &'a str {
+    let line_ending = f.options().line_ending;
+    let mut spelled = String::new();
+    let mut last_end = 0;
+    let mut end = 0;
+    // A line whose line break its escaped `\r` spells alone, which then ends
+    // the text before the next line break.
+    let mut joined_line = None;
+    for line in split_lines_with_endings(text) {
+        let line_text = line.trim_end_matches(['\r', '\n']);
+        let start = end + line_text.len();
+        end += line.len();
+        let before = joined_line.take().filter(|_| line_text.is_empty()).unwrap_or(line_text);
+        // An escaped `\n` after the line break may follow a `\r` it takes.
+        let after = &text[end..];
+        let printed_after = after
+            .strip_prefix('\r')
+            .filter(|rest| starts_with_escaped_line_feed(rest))
+            .unwrap_or(after);
+        let (space_before, terminator, space_after) = match &line[line_text.len()..] {
+            "" => break,
+            "\n" if ends_with_escaped_carriage_return(line_text) => {
+                let separate = starts_with_escaped_line_feed(printed_after);
+                if !separate {
+                    joined_line = Some(line_text);
+                }
+                (separate, "", false)
+            }
+            "\r" if starts_with_escaped_line_feed(after) => {
+                (ends_with_escaped_carriage_return(before), "", false)
+            }
+            terminator => (
+                merges_with_line_break_after(before, line_ending),
+                terminator,
+                merges_with_line_break_before(printed_after, line_ending),
+            ),
+        };
+        if space_before || terminator.is_empty() || space_after {
+            spelled.push_str(&text[last_end..start]);
+            spelled.push_str(if space_before { " " } else { "" });
+            spelled.push_str(terminator);
+            spelled.push_str(if space_after { " " } else { "" });
+            last_end = end;
+        }
+    }
+    if last_end == 0 {
+        return text;
+    }
+    spelled.push_str(&text[last_end..]);
+    f.allocator().alloc_str(&spelled)
 }
 
 /// Java-specific source scanning, layered on the core mechanical [`SourceText`].

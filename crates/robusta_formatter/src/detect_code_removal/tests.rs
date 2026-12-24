@@ -88,26 +88,32 @@ fn a_closing_text_block_delimiter_keeps_the_spelling_of_its_unicode_escapes() {
 }
 
 #[test]
-fn a_line_break_that_escapes_spell_keeps_them() {
-    let input = r#"class A { String s = """\u000a        a\u000a        b"""; }"#;
-    let moved = r#"class A { String s =
-  """\u000a  a\u000a  b\
-  """; }"#;
-    let unescaped = r#"class A { String s = """
+fn a_text_block_with_an_escaped_line_break_keeps_its_spelling() {
+    let input = r#"class A { String s = """
+        a\u000a        b"""; }"#;
+    let wrapped = r#"class A { String s =
+  """
+        a\u000a        b"""; }"#;
+    let moved = r#"class A { String s = """
   a\u000a  b"""; }"#;
-    let continued = r#"class A { String s = """\u000a  a\
-  b"""; }"#;
+    let continued = r#"class A { String s = """
+        a\u000a        b\
+        """; }"#;
+    let unescaped = r#"class A { String s = """
+        a
+        b"""; }"#;
 
-    assert!(detect_code_removal(input, moved).is_ok());
-    assert!(detect_code_removal(input, unescaped).is_err());
+    assert!(detect_code_removal(input, wrapped).is_ok());
+    assert!(detect_code_removal(input, moved).is_err());
     assert!(detect_code_removal(input, continued).is_err());
+    assert!(detect_code_removal(input, unescaped).is_err());
 }
 
 #[test]
 fn a_line_break_merged_into_an_escaped_one_is_caught() {
     let input = "class A { String s = \"\"\"\n    a\n\\u000a    b\"\"\"; }";
-    let separated = "class A { String s = \"\"\"\ra\r \\u000ab\"\"\"; }";
-    let merged = "class A { String s = \"\"\"\ra\r\\u000ab\"\"\"; }";
+    let separated = "class A { String s = \"\"\"\r    a\r \\u000a    b\"\"\"; }";
+    let merged = "class A { String s = \"\"\"\r    a\r\\u000a    b\"\"\"; }";
 
     assert!(detect_code_removal(input, separated).is_ok());
     assert!(detect_code_removal(input, merged).is_err());
