@@ -330,6 +330,7 @@ fn identifier_ignorable_spellings_share_names_and_preserve_spans() {
                     assert_eq!(references[0].span().source_text(&source), reference);
                     assert_eq!(references[0].kind(), kind);
                     assert_eq!(scoping.symbol_is_read(id), kind.is_read());
+                    assert_eq!(scoping.symbol_is_mutated(id), kind.is_write());
                 }
             }
         }
@@ -352,6 +353,7 @@ fn identifier_identity_preserves_shadowing_and_unicode_distinctions() {
         .unwrap();
     assert_eq!(shadowed_variable(scoping, symbol), Some(field));
     assert!(scoping.symbol_is_read(parameter));
+    assert!(scoping.symbol_is_mutated(parameter));
     assert!(!scoping.symbol_is_read(field));
 
     for (declaration, reference) in
