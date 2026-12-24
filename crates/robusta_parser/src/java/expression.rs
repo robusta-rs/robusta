@@ -63,6 +63,26 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn assignment_expression(&mut self) -> Result<Expression<'a>> {
+        // A name, a literal or `this` is complete when the next token is an expression delimiter.
+        if matches!(
+            self.nth_kind(1),
+            TokenKind::Comma
+                | TokenKind::RParen
+                | TokenKind::RBracket
+                | TokenKind::RBrace
+                | TokenKind::Semicolon
+                | TokenKind::Colon
+        ) {
+            match self.kind() {
+                TokenKind::This => return Ok(self.this_expression()),
+                kind if kind.is_literal() => return self.literal_expression(),
+                kind if kind.is_identifier() => {
+                    let name = self.identifier_reference("a name")?;
+                    return Ok(Expression::Identifier(self.alloc(name)));
+                }
+                _ => {}
+            }
+        }
         // Lambdas share the assignment-expression level (JLS §15.27).
         if self.at_lambda() {
             return self.lambda_expression();
@@ -435,34 +455,7 @@ impl<'a> Parser<'a> {
         stop_before_constructor_super: bool,
     ) -> Result<Expression<'a>> {
         match self.kind() {
-            TokenKind::IntLiteral => {
-                let (span, raw) = self.literal_token();
-                Ok(Expression::new_int_literal(span, raw, self))
-            }
-            TokenKind::FloatLiteral => {
-                let (span, raw) = self.literal_token();
-                Ok(Expression::new_float_literal(span, raw, self))
-            }
-            TokenKind::CharLiteral => {
-                let (span, raw) = self.literal_token();
-                Ok(Expression::new_char_literal(span, raw, self))
-            }
-            TokenKind::StringLiteral => {
-                let (span, raw) = self.literal_token();
-                Ok(Expression::new_string_literal(span, raw, self))
-            }
-            kind @ (TokenKind::True | TokenKind::False) => {
-                let span = self.bump().span;
-                Ok(Expression::new_boolean_literal(span, kind == TokenKind::True, self))
-            }
-            TokenKind::Null => {
-                let span = self.bump().span;
-                Ok(Expression::new_null_literal(span, self))
-            }
-            TokenKind::This => {
-                let span = self.bump().span;
-                Ok(Expression::new_this_expression(span, self))
-            }
+            TokenKind::This => Ok(self.this_expression()),
             TokenKind::Super => {
                 let span = self.bump().span;
                 Ok(Expression::new_super(span, self))
@@ -482,6 +475,7 @@ impl<'a> Parser<'a> {
                     self,
                 ))
             }
+            kind if kind.is_literal() => self.literal_expression(),
             // Annotated targets require method references: `@A String::length`.
             TokenKind::At if self.at_type_method_reference() => {
                 let start = self.cur_start();
@@ -519,6 +513,41 @@ impl<'a> Parser<'a> {
                     return self.method_reference_rest(start, MethodReferenceTarget::from(ty));
                 }
                 Err(diagnostics::message("expected an expression", self.cur().span))
+            }
+            _ => Err(diagnostics::message("expected an expression", self.cur().span)),
+        }
+    }
+
+    fn this_expression(&mut self) -> Expression<'a> {
+        let span = self.bump().span;
+        Expression::new_this_expression(span, self)
+    }
+
+    fn literal_expression(&mut self) -> Result<Expression<'a>> {
+        match self.kind() {
+            TokenKind::IntLiteral => {
+                let (span, raw) = self.literal_token();
+                Ok(Expression::new_int_literal(span, raw, self))
+            }
+            TokenKind::FloatLiteral => {
+                let (span, raw) = self.literal_token();
+                Ok(Expression::new_float_literal(span, raw, self))
+            }
+            TokenKind::CharLiteral => {
+                let (span, raw) = self.literal_token();
+                Ok(Expression::new_char_literal(span, raw, self))
+            }
+            TokenKind::StringLiteral => {
+                let (span, raw) = self.literal_token();
+                Ok(Expression::new_string_literal(span, raw, self))
+            }
+            kind @ (TokenKind::True | TokenKind::False) => {
+                let span = self.bump().span;
+                Ok(Expression::new_boolean_literal(span, kind == TokenKind::True, self))
+            }
+            TokenKind::Null => {
+                let span = self.bump().span;
+                Ok(Expression::new_null_literal(span, self))
             }
             _ => Err(diagnostics::message("expected an expression", self.cur().span)),
         }
