@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use robusta_syntax::{
     identifier::is_horizontal_whitespace,
     line_terminator::{is_line_terminator, terminator_len},
+    unicode_escape::scan_code_unit,
 };
 
 use crate::{
@@ -134,23 +135,15 @@ fn decode_escape_sequence(text: &str, mut pos: usize) -> (EscapeScan, usize) {
     (EscapeScan::Valid(Some(ch)), pos + 1)
 }
 
-/// Scan a `\u` escape left raw by Unicode translation.
-fn decode_unicode_escape(bytes: &[u8], mut pos: usize) -> (EscapeScan, usize) {
-    // Valid Unicode escapes are already translated by the prepass, so the
-    // only `\u` reaching here are unpaired surrogates it left raw (a Rust
-    // `String` cannot hold them). Treat such an escape as one escape unit so
-    // a literal like `'\uD83D'` is not miscounted as several characters.
-    while bytes.get(pos) == Some(&b'u') {
-        pos += 1;
-    }
-    for _ in 0..4 {
-        match bytes.get(pos) {
-            Some(b) if b.is_ascii_hexdigit() => pos += 1,
-            None | Some(b'\n' | b'\r') => return (EscapeScan::Unterminated, pos),
-            Some(_) => return (EscapeScan::Invalid, pos),
-        }
-    }
-    (EscapeScan::Valid(None), pos)
+/// Scan a `\u` escape which Unicode translation left as written, such as an unpaired surrogate.
+fn decode_unicode_escape(bytes: &[u8], pos: usize) -> (EscapeScan, usize) {
+    let (code_unit, end) = scan_code_unit(bytes, pos);
+    let escape = match (code_unit, bytes.get(end)) {
+        (Some(_), _) => EscapeScan::Valid(None),
+        (None, None | Some(b'\n' | b'\r')) => EscapeScan::Unterminated,
+        (None, Some(_)) => EscapeScan::Invalid,
+    };
+    (escape, end)
 }
 
 impl Lexer<'_> {
