@@ -199,7 +199,7 @@ mod diagnostic_tests {
     fn report(source: &str, diagnostic: RobustaDiagnostic) -> FileReport {
         let path = Path::new("Example.java");
         let diagnostics = vec![diagnostic.with_error_code(RULE)];
-        FileReport::new(DiagnosticService::wrap_diagnostics(path, source, diagnostics))
+        FileReport::new(DiagnosticService::wrap_diagnostics(path, source, diagnostics, false))
     }
 
     fn render(source: &str, span: Span) -> String {

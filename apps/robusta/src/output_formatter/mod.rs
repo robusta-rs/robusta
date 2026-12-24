@@ -237,6 +237,21 @@ const REPORT_FORMATS: [(&str, OutputFormat); 11] = [
 ];
 
 impl OutputFormat {
+    /// Whether a report may name a file by its URL. `gitlab` needs the file's
+    /// path in the repository, and `sarif` encodes the path itself.
+    const fn takes_url(self) -> bool {
+        !matches!(self, Self::Gitlab | Self::Sarif)
+    }
+
+    fn wrap_diagnostics(
+        self,
+        display_path: &Path,
+        source: &str,
+        diagnostics: Vec<RobustaDiagnostic>,
+    ) -> Vec<Error> {
+        DiagnosticService::wrap_diagnostics(display_path, source, diagnostics, self.takes_url())
+    }
+
     /// Attach the display path to a file's [`format_diagnostic`].
     ///
     /// Only the default format draws the source, so the others keep no copy.
@@ -247,7 +262,11 @@ impl OutputFormat {
         format: RobustaDiagnostic,
     ) -> Error {
         let source = if self == Self::Default { source } else { "" };
-        format.with_source_code(DiagnosticService::named_source(display_path, source))
+        format.with_source_code(DiagnosticService::named_source(
+            display_path,
+            source,
+            self.takes_url(),
+        ))
     }
 
     /// The spelling this format is selected with.
@@ -292,6 +311,7 @@ fn offered_formats() -> String {
 /// In a preview, `found` holds the original's severities, counted instead of
 /// `diagnostics`.
 pub fn file_report(
+    reporter: OutputFormat,
     display_path: &Path,
     source: &str,
     format: Option<Error>,
@@ -305,7 +325,7 @@ pub fn file_report(
 
     let mut errors = Vec::from_iter(format);
     if !diagnostics.is_empty() {
-        errors.extend(DiagnosticService::wrap_diagnostics(display_path, source, diagnostics));
+        errors.extend(reporter.wrap_diagnostics(display_path, source, diagnostics));
     }
     let report = FileReport::new(errors);
     Some(match found {
@@ -318,20 +338,24 @@ pub fn file_report(
 ///
 /// Positions are in the text that was parsed, which may be a fixed candidate.
 pub fn rejected_source_report(
+    reporter: OutputFormat,
     display_path: &Path,
     source: &str,
     errors: &[RobustaDiagnostic],
 ) -> FileReport {
-    let errors = DiagnosticService::wrap_diagnostics(display_path, source, errors.to_vec());
-    FileReport::new(errors)
+    FileReport::new(reporter.wrap_diagnostics(display_path, source, errors.to_vec()))
 }
 
 /// Build a report for a file the tool could not read, write, or transform.
 ///
 /// The diagnostic has no label, so `message` names the path.
-pub fn tool_failure_report(display_path: &Path, message: &str) -> FileReport {
+pub fn tool_failure_report(
+    reporter: OutputFormat,
+    display_path: &Path,
+    message: &str,
+) -> FileReport {
     let diagnostic = RobustaDiagnostic::error(message);
-    let diagnostics = DiagnosticService::wrap_diagnostics(display_path, "", vec![diagnostic]);
+    let diagnostics = reporter.wrap_diagnostics(display_path, "", vec![diagnostic]);
     FileReport::new(diagnostics).with_failure()
 }
 
@@ -339,6 +363,7 @@ pub fn tool_failure_report(display_path: &Path, message: &str) -> FileReport {
 ///
 /// The diagnostics have no label, so their messages name the path.
 pub fn with_stale_allowances(
+    reporter: OutputFormat,
     report: Option<FileReport>,
     record: &baseline::FileRecord,
 ) -> FileReport {
@@ -351,7 +376,7 @@ pub fn with_stale_allowances(
         })
         .collect();
     let mut report = report.unwrap_or_else(|| FileReport::new(Vec::new()));
-    report.add_diagnostics(DiagnosticService::wrap_diagnostics(display_path, "", diagnostics));
+    report.add_diagnostics(reporter.wrap_diagnostics(display_path, "", diagnostics));
     report
 }
 
@@ -428,7 +453,12 @@ mod tests {
         let errors =
             vec![RobustaDiagnostic::error("expected a member name").with_label(Span::new(24, 24))];
 
-        let report = rejected_source_report(Path::new("Broken.java"), source, &errors);
+        let report = rejected_source_report(
+            OutputFormat::Default,
+            Path::new("Broken.java"),
+            source,
+            &errors,
+        );
 
         assert!(!report.is_failure());
         let [error] = report.diagnostics() else { panic!("one error, one diagnostic") };
@@ -448,8 +478,11 @@ mod tests {
     /// and no excerpt to point into.
     #[test]
     fn a_tool_failure_reports_one_positionless_finding() {
-        let report =
-            tool_failure_report(Path::new("Locked.java"), "Locked.java: Permission denied");
+        let report = tool_failure_report(
+            OutputFormat::Gitlab,
+            Path::new("Locked.java"),
+            "Locked.java: Permission denied",
+        );
 
         assert!(report.is_failure());
         let [failure] = report.diagnostics() else { panic!("a tool failure is one diagnostic") };
@@ -461,7 +494,14 @@ mod tests {
 
     #[test]
     fn clean_file_does_not_build_a_source_backed_report() {
-        let report = file_report(Path::new("Clean.java"), "class Clean {}", None, Vec::new(), None);
+        let report = file_report(
+            OutputFormat::Default,
+            Path::new("Clean.java"),
+            "class Clean {}",
+            None,
+            Vec::new(),
+            None,
+        );
 
         assert!(report.is_none());
     }
@@ -472,10 +512,10 @@ mod tests {
     fn an_unformatted_file_is_an_error_at_its_start() {
         let path = Path::new("A.java");
         let source = "class A { int value; }";
-        for (reporter, kept) in [(OutputFormat::Default, source), (OutputFormat::Json, "")] {
+        for (reporter, kept) in [(OutputFormat::Default, source), (OutputFormat::Gitlab, "")] {
             let format = reporter.wrap_format_diagnostic(path, source, format_diagnostic());
             let warning = RobustaDiagnostic::warn("unused").with_label(Span::new(14, 19));
-            let mut report = file_report(path, source, Some(format), vec![warning], None)
+            let mut report = file_report(reporter, path, source, Some(format), vec![warning], None)
                 .expect("a diagnostic is reportable");
             report.retain_diagnostics(|diagnostic| diagnostic.severity() == Some(Severity::Error));
 
@@ -483,7 +523,7 @@ mod tests {
             let info = Info::new(format);
             assert_eq!((info.rule_id.as_deref(), info.severity), (Some("format"), Severity::Error));
             assert_eq!((info.start, info.end), (position(1, 1), position(1, 1)));
-            assert_eq!(info.filename, "A.java");
+            assert!(info.filename.ends_with("A.java"), "{}", info.filename);
             let format_source = format.source_code().expect("a diagnostic names its file");
             assert_eq!(format_source.data(), kept.as_bytes());
         }
@@ -493,8 +533,16 @@ mod tests {
     /// counts what the original held.
     #[test]
     fn a_preview_counts_what_the_original_found() {
-        let report =
-            |found| file_report(Path::new("A.java"), "class A {}", None, Vec::new(), Some(found));
+        let report = |found| {
+            file_report(
+                OutputFormat::Default,
+                Path::new("A.java"),
+                "class A {}",
+                None,
+                Vec::new(),
+                Some(found),
+            )
+        };
 
         let counted = report(vec![Severity::Warning]).expect("the original's findings are counted");
 
@@ -528,7 +576,7 @@ mod test_support {
     pub(super) fn report_with(path: &str, diagnostics: Vec<RobustaDiagnostic>) -> FileReport {
         let path = Path::new(path);
         let line = format!("{:COLUMNS$}\n", "");
-        let source = DiagnosticService::named_source(path, &line.repeat(LINES));
+        let source = DiagnosticService::named_source(path, &line.repeat(LINES), false);
         let diagnostics = diagnostics
             .into_iter()
             .map(|diagnostic| diagnostic.with_source_code(Arc::clone(&source)))

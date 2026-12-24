@@ -19,8 +19,10 @@ workspace = true
 robusta_span = { workspace = true }
 
 bytecount = { workspace = true }
+cow-utils = { workspace = true }
 itoa = { workspace = true }
 memchr = { workspace = true }
+percent-encoding = { workspace = true }
 smallvec = { workspace = true }
 textwrap = { workspace = true }
 unicode-segmentation = { workspace = true }
