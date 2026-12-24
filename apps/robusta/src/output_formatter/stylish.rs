@@ -46,14 +46,9 @@ impl DiagnosticReporter for StylishReporter {
     }
 }
 
-/// Render ESLint's `stylish` layout: a heading per file, one line per finding
-/// with its position padded to the file's widest, and a closing problem count.
+/// Render ESLint's `stylish` layout, with each file's findings sorted by position.
 ///
-/// Files keep the run's selection order and findings are ordered by position
-/// within each file, so the document is a function of the sources alone. The
-/// counts are of the findings actually rendered, so `--quiet` shrinks them just
-/// as it shrinks the block above; the run's unfiltered totals belong to the
-/// exit status, not to this document.
+/// The counts are of the findings shown, so `--quiet` lowers them.
 fn render(reports: &[FileReport], color: bool) -> String {
     let mut out = String::new();
     let mut errors = 0usize;

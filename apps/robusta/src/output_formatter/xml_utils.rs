@@ -1,11 +1,6 @@
 use std::fmt::Write as _;
 
 /// Escape text for an XML attribute value or element body.
-///
-/// Tab, LF, and CR become character references so attribute normalization
-/// keeps them. XML 1.0 cannot carry the other C0 controls, U+FFFE, or U+FFFF
-/// even as references, so they take their Java escape spelling, such as
-/// `\u001B`.
 pub(super) fn escape(value: &str, out: &mut String) {
     for ch in value.chars() {
         match ch {
@@ -14,9 +9,11 @@ pub(super) fn escape(value: &str, out: &mut String) {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
+            // Attribute normalization would turn these into spaces.
             '\t' => out.push_str("&#9;"),
             '\n' => out.push_str("&#10;"),
             '\r' => out.push_str("&#13;"),
+            // XML 1.0 cannot carry these even as references, so spell them as in Java.
             '\0'..='\u{1f}' | '\u{fffe}' | '\u{ffff}' => {
                 let _ = write!(out, "\\u{:04X}", u32::from(ch));
             }

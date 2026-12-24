@@ -122,9 +122,8 @@ fn severity_label(severity: Severity) -> &'static str {
     }
 }
 
-/// The stream a run's report goes to. Stdout carries the product of a run: the
-/// report, or the document a preview or a stdin fix produces, in which case the
-/// report goes to stderr.
+/// The stream a run's report goes to: stderr when stdout carries a preview or a
+/// stdin fix, otherwise stdout.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ReportStream {
     Stdout,
@@ -151,26 +150,15 @@ impl ReportStream {
     }
 }
 
-/// What a finished run did, rendered as the line the default and
-/// workflow-command reporters close a run with, and as numbers in the `json`
-/// document.
-///
-/// The line reports the elapsed time, the file count, the rule count, and the
-/// thread count, in that order, with the rules clause dropped when the run
-/// resolved no rule set. `rules` is `None` for `format`, which runs none, and
-/// for a nested-config run whose files did not all resolve the same rule set:
-/// such a run reports no count rather than an arbitrary one.
-///
-/// `rule_timings` is the one clause that is not a single line. It is `Some`
-/// only when `--debug=timings` collected measurements, and reaches only the
-/// default report: a timing table is neither part of a machine format nor a
-/// finding it could carry.
+/// What a finished run did.
 #[derive(Debug, Clone)]
 pub struct ExecutionSummary {
     pub elapsed: Duration,
     pub files: usize,
+    /// `None` when no file is linted or nested configs disagree on the count.
     pub rules: Option<usize>,
     pub threads: usize,
+    /// `Some` only with `--debug=timings`.
     pub rule_timings: Option<Vec<RuleTimingRecord>>,
 }
 
@@ -234,8 +222,6 @@ pub enum OutputFormat {
 }
 
 /// Every `--reporter` spelling, in the order help text and errors list them.
-/// Parsing and the rejection message read the same table, so a format cannot be
-/// accepted without being offered.
 const REPORT_FORMATS: [(&str, OutputFormat); 11] = [
     ("default", OutputFormat::Default),
     ("json", OutputFormat::Json),
@@ -251,13 +237,9 @@ const REPORT_FORMATS: [(&str, OutputFormat); 11] = [
 ];
 
 impl OutputFormat {
-    /// Attach the display path to a file's [`format_diagnostic`], and the
-    /// source where the format draws it.
+    /// Attach the display path to a file's [`format_diagnostic`].
     ///
-    /// Only the default format draws source, and a label at the start of the
-    /// file is placed without it. So a file whose only reported diagnostic is
-    /// this one, `--quiet` having left out its warnings, keeps no copy of its
-    /// source.
+    /// Only the default format draws the source, so the others keep no copy.
     pub fn wrap_format_diagnostic(
         self,
         display_path: &Path,
@@ -305,14 +287,10 @@ fn offered_formats() -> String {
     offered
 }
 
-/// Build a report from a display path, the `format` diagnostic of an
-/// unformatted file, and the file's other diagnostics.
+/// Build a file's report, or `None` when there is nothing to report or count.
 ///
-/// `found`, in a preview, holds the severities of the original's diagnostics,
-/// which the run counts in place of the `diagnostics` the preview leaves.
-///
-/// A file with nothing to count or report never crosses the reporter
-/// boundary, and one without other diagnostics does so without `source`.
+/// In a preview, `found` holds the original's severities, counted instead of
+/// `diagnostics`.
 pub fn file_report(
     display_path: &Path,
     source: &str,
@@ -338,10 +316,7 @@ pub fn file_report(
 
 /// Build a report for source that parsing or semantic analysis rejected.
 ///
-/// Such an error is reported like any rule result — same reporter, same
-/// totals — but it belongs to no rule. It is positioned against the text that
-/// was actually parsed, which is the transformed candidate rather than the
-/// original once a fix, suppression, or prune has run.
+/// Positions are in the text that was parsed, which may be a fixed candidate.
 pub fn rejected_source_report(
     display_path: &Path,
     source: &str,
@@ -353,10 +328,7 @@ pub fn rejected_source_report(
 
 /// Build a report for a file the tool could not read, write, or transform.
 ///
-/// The failure is about the file rather than a place in it, and the source is
-/// unavailable, so the diagnostic has no label and the report no excerpt.
-/// The path travels in the message as well as in the report, because the human
-/// reporter has no source excerpt to head with it.
+/// The diagnostic has no label, so `message` names the path.
 pub fn tool_failure_report(display_path: &Path, message: &str) -> FileReport {
     let diagnostic = RobustaDiagnostic::error(message);
     let diagnostics = DiagnosticService::wrap_diagnostics(display_path, "", vec![diagnostic]);
@@ -365,9 +337,7 @@ pub fn tool_failure_report(display_path: &Path, message: &str) -> FileReport {
 
 /// Add the baseline allowances a file no longer needs to its `report`.
 ///
-/// An allowance belongs to a file and a rule rather than to a place in the
-/// file, so like a tool failure each diagnostic has no label and names the
-/// path in its message.
+/// The diagnostics have no label, so their messages name the path.
 pub fn with_stale_allowances(
     report: Option<FileReport>,
     record: &baseline::FileRecord,
@@ -496,9 +466,8 @@ mod tests {
         assert!(report.is_none());
     }
 
-    /// The default format draws the source of an unformatted file. Any other
-    /// keeps no copy of it, even where `--quiet` leaves out the warnings
-    /// that point into it.
+    /// With `--quiet`, only the default format keeps a copy of an unformatted file's
+    /// source.
     #[test]
     fn an_unformatted_file_is_an_error_at_its_start() {
         let path = Path::new("A.java");

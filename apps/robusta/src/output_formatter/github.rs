@@ -3,10 +3,7 @@ use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info
 use super::default::get_diagnostic_result_output;
 use super::{ExecutionSummary, InternalFormatter, severity_label};
 
-/// Caption for an annotation raised by no rule: a parse error, or a file the
-/// tool could not process. GitHub renders the title as the annotation's
-/// heading, so the tool names itself rather than heading the panel with
-/// nothing.
+/// The title of an annotation without a rule, which GitHub shows as its heading.
 const NO_RULE_TITLE: &str = "robusta";
 
 #[derive(Debug)]
@@ -56,10 +53,8 @@ fn github_annotation(out: &mut String, info: &Info) {
     out.push_str(",title=");
     github_escape_property(title, out);
     out.push_str("::");
-    // The parameters before `::` feed the annotations panel only, not the log
-    // stream, so the location is repeated in the message text a reader scrolling
-    // raw CI output sees. The path is escaped as data here rather than as a
-    // property: `,` and `:` delimit the command grammar, not the message.
+    // The log shows only the text after `::`, so repeat the location there,
+    // escaped as data, not as a property.
     github_escape_data(filename, out);
     out.push(':');
     out.push_str(&start.line.to_string());
@@ -107,9 +102,7 @@ mod tests {
     use super::*;
     use robusta_diagnostics::Severity;
 
-    /// The path is escaped as a property before `::` and as data after it, so
-    /// `:` and `,` are encoded in the annotation parameters and left literal in
-    /// the log text, while `%` is encoded in both.
+    /// The path is escaped as a property before `::` and as data after it.
     #[test]
     fn emits_annotations_and_escapes_command_values() {
         let report = report_with(
@@ -142,9 +135,8 @@ mod tests {
         insta::assert_snapshot!(GithubReporter.render_errors(report).unwrap(), @"::warning file=src/Spanned.java,line=2,endLine=3,col=5,endColumn=11,title=demo::src/Spanned.java:2:5: spans two lines");
     }
 
-    /// A finding no rule raised is captioned with the tool's name, and one
-    /// whose position the producer never resolved keeps the zero coordinates
-    /// every line-oriented format prints.
+    /// A finding without a rule is titled with the tool's name, and one without a
+    /// position keeps zero coordinates.
     #[test]
     fn a_ruleless_finding_falls_back_to_the_tool_name() {
         let report = report_with(

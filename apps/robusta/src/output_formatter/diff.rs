@@ -10,14 +10,9 @@ const ANSI_GREEN: &str = "\x1b[32m";
 const ANSI_CYAN: &str = "\x1b[36m";
 const ANSI_RESET: &str = "\x1b[0m";
 
-/// Render a unified diff of a file's candidate source to `out` (stdout).
+/// Print the unified diff from `before` to `after` on stdout.
 ///
-/// Lines are split by Robusta's own line-terminator policy, so `\n`, `\r`,
-/// and `\r\n` all delimit a line and each line keeps the terminator it was
-/// written with. Only the change detection and hunk grouping come from
-/// `similar`: unchanged runs longer than twice the context are elided, so a
-/// file with several distant changes prints several small hunks instead of
-/// one hunk spanning everything between the first and last change.
+/// Lines end at `\n`, `\r`, or `\r\n`, and each keeps its terminator.
 pub fn print_unified_diff(
     out: &mut impl Sink,
     path: &Path,

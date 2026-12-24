@@ -12,9 +12,8 @@ use robusta_linter::{Rule, UNUSED_SUPPRESSION_ID, WEBSITE_BASE_RULES_URL, rules}
 use super::{FORMAT_RULE_ID, InternalFormatter, to_pretty_document};
 
 const SARIF_VERSION: &str = "2.1.0";
-/// The normative OASIS schema for SARIF 2.1.0. Mirrors of this document exist
-/// and describe the same format, but validators that pin the canonical URI
-/// treat them as different schemas.
+/// The canonical OASIS address. Validators that pin it treat a mirror as a
+/// different schema.
 const SARIF_SCHEMA: &str =
     "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json";
 const INFORMATION_URI: &str = "https://robusta.rs";
@@ -93,10 +92,8 @@ struct SarifArtifact {
 
 #[derive(Serialize)]
 struct SarifArtifactLocation {
-    /// SARIF defines this as a URI reference, not a path. Reported paths
-    /// already carry `/` on every platform, but the names between those
-    /// separators are file data that URI syntax would otherwise read as
-    /// structure, so [`artifact_uri`] encodes them.
+    /// SARIF defines this as a URI reference, so [`artifact_uri`] encodes the
+    /// reported path.
     uri: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     index: Option<usize>,
@@ -123,16 +120,12 @@ struct SarifLocation {
 #[serde(rename_all = "camelCase")]
 struct SarifPhysicalLocation {
     artifact_location: SarifArtifactLocation,
-    /// Absent when the producer could not resolve a start line; SARIF then
-    /// locates the result at the artifact rather than at coordinates that
-    /// point nowhere.
+    /// `None` without a start line, so the result points at the artifact.
     #[serde(skip_serializing_if = "Option::is_none")]
     region: Option<SarifRegion>,
 }
 
-/// A text region. `endColumn` is exclusive, so it addresses the character
-/// following the last one in the region. Every optional component is omitted
-/// rather than serialized as an out-of-range `0`.
+/// A text region. `endColumn` is exclusive, and an unknown component is omitted.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct SarifRegion {
@@ -425,31 +418,20 @@ fn sarif_message(text: impl Into<Cow<'static, str>>) -> SarifMessage {
     SarifMessage { text: text.into() }
 }
 
-/// Everything a URI path may carry as itself: RFC 3986's unreserved set, plus
-/// `/`, which stays a separator rather than becoming name data. Every other
-/// byte — a space, `#`, `?`, `%`, a control character, or one byte of a
-/// non-ASCII UTF-8 name — is percent-encoded, so the reference decodes back to
-/// the reported path exactly.
+/// The characters to percent-encode in a path: all but RFC 3986's unreserved set
+/// and the `/` separator.
 const PATH_DATA: AsciiSet =
     NON_ALPHANUMERIC.remove(b'-').remove(b'.').remove(b'_').remove(b'~').remove(b'/');
 
-/// A reported display path as a SARIF `artifactLocation.uri`.
+/// Convert a reported path lexically to a URI reference.
 ///
-/// This is a lexical conversion: it reads no filesystem, resolves nothing, and
-/// requires no artifact to exist, so a path named only by a diagnostic stays
-/// reportable. Encoding `:` is what keeps a path a path — an unencoded first
-/// segment such as `C:` or `notes:2026` would parse as a URI scheme — while a
-/// leading `/` still marks an absolute path and a leading `//` still gives a
-/// UNC server the reference's authority position. An encoded drive letter is
-/// the first path segment rather than an authority, so a drive path stays a
-/// relative reference instead of becoming a `file:` URI; re-rooting it would
-/// name an artifact the run never selected.
+/// `:` is encoded so `C:` is not read as a scheme, and a drive path stays
+/// relative.
 fn artifact_uri(path: &str) -> Cow<'_, str> {
     utf8_percent_encode(path, &PATH_DATA).into()
 }
 
-/// A region needs a start line to address anything; without one the result
-/// carries its artifact location alone.
+/// The region of a finding, or `None` without a start line.
 fn region(info: &Info) -> Option<SarifRegion> {
     let Info { start, end, .. } = info;
     (start.line != 0).then(|| SarifRegion {
@@ -640,9 +622,7 @@ mod tests {
         "#);
     }
 
-    /// Every path shape the CLI can report, with the URI reference it must
-    /// produce. The separators and the unreserved characters stay literal; a
-    /// name's own bytes do not.
+    /// Each path shape the CLI can report, with its URI reference.
     const URI_CASES: &[(&str, &str)] = &[
         // An ordinary path is already a URI reference and stays byte-identical.
         ("src/main/java/C.java", "src/main/java/C.java"),
@@ -674,9 +654,7 @@ mod tests {
         }
     }
 
-    /// The conversion is lossless: percent-decoding a reference recovers the
-    /// path the run selected, which is what makes the SARIF artifact the same
-    /// file the rest of the output names.
+    /// The SARIF artifact is the same file the other formats name.
     #[test]
     fn artifact_uris_decode_back_to_the_reported_path() {
         for (path, _) in URI_CASES {
@@ -688,9 +666,7 @@ mod tests {
         }
     }
 
-    /// Guards the encoding set itself rather than the individual cases: a URI
-    /// path may hold unreserved characters, the `/` separator, and nothing
-    /// else that is not a complete percent-escape.
+    /// Checks the encoding set itself, not the individual cases.
     #[test]
     fn artifact_uris_hold_only_unreserved_characters_separators_and_escapes() {
         for (path, _) in URI_CASES {
