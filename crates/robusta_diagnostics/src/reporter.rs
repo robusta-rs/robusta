@@ -238,10 +238,7 @@ mod test {
 
     use robusta_span::Span;
 
-    use crate::{
-        Error, NamedSource, RobustaDiagnostic, labeled_span, primary_labeled_span,
-        source_impls::SpanScanner,
-    };
+    use crate::{Error, NamedSource, RobustaDiagnostic, source_impls::SpanScanner};
 
     use super::{FileReport, Info, InfoPosition};
 
@@ -256,8 +253,7 @@ mod test {
 
     #[test]
     fn includes_source_name_for_unlabelled_diagnostic() {
-        let error: Error = RobustaDiagnostic::error("Something went wrong", Span::empty(0))
-            .with_labels([])
+        let error: Error = RobustaDiagnostic::error("Something went wrong")
             .with_source_code(NamedSource::new("File.java", String::new()));
 
         let info = Info::new(&error);
@@ -270,10 +266,10 @@ mod test {
     #[test]
     fn resolves_both_ends_of_the_primary_label() {
         let source = "class A {\n    int b;\n}\n";
-        let error: Error = RobustaDiagnostic::error("problem", Span::new(0, 5))
+        let error: Error = RobustaDiagnostic::error("problem")
             .with_labels([
-                labeled_span(Span::new(0, 5), "related"),
-                primary_labeled_span(Span::new(14, 20), "problem here"),
+                Span::new(0, 5).label("related"),
+                Span::new(14, 20).primary_label("problem here"),
             ])
             .with_error_code("demo")
             .with_help("Fix it.")
@@ -337,10 +333,12 @@ mod test {
     fn a_report_resolves_each_diagnostic_as_alone() {
         let source = Arc::new(NamedSource::new("A.java", "class A {\r\n  int b;\n}\n".to_owned()));
         let diagnostic = |start, end| -> Error {
-            RobustaDiagnostic::error("problem", Span::new(start, end))
+            RobustaDiagnostic::error("problem")
+                .with_label(Span::new(start, end))
                 .with_source_code(Arc::clone(&source))
         };
-        let other = RobustaDiagnostic::error("other", Span::new(2, 3))
+        let other = RobustaDiagnostic::error("other")
+            .with_label(Span::new(2, 3))
             .with_source_code(NamedSource::new("B.java", "a\nbcd".to_owned()));
         let diagnostics = vec![diagnostic(13, 18), diagnostic(0, 5), other, diagnostic(20, 22)];
         let expected: Vec<_> = diagnostics.iter().map(Info::new).collect();

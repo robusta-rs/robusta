@@ -9,8 +9,9 @@ use crate::fixer::Fix;
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
 fn prefer_expression_lambda_diagnostic(span: Span) -> RobustaDiagnostic {
-    RobustaDiagnostic::warning("lambda block only returns a value", span)
+    RobustaDiagnostic::warn("lambda block only returns a value")
         .with_help("Replace the block with its returned expression.")
+        .with_label(span)
 }
 
 declare_robusta_lint! {

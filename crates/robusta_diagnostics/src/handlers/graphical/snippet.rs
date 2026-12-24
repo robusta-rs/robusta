@@ -310,20 +310,19 @@ mod tests {
 
         use robusta_span::Span;
 
-        use crate::{RobustaDiagnostic, unlabeled_span};
+        use crate::RobustaDiagnostic;
 
         let mut source = String::new();
         for line in 1..=line_count {
             writeln!(source, "line{line:04}();").unwrap();
         }
         let span = Span::new(0, u32::try_from(source.len()).unwrap() - 1);
-        let mut labels = vec![unlabeled_span(span)];
+        let mut labels = vec![span];
         if inner_label {
-            labels.push(unlabeled_span(Span::new(12 * 14, 12 * 14 + 4)));
+            labels.push(Span::new(12 * 14, 12 * 14 + 4));
         }
-        let diagnostic = RobustaDiagnostic::warning("long span", span)
-            .with_labels(labels)
-            .with_source_code(source);
+        let diagnostic =
+            RobustaDiagnostic::warn("long span").with_labels(labels).with_source_code(source);
         let mut output = String::new();
         GraphicalReportHandler::new_themed(theme)
             .render_report(&mut output, diagnostic.as_ref())

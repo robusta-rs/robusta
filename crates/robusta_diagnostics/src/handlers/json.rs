@@ -135,7 +135,7 @@ mod tests {
     use robusta_span::Span;
 
     use super::{JSONReportHandler, escape};
-    use crate::{Diagnostic, Error, NamedSource, RobustaDiagnostic, labeled_span, unlabeled_span};
+    use crate::{Diagnostic, Error, NamedSource, RobustaDiagnostic};
 
     #[test]
     fn test_escape() {
@@ -148,20 +148,15 @@ mod tests {
     fn renders_every_part_of_each_diagnostic() {
         let source = Arc::new(NamedSource::new("A.java", "class A {\r\n  é b;\n}\n".to_owned()));
         let diagnostics: [Error; 3] = [
-            RobustaDiagnostic::warning("two labels", Span::empty(0))
-                .with_labels([
-                    labeled_span(Span::new(16, 17), "`b` is here"),
-                    unlabeled_span(Span::new(6, 7)),
-                ])
+            RobustaDiagnostic::warn("two labels")
+                .with_labels([Span::new(16, 17).label("`b` is here"), Span::new(6, 7).into()])
                 .with_error_code("demo")
                 .with_url("https://robusta.rs/demo")
                 .with_help("Fix it.")
                 .with_note("Seen \"twice\".")
                 .with_source_code(Arc::clone(&source)),
-            RobustaDiagnostic::error("no label", Span::empty(0))
-                .with_labels([])
-                .with_source_code(source),
-            Box::new(RobustaDiagnostic::error("no source", Span::new(1, 3))),
+            RobustaDiagnostic::error("no label").with_source_code(source),
+            Box::new(RobustaDiagnostic::error("no source").with_label(Span::new(1, 3))),
         ];
 
         let mut output = String::new();

@@ -177,7 +177,7 @@ mod tests {
         let diagnostics = diagnostics
             .iter()
             .map(|&(severity, message)| {
-                RobustaDiagnostic::error(message, Span::empty(0)).with_severity(severity)
+                RobustaDiagnostic::error(message).with_label(Span::empty(0)).with_severity(severity)
             })
             .collect();
         FileReport::new(path, DiagnosticService::wrap_diagnostics(path, "", diagnostics))

@@ -9,8 +9,9 @@ use crate::utils::{removal_span, replace_delimiters};
 use crate::{FixKind, LintContext, Rule, RuleFixMeta};
 
 fn redundant_return_diagnostic(span: Span) -> RobustaDiagnostic {
-    RobustaDiagnostic::warning("the trailing return is redundant", span)
+    RobustaDiagnostic::warn("the trailing return is redundant")
         .with_help("Remove the trailing `return` statement.")
+        .with_label(span)
 }
 
 declare_robusta_lint! {

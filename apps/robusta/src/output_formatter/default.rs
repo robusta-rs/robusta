@@ -178,7 +178,7 @@ mod diagnostic_tests {
 
     use robusta_diagnostics::{
         DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, GraphicalTheme,
-        RobustaDiagnostic, labeled_span, primary_labeled_span,
+        RobustaDiagnostic,
     };
     use robusta_linter::RuleTimingRecord;
     use robusta_span::Span;
@@ -205,7 +205,7 @@ mod diagnostic_tests {
     }
 
     fn render(source: &str, span: Span) -> String {
-        let diagnostic = RobustaDiagnostic::warning("demonstration finding", span);
+        let diagnostic = RobustaDiagnostic::warn("demonstration finding").with_label(span);
         DefaultReporter::new(&plain(), &plain())
             .render_errors(report(source, diagnostic))
             .expect("report should render")
@@ -291,14 +291,13 @@ mod diagnostic_tests {
         let source = "public static final class Example {}\n";
         let public = Span::new(offset(source, "public"), offset(source, "public") + 6);
         let static_span = Span::new(offset(source, "static"), offset(source, "static") + 6);
-        let diagnostic =
-            RobustaDiagnostic::warning("demonstration finding", public.cover(static_span))
-                .with_labels([
-                    primary_labeled_span(static_span, "move this modifier"),
-                    labeled_span(public, "before this modifier"),
-                ])
-                .with_help("Reorder the modifiers.")
-                .with_note("Java uses a customary modifier order.");
+        let diagnostic = RobustaDiagnostic::warn("demonstration finding")
+            .with_labels([
+                static_span.primary_label("move this modifier"),
+                public.label("before this modifier"),
+            ])
+            .with_help("Reorder the modifiers.")
+            .with_note("Java uses a customary modifier order.");
         let rendered = DefaultReporter::new(&plain(), &plain())
             .render_errors(report(source, diagnostic))
             .expect("report should render");
@@ -324,7 +323,7 @@ mod diagnostic_tests {
         let unicode =
             StreamStyle { color: false, theme: GraphicalTheme::unicode_nocolor(), links: false };
         let mut reporter = DefaultReporter::new(&unicode, &plain());
-        let denied = || RobustaDiagnostic::error("denied", Span::empty(0)).with_labels([]);
+        let denied = || RobustaDiagnostic::error("denied");
 
         let failure =
             reporter.render_errors(report("", denied()).with_failure()).expect("failure renders");
@@ -339,7 +338,8 @@ mod diagnostic_tests {
         let source = "class Example { long value = 10l; }\n";
         let span = Span::new(offset(source, "10l"), offset(source, "10l") + 3);
         let title = |links| {
-            let diagnostic = RobustaDiagnostic::warning("demonstration finding", span)
+            let diagnostic = RobustaDiagnostic::warn("demonstration finding")
+                .with_label(span)
                 .with_url("https://robusta.rs/docs/guide/usage/linter/rules/demo");
             let style =
                 StreamStyle { color: false, theme: GraphicalTheme::unicode_nocolor(), links };

@@ -1,5 +1,5 @@
 use robusta_ast::{AstKind, ImportDeclaration, ImportKind};
-use robusta_diagnostics::{RobustaDiagnostic, primary_labeled_span, unlabeled_span};
+use robusta_diagnostics::{LabeledSpan, RobustaDiagnostic};
 use robusta_macros::declare_robusta_lint;
 use robusta_semantic::AstNode;
 use robusta_span::{ContentEq, Span};
@@ -13,10 +13,10 @@ fn duplicate_import_diagnostic(
     first: Span,
     repeats: impl Iterator<Item = Span>,
 ) -> RobustaDiagnostic {
-    RobustaDiagnostic::warning(format!("`{name}` is imported more than once"), first)
+    RobustaDiagnostic::warn(format!("`{name}` is imported more than once"))
         .with_labels(
-            std::iter::once(primary_labeled_span(first, "first imported here"))
-                .chain(repeats.map(unlabeled_span)),
+            std::iter::once(first.primary_label("first imported here"))
+                .chain(repeats.map(LabeledSpan::underline)),
         )
         .with_help("Remove the repeated imports.")
 }
