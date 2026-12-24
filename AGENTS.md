@@ -1,3 +1,5 @@
+<!-- Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/AGENTS.md -->
+
 # AGENTS.md - AI Assistant Guide for Robusta
 
 Robusta is a high-performance Java formatter and linter written in Rust containing:

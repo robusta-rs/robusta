@@ -1,3 +1,5 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_linter/src/rule.rs
+
 use std::fmt;
 use std::sync::Arc;
 
@@ -79,7 +81,6 @@ impl RuleCategory {
     }
 }
 
-// Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/crates/oxc_linter/src/rule.rs
 impl fmt::Display for RuleCategory {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
@@ -132,7 +133,6 @@ impl RuleFixMeta {
         matches!(self, Self::Fixable(_) | Self::Conditional(_))
     }
 
-    // Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/crates/oxc_linter/src/rule.rs
     pub fn emoji(self) -> Option<&'static str> {
         match self {
             Self::None => None,
@@ -315,7 +315,6 @@ impl Eq for RuleConfiguration {}
 mod tests {
     use markdown::{Options, to_html_with_options};
 
-    // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_linter/src/rule.rs
     #[test]
     fn every_registered_rule_has_documentation() {
         let options = Options::gfm();

@@ -1,3 +1,5 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/apps/oxlint/src/output_formatter/default.rs
+
 use std::{fmt::Write, time::Duration};
 
 use robusta_diagnostics::{
@@ -22,7 +24,6 @@ impl DefaultOutputFormatter {
 }
 
 impl InternalFormatter for DefaultOutputFormatter {
-    // Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/apps/oxlint/src/output_formatter/default.rs
     fn all_rules(&self, enabled: &FxHashSet<&str>) -> Option<String> {
         let mut output = String::new();
         let table = RuleTable::default();
@@ -144,7 +145,6 @@ impl DiagnosticReporter for DefaultReporter {
     }
 }
 
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/apps/oxlint/src/output_formatter/default.rs
 /// The totals, even for a clean run, then a line if the warnings exceed
 /// `--max-warnings`.
 ///

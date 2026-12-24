@@ -1,3 +1,5 @@
+# Copied from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/.rustfmt.toml
+
 style_edition = "2024"
 # Make Rust more readable given most people have wide screens nowadays.
 # This is also the setting used by [rustc](https://github.com/rust-lang/rust/blob/master/rustfmt.toml)
