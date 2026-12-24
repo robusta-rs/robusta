@@ -206,6 +206,10 @@ jobs:
 
       - *build-cli
       - *validate-plugins
+      # The daemon locks files in the Gradle cache, and Windows cannot save a locked file.
+      - name: Stop Gradle daemon
+        run: ./gradlew --stop
+        working-directory: jvm
       - *save-maven-wrapper
       - *upload-diagnostics
 
