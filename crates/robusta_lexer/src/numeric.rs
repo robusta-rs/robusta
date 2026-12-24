@@ -1,26 +1,35 @@
-use crate::{Lexer, TokenKind, diagnostics, span32};
+use crate::{
+    Lexer, TokenKind, diagnostics,
+    search::{SafeByteMatchTable, safe_byte_match_table},
+    span32,
+};
+
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/lexer/numeric.rs
+/// Whether a byte which follows decimal digits means those digits are a whole integer literal.
+///
+/// That is the case for any ASCII byte other than a letter, a digit, `_`, `$` or `.`.
+#[inline]
+pub fn ends_decimal_integer(byte: u8) -> bool {
+    static TABLE: SafeByteMatchTable = safe_byte_match_table!(
+        |b| b.is_ascii() && !(b.is_ascii_alphanumeric() || matches!(b, b'_' | b'$' | b'.'))
+    );
+    TABLE.matches(byte)
+}
 
 impl Lexer<'_> {
-    pub(super) fn scan_number(&mut self) -> TokenKind {
+    /// Numeric literals with a `0` prefix
+    pub(super) fn read_zero(&mut self) -> TokenKind {
         let start = self.pos;
-        if self.peek() == Some(b'0') {
-            match self.peek2() {
-                Some(b'x' | b'X') => return self.scan_hex_number(start),
-                Some(b'b' | b'B') => {
-                    self.pos += 2;
-                    self.scan_based_integer_digits(
-                        start,
-                        is_binary_digit,
-                        "binary integer literal",
-                    );
-                    self.scan_integer_suffix();
-                    return TokenKind::IntLiteral;
-                }
-                _ => {}
+        match self.peek2() {
+            Some(b'x' | b'X') => self.scan_hex_number(start),
+            Some(b'b' | b'B') => {
+                self.pos += 2;
+                self.scan_based_integer_digits(start, is_binary_digit, "binary integer literal");
+                self.scan_integer_suffix();
+                TokenKind::IntLiteral
             }
+            _ => self.scan_decimal_or_octal_number(),
         }
-
-        self.scan_decimal_or_octal_number(start)
     }
 
     fn scan_hex_number(&mut self, start: usize) -> TokenKind {
@@ -75,7 +84,8 @@ impl Lexer<'_> {
         TokenKind::IntLiteral
     }
 
-    fn scan_decimal_or_octal_number(&mut self, start: usize) -> TokenKind {
+    pub(super) fn scan_decimal_or_octal_number(&mut self) -> TokenKind {
+        let start = self.pos;
         let starts_with_zero = self.peek() == Some(b'0');
         self.pos += 1;
         let (_, _, trailing_underscore) = self.scan_digits_and_underscores(u8::is_ascii_digit);

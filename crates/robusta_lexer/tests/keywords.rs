@@ -111,6 +111,11 @@ fn near_misses_stay_identifiers() {
 }
 
 #[test]
+fn unexpected_characters_end_keywords() {
+    assert_eq!(kinds("a class☃ _☃;"), [Identifier, Class, Unknown, Underscore, Unknown, Semicolon]);
+}
+
+#[test]
 fn tokenizes_package_and_class() {
     let source =
         "package a.b;\npublic final class Foo extends Bar implements I { private int x = 5; }";

@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/crates/oxc_parser/src/lexer/trivia_builder.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/lexer/trivia_builder.rs
 use robusta_ast::{Comment, CommentContent, CommentKind, CommentPosition};
 use robusta_span::Span;
 
@@ -72,6 +72,15 @@ impl TriviaBuilder {
         if self.processed < len {
             self.attach_pending_comments_to_token(token, len);
         }
+        self.previous_token = token;
+    }
+
+    /// Same as `handle_token`, for a token which no comments are waiting to be attached to,
+    /// and before which no newline was recorded.
+    #[inline]
+    pub fn set_previous_token(&mut self, token: Token) {
+        debug_assert!(!self.saw_newline && !self.saw_newline_for_comment);
+        debug_assert_eq!(self.processed, self.comments.len());
         self.previous_token = token;
     }
 

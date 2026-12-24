@@ -139,6 +139,8 @@ pub enum TokenKind {
 
     /// Recovery placeholder for an unexpected character.
     Unknown,
+    /// Whitespace, line breaks, and comments, which [`tokenize`](crate::tokenize) leaves out.
+    Skip,
     /// End of input.
     Eof,
 }

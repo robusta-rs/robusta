@@ -1,6 +1,8 @@
 use crate::TokenKind;
 
 /// The keyword spelled `text`, or [`TokenKind::Identifier`].
+#[expect(clippy::inline_always)]
+#[inline(always)]
 pub fn match_keyword(text: &[u8]) -> TokenKind {
     match text {
         b"package" => TokenKind::Package,
