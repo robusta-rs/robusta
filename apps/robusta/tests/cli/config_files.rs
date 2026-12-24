@@ -149,13 +149,23 @@ fn config_files_uses_tool_ignore_patterns_from_the_selected_config() {
 }
 
 #[test]
-fn config_files_fails_on_an_empty_selection() {
+fn config_files_prints_nothing_for_an_empty_selection() {
     let temp = TempProject::new();
 
     let output = robusta_in_dir(&["config", "--files"], &temp.dir);
-    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
-    assert!(stderr(&output).contains("Expected at least one target file."));
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(output.stdout.len(), 0);
+    assert!(output.stderr.is_empty(), "{}", stderr(&output));
+}
+
+#[test]
+fn config_files_fails_on_a_missing_path() {
+    let temp = TempProject::new();
+
+    let output = robusta_in_dir(&["config", "--files", "Missing.java"], &temp.dir);
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert_eq!(output.stdout.len(), 0);
+    assert!(stderr(&output).contains("Missing.java: "), "{}", stderr(&output));
 }
 
 #[test]
@@ -221,7 +231,7 @@ fn config_files_lists_only_the_java_files_among_its_paths() {
     }
 
     let only_other = robusta_in_dir(&["config", "--files", "src/A.txt"], &temp.dir);
-    assert_eq!(only_other.status.code(), Some(2), "{}", stderr(&only_other));
-    assert!(stderr(&only_other).contains("Expected at least one target file."));
+    assert_eq!(only_other.status.code(), Some(0), "{}", stderr(&only_other));
     assert_eq!(only_other.stdout.len(), 0);
+    assert!(only_other.stderr.is_empty(), "{}", stderr(&only_other));
 }
