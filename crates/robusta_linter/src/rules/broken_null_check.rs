@@ -171,8 +171,7 @@ fn local_or_parameter(
 }
 
 fn is_written_within(operand: Span, symbol: SymbolId, context: &LintContext<'_, '_, '_>) -> bool {
-    references_within(operand, symbol, context)
-        .any(|(_, kind)| matches!(kind, ReferenceKind::Write | ReferenceKind::ReadWrite))
+    references_within(operand, symbol, context).any(|(_, kind)| kind.is_write())
 }
 
 /// The span of the first dereference of `symbol` inside `operand`.

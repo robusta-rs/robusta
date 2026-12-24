@@ -24,9 +24,12 @@ impl Local<'_, '_> {
     /// A name that may refer to another binding counts as a read, since the
     /// fix cannot tell whose write it would delete.
     pub fn is_read(&self) -> bool {
-        self.semantic.scoping().references_for_symbol(self.symbol_id).any(|reference| {
+        let scoping = self.semantic.scoping();
+        // Only an assignment or an update of the local can discard a read of it.
+        let is_mutated = scoping.symbol_is_mutated(self.symbol_id);
+        scoping.references_for_symbol(self.symbol_id).any(|reference| {
             reference.possible_symbol_id().is_some()
-                || reference.kind().is_read() && self.update(reference).is_none()
+                || reference.kind().is_read() && (!is_mutated || self.update(reference).is_none())
         })
     }
 

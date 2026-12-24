@@ -289,6 +289,10 @@ impl ReferenceKind {
     pub const fn is_read(self) -> bool {
         !matches!(self, Self::Write)
     }
+
+    pub const fn is_write(self) -> bool {
+        matches!(self, Self::Write | Self::ReadWrite)
+    }
 }
 
 /// One simple-name use and its file-local resolution, if any.
@@ -476,6 +480,11 @@ impl<'a> Scoping<'a> {
     /// A plain assignment does not make a local's value observed.
     pub fn symbol_is_read(&self, symbol_id: SymbolId) -> bool {
         self.references_for_symbol(symbol_id).any(|reference| reference.kind.is_read())
+    }
+
+    /// Whether an assignment or an update targets the symbol.
+    pub fn symbol_is_mutated(&self, symbol_id: SymbolId) -> bool {
+        self.references_for_symbol(symbol_id).any(|reference| reference.kind.is_write())
     }
 
     pub fn symbol_is_referenced(&self, symbol_id: SymbolId) -> bool {
