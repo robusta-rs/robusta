@@ -1,4 +1,7 @@
-use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info};
+use robusta_diagnostics::{
+    FileReport,
+    reporter::{DiagnosticReporter, DiagnosticResult, Info},
+};
 
 use super::xml_utils::escape as xml_escape;
 use super::{InternalFormatter, severity_label};

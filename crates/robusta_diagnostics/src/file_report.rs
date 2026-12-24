@@ -1,4 +1,4 @@
-use crate::{Error, Info, Severity};
+use crate::{Error, Severity, reporter::Info};
 
 /// Everything a reporter needs to know about one processed file.
 #[derive(Debug)]
@@ -80,7 +80,10 @@ mod tests {
 
     use robusta_span::Span;
 
-    use crate::{Error, Info, InfoPosition, NamedSource, RobustaDiagnostic};
+    use crate::{
+        Error, NamedSource, RobustaDiagnostic,
+        reporter::{Info, InfoPosition},
+    };
 
     use super::FileReport;
 

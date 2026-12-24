@@ -3,7 +3,8 @@
 use std::{fmt::Write, time::Duration};
 
 use robusta_diagnostics::{
-    Diagnostic, DiagnosticReporter, DiagnosticResult, FileReport, GraphicalReportHandler,
+    Diagnostic, FileReport, GraphicalReportHandler,
+    reporter::{DiagnosticReporter, DiagnosticResult},
 };
 use robusta_linter::{RuleTimingRecord, table::RuleTable};
 use rustc_hash::FxHashSet;
@@ -175,8 +176,8 @@ mod diagnostic_tests {
     use std::{path::Path, time::Duration};
 
     use robusta_diagnostics::{
-        DiagnosticReporter, DiagnosticResult, DiagnosticService, FileReport, GraphicalTheme,
-        RobustaDiagnostic,
+        DiagnosticService, FileReport, GraphicalTheme, RobustaDiagnostic,
+        reporter::{DiagnosticReporter, DiagnosticResult},
     };
     use robusta_linter::RuleTimingRecord;
     use robusta_span::Span;

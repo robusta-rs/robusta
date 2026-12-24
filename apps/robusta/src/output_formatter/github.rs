@@ -1,4 +1,7 @@
-use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info};
+use robusta_diagnostics::{
+    FileReport,
+    reporter::{DiagnosticReporter, DiagnosticResult, Info},
+};
 
 use super::default::get_diagnostic_result_output;
 use super::{ExecutionSummary, InternalFormatter, severity_label};

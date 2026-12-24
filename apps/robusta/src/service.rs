@@ -521,7 +521,7 @@ fn lint_source(source: &str, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, 
 
 #[cfg(test)]
 mod tests {
-    use robusta_diagnostics::Info;
+    use robusta_diagnostics::reporter::Info;
     use robusta_span::Span;
 
     use crate::output_formatter::{format_diagnostic, test_support::position};

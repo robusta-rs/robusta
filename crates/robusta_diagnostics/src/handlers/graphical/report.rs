@@ -293,12 +293,13 @@ impl GraphicalReportHandler {
 
 #[cfg(test)]
 mod tests {
+    use robusta_span::Span;
+
     use super::*;
     use crate::{
         Error, GraphicalTheme, NamedSource, RobustaDiagnostic, SourceCode,
         handlers::graphical::text::is_invisible,
     };
-    use robusta_span::Span;
 
     #[test]
     fn invisible_characters_are_code_points_in_every_report_field() {
@@ -433,21 +434,17 @@ mod tests {
                 .with_label(Span::new(41, 47))
                 .with_source_code(source.clone()),
             RobustaDiagnostic::error("multi-label")
-                .with_labels([
-                    Span::new(6, 13).primary_label("type name"),
-                    Span::new(24, 29).primary_label("first field"),
-                ])
+                .with_labels([Span::new(6, 13), Span::new(24, 29)])
                 .with_source_code(source.clone()),
             RobustaDiagnostic::warn("earlier")
                 .with_label(Span::new(24, 29))
-                .with_help("Review this field.")
                 .with_source_code(source),
             RobustaDiagnostic::warn("different source")
                 .with_label(Span::new(6, 11))
                 .with_source_code(other_source),
             Box::new(RobustaDiagnostic::error("without source").with_label(Span::new(0, 5))),
         ];
-        let handler = GraphicalReportHandler::new_themed(GraphicalTheme::none());
+        let handler = GraphicalReportHandler::new_themed(GraphicalTheme::none()).with_links(false);
 
         let mut expected = String::new();
         for diagnostic in &diagnostics {

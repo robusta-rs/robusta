@@ -1,7 +1,8 @@
 use std::fmt::Write as _;
 
 use robusta_diagnostics::{
-    DiagnosticReporter, DiagnosticResult, FileReport, Info, InfoPosition, Severity,
+    FileReport, Severity,
+    reporter::{DiagnosticReporter, DiagnosticResult, Info, InfoPosition},
 };
 
 use super::{InternalFormatter, StreamStyle, plural, severity_label};

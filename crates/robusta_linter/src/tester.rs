@@ -1,5 +1,5 @@
 use robusta_allocator::Allocator;
-use robusta_diagnostics::{Error, Info, Severity};
+use robusta_diagnostics::{Error, Severity, reporter::Info};
 use robusta_semantic::SemanticBuilder;
 
 use crate::{

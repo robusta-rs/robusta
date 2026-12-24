@@ -6,7 +6,7 @@ use std::time::Instant;
 use std::vec;
 
 use robusta_allocator::AllocatorPool;
-use robusta_diagnostics::{DiagnosticResult, DiagnosticService, FileReport};
+use robusta_diagnostics::{DiagnosticService, FileReport, reporter::DiagnosticResult};
 use robusta_linter::{FixKind, Linter, RuleTimingStore};
 
 use crate::baseline::{self, Baseline};

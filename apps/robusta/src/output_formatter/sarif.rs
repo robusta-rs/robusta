@@ -6,7 +6,10 @@ use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use rustc_hash::FxHashMap;
 use serde::Serialize;
 
-use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info, Severity};
+use robusta_diagnostics::{
+    FileReport, Severity,
+    reporter::{DiagnosticReporter, DiagnosticResult, Info},
+};
 use robusta_linter::{Rule, UNUSED_SUPPRESSION_ID, WEBSITE_BASE_RULES_URL, rules};
 
 use super::{FORMAT_RULE_ID, InternalFormatter, to_pretty_document};
