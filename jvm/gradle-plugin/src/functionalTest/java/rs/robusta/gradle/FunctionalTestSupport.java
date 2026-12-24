@@ -10,17 +10,20 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.jupiter.api.Assumptions;
+import rs.robusta.plugin.common.FakeRobusta;
+import rs.robusta.plugin.common.FakeRobusta.Invocation;
 import rs.robusta.plugin.common.RobustaBinary;
 import rs.robusta.plugin.common.RobustaPlatform;
 import rs.robusta.plugin.common.RobustaPluginException;
 
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 final class FunctionalTestSupport {
     private static final String FAKE_EXECUTABLE_PROPERTY = "robusta.fake.executable";
@@ -119,7 +122,7 @@ final class FunctionalTestSupport {
      * Extracts the real CLI the build published, for tests that also run it directly, to where
      * {@link #realRunner} has the plugin extract it.
      */
-    static Path realExecutable() {
+    private static Path realExecutable() {
         assumeRealBundle();
         RobustaPlatform platform = BinaryRepository.hostPlatform();
         Path module = Path.of(System.getProperty(BINARY_REPOSITORY_PROPERTY))
@@ -186,21 +189,37 @@ final class FunctionalTestSupport {
         );
     }
 
-    static BuildResult assertTaskHelp(Path project, String task, String description) {
-        BuildResult result = runner(project, "help", "--task", task).build();
-        // Gradle prints help with CRLF on Windows.
-        String output = result.getOutput().replace("\r\n", "\n");
-        assertTrue(output.contains("Path\n     :" + task), result.getOutput());
-        assertTrue(output.contains(description), result.getOutput());
-        return result;
+    /** Runs the real CLI itself in {@code project}, which must succeed. */
+    static void runCli(Path project, String... arguments) throws IOException, InterruptedException {
+        List<String> command = mutableArguments(arguments);
+        command.add(0, realExecutable().toString());
+        Process process = new ProcessBuilder(command)
+            .directory(project.toFile())
+            .redirectErrorStream(true)
+            .start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertEquals(0, process.waitFor(), output);
+    }
+
+    /** Makes every fake run in {@code project} succeed and append to the returned record. */
+    static Path recordRuns(Path project) throws IOException {
+        Path record = project.resolve("invocations.txt");
+        FakeRobusta.writeBehavior(project, record, 0);
+        return record;
+    }
+
+    static List<List<String>> recordedArguments(Path record) throws IOException {
+        return FakeRobusta.readInvocations(record).stream().map(Invocation::arguments).toList();
+    }
+
+    /** Gradle may run independent tasks in either order, so compare their runs by count. */
+    static Map<List<String>, Long> argumentCounts(List<List<String>> arguments) {
+        return arguments.stream()
+            .collect(Collectors.groupingBy(Function.identity(), Collectors.counting()));
     }
 
     static int occurrences(String value, String needle) {
         return (value.length() - value.replace(needle, "").length()) / needle.length();
-    }
-
-    static boolean isWindows() {
-        return System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows");
     }
 
     static String kotlinString(Path value) {

@@ -1,3 +1,0 @@
-lint:
-  rules:
-    uppercase-long-suffix: deny
