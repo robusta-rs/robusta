@@ -427,7 +427,7 @@ class RobustaMultiProjectFunctionalTest {
     @Test
     void realEngineFormatsStandardInputUnderAVirtualPathInsideTheProject() throws Exception {
         Path project = project("standard-input", "");
-        // Logged lines would end in the platform's line separator instead.
+        // Logged lines would end in the platform's separator.
         Files.writeString(project.resolve("robusta.yaml"), "format:\n  line-ending: crlf\n");
         Map<String, List<String>> selections = Map.of(
             "Example.java",
@@ -757,7 +757,7 @@ class RobustaMultiProjectFunctionalTest {
         GradleRunner runner = realRunner(project, quiet.toArray(String[]::new))
             .forwardStdOutput(output)
             .forwardStdError(errors);
-        // GradleRunner's interface has no standard input; its implementation forwards one.
+        // Only GradleRunner's implementation takes standard input.
         ((DefaultGradleRunner) runner).withStandardInput(
             new ByteArrayInputStream("class Example{}\n".getBytes(StandardCharsets.UTF_8))
         );

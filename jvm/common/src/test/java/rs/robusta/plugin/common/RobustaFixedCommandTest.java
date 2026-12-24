@@ -15,9 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RobustaFixedCommandTest {
     @Test
     void eachGoalNameIsTheDocumentedProjectionOfItsTaskName() {
-        // Both published names are stated on the row rather than derived, so that neither can
-        // change silently. This holds the two spellings to the one documented projection:
-        // robusta<Verb><Flag> drops the prefix and spells the remainder in Maven's own style.
+        // `robustaCheckFix` -> `check-fix`
         for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
             String taskName = command.gradleTaskName();
             assertTrue(

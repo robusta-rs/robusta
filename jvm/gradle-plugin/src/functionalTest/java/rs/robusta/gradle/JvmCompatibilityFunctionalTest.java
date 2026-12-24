@@ -25,14 +25,12 @@ import static rs.robusta.gradle.FunctionalTestSupport.runner;
 /**
  * Runs the published plugin classes on each supported consumer JVM.
  *
- * <p>The build supplies {@code <java version>|<gradle version>|<java home>} entries for every
- * installed target, so a machine without an old JDK verifies fewer JVMs rather than failing.
- * Without those entries the test covers the JVM and Gradle version it is already running on.
+ * <p>The build passes {@code <java version>|<gradle version>|<java home>} for each installed
+ * JDK, so a missing one means fewer cases. Without entries, the current JVM and Gradle run.
  */
 class JvmCompatibilityFunctionalTest {
     private static final String TARGETS_PROPERTY = "robusta.test.jvmTargets";
-    // The consumer build reports the JVM that loaded the plugin, so a daemon that ignored the
-    // requested Java home fails the case instead of passing it on the JVM running the tests.
+    // A daemon that ignored the requested Java home fails the test.
     private static final String REPORTED_JVM = "robusta-consumer-jvm=";
     private static final String BUILD_SCRIPT = PLUGIN_BUILD
         + "println(\""

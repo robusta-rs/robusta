@@ -128,7 +128,7 @@ public abstract class AbstractRobustaTask extends DefaultTask {
         boolean readsStandardInput = CommandLineArguments.stdinFilepath(arguments) != null;
         Logger logger = getLogger();
         ByteArrayOutputStream document = new ByteArrayOutputStream();
-        // Gradle logs captured standard output at QUIET and standard error at ERROR.
+        // Gradle logs standard output at QUIET and standard error at ERROR.
         try (
             Utf8LineOutputStream output =
                 new Utf8LineOutputStream(line -> logger.log(LogLevel.QUIET, line));
@@ -149,7 +149,7 @@ public abstract class AbstractRobustaTask extends DefaultTask {
                 spec.setErrorOutput(error);
             });
             if (readsStandardInput) {
-                // Logged lines lose a document's own line endings, so print it as it came.
+                // Logged lines lose the document's own line endings.
                 System.out.print(new String(document.toByteArray(), StandardCharsets.UTF_8));
                 System.out.flush();
             }
