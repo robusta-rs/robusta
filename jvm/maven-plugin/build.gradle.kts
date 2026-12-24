@@ -1,52 +1,28 @@
 import com.vanniktech.maven.publish.JavaLibrary
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.SourcesJar
-import org.gradle.api.tasks.bundling.AbstractArchiveTask
-import org.gradle.api.tasks.PathSensitivity
-import org.gradle.api.tasks.compile.JavaCompile
-import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     id("org.gradlex.maven-plugin-development") version "1.0.3"
-    id("com.vanniktech.maven.publish")
+    id("robusta.plugin-setup")
 }
-
-@Suppress("UNCHECKED_CAST")
-val repositoryRoot = rootProject.extra["repositoryRoot"] as File
-val buildJavaVersion = rootProject.extra["buildJavaVersion"] as Int
-val pluginJvmTarget = rootProject.extra["pluginJvmTarget"] as Int
-val robustaVersion = rootProject.extra["robustaVersion"] as String
 
 // See the Gradle adapter: the published name is pinned, not derived from the
 // project name this module has inside the multi-project build.
 val publishedArtifactId = "robusta-maven-plugin"
+val mavenVersion = "3.9.16"
 
 base {
     archivesName = publishedArtifactId
 }
 
-// The release workflow tests this jar in one job and rebuilds it in the job
-// that uploads it, so the two builds must agree byte for byte. Current Gradle
-// already normalizes both, but the published bytes should not depend on a
-// default. See the Gradle adapter, which pins the same pair.
-tasks.withType<AbstractArchiveTask>().configureEach {
-    isPreserveFileTimestamps = false
-    isReproducibleFileOrder = true
-}
-
-// See the Gradle adapter's note: `common` is packaged into this jar
-// rather than depended on, so Robusta keeps exactly two plugin coordinates.
-val pluginCommon = project(":common")
-
 dependencies {
-    compileOnly(pluginCommon)
-    testImplementation(pluginCommon)
-    testImplementation(testFixtures(pluginCommon))
+    testImplementation(testFixtures(project(":common")))
     // Maven's own launcher classloader supplies these to every plugin realm; bundling them
     // would duplicate classes the runtime already provides, so they never reach the published
     // POM's dependencies (mirrors <scope>provided</scope>).
-    compileOnly("org.apache.maven:maven-plugin-api:3.9.16")
-    compileOnly("org.apache.maven:maven-core:3.9.16")
+    compileOnly("org.apache.maven:maven-plugin-api:$mavenVersion")
+    compileOnly("org.apache.maven:maven-core:$mavenVersion")
     // The resolver resolves the binary jar, and its session holds the effective local
     // repository, which honours -Dmaven.repo.local. compileOnly is not transitive, so it is
     // named here.
@@ -54,9 +30,7 @@ dependencies {
     compileOnly("javax.inject:javax.inject:1")
     compileOnly("org.apache.maven.plugin-tools:maven-plugin-annotations:3.16.0")
 
-    testImplementation("org.apache.maven:maven-plugin-api:3.9.16")
-    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("org.apache.maven:maven-plugin-api:$mavenVersion")
 }
 
 mavenPlugin {
@@ -70,23 +44,9 @@ mavenPlugin {
     goalPrefix = "robusta"
 }
 
-val robustaFakeExecutable = providers.gradleProperty("robustaFakeExecutable").map(::file)
-val projectLicense = repositoryRoot.resolve("LICENSE")
-
-@Suppress("UNCHECKED_CAST")
-val functionalTestRepository =
-    (rootProject.extra["localRepositories"] as Map<String, Provider<Directory>>).getValue("functionalTest")
-
-tasks.processResources {
-    from(projectLicense) {
-        into("META-INF")
-    }
-}
-
 mavenPublishing {
     configure(JavaLibrary(javadocJar = JavadocJar.Javadoc(), sourcesJar = SourcesJar.Sources()))
     coordinates(group.toString(), publishedArtifactId, version.toString())
-    publishToMavenCentral()
 
     pom {
         name.set("Robusta Maven Plugin")
@@ -94,84 +54,15 @@ mavenPublishing {
     }
 }
 
-val functionalTestSourceSet = sourceSets.create("functionalTest")
-
-configurations[functionalTestSourceSet.implementationConfigurationName]
-    .extendsFrom(configurations.testImplementation.get())
-configurations[functionalTestSourceSet.runtimeOnlyConfigurationName]
-    .extendsFrom(configurations.testRuntimeOnly.get())
-
-dependencies {
-    "functionalTestImplementation"(pluginCommon)
-    "functionalTestImplementation"(testFixtures(pluginCommon))
-    "functionalTestImplementation"(sourceSets.main.get().output)
-}
-
-tasks.withType<Test>().configureEach {
-    useJUnitPlatform()
-    testLogging {
-        exceptionFormat = TestExceptionFormat.FULL
-    }
-}
-
-// The tests run the native fake from `tasks/plugin_fake`, directly or as the
-// running platform's binary jar. -ProbustaFakeExecutable selects the built fake.
-fun Test.useFakeRobusta() {
-    inputs.file(robustaFakeExecutable)
-        .withPropertyName("robustaFakeExecutable")
-        .withPathSensitivity(PathSensitivity.NONE)
-        .optional()
-    robustaFakeExecutable.orNull?.let { systemProperty("robusta.fake.executable", it.absolutePath) }
-}
-
 tasks.test {
     useFakeRobusta()
 }
 
-val functionalTest = tasks.register<Test>("functionalTest") {
-    description = "Runs Maven Wrapper-driven functional tests against a locally published plugin."
-    group = LifecycleBasePlugin.VERIFICATION_GROUP
-    // The plugin, and the real binary `:binary` publishes from
-    // -ProbustaDebugExecutable or -ProbustaBinariesDirectory.
-    dependsOn(
-        "publishMavenPublicationToFunctionalTestRepository",
-        ":binary:publishAllPublicationsToFunctionalTestRepository",
-    )
-    testClassesDirs = functionalTestSourceSet.output.classesDirs
-    classpath = functionalTestSourceSet.runtimeClasspath
-    shouldRunAfter(tasks.test)
-
-    // These tests read the published artifact, not the runtime classpath, so the classpath
-    // Gradle infers is not the whole input. The generated plugin descriptor is derived from
-    // annotations and Javadoc, which produce identical bytecode: without this the goal-surface
-    // gate stays up to date across a descriptor change and never runs.
-    inputs.dir(functionalTestRepository)
-        .withPropertyName("publishedPlugin")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
-
-    systemProperty(
-        "robusta.functionalTest.repository",
-        functionalTestRepository.get().asFile.absolutePath,
-    )
-    systemProperty("robusta.functionalTest.pluginVersion", project.version.toString())
+tasks.named<Test>("functionalTest") {
+    dependsOn("publishMavenPublicationToFunctionalTestRepository")
     systemProperty("robusta.functionalTest.cliVersion", robustaVersion)
-
-    useFakeRobusta()
-    systemProperty("robusta.real.binary", rootProject.extra["hasRealBinary"] as Boolean)
-}
-
-tasks.jar {
-    // Packaged, not depended on; see the `pluginCommon` note above.
-    from(pluginCommon.sourceSets.main.get().output)
 }
 
 tasks.named("prepareMavenCentralPublishing") {
-    dependsOn(
-        ":verifyReleaseVersion",
-        ":validateMavenCentralSigning",
-    )
-}
-
-tasks.check {
-    dependsOn(functionalTest)
+    dependsOn(":verifyReleaseVersion", ":validateMavenCentralSigning")
 }

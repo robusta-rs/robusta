@@ -1,23 +1,13 @@
 import com.vanniktech.maven.publish.GradlePublishPlugin
 import java.util.zip.ZipFile
 import org.gradle.api.attributes.plugin.GradlePluginApiVersion
-import org.gradle.api.publish.maven.tasks.PublishToMavenLocal
-import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
-import org.gradle.api.tasks.PathSensitivity
-import org.gradle.api.tasks.bundling.AbstractArchiveTask
-import org.gradle.api.tasks.compile.JavaCompile
-import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.plugin.compatibility.compatibility
 
 plugins {
     id("com.gradle.plugin-publish") version "2.2.1"
-    id("com.vanniktech.maven.publish")
+    id("robusta.plugin-setup")
 }
 
-@Suppress("UNCHECKED_CAST")
-val repositoryRoot = rootProject.extra["repositoryRoot"] as File
-val buildJavaVersion = rootProject.extra["buildJavaVersion"] as Int
-val pluginJvmTarget = rootProject.extra["pluginJvmTarget"] as Int
 // The published artifact name. Pinned rather than derived from the project
 // name: this module became `:gradle-plugin` inside a multi-project build, and
 // the coordinate a consumer already depends on must not follow it.
@@ -30,15 +20,10 @@ val compatibilityGradleVersions = listOf(
     latestGradle8Version,
     gradle.gradleVersion,
 ).distinct()
-val consumerJvmVersions = listOf(pluginJvmTarget, 11, buildJavaVersion).distinct()
+val consumerJvmVersions = listOf(PLUGIN_JAVA_VERSION, 11, BUILD_JAVA_VERSION)
 
 base {
     archivesName = publishedArtifactId
-}
-
-tasks.withType<AbstractArchiveTask>().configureEach {
-    isPreserveFileTimestamps = false
-    isReproducibleFileOrder = true
 }
 
 listOf("apiElements", "runtimeElements").forEach { configurationName ->
@@ -52,41 +37,11 @@ listOf("apiElements", "runtimeElements").forEach { configurationName ->
     }
 }
 
-val robustaFakeExecutable = providers.gradleProperty("robustaFakeExecutable").map(::file)
 val projectLicense = repositoryRoot.resolve("LICENSE")
 
-@Suppress("UNCHECKED_CAST")
-val localRepositories = rootProject.extra["localRepositories"] as Map<String, Provider<Directory>>
-
-tasks.processResources {
-    from(projectLicense) {
-        into("META-INF")
-    }
-}
-
-val functionalTestSourceSet = sourceSets.create("functionalTest")
-
-configurations[functionalTestSourceSet.implementationConfigurationName]
-    .extendsFrom(configurations.testImplementation.get())
-configurations[functionalTestSourceSet.runtimeOnlyConfigurationName]
-    .extendsFrom(configurations.testRuntimeOnly.get())
-
-// `common` is never published on its own, so it is compiled into this
-// jar rather than declared as a dependency: Robusta ships two plugin
-// coordinates, and a consumer must not have to resolve a third. `jar` below
-// packages its classes.
-val pluginCommon = project(":common")
-
 dependencies {
-    compileOnly(pluginCommon)
-    testImplementation(pluginCommon)
-    "functionalTestImplementation"(pluginCommon)
-    "functionalTestImplementation"(testFixtures(pluginCommon))
-    "functionalTestImplementation"(sourceSets.main.get().output)
     testImplementation(gradleApi())
     testImplementation(gradleTestKit())
-    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 gradlePlugin {
@@ -106,7 +61,7 @@ gradlePlugin {
             }
         }
     }
-    testSourceSets(functionalTestSourceSet)
+    testSourceSets(sourceSets["functionalTest"])
 }
 
 // TestKit injects the built jar rather than the class directories, so the plugin
@@ -119,7 +74,6 @@ tasks.pluginUnderTestMetadata {
 mavenPublishing {
     configure(GradlePublishPlugin())
     coordinates(group.toString(), publishedArtifactId, version.toString())
-    publishToMavenCentral()
 
     pom {
         name.set("Robusta Gradle Plugin")
@@ -178,58 +132,30 @@ tasks.withType<PublishToMavenRepository>().configureEach {
 }
 
 tasks.withType<Test>().configureEach {
-    useJUnitPlatform()
     // TestKit daemons outlive individual JUnit tests. Keep their working state in the
     // task-owned temporary directory so each test project can be deleted on Windows.
     systemProperty("robusta.testkit.root", temporaryDir)
     // TestKit captures build output in the test JVM's default charset, which
     // Java 17 takes from the Windows ANSI code page.
     jvmArgs("-Dfile.encoding=UTF-8")
-    testLogging {
-        exceptionFormat = TestExceptionFormat.FULL
-    }
 }
 
-// The functional tests publish the native fake from `tasks/plugin_fake` as the
-// running platform's binary jar, for the plugin to resolve and run.
-// -ProbustaFakeExecutable selects the built fake.
-fun Test.useFakeRobusta() {
-    inputs.file(robustaFakeExecutable)
-        .withPropertyName("robustaFakeExecutable")
-        .withPathSensitivity(PathSensitivity.NONE)
-        .optional()
-    robustaFakeExecutable.orNull?.let { systemProperty("robusta.fake.executable", it.absolutePath) }
-    systemProperty("robusta.plugin.version", version.toString())
-}
+val functionalTest = tasks.named<Test>("functionalTest")
 
-val functionalTest = tasks.register<Test>("functionalTest") {
-    description = "Runs Gradle TestKit functional tests."
+fun Test.useFunctionalTests(className: String) {
     group = LifecycleBasePlugin.VERIFICATION_GROUP
-    testClassesDirs = functionalTestSourceSet.output.classesDirs
-    classpath = functionalTestSourceSet.runtimeClasspath
-    shouldRunAfter(tasks.test)
-    useFakeRobusta()
-
-    // The real binary, published by `:binary` from -ProbustaDebugExecutable or
-    // -ProbustaBinariesDirectory.
-    val repository = localRepositories.getValue("functionalTest")
-    dependsOn(":binary:publishAllPublicationsToFunctionalTestRepository")
-    inputs.dir(repository)
-        .withPropertyName("binaryRepository")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
-    systemProperty("robusta.binary.repository", repository.get().asFile.absolutePath)
-    systemProperty("robusta.real.binary", rootProject.extra["hasRealBinary"] as Boolean)
+    testClassesDirs = sourceSets["functionalTest"].output.classesDirs
+    classpath = sourceSets["functionalTest"].runtimeClasspath
+    filter {
+        includeTestsMatching("rs.robusta.gradle.$className")
+    }
 }
 
 val compatibilityTest = tasks.register<Test>("compatibilityTest") {
     description = "Runs focused TestKit checks across supported Gradle versions."
-    group = LifecycleBasePlugin.VERIFICATION_GROUP
-    testClassesDirs = functionalTestSourceSet.output.classesDirs
-    classpath = functionalTestSourceSet.runtimeClasspath
-    filter {
-        includeTestsMatching("rs.robusta.gradle.GradleCompatibilityFunctionalTest")
-    }
+    useFunctionalTests("GradleCompatibilityFunctionalTest")
     useFakeRobusta()
+    systemProperty("robusta.functionalTest.pluginVersion", version.toString())
     systemProperty(
         "robusta.test.gradleVersions",
         compatibilityGradleVersions.joinToString(","),
@@ -264,13 +190,9 @@ fun consumerJvmTargets(toolchains: JavaToolchainService): String =
 
 val jvmCompatibilityTest = tasks.register<Test>("jvmCompatibilityTest") {
     description = "Runs the plugin on every supported consumer JVM that is installed."
-    group = LifecycleBasePlugin.VERIFICATION_GROUP
-    testClassesDirs = functionalTestSourceSet.output.classesDirs
-    classpath = functionalTestSourceSet.runtimeClasspath
-    filter {
-        includeTestsMatching("rs.robusta.gradle.JvmCompatibilityFunctionalTest")
-    }
+    useFunctionalTests("JvmCompatibilityFunctionalTest")
     useFakeRobusta()
+    systemProperty("robusta.functionalTest.pluginVersion", version.toString())
     systemProperty(
         "robusta.test.jvmTargets",
         consumerJvmTargets(project.extensions.getByType<JavaToolchainService>()),
@@ -280,18 +202,13 @@ val jvmCompatibilityTest = tasks.register<Test>("jvmCompatibilityTest") {
 
 val publicationTest = tasks.register<Test>("publicationTest") {
     description = "Runs the final plugin and binary jars from the rehearsal Maven repository."
-    group = LifecycleBasePlugin.VERIFICATION_GROUP
-    val releaseRehearsalRepository = localRepositories.getValue("releaseRehearsal")
+    val releaseRehearsalRepository = localRepository("releaseRehearsal")
     dependsOn(
         "publishAllPublicationsToReleaseRehearsalRepository",
         ":binary:publishAllPublicationsToReleaseRehearsalRepository",
     )
     inputs.dir(releaseRehearsalRepository)
-    testClassesDirs = functionalTestSourceSet.output.classesDirs
-    classpath = functionalTestSourceSet.runtimeClasspath
-    filter {
-        includeTestsMatching("rs.robusta.gradle.PublishedPluginFunctionalTest")
-    }
+    useFunctionalTests("PublishedPluginFunctionalTest")
     systemProperty(
         "robusta.published.repository",
         releaseRehearsalRepository.get().asFile.absolutePath,
@@ -308,8 +225,8 @@ val verifyPluginMetadata = tasks.register("verifyPluginMetadata") {
     inputs.file(pluginModuleMetadata)
     doLast {
         val metadata = pluginModuleMetadata.get().asFile.readText()
-        require(Regex("\\\"org\\.gradle\\.jvm\\.version\\\"\\s*:\\s*$pluginJvmTarget").containsMatchIn(metadata)) {
-            "Plugin module metadata does not declare Java $pluginJvmTarget compatibility"
+        require(Regex("\\\"org\\.gradle\\.jvm\\.version\\\"\\s*:\\s*$PLUGIN_JAVA_VERSION").containsMatchIn(metadata)) {
+            "Plugin module metadata does not declare Java $PLUGIN_JAVA_VERSION compatibility"
         }
         require(Regex("\\\"org\\.gradle\\.plugin\\.api-version\\\"\\s*:\\s*\\\"$minimumGradleVersion\\\"").containsMatchIn(metadata)) {
             "Plugin module metadata does not declare Gradle $minimumGradleVersion compatibility"
@@ -321,14 +238,10 @@ tasks.jar {
     manifest {
         attributes["Implementation-Version"] = project.version
     }
-    // Package the shared mechanics rather than depending on them; see the
-    // `pluginCommon` note above the dependencies block.
-    from(pluginCommon.sourceSets.main.get().output)
 }
 
 tasks.check {
     dependsOn(
-        functionalTest,
         compatibilityTest,
         jvmCompatibilityTest,
         verifyDistributionLicenses,

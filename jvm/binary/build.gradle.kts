@@ -1,24 +1,21 @@
 import java.security.MessageDigest
 import java.util.zip.ZipFile
-import org.gradle.api.publish.maven.MavenPublication
-import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
-import org.gradle.api.tasks.PathSensitivity
-import org.gradle.api.tasks.bundling.AbstractArchiveTask
-import org.gradle.api.tasks.bundling.Jar
 
 // One jar per Rust target, each holding that platform's binary and its checksum,
 // published once for both plugins. A plugin resolves the running platform's jar
 // when a task or goal first needs the binary.
 plugins {
     base
-    id("com.vanniktech.maven.publish.base")
+    id("robusta.publish")
 }
 
-@Suppress("UNCHECKED_CAST")
-val repositoryRoot = rootProject.extra["repositoryRoot"] as File
-
-@Suppress("UNCHECKED_CAST")
-val robustaTriples = rootProject.extra["robustaTriples"] as List<String>
+val robustaTriples = listOf(
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+)
 
 val publishedArtifactId = "robusta-binary"
 val projectLicense = repositoryRoot.resolve("LICENSE")
@@ -171,11 +168,6 @@ val stageBinaries = tasks.register<Sync>("stageBinaries") {
     }
 }
 
-tasks.withType<AbstractArchiveTask>().configureEach {
-    isPreserveFileTimestamps = false
-    isReproducibleFileOrder = true
-}
-
 // Which targets are staged is known only once a property names the inputs, so
 // each jar is registered and publishes only when its binary was staged.
 val stagedTriples = providers.provider {
@@ -210,7 +202,6 @@ tasks.assemble {
 
 mavenPublishing {
     coordinates(group.toString(), publishedArtifactId, version.toString())
-    publishToMavenCentral()
     // The base plugin reads no signing property, which the plugins' publishing does.
     if (providers.gradleProperty("signAllPublications").orNull.toBoolean()) {
         signAllPublications()
