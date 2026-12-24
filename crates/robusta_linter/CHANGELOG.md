@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to this package will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0).
+
+## [0.3.0] - 2026-12-24
+
+### 💥 BREAKING CHANGES
+
+- 123db59 linter: [**BREAKING**] Read `robusta-disable-next-line` only on a line of its own, and remove range comments (#443) (robusta-captain[bot])
+
+### 🚀 Features
+
+- 0d1611e cli: Give each code in the SARIF report the texts GitHub requires (#414) (ThomasRopke)
+- e963675 cli: Give the SARIF report the fields oxlint's carries (#404) (ThomasRopke)
+- bee21e7 cli: Color the default report in CI and link rule codes (#290) (ThomasRopke)
+- 6e83e47 linter: Add `robusta-disable` and `robusta-enable` range comments (#287) (ThomasRopke)
+- d6efb95 semantic: Report redeclared fields, classes, and imports (#284) (ThomasRopke)
+
+### 🐛 Bug Fixes
+
+- 0ea10a4 linter: Report a line suppression inside a range as unused (#418) (ThomasRopke)
+- 797bafe linter: End a `robusta-disable` range for each rule a `robusta-enable` lists (#415) (ThomasRopke)
+- 3b6a975 linter: Remove unused `robusta-enable` comments with `--fix` (#402) (ThomasRopke)
+- 3bb4116 linter: Report unboxing after a wrapper cast in broken-null-check (#381) (ThomasRopke)
+- aa593bf linter: Report `x.new` and `synchronized (x)` in broken-null-check (#380) (ThomasRopke)
+- 99c2860 semantic: Keep pattern variables a `finally` may hold in scope (#321) (ThomasRopke)
+- 4cb7cad semantic: Keep bindings a pattern variable may only shadow (#320) (ThomasRopke)
+
+### ⚡ Performance
+
+- 7fc7c46 linter: Find repeated imports without allocating per name (#485) (robusta-captain[bot])
+- cb6bbfb semantic: Stop mapping declaration nodes to their symbols (#468) (robusta-captain[bot])
+- 09e897d linter: Look for a discarded read only on locals that are written (#465) (robusta-captain[bot])
+
+### 📚 Documentation
+
+- 84fde53 linter: Shorten the comments of `broken-null-check` and rule timing (#453) (robusta-captain[bot])
+
