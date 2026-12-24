@@ -27,8 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 final class FunctionalTestSupport {
     private static final String FAKE_EXECUTABLE_PROPERTY = "robusta.fake.executable";
-    private static final String PLUGIN_VERSION_PROPERTY = "robusta.plugin.version";
-    private static final String BINARY_REPOSITORY_PROPERTY = "robusta.binary.repository";
+    private static final String PLUGIN_VERSION_PROPERTY = "robusta.functionalTest.pluginVersion";
+    private static final String BINARY_REPOSITORY_PROPERTY = "robusta.functionalTest.repository";
     private static final String REAL_BINARY_PROPERTY = "robusta.real.binary";
     private static final String TEST_KIT_ROOT_PROPERTY = "robusta.testkit.root";
     static final String PLUGIN_BUILD = "plugins { id(\"rs.robusta\") }\n";

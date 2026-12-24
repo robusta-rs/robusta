@@ -1,18 +1,10 @@
 plugins {
+    id("robusta.java-setup")
     `java-test-fixtures`
 }
 
+// Both plugin jars hold this module's classes and it is not published, so it can have no
+// dependencies.
 sourceSets.main {
     java.srcDir("src/main/generated")
-}
-
-// Framework-neutral mechanics shared by the Gradle and Maven adapters.
-//
-// This module is never published on its own: both plugin jars compile its
-// classes in, so it adds no published coordinate. It must therefore depend on
-// nothing but the JDK — a dependency here would become an unpublished
-// transitive dependency of both plugins.
-dependencies {
-    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

@@ -1,8 +1,14 @@
 pluginManagement {
+    includeBuild("build-logic")
     repositories {
-        // Current Vanniktech releases publish their plugin marker here.
         mavenCentral()
         gradlePluginPortal()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
     }
 }
 
