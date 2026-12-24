@@ -20,7 +20,8 @@ In no specific order:
   - Runs when a push to `main` changes the version, and by hand without publishing the plugins
   - Builds and tests the five native executables, their install scripts, the Homebrew formula, the winget manifest, the five jars that publish them, and the two plugin jars
   - On the push, tags the merge commit `robusta_v<version>` and creates its GitHub release with the notes `cliff.toml` groups, the native executables, their checksums, the `install.sh` and `install.ps1` scripts, and the license
-  - Then pushes the formula, filled in with the release's checksums, to [robusta-rs/homebrew-java](https://github.com/robusta-rs/homebrew-java)
+  - Then waits for a maintainer to approve the `release` environment on the run's page
+  - Once approved, pushes the formula, filled in with the release's checksums, to [robusta-rs/homebrew-java](https://github.com/robusta-rs/homebrew-java)
   - And submits the winget manifest, filled in the same way, to [microsoft/winget-pkgs](https://github.com/microsoft/winget-pkgs) with `wingetcreate`
 
 ### E2E Testing
@@ -46,6 +47,7 @@ In no specific order:
 
 - Run [Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/release_apps.yml) from the `robusta_v<version>` tag with `publish_maven_central`, then with `publish_gradle_plugin_portal`
   - Nothing is uploaded unless both plugins were assembled and tested
+  - Each run then waits for a maintainer to approve the `release` environment on its page
   - The binary jars and both plugins upload as one Central deployment, whose final Publish action in the Central Portal is manual and cannot be undone
   - The Gradle plugin fetches its binary jars from Maven Central, so run the Gradle Plugin Portal upload only once that deployment is published
 

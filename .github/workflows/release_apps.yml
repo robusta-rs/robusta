@@ -602,6 +602,7 @@ jobs:
     needs: [check, build, gradle-plugin, maven-plugin]
     if: ${{ inputs.publish_maven_central || inputs.publish_gradle_plugin_portal }}
     runs-on: ubuntu-latest
+    environment: release
     steps:
       - name: Checkout
         uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
@@ -730,6 +731,7 @@ jobs:
     name: Publish Homebrew formula
     needs: [check, github-release]
     runs-on: ubuntu-latest
+    environment: release
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
@@ -773,6 +775,7 @@ jobs:
     name: Submit winget manifest
     needs: [check, github-release]
     runs-on: windows-latest
+    environment: release
     env:
       VERSION: ${{ needs.check.outputs.version }}
     steps:
