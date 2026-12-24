@@ -79,10 +79,7 @@ final class BinaryRepository {
      */
     static RobustaPlatform hostPlatform() {
         try {
-            return RobustaPlatform.detect(
-                System.getProperty("os.name"),
-                System.getProperty("os.arch")
-            );
+            return RobustaPlatform.current();
         } catch (RobustaPluginException failure) {
             throw new IllegalStateException("Unsupported test host", failure);
         }

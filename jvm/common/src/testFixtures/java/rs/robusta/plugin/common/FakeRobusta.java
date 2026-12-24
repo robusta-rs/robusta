@@ -1,6 +1,7 @@
 package rs.robusta.plugin.common;
 
 import java.io.IOException;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -80,7 +81,8 @@ public final class FakeRobusta {
     /** Returns the lowercase hexadecimal SHA-256 digest of {@code bytes}. */
     public static String sha256(byte[] bytes) {
         try {
-            return Hex.encode(MessageDigest.getInstance("SHA-256").digest(bytes));
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(bytes);
+            return String.format("%064x", new BigInteger(1, digest));
         } catch (NoSuchAlgorithmException error) {
             throw new IllegalStateException(error);
         }

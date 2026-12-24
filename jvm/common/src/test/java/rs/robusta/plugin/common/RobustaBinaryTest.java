@@ -23,13 +23,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class RobustaBinaryTest {
     private static final RobustaPlatform PLATFORM = RobustaPlatform.LINUX_X86_64;
     private static final byte[] BINARY =
-        "#!/bin/sh\necho robusta\n".getBytes(StandardCharsets.US_ASCII);
+        "#!/bin/sh\necho robusta 13\n".getBytes(StandardCharsets.US_ASCII);
+    // From `sha256sum`, with a leading zero.
+    private static final String CHECKSUM =
+        "0611eb81678ad3cb113a451c9d4be1eede6c9a0c89ef0c8e4cfc046fc92416d0";
 
     @TempDir Path directory;
 
     @Test
     void extractsAndReusesTheVerifiedBinary() throws Exception {
-        Path jar = writeJar(FakeRobusta.sha256(BINARY));
+        Path jar = writeJar(CHECKSUM);
         Path cacheRoot = directory.resolve("cache");
 
         Path first = RobustaBinary.obtain(jar, PLATFORM, cacheRoot, "1.2.3");
@@ -50,7 +53,7 @@ class RobustaBinaryTest {
 
     @Test
     void replacesACacheEntryThatDoesNotMatchItsChecksum() throws Exception {
-        Path jar = writeJar(FakeRobusta.sha256(BINARY));
+        Path jar = writeJar(CHECKSUM);
         Path extracted = RobustaBinary.obtain(jar, PLATFORM, directory.resolve("cache"), "1.0.0");
         Files.writeString(extracted, "corrupted", StandardCharsets.UTF_8);
 
@@ -82,7 +85,7 @@ class RobustaBinaryTest {
 
     @Test
     void reportsAJarWithoutThePlatformsBinary() throws Exception {
-        Path jar = writeJar(FakeRobusta.sha256(BINARY));
+        Path jar = writeJar(CHECKSUM);
 
         RobustaPluginException failure = assertThrows(
             RobustaPluginException.class,
@@ -102,7 +105,7 @@ class RobustaBinaryTest {
 
     @Test
     void waitsOutAnExtractionLockThisJvmAlreadyHolds() throws Exception {
-        Path jar = writeJar(FakeRobusta.sha256(BINARY));
+        Path jar = writeJar(CHECKSUM);
         Path cacheRoot = directory.resolve("cache");
         Path destination = RobustaBinary.destination(cacheRoot, "1.0.0", PLATFORM);
         Files.createDirectories(destination.getParent());
@@ -123,7 +126,7 @@ class RobustaBinaryTest {
 
     @Test
     void rejectsAVersionThatIsNotASafeCachePathSegment() throws Exception {
-        Path jar = writeJar(FakeRobusta.sha256(BINARY));
+        Path jar = writeJar(CHECKSUM);
 
         RobustaPluginException failure = assertThrows(
             RobustaPluginException.class,

@@ -112,10 +112,7 @@ public abstract class AbstractRobustaTask extends DefaultTask {
     protected final int executeRobusta(List<String> arguments) {
         File executable;
         try {
-            RobustaPlatform platform = RobustaPlatform.detect(
-                System.getProperty("os.name"),
-                System.getProperty("os.arch")
-            );
+            RobustaPlatform platform = RobustaPlatform.current();
             executable = RobustaBinary.obtain(
                 getBinaryJar().getSingleFile().toPath(),
                 platform,

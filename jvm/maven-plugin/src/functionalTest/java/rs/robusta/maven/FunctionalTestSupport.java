@@ -195,17 +195,18 @@ final class FunctionalTestSupport {
         return new MavenRunner(project, localRepository);
     }
 
-    // A local artifact without a recorded origin wins over the published one.
-    private static void installFakeBinary(Path localRepository) throws IOException {
-        RobustaPlatform platform;
+    /** The platform these tests run on, which must be one Robusta publishes a binary for. */
+    static RobustaPlatform hostPlatform() {
         try {
-            platform = RobustaPlatform.detect(
-                System.getProperty("os.name"),
-                System.getProperty("os.arch")
-            );
+            return RobustaPlatform.current();
         } catch (RobustaPluginException failure) {
             throw new IllegalStateException("Unsupported test host", failure);
         }
+    }
+
+    // A local artifact without a recorded origin wins over the published one.
+    private static void installFakeBinary(Path localRepository) throws IOException {
+        RobustaPlatform platform = hostPlatform();
         Path directory = Files.createDirectories(
             localRepository.resolve("rs/robusta/robusta-binary").resolve(pluginVersion())
         );

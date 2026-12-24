@@ -28,14 +28,16 @@ public enum RobustaPlatform {
     }
 
     /**
-     * Resolves the published platform for a running JVM.
+     * Returns the platform of the running JVM.
      *
-     * @param osName the {@code os.name} system property
-     * @param osArchitecture the {@code os.arch} system property
      * @return the matching platform
      * @throws RobustaPluginException when no published binary matches
      */
-    public static RobustaPlatform detect(String osName, String osArchitecture)
+    public static RobustaPlatform current() throws RobustaPluginException {
+        return detect(System.getProperty("os.name"), System.getProperty("os.arch"));
+    }
+
+    static RobustaPlatform detect(String osName, String osArchitecture)
             throws RobustaPluginException {
         String operatingSystem = normalizeOperatingSystem(osName);
         String architecture = normalizeArchitecture(osArchitecture);

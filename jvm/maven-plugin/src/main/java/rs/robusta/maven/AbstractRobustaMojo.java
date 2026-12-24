@@ -154,10 +154,7 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
             );
         }
         try {
-            RobustaPlatform platform = RobustaPlatform.detect(
-                System.getProperty("os.name"),
-                System.getProperty("os.arch")
-            );
+            RobustaPlatform platform = RobustaPlatform.current();
             DefaultArtifact artifact = new DefaultArtifact(
                 RobustaBinary.GROUP,
                 RobustaBinary.ARTIFACT,

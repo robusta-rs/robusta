@@ -340,7 +340,6 @@ val verifyBundledCommonClasses = tasks.register("verifyBundledCommonClasses") {
                 "rs/robusta/plugin/common/RobustaBinary.class",
                 "rs/robusta/plugin/common/RobustaPlatform.class",
                 "rs/robusta/plugin/common/CommandLineArguments.class",
-                "rs/robusta/plugin/common/Hex.class",
                 "rs/robusta/plugin/common/RobustaFixedCommand.class",
                 "rs/robusta/plugin/common/RobustaPluginException.class",
             ).forEach { entry ->
