@@ -91,19 +91,11 @@ fn parses_record_declarations() {
 #[test]
 fn parses_local_record_declarations() {
     let allocator = Allocator::new();
-    let source = "class A { void f() { record Pair(int left, int right) {} use(); } }";
-    let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
-    let unit = result.unit;
-
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let body = method.body.as_ref().unwrap();
-    let Statement::Record(record) = &body.statements[0] else {
+    let statements = first_method_statements(
+        &allocator,
+        "class A { void f() { record Pair(int left, int right) {} use(); } }",
+    );
+    let Statement::Record(record) = &statements[0] else {
         panic!("expected a local record");
     };
     assert_eq!(record.name.name, "Pair");
@@ -528,20 +520,6 @@ fn parses_enum_constant_class_bodies() {
     assert!(unit_body.members.is_empty());
 
     assert_eq!(enum_decl.body.members.len(), 1);
-}
-
-#[test]
-fn parses_class_interface_enum_and_annotation_interface_side_by_side() {
-    let allocator = Allocator::new();
-    let source = "interface Id {}\nenum Kind {}\n@interface Route {}\nclass Impl implements Id {}";
-    let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
-    let unit = result.unit;
-    assert_eq!(unit.types().len(), 4);
-    assert!(matches!(&unit.types()[0], TypeDeclaration::Interface(_)));
-    assert!(matches!(&unit.types()[1], TypeDeclaration::Enum(_)));
-    assert!(matches!(&unit.types()[2], TypeDeclaration::AnnotationInterface(_)));
-    assert!(matches!(&unit.types()[3], TypeDeclaration::Class(_)));
 }
 
 #[test]

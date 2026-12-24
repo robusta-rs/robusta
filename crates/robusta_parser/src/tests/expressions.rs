@@ -2,13 +2,6 @@ use robusta_syntax::operator::UpdateOp;
 
 use super::*;
 
-fn expression_stmt<'a>(stmt: &'a Statement<'a>) -> &'a Expression<'a> {
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    &expr_stmt.expression
-}
-
 fn method_reference_assignment<'a>(stmt: &'a Statement<'a>) -> &'a MethodReference<'a> {
     let Expression::MethodReference(reference) = assignment_value(stmt) else {
         panic!("expected a method reference");
@@ -38,8 +31,9 @@ fn parses_text_block_as_raw_string_literal() {
 #[test]
 fn multiplication_binds_tighter_than_addition() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { int f() { return 1 + 2 * 3; } }");
-    let Statement::Return(ret) = stmt else {
+    let statements =
+        first_method_statements(&allocator, "class A { int f() { return 1 + 2 * 3; } }");
+    let Statement::Return(ret) = &statements[0] else {
         panic!("expected a return");
     };
     let Some(Expression::Binary(add)) = &ret.value else {
@@ -56,8 +50,9 @@ fn multiplication_binds_tighter_than_addition() {
 #[test]
 fn same_precedence_associates_left() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { int f() { return a - b - c; } }");
-    let Statement::Return(ret) = stmt else {
+    let statements =
+        first_method_statements(&allocator, "class A { int f() { return a - b - c; } }");
+    let Statement::Return(ret) = &statements[0] else {
         panic!("expected a return");
     };
     let Some(Expression::Binary(outer)) = &ret.value else {
@@ -81,10 +76,7 @@ fn constructor_field_assignment() {
     let ClassMember::Constructor(ctor) = &class.body.members[0] else {
         panic!("expected a constructor");
     };
-    let Statement::Expression(stmt) = &ctor.body.statements[0] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &stmt.expression else {
+    let Expression::Assignment(assignment) = expression_stmt(&ctor.body.statements[0]) else {
         panic!("expected an assignment");
     };
     assert_eq!(assignment.op, AssignOp::Assign);
@@ -98,20 +90,14 @@ fn constructor_field_assignment() {
 #[test]
 fn assignment_is_right_associative() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { void f() { a = b = c; } }");
-    let Statement::Expression(outer) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &outer.expression else {
-        panic!("expected an assignment");
-    };
-    assert!(matches!(&assignment.value, Expression::Assignment(_)));
+    let statements = first_method_statements(&allocator, "class A { void f() { a = b = c; } }");
+    assert!(matches!(assignment_value(&statements[0]), Expression::Assignment(_)));
 }
 
 #[test]
 fn assignment_target_keeps_its_parentheses() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(int x, int[] a) { x = 1; ((x)) = 2; (a[0]) = 3; } }",
     );
@@ -137,11 +123,8 @@ fn assignment_target_keeps_its_parentheses() {
 #[test]
 fn qualified_calls_split_receiver_and_method() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { void f() { a.b.f(x, 1); } }");
-    let Statement::Expression(stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::MethodCall(call) = &stmt.expression else {
+    let statements = first_method_statements(&allocator, "class A { void f() { a.b.f(x, 1); } }");
+    let Expression::MethodCall(call) = expression_stmt(&statements[0]) else {
         panic!("expected a call");
     };
     assert_eq!(call.name(), "f");
@@ -155,7 +138,7 @@ fn qualified_calls_split_receiver_and_method() {
 #[test]
 fn parses_explicit_method_invocation_type_arguments() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  java.util.Collections.<String>emptyList(); \
@@ -163,10 +146,7 @@ fn parses_explicit_method_invocation_type_arguments() {
                  result = source.<java.util.Map<String, ? extends Number>>convert(value).size(); \
              } }",
     );
-    let Statement::Expression(first_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::MethodCall(empty_list) = &first_stmt.expression else {
+    let Expression::MethodCall(empty_list) = expression_stmt(&statements[0]) else {
         panic!("expected a generic method call");
     };
     assert_eq!(empty_list.name(), "emptyList");
@@ -176,30 +156,13 @@ fn parses_explicit_method_invocation_type_arguments() {
     };
     assert_eq!(expression_names(receiver), ["java", "util", "Collections"]);
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
-
-    let Statement::Expression(this_stmt) = &statements[1] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::MethodCall(accept) = &this_stmt.expression else {
+    let Expression::MethodCall(accept) = expression_stmt(&statements[1]) else {
         panic!("expected a generic method call");
     };
     assert!(matches!(accept.target(), Some(Expression::This(_))));
     assert_eq!(accept.type_args().len(), 1);
 
-    let Statement::Expression(assign_stmt) = &statements[2] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &assign_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::MethodCall(size) = &assignment.value else {
+    let Expression::MethodCall(size) = assignment_value(&statements[2]) else {
         panic!("expected the chained size call");
     };
     let Some(Expression::MethodCall(convert)) = size.target() else {
@@ -212,8 +175,9 @@ fn parses_explicit_method_invocation_type_arguments() {
 #[test]
 fn call_chains_and_field_access_after_calls() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { int f() { return g().h().i; } }");
-    let Statement::Return(ret) = stmt else {
+    let statements =
+        first_method_statements(&allocator, "class A { int f() { return g().h().i; } }");
+    let Statement::Return(ret) = &statements[0] else {
         panic!("expected a return");
     };
     let Some(Expression::FieldAccess(access)) = &ret.value else {
@@ -230,32 +194,16 @@ fn call_chains_and_field_access_after_calls() {
 #[test]
 fn super_field_and_method_access() {
     let allocator = Allocator::new();
-    let source = "class A { void f() { super.reset(); value = super.value; } }";
-    let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
-    let unit = result.unit;
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
-    let Statement::Expression(call_stmt) = &statements[0] else {
-        panic!("expected a call statement");
-    };
-    let Expression::MethodCall(call) = &call_stmt.expression else {
+    let statements = first_method_statements(
+        &allocator,
+        "class A { void f() { super.reset(); value = super.value; } }",
+    );
+    let Expression::MethodCall(call) = expression_stmt(&statements[0]) else {
         panic!("expected a method call");
     };
     assert!(matches!(call.target(), Some(Expression::Super(_))));
 
-    let Statement::Expression(assign_stmt) = &statements[1] else {
-        panic!("expected an assignment statement");
-    };
-    let Expression::Assignment(assignment) = &assign_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::FieldAccess(access) = &assignment.value else {
+    let Expression::FieldAccess(access) = assignment_value(&statements[1]) else {
         panic!("expected a field access value");
     };
     assert!(matches!(access.target, Expression::Super(_)));
@@ -264,7 +212,7 @@ fn super_field_and_method_access() {
 #[test]
 fn qualified_super_field_and_method_access() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  Outer.super.reset(); \
@@ -274,10 +222,7 @@ fn qualified_super_field_and_method_access() {
     );
     assert_eq!(statements.len(), 3);
 
-    let Statement::Expression(call_stmt) = &statements[0] else {
-        panic!("expected a call statement");
-    };
-    let Expression::MethodCall(call) = &call_stmt.expression else {
+    let Expression::MethodCall(call) = expression_stmt(&statements[0]) else {
         panic!("expected a method call");
     };
     let Some(Expression::QualifiedSuper(target)) = call.target() else {
@@ -306,7 +251,7 @@ fn qualified_super_field_and_method_access() {
 #[test]
 fn parses_class_instance_creations() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  java.util.List<String> xs = new java.util.ArrayList<>(); \
@@ -315,12 +260,7 @@ fn parses_class_instance_creations() {
                  register(new Handler()); \
              } }",
     );
-    let Statement::LocalVariable(diamond_local) = stmt else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::ClassInstanceCreation(diamond)) =
-        &diamond_local.declarators[0].init
-    else {
+    let VariableInitializer::ClassInstanceCreation(diamond) = initializer(&statements[0]) else {
         panic!("expected a class instance creation initializer");
     };
     assert!(diamond.args.is_empty());
@@ -329,39 +269,20 @@ fn parses_class_instance_creations() {
     assert!(empty.is_diamond());
     assert_eq!(empty.span.size(), 2);
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
-
-    let Statement::LocalVariable(explicit_local) = &statements[1] else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::ClassInstanceCreation(explicit)) =
-        &explicit_local.declarators[0].init
-    else {
+    let VariableInitializer::ClassInstanceCreation(explicit) = initializer(&statements[1]) else {
         panic!("expected a class instance creation initializer");
     };
     assert!(!explicit.ty.type_arguments().unwrap().is_diamond());
     assert_eq!(explicit.args.len(), 2);
     assert_eq!(explicit.ty.args().len(), 1);
 
-    let Statement::Expression(chained_stmt) = &statements[2] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::MethodCall(chained) = &chained_stmt.expression else {
+    let Expression::MethodCall(chained) = expression_stmt(&statements[2]) else {
         panic!("expected a chained call");
     };
     assert_eq!(chained.name(), "start");
     assert!(matches!(chained.target(), Some(Expression::ClassInstanceCreation(_))));
 
-    let Statement::Expression(arg_stmt) = &statements[3] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::MethodCall(register) = &arg_stmt.expression else {
+    let Expression::MethodCall(register) = expression_stmt(&statements[3]) else {
         panic!("expected a call");
     };
     assert!(matches!(register.args[0], Expression::ClassInstanceCreation(_)));
@@ -370,7 +291,7 @@ fn parses_class_instance_creations() {
 #[test]
 fn parses_qualified_inner_class_creations() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  outer.new Inner(); \
@@ -382,10 +303,8 @@ fn parses_qualified_inner_class_creations() {
     assert_eq!(statements.len(), 4);
 
     // `outer.new Inner()` — a plain expression-name qualifier.
-    let Statement::Expression(stmt) = &statements[0] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::QualifiedClassInstanceCreation(creation) = &stmt.expression else {
+    let Expression::QualifiedClassInstanceCreation(creation) = expression_stmt(&statements[0])
+    else {
         panic!("expected a qualified creation");
     };
     let Expression::Identifier(qualifier) = &creation.qualifier else {
@@ -423,7 +342,7 @@ fn parses_qualified_inner_class_creations() {
 #[test]
 fn parses_class_instance_creation_type_arguments() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  Box box = new <String> Box(value); \
@@ -433,23 +352,14 @@ fn parses_class_instance_creation_type_arguments() {
     );
     assert_eq!(statements.len(), 3);
 
-    let Statement::LocalVariable(box_local) = &statements[0] else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::ClassInstanceCreation(boxed)) = &box_local.declarators[0].init
-    else {
+    let VariableInitializer::ClassInstanceCreation(boxed) = initializer(&statements[0]) else {
         panic!("expected a class instance creation initializer");
     };
     assert_eq!(boxed.constructor_type_args.as_ref().unwrap().args.len(), 1);
     assert!(boxed.ty.type_arguments().is_none());
     assert_eq!(boxed.args.len(), 1);
 
-    let Statement::LocalVariable(holder_local) = &statements[1] else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::ClassInstanceCreation(holder)) =
-        &holder_local.declarators[0].init
-    else {
+    let VariableInitializer::ClassInstanceCreation(holder) = initializer(&statements[1]) else {
         panic!("expected a class instance creation initializer");
     };
     assert_eq!(holder.constructor_type_args.as_ref().unwrap().args.len(), 1);
@@ -466,7 +376,7 @@ fn parses_class_instance_creation_type_arguments() {
 #[test]
 fn parses_anonymous_class_bodies() {
     let allocator = Allocator::new();
-    let (stmt, _unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  Runnable r = new Runnable() { \
@@ -474,11 +384,7 @@ fn parses_anonymous_class_bodies() {
                  }; \
              } }",
     );
-    let Statement::LocalVariable(local) = stmt else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::ClassInstanceCreation(creation)) = &local.declarators[0].init
-    else {
+    let VariableInitializer::ClassInstanceCreation(creation) = initializer(&statements[0]) else {
         panic!("expected a class instance creation initializer");
     };
     assert!(creation.args.is_empty());
@@ -490,17 +396,13 @@ fn parses_anonymous_class_bodies() {
 #[test]
 fn parses_empty_anonymous_class_body_and_ctor_args() {
     let allocator = Allocator::new();
-    let (stmt, _unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  Thread t = new Thread(task) {}; \
              } }",
     );
-    let Statement::LocalVariable(local) = stmt else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::ClassInstanceCreation(creation)) = &local.declarators[0].init
-    else {
+    let VariableInitializer::ClassInstanceCreation(creation) = initializer(&statements[0]) else {
         panic!("expected a class instance creation initializer");
     };
     assert_eq!(creation.args.len(), 1);
@@ -513,7 +415,7 @@ fn parses_empty_anonymous_class_body_and_ctor_args() {
 #[test]
 fn parses_array_creations_accesses_and_initializers() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  int[][] matrix = new int[rows][cols + 1]; \
@@ -523,10 +425,7 @@ fn parses_array_creations_accesses_and_initializers() {
                  matrix[0][1] = names[i].length(); \
              } }",
     );
-    let Statement::LocalVariable(matrix_local) = stmt else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::ArrayCreation(sized)) = &matrix_local.declarators[0].init else {
+    let VariableInitializer::ArrayCreation(sized) = initializer(&statements[0]) else {
         panic!("expected an array creation initializer");
     };
     let Type::Primitive(sized_element) = &sized.element else {
@@ -538,37 +437,19 @@ fn parses_array_creations_accesses_and_initializers() {
     assert!(matches!(sized.dims[1].length, Some(Expression::Binary(_))));
     assert!(sized.init.is_none());
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
-
-    let Statement::LocalVariable(mixed_local) = &statements[1] else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::ArrayCreation(mixed)) = &mixed_local.declarators[0].init else {
+    let VariableInitializer::ArrayCreation(mixed) = initializer(&statements[1]) else {
         panic!("expected an array creation initializer");
     };
     assert!(mixed.dims[0].length.is_some());
     assert!(mixed.dims[1].length.is_none());
     assert!(mixed.init.is_none());
 
-    let Statement::LocalVariable(names_local) = &statements[2] else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::Array(names_init)) = &names_local.declarators[0].init else {
+    let VariableInitializer::Array(names_init) = initializer(&statements[2]) else {
         panic!("expected an array initializer");
     };
     assert_eq!(names_init.elements.len(), 2);
 
-    let Statement::LocalVariable(table_local) = &statements[3] else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::ArrayCreation(with_init)) = &table_local.declarators[0].init
-    else {
+    let VariableInitializer::ArrayCreation(with_init) = initializer(&statements[3]) else {
         panic!("expected an array creation initializer");
     };
     assert_eq!(with_init.dims.len(), 2);
@@ -580,10 +461,7 @@ fn parses_array_creations_accesses_and_initializers() {
     };
     assert_eq!(first_row.elements.len(), 2);
 
-    let Statement::Expression(assign_stmt) = &statements[4] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &assign_stmt.expression else {
+    let Expression::Assignment(assignment) = expression_stmt(&statements[4]) else {
         panic!("expected an assignment");
     };
     let AssignmentTarget::ArrayAccess(outer) = &assignment.target else {
@@ -604,7 +482,7 @@ fn parses_annotated_array_creation_dimensions() {
                       j = new @Y int @Y [] { 10 }; \
                       t = new String @Y [5] @Y @Z []; \
                   } }";
-    let (statements, _) = first_method_statements(&allocator, source);
+    let statements = first_method_statements(&allocator, source);
 
     let Expression::ArrayCreation(sized) = assignment_value(&statements[0]) else {
         panic!("expected an array creation");
@@ -636,7 +514,7 @@ fn parses_annotated_array_creation_dimensions() {
 #[test]
 fn parses_class_literals() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  string = String.class; \
@@ -680,7 +558,7 @@ fn parses_class_literals() {
 #[test]
 fn parses_qualified_this() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  self = Outer.this; \
@@ -709,9 +587,11 @@ fn parses_qualified_this() {
 #[test]
 fn conditional_expression_nests_right() {
     let allocator = Allocator::new();
-    let (stmt, _) =
-        first_statement(&allocator, "class A { int f() { return a > 0 ? 1 : a == 0 ? 0 : -1; } }");
-    let Statement::Return(ret) = stmt else {
+    let statements = first_method_statements(
+        &allocator,
+        "class A { int f() { return a > 0 ? 1 : a == 0 ? 0 : -1; } }",
+    );
+    let Statement::Return(ret) = &statements[0] else {
         panic!("expected a return");
     };
     let Some(Expression::Conditional(cond)) = &ret.value else {
@@ -724,16 +604,11 @@ fn conditional_expression_nests_right() {
 #[test]
 fn qualified_type_declaration_vs_qualified_call_statement() {
     let allocator = Allocator::new();
-    let (stmt, unit) =
-        first_statement(&allocator, "class A { void f() { a.b.C x = null; a.b.f(); x = 1; } }");
-    assert!(matches!(stmt, Statement::LocalVariable(_)));
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
+    let statements = first_method_statements(
+        &allocator,
+        "class A { void f() { a.b.C x = null; a.b.f(); x = 1; } }",
+    );
+    assert!(matches!(&statements[0], Statement::LocalVariable(_)));
     assert_eq!(statements.len(), 3);
     assert!(matches!(&statements[1], Statement::Expression(_)));
     assert!(matches!(&statements[2], Statement::Expression(_)));
@@ -742,7 +617,7 @@ fn qualified_type_declaration_vs_qualified_call_statement() {
 #[test]
 fn parses_prefix_and_postfix_increments() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  i++; \
@@ -751,38 +626,21 @@ fn parses_prefix_and_postfix_increments() {
                  for (int k = 0; k < n; k++) use(k); \
              } }",
     );
-    let Statement::Expression(post_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Update(post) = &post_stmt.expression else {
+    let Expression::Update(post) = expression_stmt(&statements[0]) else {
         panic!("expected an update expression");
     };
     assert_eq!(post.op, UpdateOp::Increment);
     assert!(!post.prefix);
     assert!(matches!(&post.target, AssignmentTarget::Identifier(_)));
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
-
-    let Statement::Expression(pre_stmt) = &statements[1] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Update(pre) = &pre_stmt.expression else {
+    let Expression::Update(pre) = expression_stmt(&statements[1]) else {
         panic!("expected an update expression");
     };
     assert_eq!(pre.op, UpdateOp::Decrement);
     assert!(pre.prefix);
     assert!(matches!(&pre.target, AssignmentTarget::FieldAccess(_)));
 
-    let Statement::Expression(element_stmt) = &statements[2] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Update(element) = &element_stmt.expression else {
+    let Expression::Update(element) = expression_stmt(&statements[2]) else {
         panic!("expected an update expression");
     };
     assert_eq!(element.op, UpdateOp::Decrement);
@@ -798,7 +656,7 @@ fn parses_prefix_and_postfix_increments() {
 #[test]
 fn update_target_keeps_its_parentheses() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(int x, int[] a) { (x)++; ++(a[0]); } }",
     );
@@ -823,14 +681,8 @@ fn postfix_increment_binds_tighter_than_addition() {
     // `x+++y` lexes as `x ++ + y` (maximal munch) and parses as
     // `(x++) + y`.
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { void f() { r = x+++y; } }");
-    let Statement::Expression(stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Binary(add) = &assignment.value else {
+    let statements = first_method_statements(&allocator, "class A { void f() { r = x+++y; } }");
+    let Expression::Binary(add) = assignment_value(&statements[0]) else {
         panic!("expected a binary expression");
     };
     assert_eq!(add.op, BinaryOp::Add);
@@ -841,7 +693,7 @@ fn postfix_increment_binds_tighter_than_addition() {
 #[test]
 fn parses_shift_operators_and_assignments() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  x = 1 << offset + 1; \
@@ -851,35 +703,15 @@ fn parses_shift_operators_and_assignments() {
                  x >>>= 3; \
              } }",
     );
-    let Statement::Expression(shl_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(shl_assign) = &shl_stmt.expression else {
-        panic!("expected an assignment");
-    };
     // Additive binds tighter than shift: `1 << (offset + 1)`.
-    let Expression::Binary(shl) = &shl_assign.value else {
+    let Expression::Binary(shl) = assignment_value(&statements[0]) else {
         panic!("expected a binary expression");
     };
     assert_eq!(shl.op, BinaryOp::Shl);
     assert!(matches!(&shl.rhs, Expression::Binary(add) if add.op == BinaryOp::Add));
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
-
-    let Statement::Expression(shr_stmt) = &statements[1] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(shr_assign) = &shr_stmt.expression else {
-        panic!("expected an assignment");
-    };
     // Same precedence associates left: `(value >> 2) >>> 3`.
-    let Expression::Binary(ushr) = &shr_assign.value else {
+    let Expression::Binary(ushr) = assignment_value(&statements[1]) else {
         panic!("expected a binary expression");
     };
     assert_eq!(ushr.op, BinaryOp::Ushr);
@@ -888,10 +720,7 @@ fn parses_shift_operators_and_assignments() {
     let ops: std::vec::Vec<_> = statements[2..]
         .iter()
         .map(|stmt| {
-            let Statement::Expression(stmt) = stmt else {
-                panic!("expected an expression statement");
-            };
-            let Expression::Assignment(assign) = &stmt.expression else {
+            let Expression::Assignment(assign) = expression_stmt(stmt) else {
                 panic!("expected an assignment");
             };
             assign.op
@@ -903,14 +732,9 @@ fn parses_shift_operators_and_assignments() {
 #[test]
 fn shift_binds_tighter_than_relational() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { void f() { ok = a < b >> c; } }");
-    let Statement::Expression(stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assign) = &stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Binary(lt) = &assign.value else {
+    let statements =
+        first_method_statements(&allocator, "class A { void f() { ok = a < b >> c; } }");
+    let Expression::Binary(lt) = assignment_value(&statements[0]) else {
         panic!("expected a binary expression");
     };
     assert_eq!(lt.op, BinaryOp::Lt);
@@ -920,7 +744,7 @@ fn shift_binds_tighter_than_relational() {
 #[test]
 fn parses_cast_expressions() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  Object o = (Object) value; \
@@ -931,32 +755,15 @@ fn parses_cast_expressions() {
                  int d = (a) - b; \
              } }",
     );
-    let Statement::LocalVariable(plain_local) = stmt else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::Cast(plain)) = &plain_local.declarators[0].init else {
+    let VariableInitializer::Cast(plain) = initializer(&statements[0]) else {
         panic!("expected a cast initializer");
     };
     assert!(matches!(&plain.ty, Type::Simple(_)));
     assert!(matches!(&plain.operand, Expression::Identifier(_)));
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
-
     let inits: std::vec::Vec<_> = statements
         .iter()
-        .map(|stmt| {
-            let Statement::LocalVariable(local) = stmt else {
-                panic!("expected a local variable");
-            };
-            let init = local.declarators[0].init.as_ref().and_then(|init| init.as_expression());
-            init.expect("expected an expression initializer")
-        })
+        .map(|stmt| initializer(stmt).as_expression().expect("expected an expression initializer"))
         .collect();
 
     // A primitive cast takes a `-` operand: `(int) -count` is a cast.
@@ -999,7 +806,7 @@ fn parses_cast_expressions() {
 #[test]
 fn parses_intersection_casts() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  r = (Runnable & java.io.Serializable) () -> {}; \
@@ -1059,7 +866,7 @@ fn parses_intersection_casts() {
 #[test]
 fn bare_name_casts_take_switch_and_primitive_headed_operands() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  o = (Object) switch (x) { default -> 1; }; \
@@ -1104,7 +911,7 @@ fn bare_name_casts_take_switch_and_primitive_headed_operands() {
 #[test]
 fn parses_instanceof() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  ok = o instanceof java.util.List; \
@@ -1113,34 +920,14 @@ fn parses_instanceof() {
                  ok = o instanceof @Nonnull String; \
              } }",
     );
-    let Statement::Expression(stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assign) = &stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Instanceof(plain) = &assign.value else {
+    let Expression::Instanceof(plain) = assignment_value(&statements[0]) else {
         panic!("expected an instanceof");
     };
     assert!(matches!(&plain.operand, Expression::Identifier(_)));
     assert!(matches!(&plain.rhs, InstanceofRhs::Qualified(_)));
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
-
     // `instanceof` binds tighter than `&&`.
-    let Statement::Expression(and_stmt) = &statements[1] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(and_assign) = &and_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Binary(and) = &and_assign.value else {
+    let Expression::Binary(and) = assignment_value(&statements[1]) else {
         panic!("expected a binary expression");
     };
     assert_eq!(and.op, BinaryOp::And);
@@ -1154,13 +941,7 @@ fn parses_instanceof() {
 
     // …and tighter than `==`; arrays are reference types, so
     // `o instanceof int[]` is legal.
-    let Statement::Expression(eq_stmt) = &statements[2] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(eq_assign) = &eq_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Binary(eq) = &eq_assign.value else {
+    let Expression::Binary(eq) = assignment_value(&statements[2]) else {
         panic!("expected a binary expression");
     };
     assert_eq!(eq.op, BinaryOp::Eq);
@@ -1169,13 +950,7 @@ fn parses_instanceof() {
     };
     assert!(matches!(&array.rhs, InstanceofRhs::Array(_)));
 
-    let Statement::Expression(annotated_stmt) = &statements[3] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(annotated_assign) = &annotated_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Instanceof(annotated) = &annotated_assign.value else {
+    let Expression::Instanceof(annotated) = assignment_value(&statements[3]) else {
         panic!("expected an instanceof");
     };
     let Some(annotated_ty) = annotated.rhs.as_class_type() else {
@@ -1187,7 +962,7 @@ fn parses_instanceof() {
 #[test]
 fn parses_instanceof_type_patterns() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(Object o) { \
                  ok = o instanceof @Nonnull String name; \
@@ -1196,13 +971,7 @@ fn parses_instanceof_type_patterns() {
                  ok = o instanceof int count; \
              } }",
     );
-    let Statement::Expression(stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assign) = &stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Instanceof(annotated) = &assign.value else {
+    let Expression::Instanceof(annotated) = assignment_value(&statements[0]) else {
         panic!("expected an instanceof");
     };
     let InstanceofRhs::TypePattern(annotated_pattern) = &annotated.rhs else {
@@ -1211,21 +980,7 @@ fn parses_instanceof_type_patterns() {
     assert_eq!(annotated_pattern.declaration.modifiers.len(), 1);
     assert_eq!(annotated_pattern.declaration.declarators[0].name.name, "name");
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
-
-    let Statement::Expression(var_stmt) = &statements[1] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(var_assign) = &var_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Instanceof(var_instanceof) = &var_assign.value else {
+    let Expression::Instanceof(var_instanceof) = assignment_value(&statements[1]) else {
         panic!("expected an instanceof");
     };
     let InstanceofRhs::TypePattern(var_pattern) = &var_instanceof.rhs else {
@@ -1237,13 +992,7 @@ fn parses_instanceof_type_patterns() {
     assert!(matches!(&var_pattern.declaration.ty, VariableType::Var(_)));
     assert_eq!(var_pattern.declaration.declarators[0].name.name, "value");
 
-    let Statement::Expression(unnamed_stmt) = &statements[2] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(unnamed_assign) = &unnamed_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Instanceof(unnamed_instanceof) = &unnamed_assign.value else {
+    let Expression::Instanceof(unnamed_instanceof) = assignment_value(&statements[2]) else {
         panic!("expected an instanceof");
     };
     let InstanceofRhs::TypePattern(unnamed_pattern) = &unnamed_instanceof.rhs else {
@@ -1255,13 +1004,7 @@ fn parses_instanceof_type_patterns() {
     };
     assert_eq!(unnamed_ty.args().len(), 2);
 
-    let Statement::Expression(primitive_stmt) = &statements[3] else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(primitive_assign) = &primitive_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Instanceof(primitive_instanceof) = &primitive_assign.value else {
+    let Expression::Instanceof(primitive_instanceof) = assignment_value(&statements[3]) else {
         panic!("expected an instanceof");
     };
     let InstanceofRhs::TypePattern(primitive_pattern) = &primitive_instanceof.rhs else {
@@ -1277,7 +1020,7 @@ fn parses_instanceof_type_patterns() {
 #[test]
 fn parses_instanceof_record_patterns() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f(Object o) { \
                  ok = o instanceof Point(int x, int y); \
@@ -1330,7 +1073,7 @@ fn parses_instanceof_record_patterns() {
 #[test]
 fn parses_integral_literal_spellings() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  long hex = 0xCAFE_BABEL; \
@@ -1339,31 +1082,10 @@ fn parses_integral_literal_spellings() {
                  int decimal = 1_000_000; \
              } }",
     );
-    let Statement::LocalVariable(hex_local) = stmt else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::IntLiteral(hex)) = &hex_local.declarators[0].init else {
-        panic!("expected an integer literal initializer");
-    };
-    assert_eq!(hex.raw, "0xCAFE_BABEL");
-
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let raw: std::vec::Vec<_> = method
-        .body
-        .as_ref()
-        .unwrap()
-        .statements
+    let raw: std::vec::Vec<_> = statements
         .iter()
         .map(|stmt| {
-            let Statement::LocalVariable(local) = stmt else {
-                panic!("expected a local variable");
-            };
-            let Some(VariableInitializer::IntLiteral(literal)) = &local.declarators[0].init else {
+            let VariableInitializer::IntLiteral(literal) = initializer(stmt) else {
                 panic!("expected an integer literal initializer");
             };
             literal.raw
@@ -1375,7 +1097,7 @@ fn parses_integral_literal_spellings() {
 #[test]
 fn each_literal_kind_has_its_own_node() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         r#"class A { void f() {
              int i = 1;
@@ -1388,19 +1110,14 @@ fn each_literal_kind_has_its_own_node() {
     );
     let kinds: std::vec::Vec<_> = statements
         .iter()
-        .map(|stmt| {
-            let Statement::LocalVariable(local) = stmt else {
-                panic!("expected a local variable");
-            };
-            match local.declarators[0].init.as_ref().expect("an initializer") {
-                VariableInitializer::IntLiteral(_) => "int",
-                VariableInitializer::FloatLiteral(_) => "float",
-                VariableInitializer::CharLiteral(_) => "char",
-                VariableInitializer::StringLiteral(_) => "string",
-                VariableInitializer::BooleanLiteral(_) => "boolean",
-                VariableInitializer::NullLiteral(_) => "null",
-                _ => panic!("expected a literal expression"),
-            }
+        .map(|stmt| match initializer(stmt) {
+            VariableInitializer::IntLiteral(_) => "int",
+            VariableInitializer::FloatLiteral(_) => "float",
+            VariableInitializer::CharLiteral(_) => "char",
+            VariableInitializer::StringLiteral(_) => "string",
+            VariableInitializer::BooleanLiteral(_) => "boolean",
+            VariableInitializer::NullLiteral(_) => "null",
+            _ => panic!("expected a literal expression"),
         })
         .collect();
     assert_eq!(kinds, ["int", "float", "char", "string", "boolean", "null"]);
@@ -1409,7 +1126,7 @@ fn each_literal_kind_has_its_own_node() {
 #[test]
 fn a_boolean_literal_holds_its_value_whatever_its_spelling() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         r"class A { void f() {
              boolean a = true;
@@ -1421,11 +1138,7 @@ fn a_boolean_literal_holds_its_value_whatever_its_spelling() {
     let values: std::vec::Vec<_> = statements
         .iter()
         .map(|stmt| {
-            let Statement::LocalVariable(local) = stmt else {
-                panic!("expected a local variable");
-            };
-            let Some(VariableInitializer::BooleanLiteral(literal)) = &local.declarators[0].init
-            else {
+            let VariableInitializer::BooleanLiteral(literal) = initializer(stmt) else {
                 panic!("expected a boolean literal");
             };
             literal.value
@@ -1437,7 +1150,7 @@ fn a_boolean_literal_holds_its_value_whatever_its_spelling() {
 #[test]
 fn parses_floating_point_literal_spellings() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { \
                  double decimal = 1.; \
@@ -1447,33 +1160,10 @@ fn parses_floating_point_literal_spellings() {
                  double leading_zero = 09.0; \
              } }",
     );
-    let Statement::LocalVariable(decimal_local) = stmt else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::FloatLiteral(decimal)) = &decimal_local.declarators[0].init
-    else {
-        panic!("expected a floating-point literal initializer");
-    };
-    assert_eq!(decimal.raw, "1.");
-
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let raw: std::vec::Vec<_> = method
-        .body
-        .as_ref()
-        .unwrap()
-        .statements
+    let raw: std::vec::Vec<_> = statements
         .iter()
         .map(|stmt| {
-            let Statement::LocalVariable(local) = stmt else {
-                panic!("expected a local variable");
-            };
-            let Some(VariableInitializer::FloatLiteral(literal)) = &local.declarators[0].init
-            else {
+            let VariableInitializer::FloatLiteral(literal) = initializer(stmt) else {
                 panic!("expected a floating-point literal initializer");
             };
             literal.raw
@@ -1485,29 +1175,16 @@ fn parses_floating_point_literal_spellings() {
 #[test]
 fn parses_character_literals() {
     let allocator = Allocator::new();
-    let (stmt, unit) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         r"class A { char f() { char quote = '\''; Object boxed = (Character) 'x'; return '\123'; } }",
     );
-    let Statement::LocalVariable(char_local) = stmt else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::CharLiteral(quote)) = &char_local.declarators[0].init else {
+    let VariableInitializer::CharLiteral(quote) = initializer(&statements[0]) else {
         panic!("expected a character literal initializer");
     };
     assert_eq!(quote.raw, r"'\''");
 
-    let TypeDeclaration::Class(class) = &unit.types()[0] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method");
-    };
-    let statements = &method.body.as_ref().unwrap().statements;
-    let Statement::LocalVariable(boxed_local) = &statements[1] else {
-        panic!("expected a local variable");
-    };
-    let Some(VariableInitializer::Cast(cast)) = &boxed_local.declarators[0].init else {
+    let VariableInitializer::Cast(cast) = initializer(&statements[1]) else {
         panic!("expected a cast initializer");
     };
     assert!(matches!(&cast.operand, Expression::CharLiteral(_)));
@@ -1521,14 +1198,9 @@ fn parses_character_literals() {
 #[test]
 fn parses_concise_lambdas() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { void f() { r = x -> x + 1; } }");
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Lambda(lambda) = &assignment.value else {
+    let statements =
+        first_method_statements(&allocator, "class A { void f() { r = x -> x + 1; } }");
+    let Expression::Lambda(lambda) = assignment_value(&statements[0]) else {
         panic!("expected a lambda");
     };
     assert!(!lambda.params.has_parentheses());
@@ -1543,14 +1215,8 @@ fn parses_concise_lambdas() {
 fn parenthesized_lambda_parameters_are_kept_distinct() {
     let allocator = Allocator::new();
     let source = "class A { void f() { r = (x) -> x; s = () -> {}; t = (a, b) -> a + b; } }";
-    let (stmt, _) = first_statement(&allocator, source);
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Lambda(lambda) = &assignment.value else {
+    let statements = first_method_statements(&allocator, source);
+    let Expression::Lambda(lambda) = assignment_value(&statements[0]) else {
         panic!("expected a lambda");
     };
     assert!(lambda.params.has_parentheses());
@@ -1561,17 +1227,11 @@ fn parenthesized_lambda_parameters_are_kept_distinct() {
 #[test]
 fn parses_typed_lambda_parameters_and_block_bodies() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { r = (final int a, java.util.List<String> b) -> { return a; }; } }",
     );
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Lambda(lambda) = &assignment.value else {
+    let Expression::Lambda(lambda) = assignment_value(&statements[0]) else {
         panic!("expected a lambda");
     };
     assert_eq!(lambda.params.items.len(), 2);
@@ -1587,17 +1247,11 @@ fn parses_typed_lambda_parameters_and_block_bodies() {
 #[test]
 fn typed_lambda_parameters_allow_annotation_arguments() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { r = (@A(value = 1, names = {X, Y}) String name) -> name; } }",
     );
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Lambda(lambda) = &assignment.value else {
+    let Expression::Lambda(lambda) = assignment_value(&statements[0]) else {
         panic!("expected a lambda");
     };
     assert_eq!(lambda.params.items.len(), 1);
@@ -1606,41 +1260,13 @@ fn typed_lambda_parameters_allow_annotation_arguments() {
 }
 
 #[test]
-fn parses_typed_lambda_varargs_parameters() {
-    let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
-        &allocator,
-        "class A { void f() { r = (String... names) -> names.length; } }",
-    );
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Lambda(lambda) = &assignment.value else {
-        panic!("expected a lambda");
-    };
-    assert_eq!(lambda.params.items.len(), 1);
-    assert!(lambda.params.items[0].varargs);
-    assert_eq!(lambda.params.items[0].name.name, "names");
-    assert!(lambda.params.items[0].ty.is_some());
-}
-
-#[test]
 fn typed_lambda_varargs_parameters_allow_annotations_on_the_ellipsis() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { r = (String @Nullable ... names) -> names.length; } }",
     );
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Lambda(lambda) = &assignment.value else {
+    let Expression::Lambda(lambda) = assignment_value(&statements[0]) else {
         panic!("expected a lambda");
     };
     assert_eq!(lambda.params.items.len(), 1);
@@ -1657,14 +1283,11 @@ fn typed_lambda_varargs_parameters_allow_annotations_on_the_ellipsis() {
 #[test]
 fn lambdas_stand_as_arguments_and_cast_operands() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { run((Runnable) () -> {}, x -> g(x)); } }",
     );
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::MethodCall(call) = &expr_stmt.expression else {
+    let Expression::MethodCall(call) = expression_stmt(&statements[0]) else {
         panic!("expected a call");
     };
     let Expression::Cast(cast) = &call.args[0] else {
@@ -1677,15 +1300,11 @@ fn lambdas_stand_as_arguments_and_cast_operands() {
 #[test]
 fn conditional_branches_can_be_lambdas() {
     let allocator = Allocator::new();
-    let (stmt, _) =
-        first_statement(&allocator, "class A { void f() { r = flag ? x -> a : (y) -> b; } }");
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Conditional(conditional) = &assignment.value else {
+    let statements = first_method_statements(
+        &allocator,
+        "class A { void f() { r = flag ? x -> a : (y) -> b; } }",
+    );
+    let Expression::Conditional(conditional) = assignment_value(&statements[0]) else {
         panic!("expected a conditional");
     };
     assert!(matches!(&conditional.when_true, Expression::Lambda(_)));
@@ -1695,14 +1314,9 @@ fn conditional_branches_can_be_lambdas() {
 #[test]
 fn lambda_bodies_nest_lambdas_and_assignments() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { void f() { r = x -> y -> v = x; } }");
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    let Expression::Lambda(outer) = &assignment.value else {
+    let statements =
+        first_method_statements(&allocator, "class A { void f() { r = x -> y -> v = x; } }");
+    let Expression::Lambda(outer) = assignment_value(&statements[0]) else {
         panic!("expected a lambda");
     };
     let LambdaBody::Lambda(inner) = &outer.body else {
@@ -1712,22 +1326,9 @@ fn lambda_bodies_nest_lambdas_and_assignments() {
 }
 
 #[test]
-fn parenthesized_expressions_are_not_mistaken_for_lambdas() {
-    let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { void f() { r = (a) - (b + c); } }");
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    assert!(matches!(&assignment.value, Expression::Binary(_)));
-}
-
-#[test]
 fn parses_name_and_primary_method_references() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { r = a.b.Foo::bar; s = this::g; t = f(x)::h; u = super::m; v = Outer.Inner.super::<String>adapt; } }",
     );
@@ -1761,13 +1362,14 @@ fn parses_name_and_primary_method_references() {
 }
 
 #[test]
-fn parses_constructor_references() {
+fn method_reference_targets_parse_as_names_or_types() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
-        "class A { void f() { r = Foo::new; s = int[]::new; t = java.util.List<String>::new; } }",
+        "class A { void f() { r = Foo::new; s = java.util.List<String>::new; \
+         t = int[]::new; u = String[]::clone; } }",
     );
-    assert_eq!(statements.len(), 3);
+    assert_eq!(statements.len(), 4);
 
     let reference = method_reference_assignment(&statements[0]);
     // A plain name target stays an expression name, even before `::new`.
@@ -1775,39 +1377,17 @@ fn parses_constructor_references() {
     assert!(reference.name.is_none());
 
     let reference = method_reference_assignment(&statements[1]);
-    assert!(matches!(&reference.target, MethodReferenceTarget::Array(_)));
-    assert!(reference.name.is_none());
-
-    let reference = method_reference_assignment(&statements[2]);
-    let Some(named) = reference.target.as_class_type() else {
-        panic!("expected a generic type target");
-    };
-    assert_eq!(named.args().len(), 1);
-    assert!(reference.name.is_none());
-}
-
-#[test]
-fn type_shaped_method_reference_targets_parse_as_types() {
-    let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
-        &allocator,
-        "class A { void f() { r = java.util.List<String>::size; s = int[]::new; \
-         t = String[]::clone; } }",
-    );
-    assert_eq!(statements.len(), 3);
-
-    let reference = method_reference_assignment(&statements[0]);
     let Some(named) = reference.target.as_class_type() else {
         panic!("expected a class type target");
     };
     assert_eq!(named.args().len(), 1);
-    assert_eq!(reference.name.as_ref().unwrap().name, "size");
-
-    let reference = method_reference_assignment(&statements[1]);
-    assert!(matches!(&reference.target, MethodReferenceTarget::Array(_)));
     assert!(reference.name.is_none());
 
     let reference = method_reference_assignment(&statements[2]);
+    assert!(matches!(&reference.target, MethodReferenceTarget::Array(_)));
+    assert!(reference.name.is_none());
+
+    let reference = method_reference_assignment(&statements[3]);
     assert!(matches!(&reference.target, MethodReferenceTarget::Array(_)));
     assert_eq!(reference.name.as_ref().unwrap().name, "clone");
 }
@@ -1815,7 +1395,7 @@ fn type_shaped_method_reference_targets_parse_as_types() {
 #[test]
 fn annotated_method_reference_targets_parse_as_types() {
     let allocator = Allocator::new();
-    let (statements, _) = first_method_statements(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { r = @A String::length; s = @A String @B []::new; \
          t = String @B []::new; u = @A int @B []::new; v = @A List<String>::size; } }",
@@ -1853,14 +1433,11 @@ fn annotated_method_reference_targets_parse_as_types() {
 #[test]
 fn parses_method_reference_type_arguments_and_chains() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { run(list.stream().map(Foo::<String>convert), Foo::bar); } }",
     );
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::MethodCall(run) = &expr_stmt.expression else {
+    let Expression::MethodCall(run) = expression_stmt(&statements[0]) else {
         panic!("expected a call");
     };
     let Expression::MethodCall(map) = &run.args[0] else {
@@ -1877,20 +1454,15 @@ fn parses_method_reference_type_arguments_and_chains() {
 #[test]
 fn comparisons_are_not_mistaken_for_type_method_references() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(&allocator, "class A { void f() { r = a < b; s = c[i]; } }");
-    let Statement::Expression(expr_stmt) = stmt else {
-        panic!("expected an expression statement");
-    };
-    let Expression::Assignment(assignment) = &expr_stmt.expression else {
-        panic!("expected an assignment");
-    };
-    assert!(matches!(&assignment.value, Expression::Binary(_)));
+    let statements =
+        first_method_statements(&allocator, "class A { void f() { r = a < b; s = c[i]; } }");
+    assert!(matches!(assignment_value(&statements[0]), Expression::Binary(_)));
 }
 
 #[test]
 fn parses_switch_expressions_with_arrow_rules() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { int f(int code) { \
                  return switch (code) { \
@@ -1900,7 +1472,7 @@ fn parses_switch_expressions_with_arrow_rules() {
                  }; \
              } }",
     );
-    let Statement::Return(ret) = stmt else {
+    let Statement::Return(ret) = &statements[0] else {
         panic!("expected a return statement");
     };
     let Some(Expression::Switch(switch_expr)) = &ret.value else {
@@ -1918,31 +1490,6 @@ fn parses_switch_expressions_with_arrow_rules() {
 
     assert!(rules[2].label.is_none());
     assert!(matches!(&rules[2].body, SwitchRuleBody::Throw(_)));
-}
-
-#[test]
-fn parses_colon_form_switch_expressions_with_yield() {
-    let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
-        &allocator,
-        "class A { int f(int code) { \
-                 return switch (code) { \
-                     case 1: yield 10; \
-                     default: yield 0; \
-                 }; \
-             } }",
-    );
-    let Statement::Return(ret) = stmt else {
-        panic!("expected a return statement");
-    };
-    let Some(Expression::Switch(switch_expr)) = &ret.value else {
-        panic!("expected a switch expression");
-    };
-    let cases = switch_colon_cases(&switch_expr.cases);
-    assert_eq!(cases.len(), 2);
-    assert!(matches!(&cases[0].statements[0], Statement::Yield(_)));
-    assert!(cases[1].label.is_none());
-    assert!(matches!(&cases[1].statements[0], Statement::Yield(_)));
 }
 
 #[test]

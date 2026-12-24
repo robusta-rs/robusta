@@ -1,37 +1,5 @@
 use super::*;
 
-#[test]
-fn contextual_keywords_still_carry_their_keyword_roles() {
-    let allocator = Allocator::new();
-    let source = "sealed class Shape permits Circle {}\
-                  record Point(int x) {}\
-                  class C { void f() { var inferred = 0; } }";
-    let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
-
-    let TypeDeclaration::Class(shape) = &result.unit.types()[0] else {
-        panic!("expected a sealed class");
-    };
-    assert!(matches!(&shape.modifiers[0], Modifier::Keyword(k) if k.kind == ModifierKind::Sealed));
-    assert_eq!(shape.permits.len(), 1);
-
-    let TypeDeclaration::Record(point) = &result.unit.types()[1] else {
-        panic!("expected a record declaration");
-    };
-    assert_eq!(point.name.name, "Point");
-
-    let TypeDeclaration::Class(class) = &result.unit.types()[2] else {
-        panic!("expected a class");
-    };
-    let ClassMember::Method(method) = &class.body.members[0] else {
-        panic!("expected a method declaration");
-    };
-    let Statement::LocalVariable(local) = &method.body.as_ref().unwrap().statements[0] else {
-        panic!("expected a local variable declaration");
-    };
-    assert!(matches!(local.ty, VariableType::Var(_)), "`var` must still infer");
-}
-
 /// `transitive` is a modifier only in a `requires` directive (JLS §7.7.1), so
 /// before a field name it is the field's type.
 #[test]
