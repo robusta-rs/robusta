@@ -24,7 +24,7 @@ import rs.robusta.plugin.common.RobustaPlatform;
 import rs.robusta.plugin.common.RobustaPluginException;
 
 final class FunctionalTestSupport {
-    private static final String REAL_BUNDLED_PROPERTY = "robusta.real.bundled";
+    private static final String REAL_BINARY_PROPERTY = "robusta.real.binary";
 
     private FunctionalTestSupport() {}
 
@@ -189,8 +189,8 @@ final class FunctionalTestSupport {
     /** Runs Maven with the real CLI published beside the plugin. */
     static MavenRunner realRunner(Path project, Path localRepository) {
         Assumptions.assumeTrue(
-            Boolean.getBoolean(REAL_BUNDLED_PROPERTY),
-            "Pass -Drobusta.real.bundled=true with a published binary to run acceptance checks"
+            Boolean.getBoolean(REAL_BINARY_PROPERTY),
+            "Pass -ProbustaDebugExecutable or -ProbustaBinariesDirectory to run the real CLI"
         );
         return new MavenRunner(project, localRepository);
     }

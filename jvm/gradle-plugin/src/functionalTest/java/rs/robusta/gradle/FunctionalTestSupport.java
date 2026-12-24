@@ -29,7 +29,7 @@ final class FunctionalTestSupport {
     private static final String FAKE_EXECUTABLE_PROPERTY = "robusta.fake.executable";
     private static final String PLUGIN_VERSION_PROPERTY = "robusta.plugin.version";
     private static final String BINARY_REPOSITORY_PROPERTY = "robusta.binary.repository";
-    private static final String REAL_BUNDLED_PROPERTY = "robusta.real.bundled";
+    private static final String REAL_BINARY_PROPERTY = "robusta.real.binary";
     private static final String TEST_KIT_ROOT_PROPERTY = "robusta.testkit.root";
     static final String PLUGIN_BUILD = "plugins { id(\"rs.robusta\") }\n";
 
@@ -91,7 +91,7 @@ final class FunctionalTestSupport {
      * cache path, so each keeps its own TestKit directory.
      */
     static GradleRunner realRunner(Path project, String... arguments) {
-        assumeRealBundle();
+        assumeRealBinary();
         return runner(
             project,
             RealRepository.INIT_SCRIPT,
@@ -123,7 +123,7 @@ final class FunctionalTestSupport {
      * {@link #realRunner} has the plugin extract it.
      */
     private static Path realExecutable() {
-        assumeRealBundle();
+        assumeRealBinary();
         RobustaPlatform platform = BinaryRepository.hostPlatform();
         Path module = Path.of(System.getProperty(BINARY_REPOSITORY_PROPERTY))
             .resolve(RobustaBinary.GROUP.replace('.', '/'))
@@ -182,10 +182,10 @@ final class FunctionalTestSupport {
         return Files.createTempDirectory(root, "robusta-" + name + "-");
     }
 
-    static void assumeRealBundle() {
+    static void assumeRealBinary() {
         Assumptions.assumeTrue(
-            Boolean.getBoolean(REAL_BUNDLED_PROPERTY),
-            "Pass -Drobusta.real.bundled=true with bundled resources to run acceptance checks"
+            Boolean.getBoolean(REAL_BINARY_PROPERTY),
+            "Pass -ProbustaDebugExecutable or -ProbustaBinariesDirectory to run the real CLI"
         );
     }
 

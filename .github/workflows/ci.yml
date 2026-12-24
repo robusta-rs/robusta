@@ -113,22 +113,21 @@ jobs:
           suffix=""
           if [[ "$RUNNER_OS" == "Windows" ]]; then suffix=".exe"; fi
           target_dir="${DEV_DRIVE_WORKSPACE:-$GITHUB_WORKSPACE}/target"
-          bundle_dir="$RUNNER_TEMP/robusta-binaries"
+          binaries_dir="$RUNNER_TEMP/robusta-binaries"
           binary_name="robusta-$target$suffix"
-          mkdir -p "$bundle_dir"
-          cp "$target_dir/debug/robusta$suffix" "$bundle_dir/$binary_name"
+          mkdir -p "$binaries_dir"
+          cp "$target_dir/debug/robusta$suffix" "$binaries_dir/$binary_name"
           if command -v sha256sum >/dev/null 2>&1; then
-            (cd "$bundle_dir" && sha256sum "$binary_name") > "$bundle_dir/$binary_name.sha256"
+            (cd "$binaries_dir" && sha256sum "$binary_name") > "$binaries_dir/$binary_name.sha256"
           else
-            (cd "$bundle_dir" && shasum -a 256 "$binary_name") > "$bundle_dir/$binary_name.sha256"
+            (cd "$binaries_dir" && shasum -a 256 "$binary_name") > "$binaries_dir/$binary_name.sha256"
           fi
           ./gradlew --continue --stacktrace --console=plain \
             :common:test :gradle-plugin:test :gradle-plugin:functionalTest \
             :gradle-plugin:validatePlugins :maven-plugin:test :maven-plugin:functionalTest \
             verifyPublishedArtifactNames verifyMavenGoalPrefix \
-            "-ProbustaBinariesDirectory=$bundle_dir" \
-            "-ProbustaFakeExecutable=$target_dir/debug/robusta_plugin_fake$suffix" \
-            -Drobusta.real.bundled=true 2>&1 | tee "$RUNNER_TEMP/robusta-jvm-tests.log"
+            "-ProbustaBinariesDirectory=$binaries_dir" \
+            "-ProbustaFakeExecutable=$target_dir/debug/robusta_plugin_fake$suffix" 2>&1 | tee "$RUNNER_TEMP/robusta-jvm-tests.log"
 
       - &save-maven-wrapper
         name: Save Maven Wrapper distribution

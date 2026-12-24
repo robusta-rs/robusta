@@ -5,8 +5,3 @@ crates/robusta_formatter/tests/fixtures/java/comments-and-trivia/blank-line-norm
 
 # Gradle acceptance fixtures are byte-exact product inputs.
 jvm/gradle-plugin/src/functionalTest/resources/fixtures/** text=auto eol=lf
-
-# The bundled-executable stubs stand in for native binaries and are verified by
-# SHA-256, so any end-of-line translation changes their bytes and fails the
-# checksum. Keep the whole directory, checksums included, byte-exact on checkout.
-jvm/maven-plugin/src/test/resources/META-INF/robusta/bin/** -text

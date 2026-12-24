@@ -166,7 +166,7 @@ autoinherit:
 jvmgen:
   cargo run -p robusta_jvm_codegen
 
-# Build the debug native executable and the fake the plugin tests bundle.
+# Build the debug native executable and the fake the plugin tests run.
 plugin-binaries:
   cargo build --bin robusta --bin robusta_plugin_fake
 
@@ -178,8 +178,7 @@ gradle-test: plugin-binaries
   ./gradlew :common:test :gradle-plugin:test :gradle-plugin:functionalTest \
     :gradle-plugin:validatePlugins verifyPublishedArtifactNames verifyMavenGoalPrefix \
     "-ProbustaFakeExecutable={{justfile_directory()}}/target/debug/robusta_plugin_fake" \
-    "-ProbustaDebugExecutable={{justfile_directory()}}/target/debug/robusta" \
-    -Drobusta.real.bundled=true
+    "-ProbustaDebugExecutable={{justfile_directory()}}/target/debug/robusta"
 
 # Run the Maven plugin unit and Maven-Wrapper-driven functional suites.
 maven-test: plugin-binaries
@@ -189,5 +188,4 @@ maven-test: plugin-binaries
   ./gradlew :common:test :maven-plugin:test :maven-plugin:functionalTest \
     verifyPublishedArtifactNames verifyMavenGoalPrefix \
     "-ProbustaFakeExecutable={{justfile_directory()}}/target/debug/robusta_plugin_fake" \
-    "-ProbustaDebugExecutable={{justfile_directory()}}/target/debug/robusta" \
-    -Drobusta.real.bundled=true
+    "-ProbustaDebugExecutable={{justfile_directory()}}/target/debug/robusta"
