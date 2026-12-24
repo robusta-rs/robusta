@@ -1,4 +1,7 @@
-use std::{borrow::Cow, cell::Cell};
+use std::{
+    borrow::Cow,
+    cell::{Cell, OnceCell},
+};
 
 use rust_lapper::{Interval, Lapper};
 use rustc_hash::FxHashSet;
@@ -27,79 +30,61 @@ pub const UNUSED_SUPPRESSION_ID: &str = "unused-suppression";
 
 /// Source suppressions indexed once for a lint run.
 #[derive(Debug)]
-pub struct Suppressions<'source> {
-    entries: Vec<Suppression<'source>>,
-    intervals: Lapper<u32, usize>,
+pub struct Suppressions<'source, 'nodes> {
+    semantic: &'nodes Semantic<'source>,
+    comments: SuppressionIndex<'source>,
+    /// Collected on first use, as finding annotations visits every node.
+    annotations: OnceCell<SuppressionIndex<'source>>,
 }
 
-impl<'source> Suppressions<'source> {
-    pub(crate) fn new(semantic: &Semantic<'source>) -> Self {
+impl<'source, 'nodes> Suppressions<'source, 'nodes> {
+    pub(crate) fn new(semantic: &'nodes Semantic<'source>) -> Self {
         let source = semantic.source_text();
-        let mut entries = semantic
+        let comments = semantic
             .comments()
             .iter()
             .flat_map(|comment| parse_comment_suppression(source, *comment))
-            .collect::<Vec<_>>();
-        for node in semantic.nodes().iter() {
-            if let AstKind::Annotation(annotation) = node.kind() {
-                entries.extend(parse_annotation_suppression(semantic, node, annotation));
-            }
-        }
-        Self::from_entries(entries)
+            .collect();
+        Self { semantic, comments: SuppressionIndex::new(comments), annotations: OnceCell::new() }
     }
 
-    fn from_entries(mut entries: Vec<Suppression<'source>>) -> Self {
-        entries.sort_by_key(|suppression| (suppression.directive.start, suppression.directive.end));
-        let intervals = Lapper::new(
-            entries
-                .iter()
-                .enumerate()
-                .map(|(index, suppression)| Interval {
-                    start: suppression.scope.start,
-                    stop: suppression.scope.end,
-                    val: index,
-                })
-                .collect(),
-        );
-        Self { entries, intervals }
+    fn annotations(&self) -> &SuppressionIndex<'source> {
+        self.annotations.get_or_init(|| {
+            let mut entries = Vec::new();
+            for node in self.semantic.nodes().iter() {
+                if let AstKind::Annotation(annotation) = node.kind() {
+                    entries.extend(parse_annotation_suppression(self.semantic, node, annotation));
+                }
+            }
+            SuppressionIndex::new(entries)
+        })
     }
 
     pub(crate) fn contains(&self, rule_name: &str, offset: u32) -> bool {
-        // No half-open u32 scope contains u32::MAX.
-        let Some(end) = offset.checked_add(1) else {
-            return false;
-        };
         let mut matched = false;
-        // Of the comments that silence a finding, only the last is used.
-        let mut used_comment = None;
-        for interval in self.intervals.find(offset, end) {
-            let suppression = &self.entries[interval.val];
-            if !suppression.rule.matches(rule_name) {
-                continue;
-            }
+        for suppression in self.annotations().silencing(rule_name, offset) {
+            suppression.used.set(true);
             matched = true;
-            match suppression.origin {
-                SuppressionOrigin::Annotation(_) => suppression.used.set(true),
-                SuppressionOrigin::Comment(_) => {
-                    used_comment = used_comment.max(Some(interval.val));
-                }
-            }
         }
-        if let Some(index) = used_comment {
-            self.entries[index].used.set(true);
+        // Of the comments that silence a finding, only the last is used.
+        if let Some(suppression) = self
+            .comments
+            .silencing(rule_name, offset)
+            .max_by_key(|suppression| suppression.directive.start)
+        {
+            suppression.used.set(true);
+            matched = true;
         }
         matched
     }
 
     /// Diagnostics for unused suppressions, with removal fixes where possible.
-    pub(crate) fn unused_diagnostics(
-        &self,
-        semantic: &Semantic<'_>,
-        severity: Severity,
-    ) -> Vec<LintDiagnostic> {
-        let unused = self
+    pub(crate) fn unused_diagnostics(&self, severity: Severity) -> Vec<LintDiagnostic> {
+        let mut unused = self
+            .comments
             .entries
             .iter()
+            .chain(&self.annotations().entries)
             .filter(|suppression| {
                 !suppression.used.get()
                     // `"all"` is shared with other tools.
@@ -109,7 +94,8 @@ impl<'source> Suppressions<'source> {
                     )
             })
             .collect::<Vec<_>>();
-        let edits = suppression_pruner::removal_edits(semantic, &unused);
+        unused.sort_by_key(|suppression| suppression.directive.start);
+        let edits = suppression_pruner::removal_edits(self.semantic, &unused);
         unused
             .into_iter()
             .zip(edits)
@@ -129,6 +115,45 @@ impl<'source> Suppressions<'source> {
                 }
             })
             .collect()
+    }
+}
+
+/// Suppressions indexed by the scope each silences.
+#[derive(Debug)]
+struct SuppressionIndex<'source> {
+    entries: Vec<Suppression<'source>>,
+    intervals: Lapper<u32, usize>,
+}
+
+impl<'source> SuppressionIndex<'source> {
+    fn new(entries: Vec<Suppression<'source>>) -> Self {
+        let intervals = Lapper::new(
+            entries
+                .iter()
+                .enumerate()
+                .map(|(index, suppression)| Interval {
+                    start: suppression.scope.start,
+                    stop: suppression.scope.end,
+                    val: index,
+                })
+                .collect(),
+        );
+        Self { entries, intervals }
+    }
+
+    /// The suppressions that silence `rule_name` at `offset`.
+    fn silencing(
+        &self,
+        rule_name: &str,
+        offset: u32,
+    ) -> impl Iterator<Item = &Suppression<'source>> {
+        // No half-open u32 scope contains u32::MAX.
+        offset
+            .checked_add(1)
+            .into_iter()
+            .flat_map(move |end| self.intervals.find(offset, end))
+            .map(|interval| &self.entries[interval.val])
+            .filter(move |suppression| suppression.rule.matches(rule_name))
     }
 }
 
@@ -431,7 +456,9 @@ mod tests {
     use robusta_semantic::SemanticBuilder;
     use robusta_span::Span;
 
-    use super::{RuleComment, SuppressedRule, Suppression, SuppressionOrigin, Suppressions};
+    use super::{
+        RuleComment, SuppressedRule, Suppression, SuppressionIndex, SuppressionOrigin, Suppressions,
+    };
     use crate::{
         FixKind, LintOptions, Linter, Rule, RuleConfiguration, apply_fixes,
         rules::{self, MODIFIER_ORDER, REDUNDANT_SEMICOLONS, UPPERCASE_LONG_SUFFIX},
@@ -474,30 +501,43 @@ mod tests {
                 used: Cell::new(false),
             })
             .collect();
-        let suppressions = Suppressions::from_entries(entries);
-        assert!(
-            suppressions
-                .entries
-                .windows(2)
-                .all(|pair| pair[0].directive.start < pair[1].directive.start)
-        );
+        let allocator = Allocator::new();
+        let parsed = robusta_parser::parse(&allocator, "");
+        let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
+        let empty = Suppressions::new(&semantic);
+        assert!(!empty.contains("a", 0));
+        assert!(!empty.contains("a", u32::MAX));
+        let suppressions = Suppressions { comments: SuppressionIndex::new(entries), ..empty };
         for offset in (0..=101).chain([u32::MAX - 2, u32::MAX - 1, u32::MAX]) {
             for rule in ["a", "b", "unmatched"] {
-                // Only the last comment that matches is used.
-                let expected = suppressions.entries.iter().rposition(|entry| {
+                // Only the last comment that matches is used, which is the first entry.
+                let expected = suppressions.comments.entries.iter().position(|entry| {
                     entry.scope.start <= offset
                         && offset < entry.scope.end
                         && entry.rule.matches(rule)
                 });
                 assert_eq!(suppressions.contains(rule, offset), expected.is_some());
-                for (index, entry) in suppressions.entries.iter().enumerate() {
+                for (index, entry) in suppressions.comments.entries.iter().enumerate() {
                     assert_eq!(entry.used.take(), expected == Some(index), "{rule} at {offset}");
                 }
             }
         }
-        let empty = Suppressions::from_entries(Vec::new());
-        assert!(!empty.contains("a", 0));
-        assert!(!empty.contains("a", u32::MAX));
+    }
+
+    #[test]
+    fn annotations_are_collected_for_the_first_finding() {
+        for (literal, collected) in [("1L", false), ("1l", true)] {
+            let source =
+                format!("class A {{ @SuppressWarnings(\"all\") long value = {literal}; }}");
+            let allocator = Allocator::new();
+            let parsed = robusta_parser::parse(&allocator, &source);
+            let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
+            let suppressions = Suppressions::new(&semantic);
+            let linter =
+                Linter::new([RuleConfiguration::new(&UPPERCASE_LONG_SUFFIX, Severity::Warning)]);
+            assert!(linter.run_rules::<false>(&semantic, &suppressions, None).is_empty());
+            assert_eq!(suppressions.annotations.get().is_some(), collected, "{source}");
+        }
     }
 
     #[test]
