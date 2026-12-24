@@ -4,8 +4,7 @@ use rust_lapper::{Interval, Lapper};
 use rustc_hash::FxHashSet;
 
 use robusta_ast::{
-    Annotation, AstKind, Comment, CommentKind, ElementValue, LintDirectiveKind, StringLiteral,
-    TypeName, parse_lint_directive,
+    Annotation, AstKind, Comment, CommentKind, ElementValue, StringLiteral, TypeName,
 };
 use robusta_diagnostics::{RobustaDiagnostic, Severity};
 use robusta_semantic::{AstNode, Semantic};
@@ -210,6 +209,29 @@ impl SuppressedRule<'_> {
             Self::Rule(rule) => SuppressedRule::Rule(Cow::Owned(rule.into_owned())),
         }
     }
+}
+
+/// The line a lint directive comment silences.
+enum LintDirectiveKind {
+    /// `robusta-disable-line`.
+    DisableLine,
+    /// `robusta-disable-next-line`.
+    DisableNextLine,
+}
+
+/// Recognizes a lint directive at the start of a trimmed comment body.
+/// Returns its kind and the text after the directive name.
+///
+/// A directive name ends the text or is followed by whitespace, so
+/// `robusta-disable-lines` is not a directive.
+fn parse_lint_directive(content: &str) -> Option<(LintDirectiveKind, &str)> {
+    let rest = content.strip_prefix("robusta-disable-")?;
+    let (kind, rest) = if let Some(rest) = rest.strip_prefix("next-line") {
+        (LintDirectiveKind::DisableNextLine, rest)
+    } else {
+        (LintDirectiveKind::DisableLine, rest.strip_prefix("line")?)
+    };
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some((kind, rest))
 }
 
 #[expect(clippy::cast_possible_truncation)]

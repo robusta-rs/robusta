@@ -1,4 +1,4 @@
-use robusta_ast::{Comment, SwitchItem};
+use robusta_ast::Comment;
 use robusta_span::{GetSpan, Span};
 
 use crate::formatter::trivia::{
@@ -83,13 +83,7 @@ pub fn format_child_trailing_comments(
             f,
         );
     } else {
-        format_node_trailing_comments(
-            enclosing_span,
-            span,
-            following_start,
-            declaration_may_follow(parent, span),
-            f,
-        );
+        format_node_trailing_comments(enclosing_span, span, following_start, f);
     }
 }
 
@@ -171,23 +165,6 @@ fn is_import(parent: &AstNodes<'_, '_>, span: Span) -> bool {
     imports.binary_search_by_key(&span.start, |import| import.span.start).is_ok()
 }
 
-/// Whether a declaration could follow the `;` ending the child of `parent` at
-/// `span`. None follows a module directive (JLS §7.7) or a switch rule
-/// (JLS §14.11.1).
-fn declaration_may_follow(parent: &AstNodes<'_, '_>, span: Span) -> bool {
-    let is_rule = |cases: &[SwitchItem<'_>]| {
-        cases
-            .binary_search_by_key(&span.start, |case| case.span().start)
-            .is_ok_and(|index| matches!(cases[index], SwitchItem::Rule(_)))
-    };
-    match parent {
-        AstNodes::ModuleDeclaration(_) => false,
-        AstNodes::SwitchStatement(parent) => !is_rule(&parent.cases),
-        AstNodes::SwitchExpression(parent) => !is_rule(&parent.cases),
-        _ => true,
-    }
-}
-
 /// The separator before the child of `parent` starting at `following_start`
 /// when that child is a declaration behind one: the `,` before an enum
 /// constant, or a switch case's `:` before a local type declaration.
@@ -232,13 +209,7 @@ fn format_trailing_comments_before_separator(
             comment.span.start > separator && comment.is_block() && comment.is_documentation()
         })
         .map_or(following_start, |comment| comment.span.start);
-    format_node_trailing_comments(
-        enclosing_span,
-        Span::new(span.start, end),
-        following_start,
-        true,
-        f,
-    );
+    format_node_trailing_comments(enclosing_span, Span::new(span.start, end), following_start, f);
 }
 
 /// The trailing comments of the node at `span`, which covers the `;` ending
@@ -247,15 +218,13 @@ fn format_trailing_comments_before_separator(
 /// they go to whatever follows the node in its parent, or follow it at the
 /// end of its parent. So do those after code that follows the node, such as
 /// the binary operator after a postfix one. A node that ends its parent
-/// leaves them to that parent. Unless `declaration_may_follow`, a lone
-/// `///` line may join instead. The outermost node ending at a postfix
-/// operator takes its pending comments. Own-line comments lead the next
-/// node, except for the run deferred past a statement's semicolon.
+/// leaves them to that parent. The outermost node ending at a postfix operator
+/// takes its pending comments. Own-line comments lead the next node, except for
+/// the run deferred past a statement's semicolon.
 pub fn format_node_trailing_comments(
     enclosing_span: Span,
     mut span: Span,
     mut following_start: u32,
-    declaration_may_follow: bool,
     f: &mut JavaFormatter<'_, '_>,
 ) {
     let is_followed = following_start != 0 && following_start < enclosing_span.end;
@@ -273,7 +242,7 @@ pub fn format_node_trailing_comments(
         f.context_mut().comments_mut().mark_moved_comment_taken();
     }
     let comments = f.comments();
-    let count = comments.line_after_moved_comment(span.end, declaration_may_follow);
+    let count = comments.line_after_moved_comment(span.end);
     if (count > 0 || comments.code_follows_moved_comment(span.end)) && is_followed {
         following_start = comments
             .unprinted_comments()

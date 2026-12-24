@@ -61,12 +61,9 @@ where
 /// Leave the first comment that would break the callee's line, and any
 /// comments after it, for the argument list.
 pub fn write_comments_before_call_opener(end: u32, f: &mut JavaFormatter<'_, '_>) {
-    let comments = f.comments();
-    if comments.moved_line_comment_at(end).is_none() {
-        let comments = comments.comments_before_character(end, b'(');
-        let staying = comments_staying_before_attached_opener(comments);
-        FormatTrailingComments::Comments(&comments[..staying]).fmt(f);
-    }
+    let comments = f.comments().comments_before_character(end, b'(');
+    let staying = comments_staying_before_attached_opener(comments);
+    FormatTrailingComments::Comments(&comments[..staying]).fmt(f);
 }
 
 /// Keep the head's comments up to the first that would put the bracket on
@@ -82,7 +79,7 @@ pub fn comments_staying_before_attached_opener(comments: &[Comment]) -> usize {
 /// the side of the code before it, as before a `}`-to-keyword gap's keyword.
 pub fn write_comments_before_opener(start: u32, opener: u8, f: &mut JavaFormatter<'_, '_>) {
     let comments = f.comments().comments_before_character(start, opener);
-    write_comments_after(start, comments, f);
+    write_comments_between_blocks(comments, f);
 }
 
 /// Print the pending comments on `start`'s line before the next `opener` as
@@ -154,10 +151,8 @@ pub fn format_on_wrapped_line_with_indent<'a>(
 }
 
 /// Whether a comment between `start` and the opener after it ends its line: a
-/// line comment, or one on a line of its own. A line comment moved behind the
-/// code before `start` ends the line before the opener, whether or not other
-/// comments follow it. Printed comments count too, so the printer of the code
-/// after the opener's line decides as the opener did.
+/// line comment, or one on a line of its own. Printed comments count too, so
+/// the printer of the code after the opener's line decides as the opener did.
 pub fn comment_ends_line_before_opener(start: u32, f: &JavaFormatter<'_, '_>) -> bool {
     f.comments().comment_ends_line_before_opener(start)
 }
@@ -264,15 +259,11 @@ pub fn write_comments_between_blocks(comments: &[Comment], f: &mut JavaFormatter
 }
 
 /// [`write_comments_between_blocks`] for `comments` after the code ending at
-/// `end`, where no declaration can follow. A line comment moved behind the
-/// code ends its line, with no comments too, and a block comment on that line
-/// starts the next one.
+/// `end`. A block comment on the line of a line comment moved behind the code
+/// starts the next line.
 fn write_comments_after(end: u32, comments: &[Comment], f: &mut JavaFormatter<'_, '_>) -> bool {
-    if f.comments().line_after_moved_comment(end, false) > 0 {
+    if f.comments().line_after_moved_comment(end) > 0 {
         write_split_comments_between_blocks(comments, 0, f)
-    } else if comments.is_empty() && f.comments().moved_line_comment_at(end).is_some() {
-        hard_line_break().fmt(f);
-        false
     } else {
         write_comments_between_blocks(comments, f)
     }
@@ -309,7 +300,6 @@ fn write_split_comments_between_blocks(
 /// the `keyword` that continues its statement, after those the body left
 /// pending before its `;`, which trail the `;`, or start lines of their own
 /// after a line comment moved behind it, then start the keyword's line.
-/// No declaration can follow the body's `;` here.
 pub fn write_comments_after_unbraced_body(
     body_end: u32,
     keyword_start: u32,
