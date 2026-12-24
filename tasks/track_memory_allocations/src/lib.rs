@@ -1,6 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/tasks/track_memory_allocations/src/lib.rs
 
-use std::{fmt::Write as _, fs, io, path::Path};
+use std::{fmt::Write as _, fs, io};
 
 use humansize::{DECIMAL, format_size};
 use mimalloc_safe::MiMalloc;
@@ -9,7 +9,7 @@ use saphyr::{LoadableYamlNode, SafelyIndex, Yaml};
 use robusta_allocator::Allocator;
 use robusta_formatter::Options;
 use robusta_semantic::SemanticBuilder;
-use robusta_tasks_common::{TestFile, TestFiles};
+use robusta_tasks_common::{TestFile, TestFiles, project_root};
 
 use std::alloc::{GlobalAlloc, Layout};
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
@@ -336,9 +336,9 @@ pub fn run() -> Result<(), io::Error> {
         formatter_entries.push((file, formatter_stats));
     }
 
-    write_snapshot("allocs_parser.yaml", &parser_entries)?;
-    write_snapshot("allocs_semantic.yaml", &semantic_entries)?;
-    write_snapshot("allocs_formatter.yaml", &formatter_entries)?;
+    write_snapshot("tasks/track_memory_allocations/allocs_parser.yaml", &parser_entries)?;
+    write_snapshot("tasks/track_memory_allocations/allocs_semantic.yaml", &semantic_entries)?;
+    write_snapshot("tasks/track_memory_allocations/allocs_formatter.yaml", &formatter_entries)?;
 
     Ok(())
 }
@@ -475,8 +475,8 @@ impl Metric {
 /// The snapshot is YAML so that committed values can be read back with a YAML parser and
 /// compared against the measured ones (see [`Metric::snapshot_value`]). It is still emitted
 /// by hand to keep full control over the layout for git diffs.
-fn write_snapshot(file_name: &str, entries: &[(&TestFile, StageStats)]) -> Result<(), io::Error> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join(file_name);
+fn write_snapshot(file_path: &str, entries: &[(&TestFile, StageStats)]) -> Result<(), io::Error> {
+    let path = project_root().join(file_path);
     let committed = fs::read_to_string(&path).unwrap_or_default();
     let committed_docs = Yaml::load_from_str(&committed).unwrap_or_default();
 

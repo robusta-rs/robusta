@@ -3,8 +3,9 @@
 use std::{fmt::Write, path::PathBuf};
 
 use robusta_formatter::{LineWidthReport, WideLineCause};
+use robusta_tasks_common::normalize_path;
 
-use crate::{display_path, score};
+use crate::score;
 
 /// What formatting one file measured without judging it.
 pub struct Layout {
@@ -49,7 +50,7 @@ fn write_widest(name: &str, layouts: &[Layout], out: &mut String) {
         let _ = writeln!(
             out,
             "  {misses:>4} miss(es)  {}:{} ({} columns)",
-            display_path(path),
+            normalize_path(path),
             first.line,
             first.width
         );

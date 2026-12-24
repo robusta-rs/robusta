@@ -43,17 +43,16 @@ const AST_PRIORITY_PATHS: &[&str] = &[
 ///
 /// Panics if `cargo metadata` fails, or a crate's source files cannot be listed.
 #[must_use]
-pub fn find_crates_and_files(
-    workspace_root: &Path,
-) -> (
-    // Crate paths, relative to `workspace_root`
+pub fn find_crates_and_files() -> (
+    // Crate paths, relative to workspace root
     Vec<String>,
-    // File paths of `.rs` files in these crates, relative to `workspace_root`
+    // File paths of `.rs` files in these crates, relative to workspace root
     Vec<String>,
+    // Workspace root path
+    PathBuf,
 ) {
     let output = Command::new("cargo")
         .args(["metadata", "--format-version", "1", "--no-deps"])
-        .current_dir(workspace_root)
         .output()
         .expect("Failed to run cargo metadata");
 
@@ -114,7 +113,7 @@ pub fn find_crates_and_files(
     }
     file_paths.sort_unstable_by(|a, b| rank(a).cmp(&rank(b)));
 
-    (crate_paths, file_paths)
+    (crate_paths, file_paths, root_path)
 }
 
 /// Recursively find all `.rs` files in a directory.

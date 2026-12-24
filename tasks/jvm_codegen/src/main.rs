@@ -1,14 +1,11 @@
-use std::{collections::BTreeMap, fmt::Write as _, fs, io, path::PathBuf};
+use std::{collections::BTreeMap, fmt::Write as _, fs, io};
 
 use bpaf::Parser;
 use robusta_cli::cli::{Command, check_command, format_command, lint_command, robusta};
 use robusta_config::PRUNED_TRAVERSAL_DIRS;
+use robusta_tasks_common::project_root;
 
 const OUTPUT_DIR: &str = "jvm/common/src/main/generated/rs/robusta/plugin/common";
-
-fn workspace_root() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 /// Each generated class name with its source.
 fn generate() -> [(&'static str, String); 2] {
@@ -71,7 +68,7 @@ fn contains_class<'a>(class: &str, names: impl Iterator<Item = &'a str>) -> Stri
 }
 
 fn main() -> io::Result<()> {
-    let directory = workspace_root().join(OUTPUT_DIR);
+    let directory = project_root().join(OUTPUT_DIR);
     fs::create_dir_all(&directory)?;
     for (class, source) in generate() {
         fs::write(directory.join(format!("{class}.java")), source)?;
@@ -84,13 +81,14 @@ mod tests {
     use std::fs;
 
     use cow_utils::CowUtils;
+    use robusta_tasks_common::project_root;
 
-    use super::{OUTPUT_DIR, generate, workspace_root};
+    use super::{OUTPUT_DIR, generate};
 
     #[test]
     fn committed_policy_matches_generated_output() {
         for (class, source) in generate() {
-            let path = workspace_root().join(OUTPUT_DIR).join(format!("{class}.java"));
+            let path = project_root().join(OUTPUT_DIR).join(format!("{class}.java"));
             let committed = fs::read_to_string(path).expect("generated policy should be committed");
             assert_eq!(
                 committed.cow_replace("\r\n", "\n"),
