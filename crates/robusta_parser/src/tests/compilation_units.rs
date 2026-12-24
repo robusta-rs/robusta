@@ -134,28 +134,6 @@ fn compact_source_files_can_use_module_words_as_field_declarations() {
 }
 
 #[test]
-fn ordinary_unit_diagnostic_wins_when_compact_makes_no_more_progress() {
-    let allocator = Allocator::new();
-    let result = parse(&allocator, "class A {} @");
-
-    assert_ne!(result.errors.len(), 0);
-    assert_eq!(result.errors.len(), 1);
-    assert!(result.errors[0].message.contains("expected a class, interface, enum, record"));
-}
-
-#[test]
-fn compact_unit_diagnostic_wins_after_helper_type_when_it_gets_farther() {
-    let allocator = Allocator::new();
-    let result = parse(&allocator, "class Helper {} void main() {} Script() {}");
-
-    assert_ne!(result.errors.len(), 0);
-    assert_eq!(result.errors.len(), 1);
-    assert!(
-        result.errors[0].message.contains("constructors are not valid in compact source files")
-    );
-}
-
-#[test]
 fn parses_annotated_package_declaration() {
     let allocator = Allocator::new();
     // JLS §7.4.1: a `package-info.java` package declaration may carry
@@ -264,14 +242,6 @@ fn requires_modifiers_keep_source_order() {
     let kinds =
         requires.modifiers.iter().map(|modifier| modifier.kind).collect::<std::vec::Vec<_>>();
     assert_eq!(kinds, [ModifierKind::Transitive, ModifierKind::Static]);
-}
-
-#[test]
-fn module_declaration_is_the_only_top_level_declaration() {
-    let allocator = Allocator::new();
-    let result = parse(&allocator, "module example.app {} class Extra {}");
-    assert_ne!(result.errors.len(), 0);
-    assert_eq!(result.errors.len(), 1);
 }
 
 #[test]

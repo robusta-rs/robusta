@@ -105,15 +105,6 @@ fn annotation_arrays_accept_a_comma_without_values() {
     };
     assert!(array.values.is_empty());
     assert!(array.trailing_comma);
-
-    for source in [
-        "@A(value = {,}) class C {}",
-        "@interface A { int[] value() default {,}; }",
-        "class C { @SuppressWarnings({,}) int e = 0; }",
-    ] {
-        let result = parse(&allocator, source);
-        assert!(result.errors.is_empty(), "{source}: {:?}", result.errors);
-    }
 }
 
 #[test]

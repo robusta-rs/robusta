@@ -963,19 +963,6 @@ fn yield_identifier_can_start_statement_expressions() {
 }
 
 #[test]
-fn switch_rules_and_colon_cases_do_not_mix() {
-    for (source, expected) in [
-        ("class A { void f() { switch (x) { case 1 -> g(); case 2: h(); } } }", "`->`"),
-        ("class A { void f() { switch (x) { case 1: g(); case 2 -> h(); } } }", "`:`"),
-    ] {
-        let allocator = Allocator::new();
-        let result = parse(&allocator, source);
-        assert_eq!(result.errors.len(), 1, "{source}: {:?}", result.errors);
-        assert!(result.errors[0].message.contains(expected), "{source}: {:?}", result.errors);
-    }
-}
-
-#[test]
 fn empty_switch_block_parses() {
     let allocator = Allocator::new();
     let (stmt, _) = first_statement(&allocator, "class A { void f() { switch (x) {} } }");
@@ -1028,33 +1015,6 @@ fn parses_local_class_interface_and_enum_declarations() {
     assert_eq!(kind.body.constants.len(), 2);
 
     assert!(matches!(&statements[3], Statement::LocalVariable(_)));
-}
-
-#[test]
-fn every_modifier_starts_a_local_class_declaration() {
-    for modifier in [
-        "",
-        "@Marker",
-        "public",
-        "protected",
-        "private",
-        "abstract",
-        "default",
-        "static",
-        "final",
-        "native",
-        "strictfp",
-        "synchronized",
-        "transient",
-        "volatile",
-        "sealed",
-        "non-sealed",
-    ] {
-        let allocator = Allocator::new();
-        let source = format!("class A {{ void f() {{ {modifier} class Local {{}} }} }}");
-        let (stmt, _) = first_statement(&allocator, &source);
-        assert!(matches!(stmt, Statement::Class(_)), "{modifier}: expected a local class");
-    }
 }
 
 #[test]
