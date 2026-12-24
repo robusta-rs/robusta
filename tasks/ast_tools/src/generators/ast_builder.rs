@@ -61,7 +61,7 @@ impl Generator for AstBuilderGenerator {
             #impls
         };
 
-        Ok(vec![Output::from_tokens(output_path(AST_CRATE_PATH, "ast_builder.rs"), &tokens)])
+        Ok(vec![Output { path: output_path(AST_CRATE_PATH, "ast_builder.rs"), tokens }])
     }
 }
 
@@ -357,7 +357,7 @@ mod tests {
         );
         let schema = parse_sources(vec![syn::parse_file(&source).unwrap()]).unwrap();
         let output = AstBuilderGenerator.generate(&schema)?.remove(0);
-        Ok(output.code.cow_replace(' ', "").into_owned())
+        Ok(output.tokens.to_string().cow_replace(' ', "").into_owned())
     }
 
     #[test]

@@ -3,6 +3,9 @@ mod format;
 
 use std::io;
 
+use proc_macro2::TokenStream;
+use quote::quote;
+
 use crate::{
     invalid,
     schema::{Def, EnumDef, Schema, StructOrEnum, TypeDef, VariantDef},
@@ -31,9 +34,13 @@ fn check_choice_payloads(schema: &Schema) -> io::Result<()> {
 }
 
 /// What a choice variant holds, and the expression that borrows it from `field_0`.
-fn payload<'s>(variant: &VariantDef, schema: &'s Schema) -> (&'s TypeDef, &'static str) {
+fn payload<'s>(variant: &VariantDef, schema: &'s Schema) -> (&'s TypeDef, TokenStream) {
     let ty = variant.field_type(schema).expect("a choice variant holds a node");
-    if ty.is_box() { (unboxed(ty, schema), "field_0.as_ref()") } else { (ty, "field_0") }
+    if ty.is_box() {
+        (unboxed(ty, schema), quote!(field_0.as_ref()))
+    } else {
+        (ty, quote!(field_0))
+    }
 }
 
 /// The type a `Box` holds, or the type itself.
@@ -44,12 +51,9 @@ fn unboxed<'s>(ty: &'s TypeDef, schema: &'s Schema) -> &'s TypeDef {
     }
 }
 
-fn enum_pattern(item: &EnumDef, variant: &VariantDef) -> String {
-    format!("{}::{}(field_0)", item.name, variant.name)
-}
-
-fn source(ty: &impl Def, schema: &Schema) -> String {
-    ty.ty(schema).to_string()
+fn enum_pattern(item: &EnumDef, variant: &VariantDef) -> TokenStream {
+    let (item, variant) = (item.ident(), variant.ident());
+    quote!( #item::#variant(field_0) )
 }
 
 /// `ty` as the node or choice it is, without looking through containers.
@@ -59,6 +63,8 @@ fn node(ty: &TypeDef) -> Option<StructOrEnum<'_>> {
 
 #[cfg(test)]
 mod tests {
+    use proc_macro2::TokenStream;
+
     use crate::{
         generators::{AstKindGenerator, Generator},
         parse::parse_sources,
@@ -77,7 +83,7 @@ mod tests {
     }
 
     /// The generated source, without the whitespace the formatter settles.
-    fn generated(generate: fn(&Schema) -> String) -> String {
+    fn generated(generate: fn(&Schema) -> TokenStream) -> String {
         let source = "
             #[ast] pub struct Span { pub start: u32, pub end: u32 }
             #[ast] pub struct NodeId { pub index: u32 }
@@ -98,7 +104,7 @@ mod tests {
         let mut schema =
             parse_sources(vec![syn::parse_file(source).expect("a source file")]).expect("a schema");
         AstKindGenerator.prepare(&mut schema);
-        generate(&schema).split_whitespace().collect()
+        generate(&schema).to_string().split_whitespace().collect()
     }
 
     #[test]

@@ -30,23 +30,17 @@ fn add_header(code: &str, generator_path: &str, comment_start: &str) -> String {
 /// An output from codegen: Rust source yet to be printed and formatted.
 pub struct Output {
     pub path: String,
-    pub code: String,
+    pub tokens: TokenStream,
 }
 
 impl Output {
-    /// Create an [`Output`] from Rust tokens.
-    #[must_use]
-    pub fn from_tokens(path: String, tokens: &TokenStream) -> Self {
-        Self { path, code: tokens.to_string() }
-    }
-
     /// Convert [`Output`] to [`RawOutput`], which prints and formats the output.
     ///
     /// # Errors
     ///
     /// Returns an error if the output does not parse or cannot be formatted.
     pub fn into_raw(self, generator_path: &str) -> io::Result<RawOutput> {
-        let content = print_rust(&self.code, generator_path)?;
+        let content = print_rust(&self.tokens, generator_path)?;
         Ok(RawOutput { path: self.path, content })
     }
 }

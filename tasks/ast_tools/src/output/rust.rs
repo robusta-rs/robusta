@@ -6,6 +6,7 @@ use std::{
 };
 
 use lazy_regex::{Captures, Lazy, Regex, lazy_regex, regex::Replacer};
+use proc_macro2::TokenStream;
 
 use crate::invalid;
 
@@ -15,10 +16,11 @@ use super::add_header;
 ///
 /// # Errors
 ///
-/// Returns an error if `code` does not parse or `rustfmt` fails.
-pub fn print_rust(code: &str, generator_path: &str) -> io::Result<String> {
-    let file = syn::parse_file(code)
-        .map_err(|error| invalid(format!("generated code does not parse: {error}\n{code}")))?;
+/// Returns an error if `tokens` do not parse or `rustfmt` fails.
+pub fn print_rust(tokens: &TokenStream, generator_path: &str) -> io::Result<String> {
+    // Note: Cloning `TokenStream` is cheap, because internally it's an `Rc`
+    let file = syn::parse2(tokens.clone())
+        .map_err(|error| invalid(format!("generated code does not parse: {error}\n{tokens}")))?;
     let code = prettyplease::unparse(&file);
     let code = COMMENT_REGEX.replace_all(&code, CommentReplacer).to_string();
     rust_fmt(&add_header(&code, generator_path, "//"))
@@ -58,7 +60,8 @@ pub fn rust_fmt(source_text: &str) -> io::Result<String> {
 /// * `///@@line_break` is removed - i.e. line break.
 /// * `//!@@line_break` is removed - i.e. line break.
 ///
-/// Parsing discards plain comments, but these doc attributes survive until printing.
+/// `quote!` macro ignores plain comments, but we can use these to generate plain comments
+/// in generated code.
 ///
 /// `//!@` form can be used to insert a line break in a position where `///@ ...`
 /// is not valid syntax e.g. before an `#![expect(...)]`.
@@ -82,19 +85,21 @@ static COMMENT_REGEX: Lazy<Regex> = lazy_regex!(r"[ \t]*//[/!]@(.*)");
 
 #[cfg(test)]
 mod tests {
+    use quote::quote;
+
     use super::print_rust;
 
     #[test]
     fn comment_markers_become_comments_and_line_breaks() {
-        let code = r#"
-            #![doc = "@ Inner comment"]
-            #![doc = "@@line_break"]
+        let tokens = quote! {
+            //!@ Inner comment
+            //!@@line_break
             #![allow(dead_code)]
-            #[doc = "@ Outer comment"]
-            #[doc = "@@line_break"]
+            ///@ Outer comment
+            ///@@line_break
             fn generated() {}
-        "#;
-        let output = print_rust(code, "generator.rs").expect("generated code should format");
+        };
+        let output = print_rust(&tokens, "generator.rs").expect("generated code should format");
         assert_eq!(
             output,
             "// Auto-generated code, DO NOT EDIT DIRECTLY!\n\
@@ -108,7 +113,9 @@ mod tests {
 
     #[test]
     fn malformed_code_is_an_error() {
-        let error = print_rust("fn broken(", "generator.rs").expect_err("code should not parse");
+        let error =
+            print_rust(&quote!(fn broken), "generator.rs").expect_err("tokens should not parse");
         assert!(error.to_string().contains("does not parse"), "{error}");
+        assert!(error.to_string().ends_with("fn broken"), "{error}");
     }
 }

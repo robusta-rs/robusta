@@ -480,7 +480,7 @@ fn generate_assertions(schema: &Schema) -> Output {
         #[cfg(not(any(target_pointer_width = "64", target_pointer_width = "32")))]
         const _: () = panic!("Platforms with pointer width other than 64 or 32 bit are not supported");
     };
-    Output::from_tokens(output_path(AST_CRATE_PATH, "assert_layouts.rs"), &tokens)
+    Output { path: output_path(AST_CRATE_PATH, "assert_layouts.rs"), tokens }
 }
 
 /// Get the layout of a type on a platform.
@@ -594,7 +594,7 @@ fn generate_struct_details(schema: &Schema) -> Output {
         pub static STRUCTS: phf::Map<&'static str, StructDetails> = #map;
     };
 
-    Output::from_tokens(output_path(AST_MACROS_CRATE_PATH, "structs.rs"), &tokens)
+    Output { path: output_path(AST_MACROS_CRATE_PATH, "structs.rs"), tokens }
 }
 
 #[cfg(test)]
@@ -646,7 +646,8 @@ mod tests {
         AstKindGenerator.prepare(&mut schema);
         let outputs = AssertLayoutsGenerator.generate(&schema).unwrap();
         let details = outputs.iter().find(|output| output.path.ends_with("structs.rs")).unwrap();
-        assert_eq!(details.code.matches("is_node : true").count(), 1, "{}", details.code);
+        let code = details.tokens.to_string();
+        assert_eq!(code.matches("is_node : true").count(), 1, "{code}");
     }
 
     #[test]
@@ -725,13 +726,14 @@ mod tests {
         let outputs = AssertLayoutsGenerator.generate(&schema).expect("outputs");
         let assertions = &outputs[0];
         assert_eq!(assertions.path, "crates/robusta_ast/src/generated/assert_layouts.rs");
+        let code = assertions.tokens.to_string();
         for expected in [
             "offset_of ! (Comment , span) == 0",
             "offset_of ! (Comment , flags) == 8",
             "size_of :: < Flags > () == 1",
         ] {
-            assert!(assertions.code.contains(expected), "{expected}\n{}", assertions.code);
+            assert!(code.contains(expected), "{expected}\n{code}");
         }
-        assert!(!assertions.code.contains("offset_of ! (Flags"), "{}", assertions.code);
+        assert!(!code.contains("offset_of ! (Flags"), "{code}");
     }
 }

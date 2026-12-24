@@ -74,7 +74,7 @@ impl Generator for VisitGenerator {
 
     fn generate(&self, schema: &Schema) -> io::Result<Vec<Output>> {
         let tokens = generate_output(schema);
-        Ok(vec![Output::from_tokens(output_path(AST_VISIT_CRATE_PATH, "visit.rs"), &tokens)])
+        Ok(vec![Output { path: output_path(AST_VISIT_CRATE_PATH, "visit.rs"), tokens }])
     }
 }
 
@@ -828,7 +828,7 @@ mod tests {
         AstKindGenerator.prepare(&mut schema);
         VisitGenerator.prepare(&mut schema);
         let outputs = VisitGenerator.generate(&schema).unwrap();
-        outputs[0].code.split_whitespace().collect::<Vec<_>>().join(" ")
+        outputs[0].tokens.to_string().split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
     fn body<'c>(code: &'c str, walk: &str) -> &'c str {

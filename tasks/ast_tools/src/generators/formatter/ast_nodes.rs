@@ -1,6 +1,9 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/tasks/ast_tools/src/generators/formatter/ast_nodes.rs
 
-use std::{fmt::Write as _, io};
+use std::io;
+
+use proc_macro2::TokenStream;
+use quote::{format_ident, quote};
 
 use crate::{
     generators::{Generator, define_generator},
@@ -9,7 +12,7 @@ use crate::{
 };
 
 use super::{
-    FORMATTER_GENERATED_PATH, check_choice_payloads, enum_pattern, node, payload, source, unboxed,
+    FORMATTER_GENERATED_PATH, check_choice_payloads, enum_pattern, node, payload, unboxed,
 };
 
 /// Nodes whose last child has `following_span_start = 0`, so its trailing comments stay with it
@@ -32,141 +35,192 @@ impl Generator for FormatterAstNodesGenerator {
     fn generate(&self, schema: &Schema) -> io::Result<Vec<Output>> {
         check_choice_payloads(schema)?;
         let path = format!("{FORMATTER_GENERATED_PATH}/ast_nodes.rs");
-        Ok(vec![Output { path, code: generate(schema) }])
+        Ok(vec![Output { path, tokens: generate(schema) }])
     }
 }
 
-pub(super) fn generate(schema: &Schema) -> String {
+pub(super) fn generate(schema: &Schema) -> TokenStream {
     let nodes = schema.structs().filter(|item| item.kind.has_kind).collect::<Vec<_>>();
-    let mut output = String::from(
-        "use robusta_allocator::Vec; use robusta_ast::*; use robusta_span::{GetSpan, Span};
-         use crate::ast_nodes::AstNode;
-         ///@@line_break
-         #[derive(Clone, Copy)] pub enum AstNodes<'parent, 'a> { Dummy,",
-    );
-    for item in &nodes {
-        let _ = writeln!(
-            output,
-            "{}(&'parent AstNode<'parent, 'a, {}>),",
-            item.name,
-            source(*item, schema)
-        );
+    let idents = nodes.iter().map(|item| item.ident()).collect::<Vec<_>>();
+    let names = nodes.iter().map(|item| item.name());
+    let tys = nodes.iter().map(|item| item.ty(schema)).collect::<Vec<_>>();
+    let impls = schema.visited().map(|item| match item {
+        StructOrEnum::Struct(struct_def) => generate_struct_impl(struct_def, schema),
+        StructOrEnum::Enum(enum_def) => generate_enum_impl(enum_def, schema),
+    });
+
+    quote! {
+        use robusta_allocator::Vec;
+        use robusta_ast::*;
+        use robusta_span::{GetSpan, Span};
+        use crate::ast_nodes::AstNode;
+
+        ///@@line_break
+        #[derive(Clone, Copy)]
+        pub enum AstNodes<'parent, 'a> {
+            Dummy,
+            #( #idents(&'parent AstNode<'parent, 'a, #tys>), )*
+        }
+
+        impl<'parent, 'a> AstNodes<'parent, 'a> {
+            pub fn span(&self) -> Span {
+                match self {
+                    Self::Dummy => panic!("root has no parent"),
+                    #( Self::#idents(node) => node.span(), )*
+                }
+            }
+            pub fn parent(&self) -> &AstNodes<'parent, 'a> {
+                match self {
+                    Self::Dummy => panic!("root has no parent"),
+                    #( Self::#idents(node) => node.parent(), )*
+                }
+            }
+            pub fn debug_name(&self) -> &'static str {
+                match self {
+                    Self::Dummy => "Dummy",
+                    #( Self::#idents(_) => #names, )*
+                }
+            }
+        }
+
+        #[derive(Clone, Copy, Debug)]
+        pub enum AstNodeKind<'parent, 'a> {
+            #( #idents(AstNode<'parent, 'a, #tys>), )*
+        }
+
+        impl<'a> AstNodeKind<'_, 'a> {
+            pub fn as_ast_nodes(&self) -> AstNodes<'_, 'a> {
+                match self {
+                    #( Self::#idents(node) => AstNodes::#idents(node), )*
+                }
+            }
+        }
+
+        impl GetSpan for AstNodeKind<'_, '_> {
+            fn span(&self) -> Span {
+                match self {
+                    #( Self::#idents(node) => node.span(), )*
+                }
+            }
+        }
+
+        #(#impls)*
     }
-    output += "}\nimpl<'parent, 'a> AstNodes<'parent, 'a> { pub fn span(&self) -> Span { match self { Self::Dummy => panic!(\"root has no parent\"),";
-    for item in &nodes {
-        let _ = writeln!(output, "Self::{}(node) => node.span(),", item.name);
-    }
-    output += "}} pub fn parent(&self) -> &AstNodes<'parent, 'a> { match self { Self::Dummy => panic!(\"root has no parent\"),";
-    for item in &nodes {
-        let _ = writeln!(output, "Self::{}(node) => node.parent(),", item.name);
-    }
-    output +=
-        "}} pub fn debug_name(&self) -> &'static str { match self { Self::Dummy => \"Dummy\",";
-    for item in &nodes {
-        let _ = writeln!(output, "Self::{}(_) => {:?},", item.name, item.name);
-    }
-    output += "}}}\n";
-    output += "#[derive(Clone, Copy, Debug)] pub enum AstNodeKind<'parent, 'a> {";
-    for item in &nodes {
-        let _ = writeln!(output, "{}(AstNode<'parent, 'a, {}>),", item.name, source(*item, schema));
-    }
-    output += "}\nimpl<'a> AstNodeKind<'_, 'a> { pub fn as_ast_nodes(&self) -> AstNodes<'_, 'a> { match self {";
-    for item in &nodes {
-        let _ = writeln!(output, "Self::{}(node) => AstNodes::{}(node),", item.name, item.name);
-    }
-    output += "}}}\nimpl GetSpan for AstNodeKind<'_, '_> { fn span(&self) -> Span { match self {";
-    for item in &nodes {
-        let _ = writeln!(output, "Self::{}(node) => node.span(),", item.name);
-    }
-    output += "}}}\n";
-    for item in schema.visited() {
-        generate_impl(&mut output, item, schema);
-    }
-    output
 }
 
-fn generate_impl(output: &mut String, item: StructOrEnum<'_>, schema: &Schema) {
-    let is_choice = matches!(item, StructOrEnum::Enum(_));
-    let ast = is_choice
-        || item.has_lifetime(schema)
-        || has_kind(item)
-        || matches!(item, StructOrEnum::Struct(item) if item.visited_fields(schema).next().is_some());
-    let generics = if is_choice {
-        "<'parent, 'a>"
-    } else if ast {
-        "<'a>"
-    } else {
-        ""
-    };
-    let parent_lifetime = if is_choice { "'parent" } else { "'_" };
-    let ast_lifetime = if ast { "'a" } else { "'_" };
-    let _ = writeln!(
-        output,
-        "impl{generics} AstNode<{parent_lifetime}, {ast_lifetime}, {}> {{",
-        source(&item, schema)
-    );
-    if has_kind(item) {
-        let _ = writeln!(
-            output,
-            "pub fn as_ast_nodes(&self) -> AstNodes<'_, 'a> {{ AstNodes::{}(self) }}",
-            item.name()
-        );
-    }
-    match item {
-        StructOrEnum::Struct(item) => {
-            for (index, field) in item.fields.iter().enumerate() {
-                if field.name == "span" || !field.type_def(schema).contains_visited(schema) {
-                    continue;
-                }
-                field_accessor(output, item, field, &item.fields[index + 1..], schema);
+fn generate_struct_impl(struct_def: &StructDef, schema: &Schema) -> TokenStream {
+    let has_kind = struct_def.kind.has_kind;
+    let as_ast_nodes = has_kind.then(|| {
+        let ident = struct_def.ident();
+        quote! {
+            pub fn as_ast_nodes(&self) -> AstNodes<'_, 'a> {
+                AstNodes::#ident(self)
             }
         }
-        StructOrEnum::Enum(item) => {
-            if resolves_to_kind(item, schema) {
-                *output += "pub fn as_kind(&self) -> AstNodeKind<'parent, 'a> { match self.inner {";
-                for variant in item.all_variants(schema) {
-                    let (ty, inner) = payload(variant, schema);
-                    let child = node(ty).expect("kind payload");
-                    let pattern = enum_pattern(item, variant);
-                    let _ = writeln!(
-                        output,
-                        "{pattern} => AstNodeKind::{}(AstNode {{ inner: {inner}, parent: self.parent, following_span_start: self.following_span_start }}),",
-                        child.name()
-                    );
-                }
-                *output += "}}\n";
+    });
+    let accessors = struct_def
+        .fields
+        .iter()
+        .enumerate()
+        .filter(|(_, field)| {
+            field.name != "span" && field.type_def(schema).contains_visited(schema)
+        })
+        .map(|(index, field)| {
+            field_accessor(struct_def, field, &struct_def.fields[index + 1..], schema)
+        });
+    let names_ast_lifetime = has_kind
+        || struct_def.has_lifetime(schema)
+        || struct_def.visited_fields(schema).next().is_some();
+    let (generics, ast_lifetime) =
+        if names_ast_lifetime { (quote!( <'a> ), quote!('a)) } else { (quote!(), quote!('_)) };
+    let ty = struct_def.ty(schema);
+    quote! {
+        impl #generics AstNode<'_, #ast_lifetime, #ty> {
+            #as_ast_nodes
+            #(#accessors)*
+        }
+    }
+}
+
+fn generate_enum_impl(enum_def: &EnumDef, schema: &Schema) -> TokenStream {
+    let as_kind = resolves_to_kind(enum_def, schema).then(|| as_kind_method(enum_def, schema));
+    let variants = as_variant_methods(enum_def, schema);
+    let inherits = enum_def.all_inherits(schema).map(|inherited| {
+        let method = format_ident!("as_{}", inherited.snake_name());
+        let ty = inherited.ty(schema);
+        quote! {
+            pub fn #method(&self) -> Option<AstNode<'parent, 'a, #ty>> {
+                self.inner.#method().map(|inner| AstNode {
+                    inner,
+                    parent: self.parent,
+                    following_span_start: self.following_span_start,
+                })
             }
-            let variants = item.all_variants(schema).collect::<Vec<_>>();
-            for variant in &variants {
-                let fallback = if variants.len() == 2 {
-                    let other = variants
-                        .iter()
-                        .find(|other| other.name != variant.name)
-                        .expect("two variants");
-                    format!("{}::{}(..)", item.name, other.name)
-                } else {
-                    "_".to_string()
-                };
-                let (ty, value) = payload(variant, schema);
-                let _ = writeln!(
-                    output,
-                    "pub fn as_{}(&self) -> Option<AstNode<'parent, 'a, {}>> {{ match self.inner {{ {} => Some(AstNode {{ inner: {value}, parent: self.parent, following_span_start: self.following_span_start }}), {fallback} => None }} }}",
-                    variant.snake_name(),
-                    source(ty, schema),
-                    enum_pattern(item, variant),
-                );
-            }
-            for inherited in item.all_inherits(schema) {
-                let _ = writeln!(
-                    output,
-                    "pub fn as_{snake}(&self) -> Option<AstNode<'parent, 'a, {ty}>> {{ self.inner.as_{snake}().map(|inner| AstNode {{ inner, parent: self.parent, following_span_start: self.following_span_start }}) }}",
-                    snake = inherited.snake_name(),
-                    ty = source(inherited, schema),
-                );
+        }
+    });
+    let ty = enum_def.ty(schema);
+    quote! {
+        impl<'parent, 'a> AstNode<'parent, 'a, #ty> {
+            #as_kind
+            #variants
+            #(#inherits)*
+        }
+    }
+}
+
+/// Generate the method that resolves a choice to the node its variant holds.
+fn as_kind_method(enum_def: &EnumDef, schema: &Schema) -> TokenStream {
+    let match_arms = enum_def.all_variants(schema).map(|variant| {
+        let pattern = enum_pattern(enum_def, variant);
+        let (ty, inner) = payload(variant, schema);
+        let kind = node(ty).expect("kind payload").ident();
+        quote! {
+            #pattern => AstNodeKind::#kind(AstNode {
+                inner: #inner,
+                parent: self.parent,
+                following_span_start: self.following_span_start,
+            }),
+        }
+    });
+    quote! {
+        pub fn as_kind(&self) -> AstNodeKind<'parent, 'a> {
+            match self.inner {
+                #(#match_arms)*
             }
         }
     }
-    *output += "}\n";
+}
+
+/// Generate the methods that return what each variant holds.
+fn as_variant_methods(enum_def: &EnumDef, schema: &Schema) -> TokenStream {
+    let enum_ident = enum_def.ident();
+    let variants = enum_def.all_variants(schema).collect::<Vec<_>>();
+    let methods = variants.iter().enumerate().map(|(index, variant)| {
+        // Clippy asks for a named pattern where only one variant is left.
+        let fallback = if variants.len() == 2 {
+            let other = variants[1 - index].ident();
+            quote!( #enum_ident::#other(..) )
+        } else {
+            quote!(_)
+        };
+        let method = format_ident!("as_{}", variant.snake_name());
+        let pattern = enum_pattern(enum_def, variant);
+        let (ty, inner) = payload(variant, schema);
+        let ty = ty.ty(schema);
+        quote! {
+            pub fn #method(&self) -> Option<AstNode<'parent, 'a, #ty>> {
+                match self.inner {
+                    #pattern => Some(AstNode {
+                        inner: #inner,
+                        parent: self.parent,
+                        following_span_start: self.following_span_start,
+                    }),
+                    #fallback => None
+                }
+            }
+        }
+    });
+    quote!( #(#methods)* )
 }
 
 fn has_kind(item: StructOrEnum<'_>) -> bool {
@@ -179,117 +233,120 @@ fn resolves_to_kind(item: &EnumDef, schema: &Schema) -> bool {
 }
 
 fn field_accessor(
-    output: &mut String,
     item: &StructDef,
     field: &FieldDef,
     following_fields: &[FieldDef],
     schema: &Schema,
-) {
-    let name = &field.name;
-    let parent = if item.kind.has_kind { "self.as_ast_nodes()" } else { "self.parent" };
-    let default_following =
-        if has_no_following_node(item, schema) { "0" } else { "self.following_span_start" };
-    let mut optional = Vec::new();
-    let mut fallback = default_following.to_string();
-    for next in following_fields {
-        let value = format!("self.inner.{}", next.name);
-        if let Some(start) = following_start(next.type_def(schema), &value, schema) {
-            match start {
-                FollowingStart::Direct(start) => {
-                    fallback = start;
-                    break;
-                }
-                start @ FollowingStart::Optional { .. } => optional.push(start),
-            }
-        }
-    }
-    let following = match optional.as_slice() {
-        [] => fallback,
-        [start] => start.with_fallback(&fallback),
-        starts => {
-            let mut starts = starts.iter().map(FollowingStart::as_option);
-            let mut expression = starts.next().unwrap();
-            for start in starts {
-                expression = format!("{expression}.or_else(|| {start})");
-            }
-            format!("{expression}.unwrap_or({fallback})")
-        }
-    };
+) -> TokenStream {
+    let name = field.ident();
+    let parent = if item.kind.has_kind { quote!(self.as_ast_nodes()) } else { quote!(self.parent) };
+    let following_span_start = following_span_start(item, following_fields, schema);
+
     let mut ty = field.type_def(schema);
-    let optional = ty.is_option();
+    let is_optional = ty.is_option();
     if let TypeDef::Option(option_def) = ty {
         ty = option_def.inner_type(schema);
     }
-    let boxed = ty.is_box();
-    ty = unboxed(ty, schema);
-    let value = if optional { "inner".to_string() } else { format!("&self.inner.{name}") };
-    let value = if boxed { format!("({value}).as_ref()") } else { value };
-    let child = format!(
-        "AstNode {{ inner: {value}, parent: {parent}, following_span_start: {following} }}"
-    );
-    if optional {
-        let _ = writeln!(
-            output,
-            "pub fn {name}(&self) -> Option<AstNode<'_, 'a, {}>> {{ self.inner.{name}.as_ref().map(|inner| {child}) }}",
-            source(ty, schema)
-        );
+    let value = if is_optional { quote!(inner) } else { quote!( &self.inner.#name ) };
+    let value = if ty.is_box() { quote!( (#value).as_ref() ) } else { value };
+    let ty = unboxed(ty, schema).ty(schema);
+    let child = quote! {
+        AstNode { inner: #value, parent: #parent, following_span_start: #following_span_start }
+    };
+
+    if is_optional {
+        quote! {
+            pub fn #name(&self) -> Option<AstNode<'_, 'a, #ty>> {
+                self.inner.#name.as_ref().map(|inner| #child)
+            }
+        }
     } else {
-        let _ = writeln!(
-            output,
-            "pub fn {name}(&self) -> AstNode<'_, 'a, {}> {{ {child} }}",
-            source(ty, schema)
-        );
+        quote! {
+            pub fn #name(&self) -> AstNode<'_, 'a, #ty> {
+                #child
+            }
+        }
+    }
+}
+
+/// Get the expression for where the next sibling of a field starts.
+fn following_span_start(
+    item: &StructDef,
+    following_fields: &[FieldDef],
+    schema: &Schema,
+) -> TokenStream {
+    let mut optional = Vec::new();
+    let mut fallback = if has_no_following_node(item, schema) {
+        quote!(0)
+    } else {
+        quote!(self.following_span_start)
+    };
+    for next in following_fields {
+        let name = next.ident();
+        match following_start(next.type_def(schema), &quote!( self.inner.#name ), schema) {
+            Some(FollowingStart::Direct(start)) => {
+                fallback = start;
+                break;
+            }
+            Some(start @ FollowingStart::Optional { .. }) => optional.push(start),
+            None => {}
+        }
+    }
+    match optional.as_slice() {
+        [] => fallback,
+        [start] => start.with_fallback(&fallback),
+        [first, rest @ ..] => {
+            let first = first.as_option();
+            let rest = rest.iter().map(FollowingStart::as_option);
+            quote!( #first #(.or_else(|| #rest))* .unwrap_or(#fallback) )
+        }
     }
 }
 
 enum FollowingStart {
-    Direct(String),
-    Optional { value: String, inner: Box<Self> },
+    Direct(TokenStream),
+    Optional { value: TokenStream, inner: Box<Self> },
 }
 
 impl FollowingStart {
-    fn as_option(&self) -> String {
+    fn as_option(&self) -> TokenStream {
         let Self::Optional { value, inner } = self else { unreachable!() };
         match inner.as_ref() {
-            Self::Direct(expression) => format!("{value}.map(|it| {expression})"),
+            Self::Direct(expression) => quote!( #value.map(|it| #expression) ),
             inner @ Self::Optional { .. } => {
-                format!("{value}.and_then(|it| {})", inner.as_option())
+                let inner = inner.as_option();
+                quote!( #value.and_then(|it| #inner) )
             }
         }
     }
 
-    fn with_fallback(&self, fallback: &str) -> String {
+    fn with_fallback(&self, fallback: &TokenStream) -> TokenStream {
         let Self::Optional { value, inner } = self else { unreachable!() };
         match inner.as_ref() {
-            Self::Direct(expression) => format!("{value}.map_or({fallback}, |it| {expression})"),
-            Self::Optional { .. } => format!("{}.unwrap_or({fallback})", self.as_option()),
+            Self::Direct(expression) => quote!( #value.map_or(#fallback, |it| #expression) ),
+            Self::Optional { .. } => {
+                let option = self.as_option();
+                quote!( #option.unwrap_or(#fallback) )
+            }
         }
     }
 }
 
-fn following_start(ty: &TypeDef, value: &str, schema: &Schema) -> Option<FollowingStart> {
+fn following_start(ty: &TypeDef, value: &TokenStream, schema: &Schema) -> Option<FollowingStart> {
+    let optional = |inner: &TypeDef, value: TokenStream| {
+        following_start(inner, &quote!(it), schema)
+            .map(|inner| FollowingStart::Optional { value, inner: Box::new(inner) })
+    };
     match ty {
         TypeDef::Option(option_def) => {
-            optional_start(option_def.inner_type(schema), value, "as_ref", schema)
+            optional(option_def.inner_type(schema), quote!( #value.as_ref() ))
         }
-        TypeDef::Vec(vec_def) => optional_start(vec_def.inner_type(schema), value, "first", schema),
+        TypeDef::Vec(vec_def) => optional(vec_def.inner_type(schema), quote!( #value.first() )),
         TypeDef::Box(box_def) => following_start(box_def.inner_type(schema), value, schema),
         ty => node(ty)
             .filter(|item| has_span(*item))
-            .map(|_| FollowingStart::Direct(format!("{value}.span().start"))),
+            .map(|_| FollowingStart::Direct(quote!( #value.span().start ))),
     }
-}
-
-fn optional_start(
-    inner: &TypeDef,
-    value: &str,
-    accessor: &str,
-    schema: &Schema,
-) -> Option<FollowingStart> {
-    following_start(inner, "it", schema).map(|inner| FollowingStart::Optional {
-        value: format!("{value}.{accessor}()"),
-        inner: Box::new(inner),
-    })
 }
 
 pub(super) fn has_span(item: StructOrEnum<'_>) -> bool {
