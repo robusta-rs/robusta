@@ -10,7 +10,7 @@ import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 
 /**
- * Maven work unrelated to Robusta, run by {@link FunctionalTestSupport#nativeReleasePlugin}. It
+ * Maven work unrelated to Robusta, run by {@link FunctionalTestSupport#nativeReleaseBuild}. It
  * waits for a native fake that awaits release, then releases it, recording the active count.
  */
 public class NativeReleaseMojo extends AbstractMojo {
