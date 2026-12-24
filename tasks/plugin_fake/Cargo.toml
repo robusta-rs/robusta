@@ -4,7 +4,7 @@ version = "0.0.0"
 edition.workspace = true
 license.workspace = true
 publish = false
-description = "Stand-in for the robusta binary that the Gradle and Maven plugin functional tests bundle."
+description = "Stand-in for the robusta binary that the Gradle and Maven plugin functional tests run."
 
 [lints]
 workspace = true

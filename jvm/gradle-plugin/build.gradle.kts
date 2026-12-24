@@ -218,9 +218,7 @@ val functionalTest = tasks.register<Test>("functionalTest") {
         .withPropertyName("binaryRepository")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("robusta.binary.repository", repository.get().asFile.absolutePath)
-    providers.systemProperty("robusta.real.bundled").orNull?.let {
-        systemProperty("robusta.real.bundled", it)
-    }
+    systemProperty("robusta.real.binary", rootProject.extra["hasRealBinary"] as Boolean)
 }
 
 val compatibilityTest = tasks.register<Test>("compatibilityTest") {

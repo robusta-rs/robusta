@@ -159,9 +159,7 @@ val functionalTest = tasks.register<Test>("functionalTest") {
     systemProperty("robusta.functionalTest.cliVersion", robustaVersion)
 
     useFakeRobusta()
-    providers.systemProperty("robusta.real.bundled").orNull?.let {
-        systemProperty("robusta.real.bundled", it)
-    }
+    systemProperty("robusta.real.binary", rootProject.extra["hasRealBinary"] as Boolean)
 }
 
 tasks.jar {

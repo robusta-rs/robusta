@@ -83,8 +83,8 @@ class RobustaPluginFunctionalTest {
     }
 
     @Test
-    void runsTheRealBundledRobustaCliWhenSupplied() throws IOException {
-        Path project = createPluginProject(temporaryDirectory, "real-bundled-robusta");
+    void runsTheRealRobustaCliWhenSupplied() throws IOException {
+        Path project = createPluginProject(temporaryDirectory, "real-robusta");
 
         BuildResult version = realRunner(project, "robustaVersion").build();
 

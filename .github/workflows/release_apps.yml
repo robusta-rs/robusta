@@ -345,7 +345,6 @@ jobs:
             -Prelease=true \
             "-ProbustaBinariesDirectory=$GITHUB_WORKSPACE/dist/native" \
             "-ProbustaFakeExecutable=$GITHUB_WORKSPACE/target/debug/robusta_plugin_fake" \
-            -Drobusta.real.bundled=true \
             "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_11_X64,JAVA_HOME_17_X64" \
             -PrequireAllConsumerJvms=true
 
@@ -406,8 +405,7 @@ jobs:
           ./gradlew clean :maven-plugin:check :maven-plugin:assemble \
             -Prelease=true \
             "-ProbustaBinariesDirectory=$GITHUB_WORKSPACE/dist/native" \
-            "-ProbustaFakeExecutable=$GITHUB_WORKSPACE/target/debug/robusta_plugin_fake" \
-            -Drobusta.real.bundled=true
+            "-ProbustaFakeExecutable=$GITHUB_WORKSPACE/target/debug/robusta_plugin_fake"
 
       - name: Record jar size
         working-directory: jvm

@@ -105,6 +105,11 @@ val localRepositories = mapOf(
 )
 extra["localRepositories"] = localRepositories
 
+// Whether the build names a real binary for `:binary` to publish. Without one,
+// the functional tests that need it are skipped.
+extra["hasRealBinary"] = listOf("robustaDebugExecutable", "robustaBinariesDirectory")
+    .any { providers.gradleProperty(it).isPresent }
+
 // A snapshot is published under a new timestamp each time, so each repository
 // is emptied once per build rather than keeping every earlier publication.
 val cleanLocalRepositories = localRepositories.mapValues { (name, directory) ->
