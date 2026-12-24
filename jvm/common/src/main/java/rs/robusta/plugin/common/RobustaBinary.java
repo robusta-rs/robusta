@@ -53,15 +53,14 @@ public final class RobustaBinary {
     }
 
     /**
-     * Extracts {@code platform}'s binary from {@code jar} under
-     * {@code cacheRoot/version/triple}, reusing a checksum-valid binary already there.
+     * Extracts the jar's binary to {@code cacheRoot/version/triple}, reusing a checksum-valid one.
      *
-     * @param jar the resolved jar holding the binary
+     * @param jar the resolved binary jar
      * @param platform the running platform
      * @param cacheRoot the build tool's Robusta cache directory
-     * @param version the plugin version, which must be a safe path segment
+     * @param version the plugin version, a safe path segment
      * @return the extracted executable
-     * @throws RobustaPluginException when the binary cannot be extracted and verified
+     * @throws RobustaPluginException when extraction or verification fails
      */
     public static Path obtain(Path jar, RobustaPlatform platform, Path cacheRoot, String version)
             throws RobustaPluginException {
@@ -121,8 +120,7 @@ public final class RobustaBinary {
         }
     }
 
-    // A file lock belongs to the whole JVM, while each build-tool class loader has its own copy of
-    // this class, so a thread waits out a lock this JVM already holds instead of sharing a monitor.
+    // Each class loader has its own copy of this class, so a monitor would not be shared.
     private static FileLock lock(FileChannel channel) throws IOException {
         while (true) {
             try {
@@ -208,8 +206,7 @@ public final class RobustaBinary {
         return matcher.group(1).toLowerCase(Locale.ROOT);
     }
 
-    // A checksum record is one short line. Reading one byte past the accepted size keeps a
-    // corrupt or oversized resource from being loaded whole; the record pattern rejects it.
+    // Reads a bounded prefix, so that an oversized record is not loaded whole.
     private static byte[] readBounded(InputStream input) throws IOException {
         byte[] buffer = new byte[MAXIMUM_CHECKSUM_BYTES + 1];
         int total = 0;

@@ -15,7 +15,7 @@ final class RobustaProcess {
                 return process.waitFor();
             } catch (InterruptedException interrupted) {
                 process.destroyForcibly();
-                // Keep the slot until termination, even if cancellation interrupts cleanup again.
+                // Keep the slot until termination, even if interrupted again.
                 while (true) {
                     try {
                         process.waitFor();

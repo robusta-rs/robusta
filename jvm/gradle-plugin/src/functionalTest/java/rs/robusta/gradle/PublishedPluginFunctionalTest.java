@@ -28,8 +28,7 @@ class PublishedPluginFunctionalTest {
 
     @TestKitTempDir Path temporaryDirectory;
 
-    // A fresh TestKit directory has empty caches, so each first run resolves the plugin and its
-    // binary jar from the rehearsal repository alone.
+    // Empty caches, so everything resolves from the rehearsal repository.
     @Test
     void resolvesFinalMarkerAndRunsTheBinaryFromTheSettingsRepositories() throws Exception {
         Path repository = Path.of(requiredProperty(REPOSITORY_PROPERTY));

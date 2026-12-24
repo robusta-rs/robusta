@@ -14,9 +14,7 @@ public final class CommandLineArguments {
      * Splits {@code commandLine} into arguments the way a POSIX shell would.
      *
      * @param commandLine the raw user-supplied string
-     * @param optionLabel how the surrounding build tool names this option, used
-     *     only to make the failure message actionable ({@code --args} for
-     *     Gradle, {@code robusta.args} for Maven)
+     * @param optionLabel the build tool's name for the option, for the failure message
      * @return the parsed arguments, never null
      * @throws RobustaPluginException when a quote is left unmatched
      */

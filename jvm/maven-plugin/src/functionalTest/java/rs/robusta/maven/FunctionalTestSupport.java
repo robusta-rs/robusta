@@ -204,8 +204,7 @@ final class FunctionalTestSupport {
         return run(project, localRepository, project, null, arguments);
     }
 
-    // Maven resolves a local artifact with no recorded origin as installed, ahead of the published jar.
-    // A snapshot resolves to its published timestamp, so the fake takes the published file name.
+    // A local artifact without a recorded origin wins over the published one.
     private static void installFakeBinary(Path localRepository) throws IOException {
         RobustaPlatform platform;
         try {
@@ -363,10 +362,8 @@ final class FunctionalTestSupport {
     }
 
     /**
-     * Runs the Windows wrapper through {@code cmd}, which hands its arguments to {@code java.exe}
-     * as raw text. {@link ProcessBuilder} neither escapes embedded quotes nor requotes an argument
-     * that is already quoted, so the line is quoted here by the rules {@code java.exe} splits it
-     * with, and {@code /s} strips only the outer quotes.
+     * Quotes each argument as {@code java.exe} splits it, since {@link ProcessBuilder} does not
+     * escape quotes for {@code cmd}. {@code /s} strips only the outer ones.
      */
     private static List<String> windowsShellCommand(List<String> command) {
         StringJoiner line = new StringJoiner(" ", "\"", "\"");

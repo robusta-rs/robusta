@@ -41,7 +41,7 @@ class RobustaWorkflowFunctionalTest {
             id("rs.robusta")
         }
         """;
-    // No repository is declared, so resolving the compile classpath would fail the build.
+    // Without a repository, resolving the compile classpath fails.
     private static final String JAVA_PLUGIN_WITH_UNRESOLVABLE_DEPENDENCY_BUILD = """
         plugins {
             java
@@ -317,8 +317,7 @@ class RobustaWorkflowFunctionalTest {
             "lint:\n  rules:\n    unused-import: deny\n",
             StandardCharsets.UTF_8
         );
-        // A legacy daemon charset, as on Windows before Java 18, must not garble
-        // the engine's UTF-8 output.
+        // A legacy daemon charset, as on Windows before Java 18, must not garble the output.
         Files.writeString(
             project.resolve("gradle.properties"),
             "org.gradle.jvmargs=-Dfile.encoding=windows-1252\n",

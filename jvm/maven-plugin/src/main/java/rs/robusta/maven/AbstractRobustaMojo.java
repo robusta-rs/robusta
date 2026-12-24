@@ -97,7 +97,7 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
             } catch (RobustaPluginException failure) {
                 throw new MojoExecutionException(failure.getMessage(), failure);
             }
-            // Paths named in the arguments take the place of the module's directory.
+            // Paths in the arguments replace the module's directory.
             if (CommandLineArguments.selectedPaths(extraArguments).isEmpty()) {
                 scopedArguments.addAll(
                     SourceDirectories.paths(
@@ -142,11 +142,7 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
         failOnNonZeroExit(exitCode);
     }
 
-    // The running platform's binary jar, resolved from the plugin repositories when a goal first
-    // needs it, and the binary extracted from it. Both happen in the invocation's execution slot:
-    // for a snapshot, Maven Resolver returns the jar's base-version copy and rewrites it from the
-    // timestamped jar whenever the two differ, in place on Windows, so no other goal may read it
-    // meanwhile.
+    // Maven may rewrite a snapshot's jar in place on Windows, so no other goal reads it meanwhile.
     private Path executable(ReentrantLock slot) throws MojoExecutionException {
         try {
             slot.lockInterruptibly();
@@ -196,11 +192,7 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
         }
     }
 
-    // Extracted binaries live beside the artifacts Maven already caches, under the effective
-    // local repository rather than a fixed path in the user's home. A build that redirects its
-    // local repository — which CI does routinely to cache it — takes the extracted binary with
-    // it, and a per-project target/ directory would instead re-extract once per reactor module.
-    // The .cache/<tool> layout keeps non-artifact data out of the group/artifact namespace.
+    // A build that redirects its local repository takes the binary along.
     private Path cacheRoot() {
         return session
             .getRepositorySession()
@@ -211,11 +203,7 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
             .resolve("robusta");
     }
 
-    // Robusta's exit codes distinguish a source-at-fault result (1) from a tool-at-fault one
-    // (2 and anything else). Maven draws the same line between its two Mojo exceptions, and
-    // reports each against its own documentation, so the pairing carries through to the build
-    // log: MojoFailureException is the expected verdict of a working tool, MojoExecutionException
-    // means the tool itself could not do its job.
+    // A failure is the source's fault, an execution error the tool's.
     private static void failOnNonZeroExit(int exitCode)
             throws MojoExecutionException, MojoFailureException {
         if (exitCode == 0) {

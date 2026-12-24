@@ -72,7 +72,7 @@ public abstract class RobustaFixedCommandTask extends AbstractRobustaTask {
             } catch (RobustaPluginException failure) {
                 throw new InvalidUserDataException(failure.getMessage(), failure);
             }
-            // Paths named in the arguments take the place of the project's directory.
+            // Paths in the arguments replace the project's directory.
             if (CommandLineArguments.selectedPaths(extraArguments).isEmpty()) {
                 arguments.addAll(
                     SourceDirectories.paths(

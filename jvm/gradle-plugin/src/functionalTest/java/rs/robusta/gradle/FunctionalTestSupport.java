@@ -188,8 +188,7 @@ final class FunctionalTestSupport {
 
     static BuildResult assertTaskHelp(Path project, String task, String description) {
         BuildResult result = runner(project, "help", "--task", task).build();
-        // Gradle renders help with the platform line separator, so the task-path
-        // block arrives CRLF-delimited on Windows.
+        // Gradle prints help with CRLF on Windows.
         String output = result.getOutput().replace("\r\n", "\n");
         assertTrue(output.contains("Path\n     :" + task), result.getOutput());
         assertTrue(output.contains(description), result.getOutput());
