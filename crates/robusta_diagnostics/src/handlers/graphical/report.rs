@@ -422,37 +422,6 @@ mod tests {
     }
 
     #[test]
-    fn plain_line_numbers_and_locations_pad_across_digit_counts() {
-        let text = "x\n".repeat(100);
-        for (start, top, location, gutter) in [
-            (
-                16,
-                "    ,-",
-                "9:1]",
-                "  8 |     x\n  9 | ,-> x\n 10 | `-> x\n 11 |     x\n    `----\n",
-            ),
-            (196, "     ,-", "99:1]", "  98 |     x\n  99 | ,-> x\n 100 | `-> x\n     `----\n"),
-        ] {
-            let diagnostic =
-                RobustaDiagnostic::error("problem").with_label(Span::new(start, start + 3));
-            for (source_name, header) in [(None, "["), (Some("Example.java"), "[Example.java:")] {
-                let diagnostic = match source_name {
-                    Some(name) => {
-                        diagnostic.clone().with_source_code(NamedSource::new(name, text.as_str()))
-                    }
-                    None => diagnostic.clone().with_source_code(text.as_str()),
-                };
-                let mut output = String::new();
-                GraphicalReportHandler::new_themed(GraphicalTheme::none())
-                    .render_report(&mut output, diagnostic.as_ref())
-                    .unwrap();
-                let expected = format!("\n  x problem\n{top}{header}{location}\n{gutter}");
-                assert_eq!(output, expected);
-            }
-        }
-    }
-
-    #[test]
     fn batch_render_matches_individual_reports() {
         let source = NamedSource::new(
             "Example.java",

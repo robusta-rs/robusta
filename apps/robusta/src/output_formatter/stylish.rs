@@ -58,17 +58,15 @@ fn render(reports: &[FileReport], color: bool) -> String {
         // The block is laid out only after its widest position is known, so
         // this format resolves a whole file's items before writing any of them.
         let mut entries: Vec<Info> = report.infos().collect();
-        if entries.is_empty() {
-            continue;
-        }
         entries.sort_by_key(|entry| (entry.start.line, entry.start.column));
+        let Some(first) = entries.first() else { continue };
 
         let width = entries.iter().map(|entry| position(entry.start).len()).max().unwrap_or(0);
         out.push('\n');
         if color {
-            let _ = writeln!(out, "{UNDERLINE}{}{RESET}", report.path());
+            let _ = writeln!(out, "{UNDERLINE}{}{RESET}", first.filename);
         } else {
-            let _ = writeln!(out, "{}", report.path());
+            let _ = writeln!(out, "{}", first.filename);
         }
 
         for entry in &entries {

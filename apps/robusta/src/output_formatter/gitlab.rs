@@ -60,18 +60,18 @@ fn render(reports: &[FileReport]) -> String {
 }
 
 fn render_from_repository_root(reports: &[FileReport], repository_prefix: Option<&Path>) -> String {
-    let mut findings = Vec::new();
-    for report in reports {
-        // Resolve the path once per file, not per finding.
-        let path = &repository_path(report.path(), repository_prefix);
-        findings.extend(report.infos().map(|info| gitlab_finding(path, info)));
-    }
+    let findings: Vec<_> = reports
+        .iter()
+        .flat_map(FileReport::infos)
+        .map(|info| gitlab_finding(info, repository_prefix))
+        .collect();
     to_pretty_document(&findings)
 }
 
 // Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/apps/oxlint/src/output_formatter/gitlab.rs
-fn gitlab_finding(path: &str, info: Info) -> GitlabFinding {
-    let Info { start, end, message, severity, rule_id, .. } = info;
+fn gitlab_finding(info: Info, repository_prefix: Option<&Path>) -> GitlabFinding {
+    let Info { start, end, filename, message, severity, rule_id } = info;
+    let path = repository_path(&filename, repository_prefix);
     let severity = gitlab_severity(severity);
     let check_name = rule_id.unwrap_or_default();
 
@@ -94,10 +94,7 @@ fn gitlab_finding(path: &str, info: Info) -> GitlabFinding {
         check_name,
         fingerprint,
         severity,
-        location: GitlabLocation {
-            path: path.to_string(),
-            lines: GitlabLines { begin: start.line, end: end.line },
-        },
+        location: GitlabLocation { path, lines: GitlabLines { begin: start.line, end: end.line } },
     }
 }
 

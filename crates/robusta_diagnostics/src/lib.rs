@@ -13,6 +13,7 @@ use std::fmt;
 pub use robusta_span::LabeledSpan;
 use robusta_span::Span;
 
+mod file_report;
 mod handlers;
 mod named_source;
 mod protocol;
@@ -20,10 +21,11 @@ mod reporter;
 mod service;
 mod source_impls;
 
+pub use file_report::FileReport;
 pub use handlers::{GraphicalReportHandler, GraphicalTheme, JSONReportHandler};
 pub use named_source::NamedSource;
 pub use protocol::{Diagnostic, Severity, SourceCode};
-pub use reporter::{DiagnosticReporter, DiagnosticResult, FileReport, Info, InfoPosition};
+pub use reporter::{DiagnosticReporter, DiagnosticResult, Info, InfoPosition};
 pub use service::DiagnosticService;
 
 /// A source-backed diagnostic, ready to render.

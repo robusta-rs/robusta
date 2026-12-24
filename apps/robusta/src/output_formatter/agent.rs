@@ -1,6 +1,6 @@
 use std::fmt::Write as _;
 
-use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info};
+use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, Error, FileReport, Info};
 use robusta_linter::table::RuleTable;
 use rustc_hash::FxHashSet;
 
@@ -41,8 +41,8 @@ impl DiagnosticReporter for AgentReporter {
 
     fn render_errors(&mut self, report: FileReport) -> Option<String> {
         let mut out = String::new();
-        for info in report.infos() {
-            agent_finding(&mut out, &info);
+        for (diagnostic, info) in report.diagnostics().iter().zip(report.infos()) {
+            agent_finding(&mut out, diagnostic, &info);
         }
         Some(out)
     }
@@ -50,8 +50,8 @@ impl DiagnosticReporter for AgentReporter {
 
 /// This is the one format that reads an unresolved position as absence rather
 /// than printing its zero coordinates.
-fn agent_finding(out: &mut String, info: &Info) {
-    let Info { start, filename, message, severity, rule_id, help, .. } = info;
+fn agent_finding(out: &mut String, diagnostic: &Error, info: &Info) {
+    let Info { start, filename, message, severity, rule_id, .. } = info;
     out.push_str(filename);
     if start.line != 0 {
         let _ = write!(out, ":{}:{}", start.line, start.column);
@@ -64,9 +64,9 @@ fn agent_finding(out: &mut String, info: &Info) {
     }
     out.push_str(": ");
     compact_message(message, out);
-    if let Some(help) = help {
+    if let Some(help) = diagnostic.help() {
         out.push_str(" help: ");
-        compact_message(help, out);
+        compact_message(&help, out);
     }
     out.push('\n');
 }

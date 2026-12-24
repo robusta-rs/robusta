@@ -36,7 +36,7 @@ impl DiagnosticReporter for GithubReporter {
 }
 
 fn github_annotation(out: &mut String, info: &Info) {
-    let Info { start, end, filename, message, severity, rule_id, .. } = info;
+    let Info { start, end, filename, message, severity, rule_id } = info;
     let title = rule_id.as_deref().unwrap_or(NO_RULE_TITLE);
     out.push_str("::");
     out.push_str(severity_label(*severity));
