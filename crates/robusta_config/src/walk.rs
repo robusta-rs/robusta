@@ -139,16 +139,13 @@ fn is_pruned_path(path: &Path) -> bool {
 }
 
 /// Whether a walked entry is a `.java` regular file, or a symlink to one.
-///
-/// A symlink whose target cannot be read stays selected, so that reading it
-/// reports the error.
 fn is_java_file(entry: &DirEntry) -> bool {
     let Some(file_type) = entry.file_type() else { return false };
     if !is_java_path(entry.path()) {
         return false;
     }
     if file_type.is_symlink() {
-        return entry.path().metadata().map_or(true, |metadata| metadata.is_file());
+        return entry.path().is_file();
     }
     #[expect(
         clippy::filetype_is_file,
@@ -197,6 +194,8 @@ mod tests {
             ("Alias.java", "Example.java"),
             ("PipeAlias.java", "Pipe.java"),
             ("DirectoryAlias.java", "directory"),
+            ("Dangling.java", "Missing.java"),
+            ("Loop.java", "Loop.java"),
         ] {
             std::os::unix::fs::symlink(temp.path().join(target), temp.path().join(link))
                 .expect("create symlink");
