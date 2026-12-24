@@ -385,26 +385,27 @@ impl<'a> Parser<'a> {
 
     /// Parse a package, import, or module name, which is never looked up.
     fn name(&mut self) -> Result<Name<'a>> {
+        let start = self.cur_start();
         let first = self.identifier_name("a name")?;
         let mut name = Name::Identifier(self.alloc(first));
         // Leave `.*` for on-demand imports.
         while self.kind() == TokenKind::Dot && self.nth_kind(1).is_identifier() {
             self.bump();
             let last = self.identifier_name("a name")?;
-            name = Name::new_qualified_name(name.span().cover(last.span), name, last, self);
+            name = Name::new_qualified_name(self.end_span(start), name, last, self);
         }
         Ok(name)
     }
 
     /// Parse the name of a type, whose first name is looked up.
     fn type_name(&mut self) -> Result<TypeName<'a>> {
+        let start = self.cur_start();
         let first = self.identifier_reference("a name")?;
         let mut name = TypeName::Identifier(self.alloc(first));
         while self.kind() == TokenKind::Dot && self.nth_kind(1).is_identifier() {
             self.bump();
             let last = self.identifier_name("a name")?;
-            name =
-                TypeName::new_qualified_type_name(name.span().cover(last.span), name, last, self);
+            name = TypeName::new_qualified_type_name(self.end_span(start), name, last, self);
         }
         Ok(name)
     }

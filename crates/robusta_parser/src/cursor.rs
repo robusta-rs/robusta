@@ -11,6 +11,18 @@ impl<'a> Parser<'a> {
         self.cur().kind
     }
 
+    /// Get current token's span start.
+    #[inline]
+    pub(crate) fn cur_start(&self) -> u32 {
+        self.cur().span.start
+    }
+
+    /// Create a [`Span`] from provided `start` to end of previous token.
+    #[inline]
+    pub(crate) fn end_span(&self, start: u32) -> Span {
+        Span::new(start, self.tokens[self.idx - 1].span.end)
+    }
+
     pub(crate) fn nth_kind(&self, n: usize) -> TokenKind {
         self.tokens.get(self.idx + n).map_or(TokenKind::Eof, |t| t.kind)
     }
@@ -89,14 +101,14 @@ impl<'a> Parser<'a> {
     }
 
     /// Parse comma-separated items up to `close`, which may follow the opener directly, and consume
-    /// the closer. Return the items and the closer span.
+    /// the closer.
     pub(crate) fn delimited_list<T>(
         &mut self,
         close: TokenKind,
         what: &'static str,
         opening_span: Span,
         mut parse_item: impl FnMut(&mut Self) -> Result<T>,
-    ) -> Result<(Vec<'a, T>, Span)> {
+    ) -> Result<Vec<'a, T>> {
         let mut items = Vec::new_in(self);
         if self.kind() != close {
             loop {
@@ -106,8 +118,8 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        let end = self.expect_list_closing(close, Some("`,`"), what, opening_span)?.span;
-        Ok((items, end))
+        self.expect_list_closing(close, Some("`,`"), what, opening_span)?;
+        Ok(items)
     }
 
     /// Consume an identifier, including contextual keywords (JLS §3.9).
