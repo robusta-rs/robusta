@@ -4,7 +4,7 @@ use robusta_diagnostics::{
     DiagnosticReporter, DiagnosticResult, FileReport, Info, InfoPosition, Severity,
 };
 
-use super::{InternalFormatter, StreamStyle};
+use super::{InternalFormatter, StreamStyle, plural, severity_label};
 
 const UNDERLINE: &str = "\x1b[4m";
 const DIM: &str = "\x1b[2m";
@@ -85,7 +85,7 @@ fn render(reports: &[FileReport], color: bool) -> String {
                 Severity::Advice => {}
             }
             let position = position(entry.start);
-            let severity = severity(entry.severity);
+            let severity = severity_label(entry.severity);
             let message = &entry.message;
             if color {
                 let color = severity_color(entry.severity);
@@ -126,23 +126,11 @@ fn position(position: InfoPosition) -> String {
     format!("{}:{}", position.line, position.column)
 }
 
-fn severity(severity: Severity) -> &'static str {
-    match severity {
-        Severity::Error => "error",
-        Severity::Warning => "warning",
-        Severity::Advice => "advice",
-    }
-}
-
 const fn severity_color(severity: Severity) -> &'static str {
     match severity {
         Severity::Error => RED,
         _ => YELLOW,
     }
-}
-
-const fn plural(count: usize) -> &'static str {
-    if count == 1 { "" } else { "s" }
 }
 
 #[cfg(test)]
