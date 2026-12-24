@@ -95,8 +95,17 @@ impl Parser<'_> {
         }
     }
 
-    /// Recover through `;`, preserving `}` and optionally switch labels.
-    pub(crate) fn recover_body_item(&mut self, stop_at_switch_label: bool) {
+    /// Record a body item's error and skip through `;`, preserving `}` and optionally switch labels.
+    /// Return the error when recovery is off.
+    pub(crate) fn recover_body_item(
+        &mut self,
+        error: ParserDiagnostic,
+        stop_at_switch_label: bool,
+    ) -> Result<()> {
+        if !self.recovery_enabled {
+            return Err(error);
+        }
+        self.record_error(error);
         self.skip_balanced_until(|parser, at_outer_level| {
             if !at_outer_level {
                 return SkipAction::Continue;
@@ -110,6 +119,7 @@ impl Parser<'_> {
                 _ => SkipAction::Continue,
             }
         });
+        Ok(())
     }
 
     /// Recover a top-level declaration, balancing braces to skip nested declarations.

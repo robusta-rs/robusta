@@ -71,28 +71,23 @@ impl<'a> Parser<'a> {
             span
         } else {
             let open = self.expect(TokenKind::LParen, "`(` to open the lambda parameters")?;
-            if self.kind() != TokenKind::RParen {
-                loop {
-                    let param = self.lambda_parameter()?;
-                    let varargs = param.varargs;
-                    params.push(param);
-                    if self.eat(TokenKind::Comma).is_none() {
-                        break;
-                    }
+            let mut varargs = false;
+            params = self.delimited_list(
+                TokenKind::RParen,
+                "`)` to close the lambda parameters",
+                open.span,
+                |parser| {
                     if varargs {
                         return Err(diagnostics::message_with_help(
                             "a varargs parameter must be the final lambda parameter",
-                            self.cur().span,
+                            parser.cur().span,
                             "Move the varargs parameter to the end of the parameter list.",
                         ));
                     }
-                }
-            }
-            self.expect_list_closing(
-                TokenKind::RParen,
-                Some("`,`"),
-                "`)` to close the lambda parameters",
-                open.span,
+                    let param = parser.lambda_parameter()?;
+                    varargs = param.varargs;
+                    Ok(param)
+                },
             )?;
             self.end_span(open.span.start)
         };

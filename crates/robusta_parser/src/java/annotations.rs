@@ -55,25 +55,19 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::At, "`@`")?;
         let name = self.type_name()?;
         let args = if let Some(open) = self.eat(TokenKind::LParen) {
-            let mut args = Vec::new_in(self);
-            let pairs = self.kind().is_identifier() && self.nth_kind(1) == TokenKind::Assign;
-            if pairs {
-                loop {
-                    args.push(AnnotationArgument::Pair(self.element_value_pair()?));
-                    if self.eat(TokenKind::Comma).is_none() {
-                        break;
-                    }
+            let what = "`)` after the annotation arguments";
+            if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::Assign {
+                Some(self.delimited_list(TokenKind::RParen, what, open.span, |parser| {
+                    parser.element_value_pair().map(AnnotationArgument::Pair)
+                })?)
+            } else {
+                let mut args = Vec::new_in(self);
+                if self.kind() != TokenKind::RParen {
+                    args.push(AnnotationArgument::from(self.element_value()?));
                 }
-            } else if self.kind() != TokenKind::RParen {
-                args.push(AnnotationArgument::from(self.element_value()?));
+                self.expect_list_closing(TokenKind::RParen, None, what, open.span)?;
+                Some(args)
             }
-            self.expect_list_closing(
-                TokenKind::RParen,
-                pairs.then_some("`,`"),
-                "`)` after the annotation arguments",
-                open.span,
-            )?;
-            Some(args)
         } else {
             None
         };

@@ -27,7 +27,7 @@ use robusta_ast::{
     Comment, CompactCompilationUnit, CompactConstructorDeclaration, CompilationUnit,
     CompilationUnitContent, ComponentPattern, ConstructorDeclaration, ConstructorInvocation,
     ConstructorInvocationKind, ElementValue, ElementValueArrayInitializer, ElementValuePair,
-    EmptyStatement, EnumBody, EnumConstant, EnumDeclaration, Expression, FieldDeclaration, ForInit,
+    EnumBody, EnumConstant, EnumDeclaration, Expression, FieldDeclaration, ForInit,
     FormalParameter, FormalParameters, IdentifierName, IdentifierReference, ImportDeclaration,
     ImportKind, InitializerBlock, InstanceofRhs, InterfaceBody, InterfaceDeclaration,
     InterfaceMember, KeywordModifier, LabelIdentifier, LambdaBody, LocalTypeDeclaration,
@@ -52,6 +52,7 @@ mod ast_builder;
 mod context;
 mod cursor;
 mod error_handler;
+mod list;
 mod modifiers;
 
 mod java;
@@ -215,12 +216,10 @@ impl<'a> Parser<'a> {
         {
             match self.package_declaration() {
                 Ok(package) => Some(package),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(false);
+                Err(error) => {
+                    self.recover_body_item(error, false)?;
                     None
                 }
-                Err(error) => return Err(error),
             }
         } else {
             None
@@ -230,11 +229,7 @@ impl<'a> Parser<'a> {
         while self.kind() == TokenKind::Import {
             match self.import_declaration() {
                 Ok(import) => imports.push(import),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(false);
-                }
-                Err(error) => return Err(error),
+                Err(error) => self.recover_body_item(error, false)?,
             }
         }
 

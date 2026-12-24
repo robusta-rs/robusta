@@ -3,45 +3,29 @@ use crate::*;
 
 impl<'a> Parser<'a> {
     pub(crate) fn constructor_body(&mut self) -> Result<Block<'a>> {
-        let open = self.expect(TokenKind::LBrace, "`{` to open a constructor body")?.span;
-        let mut statements = Vec::new_in(self);
+        let start = self.cur_start();
         let mut seen_invocation = false;
-        loop {
-            if let Some(semi) = self.eat(TokenKind::Semicolon) {
-                statements.push(self.empty_statement(semi.span));
-                continue;
-            }
-            if matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
-                break;
-            }
-            // JLS §8.8.7 allows constructor invocations after a prologue.
-            let statement = if self.at_constructor_invocation() {
+        let statements = self.braced_list(
+            "`{` to open a constructor body",
+            "`}` to close the constructor body",
+            |parser| {
+                // JLS §8.8.7 allows constructor invocations after a prologue.
+                if !parser.at_constructor_invocation() {
+                    return parser.statement(StatementContext::StatementList);
+                }
                 if seen_invocation {
-                    Err(diagnostics::message_with_help(
+                    return Err(diagnostics::message_with_help(
                         "only one constructor invocation is allowed",
-                        self.cur().span,
+                        parser.cur().span,
                         "Remove the additional constructor invocation.",
-                    ))
-                } else {
-                    self.constructor_invocation().map(|invocation| {
-                        seen_invocation = true;
-                        Statement::ConstructorInvocation(invocation)
-                    })
+                    ));
                 }
-            } else {
-                self.statement(StatementContext::StatementList)
-            };
-            match statement {
-                Ok(statement) => statements.push(statement),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(false);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        self.expect_closing(TokenKind::RBrace, "`}` to close the constructor body", open)?;
-        Ok(Block::new(self.end_span(open.start), statements, self))
+                let invocation = parser.constructor_invocation()?;
+                seen_invocation = true;
+                Ok(Statement::ConstructorInvocation(invocation))
+            },
+        )?;
+        Ok(Block::new(self.end_span(start), statements, self))
     }
 
     fn at_constructor_invocation(&self) -> bool {
@@ -177,32 +161,13 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn empty_statement(&self, span: Span) -> Statement<'a> {
-        Statement::new_empty_statement(span, self)
-    }
-
     pub(crate) fn block(&mut self) -> Result<Block<'a>> {
-        let open = self.expect(TokenKind::LBrace, "`{` to open a block")?.span;
-        let mut statements = Vec::new_in(self);
-        loop {
-            if let Some(semi) = self.eat(TokenKind::Semicolon) {
-                statements.push(self.empty_statement(semi.span));
-                continue;
-            }
-            if matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
-                break;
-            }
-            match self.statement(StatementContext::StatementList) {
-                Ok(statement) => statements.push(statement),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(false);
-                }
-                Err(error) => return Err(error),
-            }
-        }
-        self.expect_closing(TokenKind::RBrace, "`}` to close the block", open)?;
-        Ok(Block::new(self.end_span(open.start), statements, self))
+        let start = self.cur_start();
+        let statements =
+            self.braced_list("`{` to open a block", "`}` to close the block", |parser| {
+                parser.statement(StatementContext::StatementList)
+            })?;
+        Ok(Block::new(self.end_span(start), statements, self))
     }
 
     /// Parse a statement, or in a [`StatementContext::StatementList`] also a local type or variable
@@ -212,7 +177,7 @@ impl<'a> Parser<'a> {
         match self.kind() {
             TokenKind::Semicolon => {
                 let semi = self.bump();
-                Ok(self.empty_statement(semi.span))
+                Ok(Statement::new_empty_statement(semi.span, self))
             }
             TokenKind::LBrace => {
                 let block = self.block()?;
@@ -286,24 +251,16 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parse the statement governed by a control-flow header.
-    fn embedded_statement(&mut self) -> Result<Statement<'a>> {
-        if let Some(semi) = self.eat(TokenKind::Semicolon) {
-            return Ok(self.empty_statement(semi.span));
-        }
-        self.statement(StatementContext::Embedded)
-    }
-
     fn if_statement(&mut self) -> Result<Statement<'a>> {
         let start = self.cur_start();
         self.bump();
         let open = self.expect(TokenKind::LParen, "`(` after `if`")?.span;
         let condition = self.expression()?;
         self.expect_closing(TokenKind::RParen, "`)` after the `if` condition", open)?;
-        let then_branch = self.embedded_statement()?;
+        let then_branch = self.statement(StatementContext::Embedded)?;
         // `else` binds to the nearest unmatched `if`.
         let else_branch = if self.eat(TokenKind::Else).is_some() {
-            Some(self.embedded_statement()?)
+            Some(self.statement(StatementContext::Embedded)?)
         } else {
             None
         };
@@ -361,11 +318,7 @@ impl<'a> Parser<'a> {
             let case = if is_rule { self.switch_rule() } else { self.switch_case() };
             match case {
                 Ok(case) => cases.push(case),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(true);
-                }
-                Err(error) => return Err(error),
+                Err(error) => self.recover_body_item(error, true)?,
             }
         }
         Ok(cases)
@@ -417,27 +370,8 @@ impl<'a> Parser<'a> {
         label: Option<SwitchLabel<'a>>,
     ) -> Result<SwitchItem<'a>> {
         self.expect(TokenKind::Colon, "`:` after the switch label")?;
-        let mut statements = Vec::new_in(self);
-        loop {
-            if let Some(semi) = self.eat(TokenKind::Semicolon) {
-                statements.push(self.empty_statement(semi.span));
-                continue;
-            }
-            if matches!(
-                self.kind(),
-                TokenKind::Case | TokenKind::Default | TokenKind::RBrace | TokenKind::Eof
-            ) {
-                break;
-            }
-            match self.statement(StatementContext::StatementList) {
-                Ok(statement) => statements.push(statement),
-                Err(error) if self.recovery_enabled => {
-                    self.record_error(error);
-                    self.recover_body_item(true);
-                }
-                Err(error) => return Err(error),
-            }
-        }
+        let statements =
+            self.body_items(true, |parser| parser.statement(StatementContext::StatementList))?;
         Ok(SwitchItem::new_switch_case(self.end_span(start), label, statements, self))
     }
 
@@ -517,14 +451,14 @@ impl<'a> Parser<'a> {
         let open = self.expect(TokenKind::LParen, "`(` after `while`")?.span;
         let condition = self.expression()?;
         self.expect_closing(TokenKind::RParen, "`)` after the `while` condition", open)?;
-        let body = self.embedded_statement()?;
+        let body = self.statement(StatementContext::Embedded)?;
         Ok(Statement::new_while_statement(self.end_span(start), condition, body, self))
     }
 
     fn do_statement(&mut self) -> Result<Statement<'a>> {
         let start = self.cur_start();
         self.bump();
-        let body = self.embedded_statement()?;
+        let body = self.statement(StatementContext::Embedded)?;
         self.expect(TokenKind::While, "`while` after the `do` body")?;
         let open = self.expect(TokenKind::LParen, "`(` after `while`")?.span;
         let condition = self.expression()?;
@@ -553,7 +487,7 @@ impl<'a> Parser<'a> {
             self.expect(TokenKind::Colon, "`:` in the enhanced `for` header")?;
             let iterable = self.expression()?;
             self.expect_closing(TokenKind::RParen, "`)` to close the `for` header", open)?;
-            let body = self.embedded_statement()?;
+            let body = self.statement(StatementContext::Embedded)?;
             return Ok(Statement::new_enhanced_for_statement(
                 self.end_span(start),
                 declaration,
@@ -588,7 +522,7 @@ impl<'a> Parser<'a> {
             Some(self.statement_expression_list()?)
         };
         self.expect_closing(TokenKind::RParen, "`)` to close the `for` header", open)?;
-        let body = self.embedded_statement()?;
+        let body = self.statement(StatementContext::Embedded)?;
         Ok(Statement::new_for_statement(self.end_span(start), init, condition, update, body, self))
     }
 
@@ -818,7 +752,7 @@ impl<'a> Parser<'a> {
     fn labeled_statement(&mut self) -> Result<Statement<'a>> {
         let label = self.label_identifier("a label")?;
         self.expect(TokenKind::Colon, "`:` after the label")?;
-        let statement = self.embedded_statement()?;
+        let statement = self.statement(StatementContext::Embedded)?;
         Ok(Statement::new_labeled_statement(
             self.end_span(label.span.start),
             label,
