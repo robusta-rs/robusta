@@ -39,21 +39,18 @@ fn render(reports: &[FileReport]) -> String {
     let mut total_warnings = 0usize;
 
     for report in reports {
+        let infos: Vec<Info> = report.infos().collect();
+        let Some(first) = infos.first() else { continue };
         let mut cases = String::new();
         let mut errors = 0usize;
         let mut warnings = 0usize;
-        let mut tests = 0usize;
 
-        for info in report.infos() {
+        for info in &infos {
             match info.severity {
                 Severity::Error => errors += 1,
                 Severity::Warning | Severity::Advice => warnings += 1,
             }
-            tests += 1;
-            test_case(&mut cases, &info);
-        }
-        if tests == 0 {
-            continue;
+            test_case(&mut cases, info);
         }
 
         total_errors += errors;
@@ -62,10 +59,11 @@ fn render(reports: &[FileReport]) -> String {
             suites.push('\n');
         }
         suites.push_str("    <testsuite name=\"");
-        xml_escape(report.path(), &mut suites);
+        xml_escape(&first.filename, &mut suites);
         let _ = write!(
             suites,
-            "\" tests=\"{tests}\" disabled=\"0\" errors=\"{errors}\" failures=\"{warnings}\">"
+            "\" tests=\"{}\" disabled=\"0\" errors=\"{errors}\" failures=\"{warnings}\">",
+            infos.len()
         );
         suites.push_str(&cases);
         suites.push_str("\n    </testsuite>");

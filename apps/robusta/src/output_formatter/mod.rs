@@ -307,7 +307,7 @@ pub fn file_report(
     if !diagnostics.is_empty() {
         errors.extend(DiagnosticService::wrap_diagnostics(display_path, source, diagnostics));
     }
-    let report = FileReport::new(display_path, errors);
+    let report = FileReport::new(errors);
     Some(match found {
         Some(found) => report.with_found(found),
         None => report,
@@ -323,7 +323,7 @@ pub fn rejected_source_report(
     errors: &[RobustaDiagnostic],
 ) -> FileReport {
     let errors = DiagnosticService::wrap_diagnostics(display_path, source, errors.to_vec());
-    FileReport::new(display_path, errors)
+    FileReport::new(errors)
 }
 
 /// Build a report for a file the tool could not read, write, or transform.
@@ -332,7 +332,7 @@ pub fn rejected_source_report(
 pub fn tool_failure_report(display_path: &Path, message: &str) -> FileReport {
     let diagnostic = RobustaDiagnostic::error(message);
     let diagnostics = DiagnosticService::wrap_diagnostics(display_path, "", vec![diagnostic]);
-    FileReport::new(display_path, diagnostics).with_failure()
+    FileReport::new(diagnostics).with_failure()
 }
 
 /// Add the baseline allowances a file no longer needs to its `report`.
@@ -350,7 +350,7 @@ pub fn with_stale_allowances(
             RobustaDiagnostic::error(stale.message(&record.key)).with_error_code(stale.rule)
         })
         .collect();
-    let mut report = report.unwrap_or_else(|| FileReport::new(display_path, Vec::new()));
+    let mut report = report.unwrap_or_else(|| FileReport::new(Vec::new()));
     report.add_diagnostics(DiagnosticService::wrap_diagnostics(display_path, "", diagnostics));
     report
 }
@@ -533,7 +533,7 @@ mod test_support {
             .into_iter()
             .map(|diagnostic| diagnostic.with_source_code(Arc::clone(&source)))
             .collect();
-        FileReport::new(path, diagnostics)
+        FileReport::new(diagnostics)
     }
 
     /// What `reporter` writes for a run of these files.

@@ -35,19 +35,18 @@ impl DiagnosticReporter for CheckstyleReporter {
 fn render(reports: &[FileReport]) -> String {
     let mut files = String::new();
     for report in reports {
+        let infos: Vec<Info> = report.infos().collect();
         // A file with nothing to say gets no element, so the document never
         // carries an empty `<file>`.
-        if report.diagnostics().is_empty() {
-            continue;
-        }
+        let Some(first) = infos.first() else { continue };
         if !files.is_empty() {
             files.push(' ');
         }
         files.push_str("<file name=\"");
-        xml_escape(report.path(), &mut files);
+        xml_escape(&first.filename, &mut files);
         files.push_str("\">");
-        for info in report.infos() {
-            checkstyle_error(&mut files, &info);
+        for info in &infos {
+            checkstyle_error(&mut files, info);
         }
         files.push_str("</file>");
     }

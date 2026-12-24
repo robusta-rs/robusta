@@ -1,14 +1,12 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_diagnostics/src/reporter.rs
 
-//! [Reporters](DiagnosticReporter) for rendering diagnostics, and the
-//! per-file [`FileReport`] they render.
+//! [Reporters](DiagnosticReporter) for rendering diagnostics.
 
 use std::borrow::Cow;
-use std::path::Path;
 
 use robusta_span::Span;
 
-use crate::{Error, Severity, primary_label, source_impls::SpanScanner};
+use crate::{Error, FileReport, Severity, primary_label, source_impls::SpanScanner};
 
 /// Reporters render diagnostics to some format.
 ///
@@ -60,88 +58,6 @@ impl DiagnosticResult {
     }
 }
 
-/// Everything a reporter needs to know about one processed file.
-#[derive(Debug)]
-pub struct FileReport {
-    /// The display path, already normalized to forward slashes.
-    path: String,
-    /// The file's diagnostics, each carrying the source its labels point into.
-    diagnostics: Vec<Error>,
-    /// In a preview, the severities of the original's diagnostics, which the
-    /// run counts in place of the diagnostics the preview leaves.
-    found: Option<Vec<Severity>>,
-    /// Whether the tool could not process the file, which is also reported on
-    /// standard error.
-    failure: bool,
-}
-
-impl FileReport {
-    pub fn new(display_path: &Path, diagnostics: Vec<Error>) -> Self {
-        let path = display_path.to_string_lossy().into_owned();
-        FileReport { path, diagnostics, found: None, failure: false }
-    }
-
-    /// Count `found`, the severities of the original's diagnostics, in place
-    /// of the diagnostics a preview's fixes leave.
-    #[must_use]
-    pub fn with_found(mut self, found: Vec<Severity>) -> Self {
-        self.found = Some(found);
-        self
-    }
-
-    /// Mark the report as a failure to read, write, or transform the file.
-    #[must_use]
-    pub fn with_failure(mut self) -> Self {
-        self.failure = true;
-        self
-    }
-
-    /// The file's verbatim display path.
-    pub fn path(&self) -> &str {
-        &self.path
-    }
-
-    pub fn diagnostics(&self) -> &[Error] {
-        &self.diagnostics
-    }
-
-    /// The [`Info`] of each diagnostic, resolving positions in one forward
-    /// scan of each source rather than one scan of its prefix per position.
-    pub fn infos(&self) -> impl Iterator<Item = Info> + '_ {
-        let mut scanner = None;
-        self.diagnostics.iter().map(move |diagnostic| Info::with_scanner(diagnostic, &mut scanner))
-    }
-
-    /// The severities the run counts for this file.
-    pub fn counted(&self) -> impl Iterator<Item = Severity> + '_ {
-        let diagnostics = self.found.is_none().then(|| {
-            self.diagnostics.iter().map(|diagnostic| diagnostic.severity().unwrap_or_default())
-        });
-        self.found.iter().flatten().copied().chain(diagnostics.into_iter().flatten())
-    }
-
-    /// Add diagnostics that a preview's fixes do not affect, so the run counts
-    /// them in either case.
-    pub fn add_diagnostics(&mut self, diagnostics: Vec<Error>) {
-        if let Some(found) = &mut self.found {
-            found.extend(
-                diagnostics.iter().map(|diagnostic| diagnostic.severity().unwrap_or_default()),
-            );
-        }
-        self.diagnostics.extend(diagnostics);
-    }
-
-    /// Keep only the diagnostics `keep` accepts.
-    pub fn retain_diagnostics(&mut self, keep: impl FnMut(&Error) -> bool) {
-        self.diagnostics.retain(keep);
-    }
-
-    /// Whether the tool could not process the file.
-    pub fn is_failure(&self) -> bool {
-        self.failure
-    }
-}
-
 /// What a report format prints for one diagnostic.
 ///
 /// Positions come from the primary label, or else the first. A diagnostic
@@ -155,7 +71,6 @@ pub struct Info {
     pub message: String,
     pub severity: Severity,
     pub rule_id: Option<String>,
-    pub help: Option<String>,
 }
 
 /// A one-based line and a one-based column counted in Unicode scalar values.
@@ -202,7 +117,10 @@ impl Info {
     }
 
     /// Resolve `diagnostic` with the scanner [`scanner_for`] its source.
-    fn with_scanner<'a>(diagnostic: &'a Error, scanner: &mut Option<SpanScanner<'a>>) -> Self {
+    pub(crate) fn with_scanner<'a>(
+        diagnostic: &'a Error,
+        scanner: &mut Option<SpanScanner<'a>>,
+    ) -> Self {
         let mut start = InfoPosition { line: 0, column: 0 };
         let mut end = InfoPosition { line: 0, column: 0 };
         let mut filename = String::new();
@@ -227,20 +145,17 @@ impl Info {
             message: diagnostic.to_string(),
             severity: diagnostic.severity().unwrap_or_default(),
             rule_id: diagnostic.code().map(Cow::into_owned),
-            help: diagnostic.help().map(Cow::into_owned),
         }
     }
 }
 
 #[cfg(test)]
 mod test {
-    use std::{path::Path, sync::Arc};
-
     use robusta_span::Span;
 
     use crate::{Error, NamedSource, RobustaDiagnostic, source_impls::SpanScanner};
 
-    use super::{FileReport, Info, InfoPosition};
+    use super::{Info, InfoPosition};
 
     fn position(line: usize, column: usize) -> InfoPosition {
         InfoPosition { line, column }
@@ -272,14 +187,12 @@ mod test {
                 Span::new(14, 20).primary_label("problem here"),
             ])
             .with_error_code("demo")
-            .with_help("Fix it.")
             .with_source_code(NamedSource::new("A.java", source.to_owned()));
 
         let info = Info::new(&error);
 
         assert_eq!((info.start, info.end), (position(2, 5), position(2, 11)));
         assert_eq!(info.rule_id.as_deref(), Some("demo"));
-        assert_eq!(info.help.as_deref(), Some("Fix it."));
     }
 
     #[test]
@@ -327,27 +240,6 @@ mod test {
                 }
             }
         }
-    }
-
-    #[test]
-    fn a_report_resolves_each_diagnostic_as_alone() {
-        let source = Arc::new(NamedSource::new("A.java", "class A {\r\n  int b;\n}\n".to_owned()));
-        let diagnostic = |start, end| -> Error {
-            RobustaDiagnostic::error("problem")
-                .with_label(Span::new(start, end))
-                .with_source_code(Arc::clone(&source))
-        };
-        let other = RobustaDiagnostic::error("other")
-            .with_label(Span::new(2, 3))
-            .with_source_code(NamedSource::new("B.java", "a\nbcd".to_owned()));
-        let diagnostics = vec![diagnostic(13, 18), diagnostic(0, 5), other, diagnostic(20, 22)];
-        let expected: Vec<_> = diagnostics.iter().map(Info::new).collect();
-
-        let report = FileReport::new(Path::new("A.java"), diagnostics);
-
-        let infos: Vec<_> = report.infos().collect();
-        assert_eq!(format!("{infos:?}"), format!("{expected:?}"));
-        assert_eq!(infos[0].start, position(2, 3));
     }
 
     #[test]

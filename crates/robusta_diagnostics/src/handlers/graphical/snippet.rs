@@ -1,9 +1,8 @@
 //! Source-snippet layout.
 //!
 //! [`render_snippets`](GraphicalReportHandler::render_snippets) reads every
-//! label's span through the caller's forward scanner and merges overlapping
-//! spans into contexts. Batch rendering reuses that scanner across every
-//! diagnostic for one source.
+//! label's span in a single forward scan and merges overlapping spans into
+//! contexts.
 //! [`render_context`](GraphicalReportHandler::render_context) then draws one
 //! context: the `[file:line:col]` header, each source line (via
 //! [`render_line_text`](GraphicalReportHandler::render_line_text)), and the
