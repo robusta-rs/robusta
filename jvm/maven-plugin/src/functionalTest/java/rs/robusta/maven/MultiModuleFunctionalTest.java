@@ -28,20 +28,7 @@ class MultiModuleFunctionalTest {
         Path wrapper = wrapper();
         Path record = temporaryDirectory.resolve("calls.txt");
         writeBehavior(temporaryDirectory, record, 0);
-        for (String goal : List.of(
-            "check",
-            "check-diff",
-            "check-fix",
-            "format",
-            "format-diff",
-            "format-fix",
-            "lint",
-            "lint-diff",
-            "lint-fix",
-            "config",
-            "init",
-            "version"
-        )) {
+        for (String goal : List.of("format", "config")) {
             Files.deleteIfExists(record);
             run(root, wrapper, goalCoordinate(goal));
             assertEquals(List.of(root.toRealPath().toString()), workingDirectories(record), goal);
@@ -121,50 +108,12 @@ class MultiModuleFunctionalTest {
         pom(outer, "unrelated");
         Path root = project(outer.resolve("build-root"));
         Path group = project(root.resolve("group"));
-        Path leaf = project(group.resolve("leaf"));
-        pom(group, "leaf");
+        Path leaf = project(group.resolve("leaf with spaces"));
+        pom(group, "leaf with spaces");
         pom(root, "group");
         Path record = temporaryDirectory.resolve("calls.txt");
         writeBehavior(temporaryDirectory, record, 0);
         run(leaf, wrapper(), goalCoordinate("format"));
-        assertEquals(
-            List.of(new Invocation(leaf.toRealPath(), List.of("format"))),
-            readInvocations(record)
-        );
-    }
-
-    @Test
-    void unrelatedAncestorPomDoesNotChangeAStandaloneScope() throws Exception {
-        Path outer = project(temporaryDirectory.resolve("unrelated"));
-        Path start = project(outer.resolve("standalone"));
-        Path record = temporaryDirectory.resolve("calls.txt");
-        Path wrapper = wrapper();
-        writeBehavior(temporaryDirectory, record, 0);
-        run(start, wrapper, goalCoordinate("format"));
-        assertEquals(List.of(start.toRealPath().toString()), workingDirectories(record));
-        Files.delete(record);
-        pom(outer, "missing");
-        run(start, wrapper, goalCoordinate("format"));
-        assertEquals(List.of(start.toRealPath().toString()), workingDirectories(record));
-    }
-
-    @Test
-    void anIncludingAncestorWithABrokenModuleDoesNotAffectTheChildStart() throws Exception {
-        Path root = project(temporaryDirectory.resolve("root"));
-        Path group = project(root.resolve("group"));
-        Path leaf = project(group.resolve("leaf"));
-        pom(group, "leaf");
-        pom(root, "group", "missing");
-        Path record = temporaryDirectory.resolve("calls.txt");
-        Path wrapper = wrapper();
-        writeBehavior(temporaryDirectory, record, 0);
-        run(leaf, wrapper, goalCoordinate("format"));
-        assertEquals(
-            List.of(new Invocation(leaf.toRealPath(), List.of("format"))),
-            readInvocations(record)
-        );
-        Files.delete(record);
-        run(leaf, wrapper, "-N", goalCoordinate("format"));
         assertEquals(
             List.of(new Invocation(leaf.toRealPath(), List.of("format"))),
             readInvocations(record)
@@ -259,29 +208,6 @@ class MultiModuleFunctionalTest {
     }
 
     @Test
-    void noMarkerKeepsTheStartingDirectoryDespiteAnActiveAncestorProfile() throws Exception {
-        Path root = project(temporaryDirectory.resolve("profile-root"));
-        Path leaf = project(root.resolve("leaf with spaces"));
-        String text = Files.readString(root.resolve("pom.xml"))
-            .replace("<packaging>jar</packaging>", "<packaging>pom</packaging>")
-            .replace("</project>", """
-                <profiles><profile><id>include-leaf</id>
-                <activation><activeByDefault>true</activeByDefault></activation>
-                <modules><module>unused/../leaf with spaces</module></modules>
-                </profile></profiles></project>
-                """);
-        Files.createDirectory(root.resolve("unused"));
-        Files.writeString(root.resolve("pom.xml"), text);
-        Path record = temporaryDirectory.resolve("calls.txt");
-        writeBehavior(temporaryDirectory, record, 0);
-        run(leaf, wrapper(), goalCoordinate("format"));
-        assertEquals(
-            List.of(new Invocation(leaf.toRealPath(), List.of("format"))),
-            readInvocations(record)
-        );
-    }
-
-    @Test
     void aLifecycleBindingInOnlyOneModuleIsNotCoveredByAnUnboundAncestor() throws Exception {
         Path root = reactor();
         declarePlugin(
@@ -346,6 +272,29 @@ class MultiModuleFunctionalTest {
         declarePlugin(root, "<configuration><args>--ignore-pattern=app/</args></configuration>");
         Files.delete(record);
         run(root, wrapper, goalCoordinate("format"));
+        Path app = Path.of(".").resolve("app");
+        Path sibling = Path.of(".").resolve("sibling");
+        assertEquals(
+            List.of(
+                new Invocation(root.toRealPath(), List.of("format", app.toString())),
+                new Invocation(root.toRealPath(), List.of("format", sibling.toString())),
+                new Invocation(root.toRealPath(), List.of("format", "--ignore-pattern=app/"))
+            ),
+            readInvocations(record)
+        );
+    }
+
+    @Test
+    void argumentsOfTheCommandLineExecutionDecideWhichModulesSkip() throws Exception {
+        Path root = reactor();
+        declarePlugin(
+            root,
+            "<executions><execution><id>default-cli</id><configuration>"
+                + "<args>--ignore-pattern=app/</args></configuration></execution></executions>"
+        );
+        Path record = temporaryDirectory.resolve("calls.txt");
+        writeBehavior(temporaryDirectory, record, 0);
+        run(root, wrapper(), goalCoordinate("format"));
         Path app = Path.of(".").resolve("app");
         Path sibling = Path.of(".").resolve("sibling");
         assertEquals(

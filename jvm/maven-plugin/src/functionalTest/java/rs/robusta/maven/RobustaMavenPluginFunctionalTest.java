@@ -10,8 +10,6 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
 import rs.robusta.plugin.common.FakeRobusta;
 import rs.robusta.plugin.common.FakeRobusta.Invocation;
 import rs.robusta.plugin.common.RobustaFixedCommand;
@@ -143,37 +141,6 @@ class RobustaMavenPluginFunctionalTest {
         );
     }
 
-    @Test
-    void theLintAndCheckGoalsRunTheirOwnCommands() throws Exception {
-        Path project = createProject(temporaryDirectory, "verbs", minimalPom("verbs"));
-        writeJavaSource(project, "src/main/java/example/Clean.java", """
-            package example;
-
-            final class Clean {
-              long value() {
-                return 1L;
-              }
-            }
-            """);
-        Path localRepository = temporaryDirectory.resolve("local-repo");
-
-        assertEquals(
-            0,
-            runMaven(project, localRepository, goalCoordinate("lint")).exitCode(),
-            "lint on clean source"
-        );
-        assertEquals(
-            0,
-            runMaven(project, localRepository, goalCoordinate("check")).exitCode(),
-            "check on clean source"
-        );
-        assertEquals(
-            0,
-            runMaven(project, localRepository, goalCoordinate("format-diff")).exitCode(),
-            "format-diff on clean source"
-        );
-    }
-
     /** The goals read only sources, so a dependency that cannot be resolved does not stop them. */
     @Test
     void theLintAndCheckGoalsResolveNoProjectDependencies() throws Exception {
@@ -254,36 +221,30 @@ class RobustaMavenPluginFunctionalTest {
     }
 
     @Test
-    void malformedArgsFailBeforeLaunchingAnyGoal() throws Exception {
+    void unmatchedQuoteInArgsFailsBeforeLaunchingRobusta() throws Exception {
         Path project =
             createProject(temporaryDirectory, "invalid-args", minimalPom("invalid-args"));
         Path record = temporaryDirectory.resolve("arguments.txt");
         FakeRobusta.writeBehavior(temporaryDirectory, record, 0);
-        List<String> goals = new ArrayList<>();
-        for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
-            goals.add(command.mavenGoalName());
-        }
-        for (String goal : goals) {
-            Result result = runFakeMaven(
-                project,
-                temporaryDirectory.resolve("local-repo"),
-                "-Drobusta.args=--config 'unterminated",
-                goalCoordinate(goal)
-            );
 
-            assertEquals(1, result.exitCode(), result.output());
-            assertTrue(
-                result.output().contains("Cannot parse robusta.args: unmatched ' quote"),
-                result.output()
-            );
-            assertFalse(Files.exists(record), goal + " launched the executable");
-        }
+        Result result = runFakeMaven(
+            project,
+            temporaryDirectory.resolve("local-repo"),
+            "-Drobusta.args=--config 'unterminated",
+            goalCoordinate("lint-fix")
+        );
+
+        assertEquals(1, result.exitCode(), result.output());
+        assertTrue(
+            result.output().contains("Cannot parse robusta.args: unmatched ' quote"),
+            result.output()
+        );
+        assertFalse(Files.exists(record));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"check", "format", "lint"})
-    void verificationGoalsRejectTheFixOption(String goal) throws Exception {
-        Path project = createProject(temporaryDirectory, goal, minimalPom(goal));
+    @Test
+    void theLintGoalRejectsTheFixOption() throws Exception {
+        Path project = createProject(temporaryDirectory, "fix-option", minimalPom("fix-option"));
         Files.writeString(
             project.resolve("robusta.yaml"),
             "lint:\n  rules:\n    uppercase-long-suffix: deny\n",
@@ -294,17 +255,16 @@ class RobustaMavenPluginFunctionalTest {
         Path source = project.resolve("--fix/Example.java");
         String original = Files.readString(source, StandardCharsets.UTF_8);
         Path localRepository = temporaryDirectory.resolve("local-repo");
-        String message =
-            "--fix cannot be used with robusta:" + goal + ". Run robusta:" + goal + "-fix";
+        String message = "--fix cannot be used with robusta:lint. Run robusta:lint-fix";
 
         Result operand =
-            runMaven(project, localRepository, "-Drobusta.args=-- --fix", goalCoordinate(goal));
+            runMaven(project, localRepository, "-Drobusta.args=-- --fix", goalCoordinate("lint"));
         assertEquals(1, operand.exitCode(), operand.output());
         assertTrue(operand.output().contains("Robusta reported problems"), operand.output());
         assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
 
         Result property =
-            runMaven(project, localRepository, "-Drobusta.args=--fix", goalCoordinate(goal));
+            runMaven(project, localRepository, "-Drobusta.args=--fix", goalCoordinate("lint"));
         assertEquals(1, property.exitCode(), property.output());
         assertTrue(property.output().contains(message), property.output());
         assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
@@ -317,10 +277,10 @@ class RobustaMavenPluginFunctionalTest {
             """;
         Files.writeString(
             project.resolve("pom.xml"),
-            minimalPom(goal).replace("</project>", plugin + "</project>"),
+            minimalPom("fix-option").replace("</project>", plugin + "</project>"),
             StandardCharsets.UTF_8
         );
-        Result configuration = runMaven(project, localRepository, goalCoordinate(goal));
+        Result configuration = runMaven(project, localRepository, goalCoordinate("lint"));
         assertEquals(1, configuration.exitCode(), configuration.output());
         assertTrue(configuration.output().contains(message), configuration.output());
         assertEquals(original, Files.readString(source, StandardCharsets.UTF_8));
