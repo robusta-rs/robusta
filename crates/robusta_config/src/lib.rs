@@ -18,4 +18,4 @@ pub use ignore_patterns::IgnorePatterns;
 pub use null::deserialize_null_as_default;
 pub use scalar::deserialize_scalar;
 pub use utils::normalize_path;
-pub use walk::{PRUNED_TRAVERSAL_DIRS, collect_java_files, is_java_path};
+pub use walk::{PRUNED_TRAVERSAL_DIRS, WalkRoot, collect_java_files, is_java_path};
