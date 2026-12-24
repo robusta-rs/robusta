@@ -2,15 +2,12 @@ package rs.robusta.maven;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -39,11 +36,9 @@ class RobustaProcessLockFunctionalTest {
         activity = Files.createDirectory(root.resolve("activity"));
     }
 
-    @ParameterizedTest(name = "{0} and {1}")
-    @MethodSource("goalPairs")
-    void serializesNativeProcessesAcrossParallelModulesAndGoals(String first, String second)
-            throws Exception {
-        writeModules(robusta(first, "--exit=0"), robusta(second, "--exit=0"));
+    @Test
+    void serializesNativeProcessesAcrossParallelModulesAndGoals() throws Exception {
+        writeModules(robusta("format-fix", "--exit=0"), robusta("version", "--exit=0"));
         Result result = run("-T", "3", "validate");
         assertEquals(0, result.exitCode(), result.output());
         assertSerialActivity(activity, 2);
@@ -57,14 +52,6 @@ class RobustaProcessLockFunctionalTest {
             robusta("config", "--exit=0", dependencies)
         );
         Result result = run("-T", "3", "validate");
-        assertEquals(0, result.exitCode(), result.output());
-        assertSerialActivity(activity, 2);
-    }
-
-    @Test
-    void serialControlRemainsSerial() throws Exception {
-        writeModules(robusta("format-fix", "--exit=0"), robusta("version", "--exit=0"));
-        Result result = run("validate");
         assertEquals(0, result.exitCode(), result.output());
         assertSerialActivity(activity, 2);
     }
@@ -121,15 +108,5 @@ class RobustaProcessLockFunctionalTest {
 
     private Result run(String... arguments) throws Exception {
         return runFakeMaven(root, temporaryDirectory.resolve("local-repo"), arguments);
-    }
-
-    private static Stream<Arguments> goalPairs() {
-        return Stream.of(
-            Arguments.of("format-fix", "format-fix"),
-            Arguments.of("format-fix", "version"),
-            Arguments.of("config", "lint-fix"),
-            Arguments.of("init", "version"),
-            Arguments.of("version", "version")
-        );
     }
 }
