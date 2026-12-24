@@ -31,12 +31,8 @@ impl DiagnosticReporter for JUnitReporter {
     }
 }
 
-/// Render the JUnit XML document CI result consumers expect: one test suite per
-/// reported file, one test case per finding, error findings as `<error>` and
-/// warning findings as `<failure>`.
-///
-/// Suites keep the run's selection order, which is already sorted by path, so
-/// the document is a function of the sources alone.
+/// Render a JUnit XML document with a test suite per reported file and a test
+/// case per finding.
 fn render(reports: &[FileReport]) -> String {
     let mut suites = String::new();
     let mut total_errors = 0usize;
@@ -51,9 +47,6 @@ fn render(reports: &[FileReport]) -> String {
         for info in report.infos() {
             match info.severity {
                 Severity::Error => errors += 1,
-                // JUnit has no third outcome, so advice is counted with the
-                // failures its element joins; leaving it out of both totals
-                // would make `tests` disagree with `errors` plus `failures`.
                 Severity::Warning | Severity::Advice => warnings += 1,
             }
             tests += 1;
@@ -87,11 +80,9 @@ fn render(reports: &[FileReport]) -> String {
     )
 }
 
-/// A warning is a JUnit `failure` and an error is a JUnit `error`: the pair a
-/// result consumer distinguishes, in the direction their names already imply.
+/// The JUnit element of a finding.
 ///
-/// The schema admits no third outcome, so advice joins `failure` — the weaker
-/// of the two — rather than being dropped from a report that counted it.
+/// JUnit has no third outcome, so advice counts as a failure.
 fn element(severity: Severity) -> &'static str {
     match severity {
         Severity::Error => "error",

@@ -29,11 +29,9 @@ impl DiagnosticReporter for CheckstyleReporter {
     }
 }
 
-/// Render the Checkstyle XML document: one line, one `<file>` element per
-/// reported file, and `version="4.3"`. That version is the marker ESLint's
-/// checkstyle formatter established for this element set, and every emitter of
-/// it writes: it names the document shape a consumer should expect, not a tool
-/// release that produced the document.
+/// Render the Checkstyle XML document on one line.
+///
+/// `4.3` is the version of the format, as ESLint's formatter writes it.
 fn render(reports: &[FileReport]) -> String {
     let mut files = String::new();
     for report in reports {
@@ -92,8 +90,8 @@ mod tests {
         insta::assert_snapshot!(render(&[report]), @r#"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/C.java"><error line="1" column="1" severity="error" message="file is not formatted; run `robusta format --fix`" source="format" /><error line="3" column="7" severity="error" message="use &lt;T&gt; &amp; &quot;quotes&quot;" source="demo" /></file></checkstyle>"#);
     }
 
-    /// The whole document is one line, and only the `<file>` elements are
-    /// separated — by a single space.
+    /// The whole document is one line, with a single space between the `<file>`
+    /// elements.
     #[test]
     fn one_space_separates_the_files_and_nothing_else() {
         let first = report_with(

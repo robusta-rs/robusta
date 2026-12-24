@@ -50,12 +50,9 @@ impl InternalFormatter for DefaultOutputFormatter {
     }
 }
 
-/// The per-rule timing table `--debug=timings` closes a run with.
+/// The per-rule timing table of `--debug=timings`.
 ///
-/// Column widths are measured from the rows, so the table stays aligned
-/// whatever the longest rule ID is, and the relative share is computed against
-/// the measured total rather than the run's wall time: rules are one part of a
-/// run, and a share of the whole would read as though they were all of it.
+/// `Relative` is a rule's share of the measured total, not of the run.
 fn render_rule_timings(timings: &[RuleTimingRecord]) -> String {
     const RULE: &str = "Rule";
     const TIME: &str = "Time (ms)";
@@ -148,9 +145,10 @@ impl DiagnosticReporter for DefaultReporter {
 }
 
 // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/apps/oxlint/src/output_formatter/default.rs
-/// The totals line, emitted even for a clean run, then the `--max-warnings`
-/// verdict when the warnings exceed it. The blank line separates the totals
-/// from the last rendered finding.
+/// The totals, even for a clean run, then a line if the warnings exceed
+/// `--max-warnings`.
+///
+/// A blank line separates them from the last finding.
 pub(super) fn get_diagnostic_result_output(result: &DiagnosticResult) -> String {
     let warnings = result.warnings_count();
     let errors = result.errors_count();
@@ -368,9 +366,7 @@ mod diagnostic_tests {
         RuleTimingRecord { rule_name, duration: Duration::from_micros(micros), calls }
     }
 
-    /// The table closes the same line the summary opens, is aligned to its own
-    /// longest row, and states each rule's share of the measured total rather
-    /// than of the run.
+    /// The table follows the summary line, and each share is of the measured total.
     #[test]
     fn the_timing_table_follows_the_summary_and_sizes_its_columns_to_its_rows() {
         let summary = ExecutionSummary {
