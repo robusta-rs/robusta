@@ -43,7 +43,7 @@ impl<'p, 'a> MemberChainSegment<'p, 'a> {
             return false;
         }
         let target_end = self.target().span().end;
-        f.comments().all_comments_in_range(target_end, self.operand_start()).next().is_some()
+        f.comments().has_any_comment_in_range(target_end, self.operand_start())
     }
 
     /// Format the comments between the target and this member that stay on

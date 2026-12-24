@@ -501,6 +501,11 @@ impl<'c> Comments<'_, 'c> {
         self.inner[first..].iter().take_while(move |comment| comment.span.end <= end)
     }
 
+    /// Whether any comment is contained in `[start, end]`.
+    pub(crate) fn has_any_comment_in_range(&self, start: u32, end: u32) -> bool {
+        self.all_comments_in_range(start, end).next().is_some()
+    }
+
     /// A line comment or an own-line comment before the token after `start`.
     /// Printed comments count toward the opener's layout too.
     pub(crate) fn comment_ends_line_before_opener(&self, start: u32) -> bool {

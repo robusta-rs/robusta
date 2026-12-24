@@ -233,10 +233,9 @@ impl<'a> AstNode<'_, 'a, ConditionalExpression<'a>> {
     fn can_stay_after_test(&self, f: &JavaFormatter<'_, 'a>) -> bool {
         is_small_one_line_expression(&self.when_true)
             && is_small_one_line_expression(&self.when_false)
-            && f.comments()
-                .all_comments_in_range(self.condition.span().end, self.when_true.span().start)
-                .next()
-                .is_none()
+            && !f
+                .comments()
+                .has_any_comment_in_range(self.condition.span().end, self.when_true.span().start)
     }
 
     /// Writes `test` and `tail`, the `? consequent : alternate`, which stays

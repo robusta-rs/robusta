@@ -608,7 +608,7 @@ pub fn closes_on_own_line<'a>(
         creation.init.as_ref().is_some_and(|init| {
             let (start, end) = (creation.span.start, init.span.start);
             can_group_array_argument(init.span, init.elements.is_empty(), f)
-                && f.comments().all_comments_in_range(start, end).next().is_none()
+                && !f.comments().has_any_comment_in_range(start, end)
         })
     } else if let Some(unary) = expression.as_unary() {
         closes_behind_prefix_operator(unary.span.start, &unary.operand(), f)
@@ -631,7 +631,7 @@ fn closes_behind_prefix_operator<'a>(
     operand: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
-    f.comments().all_comments_in_range(start, operand.span().start).next().is_none()
+    !f.comments().has_any_comment_in_range(start, operand.span().start)
         && closes_on_own_line(operand, f)
 }
 
@@ -639,7 +639,7 @@ fn closes_behind_prefix_operator<'a>(
 /// inside the parentheses before the types stays there.
 fn has_comment_before_cast_operand(cast: &CastExpression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
     let types_end = cast.additional_bounds.last().map_or(cast.ty.span(), GetSpan::span).end;
-    f.comments().all_comments_in_range(types_end, cast.operand.span().start).next().is_some()
+    f.comments().has_any_comment_in_range(types_end, cast.operand.span().start)
 }
 
 /// The value of `assignment` where it can start on the operator's line, with no
@@ -652,7 +652,7 @@ fn value_with_closing_brackets<'a, 'b>(
     f: &JavaFormatter<'_, 'a>,
 ) -> Option<AstNode<'b, 'a, Expression<'a>>> {
     let (start, end) = (assignment.target.span().end, assignment.value.span().start);
-    let starts_there = f.comments().all_comments_in_range(start, end).next().is_none()
+    let starts_there = !f.comments().has_any_comment_in_range(start, end)
         && !breaks_before_text_block(&assignment.value, f)
         && outermost_assignment(&assignment.value).is_none();
     let value = starts_there.then(|| assignment.value())?;

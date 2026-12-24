@@ -312,12 +312,11 @@ impl ClosedSelectors<'_> {
             members.truncate(members.len() - head_members);
         }
         let Some(&(_, head, start)) = members.last() else { return };
-        let mut separated =
-            head_has_member_comment(head, |start, end| self.has_comment_between(start, end));
+        let mut separated = head_has_member_comment(head, &self.comments);
         let merges = merges_first_group(
             head,
             members.len() == 1 && head_takes_member_accesses(head) && !separated,
-            self.has_comment_between(head.span().end, start),
+            self.comments.has_any_comment_in_range(head.span().end, start),
             starts_line.then_some((self.indent_width, 1)),
             self.source,
         );
@@ -327,7 +326,7 @@ impl ClosedSelectors<'_> {
             .rev()
             .map(|&(kind, target, start)| {
                 let end = target.span().end;
-                let comment = self.has_comment_between(end, start);
+                let comment = self.comments.has_any_comment_in_range(end, start);
                 let group = groups.push(kind, comment);
                 separated |= comment
                     || (group.is_some_and(|group| group > 0 || !merges)
@@ -343,10 +342,6 @@ impl ClosedSelectors<'_> {
                 self.close_after(target.span().end);
             }
         }
-    }
-
-    fn has_comment_between(&self, start: u32, end: u32) -> bool {
-        self.comments.all_comments_in_range(start, end).next().is_some()
     }
 }
 
