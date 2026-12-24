@@ -406,10 +406,12 @@ Repository task crates, snapshot tests, and a separate ecosystem repository prov
 
 ### Build and Development Tools
 
+- **Rust**: MSRV 1.98.0+ with clippy and rustfmt integration
 - **Benchmark**: Criterion benchmarks for individual stages and the full pipeline
 - **Track Memory Allocations**: System and arena allocation measurements by pipeline stage
 - **Website**: `robusta.schema.json` with its drift check, and CLI and configuration reference pages generated from the argument parser and schema
 - **Just**: Command runner for development tasks (`just --list` for available commands)
 - **Cross-platform**: Support for Linux, macOS, and Windows
+- **CI/CD**: Automated testing, building, and publishing pipelines
 
 For detailed development guidelines, see [CONTRIBUTING.md](./CONTRIBUTING.md) and [AGENTS.md](./AGENTS.md).

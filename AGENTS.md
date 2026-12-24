@@ -2,7 +2,7 @@
 
 Robusta is a high-performance Java formatter and linter written in Rust containing:
 
-- Parser (Java with AST), Linter, Formatter, and Gradle and Maven plugins that bundle the native `robusta` executable
+- Parser (Java with AST), Linter, Formatter, and Gradle and Maven plugins that run the native `robusta` executable
 
 ## AI Usage Policy for Contributors
 
@@ -188,6 +188,7 @@ just maven-test    # Maven plugin unit and functional suites
 - Rapidly evolving project - APIs may change
 - Performance is critical for all changes
 - Maintain Java language compatibility through Java 27
+- Breaking changes need documentation and discussion
 - Fixes never raise the source language level
 
 ---

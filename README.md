@@ -1,7 +1,24 @@
+<p align="center">
+  <br>
+  <br>
+  <a href="https://robusta.rs" target="_blank" rel="noopener noreferrer">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://robusta.rs/robusta-light.svg">
+      <source media="(prefers-color-scheme: light)" srcset="https://robusta.rs/robusta-dark.svg">
+      <img alt="Robusta logo" src="https://robusta.rs/robusta-dark.svg" height="60">
+    </picture>
+  </a>
+  <br>
+  <br>
+  <br>
+</p>
+
 <div align="center">
 
 [![MIT licensed][license-badge]][license-url]
 [![Build Status][ci-badge]][ci-url]
+
+[![Website][website-badge]][website-url]
 
 </div>
 
@@ -52,3 +69,5 @@ Robusta ports or copies code from other open source projects; their licenses are
 [license-url]: https://github.com/robusta-rs/robusta/blob/main/LICENSE
 [ci-badge]: https://github.com/robusta-rs/robusta/actions/workflows/ci.yml/badge.svg?event=push&branch=main
 [ci-url]: https://github.com/robusta-rs/robusta/actions/workflows/ci.yml?query=event%3Apush+branch%3Amain
+[website-badge]: https://img.shields.io/badge/Website-blue
+[website-url]: https://robusta.rs
