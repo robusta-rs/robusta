@@ -168,27 +168,3 @@ impl Comment {
         self.newlines.set(CommentNewlines::Trailing, followed_by_newline);
     }
 }
-
-/// The line a lint directive comment silences.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LintDirectiveKind {
-    /// `robusta-disable-line`.
-    DisableLine,
-    /// `robusta-disable-next-line`.
-    DisableNextLine,
-}
-
-/// Recognizes a lint directive at the start of a trimmed comment body.
-/// Returns its kind and the text after the directive name.
-///
-/// A directive name ends the text or is followed by whitespace, so
-/// `robusta-disable-lines` is not a directive.
-pub fn parse_lint_directive(content: &str) -> Option<(LintDirectiveKind, &str)> {
-    let rest = content.strip_prefix("robusta-disable-")?;
-    let (kind, rest) = if let Some(rest) = rest.strip_prefix("next-line") {
-        (LintDirectiveKind::DisableNextLine, rest)
-    } else {
-        (LintDirectiveKind::DisableLine, rest.strip_prefix("line")?)
-    };
-    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then_some((kind, rest))
-}

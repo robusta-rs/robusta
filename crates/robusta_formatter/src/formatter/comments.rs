@@ -48,7 +48,7 @@
 //! scans read `\u0029` as `)`.
 
 use robusta_allocator::Allocator;
-use robusta_ast::{Comment, parse_lint_directive};
+use robusta_ast::Comment;
 use robusta_formatter_core::SourceText;
 use robusta_javadoc::{Javadoc, JavadocKind};
 use robusta_span::Span;
@@ -502,12 +502,10 @@ impl<'c> Comments<'_, 'c> {
     }
 
     /// A line comment or an own-line comment before the token after `start`.
-    /// Printed and moved comments count toward the opener's layout too.
+    /// Printed comments count toward the opener's layout too.
     pub(crate) fn comment_ends_line_before_opener(&self, start: u32) -> bool {
-        self.moved_line_comment_at(start).is_some()
-            || self
-                .all_comments_in_range(start, self.token_start_after(start))
-                .any(|comment| comment.is_line() || comment.preceded_by_newline())
+        self.all_comments_in_range(start, self.token_start_after(start))
+            .any(|comment| comment.is_line() || comment.preceded_by_newline())
     }
 
     /// Every comment that starts at or after `pos`.
@@ -681,9 +679,8 @@ impl<'a> Comments<'a, '_> {
 // Moved comment state (cursor-based)
 impl<'c> Comments<'_, 'c> {
     /// Record that a line comment moved behind the code ending at `end`: the
-    /// `;` that ends a statement or declaration, what follows a method or
-    /// constructor's name on its line, or a postfix operator. The comments
-    /// after `line_end` on its line follow the comment.
+    /// `;` that ends a statement or declaration, or a brace of a constructor's
+    /// body. The comments after `line_end` on its line follow the comment.
     pub(crate) fn mark_line_comment_moved_behind(
         &mut self,
         end: u32,
@@ -760,25 +757,11 @@ impl<'c> Comments<'_, 'c> {
 
     /// How many pending comments on the line of the line comment moved behind
     /// `end` start a line of their own, as [`Self::separated_line`] counts
-    /// them. Where no declaration can follow, a lone `///` line may join the
-    /// moved comment.
-    pub(crate) fn line_after_moved_comment(&self, end: u32, declaration_may_follow: bool) -> usize {
-        let Some(moved) = self.moved_comment_behind(end).filter(|it| it.comment.is_line()) else {
-            return 0;
-        };
-        let count = Self::separated_line(self.moved_comment_line(moved));
-        if count != 1 || declaration_may_follow {
-            return count;
-        }
-        let line = self.unprinted_comments()[0];
-        let next = self.inner.get(self.printed_count + 1);
-        let body = moved.comment.content_span(self.source.as_str());
-        // Keep a Markdown run whole and a lint directive's rule list intact.
-        let joins = line.is_line()
-            && (moved.comment.is_documentation()
-                || !next.is_some_and(|&next| self.is_next_markdown_line(line, next)))
-            && parse_lint_directive(self.source.text_for(&body).trim_start()).is_none();
-        usize::from(!joins)
+    /// them.
+    pub(crate) fn line_after_moved_comment(&self, end: u32) -> usize {
+        self.moved_comment_behind(end)
+            .filter(|it| it.comment.is_line())
+            .map_or(0, |moved| Self::separated_line(self.moved_comment_line(moved)))
     }
 
     /// Whether the next pending comment should lead the code after `end`.

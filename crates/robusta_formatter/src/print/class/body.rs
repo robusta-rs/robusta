@@ -68,7 +68,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnumBody<'a>> {
                             node.span,
                             Span::new(constant.span().start, semicolon.end),
                             first_member,
-                            true,
                             f,
                         );
                     }
