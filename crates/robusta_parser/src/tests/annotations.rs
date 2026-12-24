@@ -110,11 +110,11 @@ fn annotation_arrays_accept_a_comma_without_values() {
 #[test]
 fn annotated_locals_are_recognized_as_declarations() {
     let allocator = Allocator::new();
-    let (stmt, _) = first_statement(
+    let statements = first_method_statements(
         &allocator,
         "class A { void f() { @a.b.Qual(order = {1, 2}) final int x = 1; } }",
     );
-    let Statement::LocalVariable(local) = stmt else {
+    let Statement::LocalVariable(local) = &statements[0] else {
         panic!("expected a local variable declaration");
     };
     assert_eq!(local.modifiers.len(), 2);
