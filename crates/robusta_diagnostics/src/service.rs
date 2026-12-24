@@ -59,7 +59,7 @@ impl DiagnosticService {
     ///
     /// Use [`with_quiet`](DiagnosticService::with_quiet) to only disable reporting on warnings.
     ///
-    /// Default: `false`
+    /// Default is `false`.
     #[must_use]
     pub fn with_silent(mut self, yes: bool) -> Self {
         self.silent = yes;
@@ -67,7 +67,8 @@ impl DiagnosticService {
     }
 
     /// Specify a warning threshold, which can be used to force exit with an error status if there
-    /// are too many warning-level diagnostics. Errors do not count towards the warning limit.
+    /// are too many warning-level rule violations in your project. Errors do not count towards the
+    /// warning limit.
     ///
     /// Use [`DiagnosticResult`](DiagnosticResult::max_warnings_exceeded) to check if too
     /// many warnings have been received.
