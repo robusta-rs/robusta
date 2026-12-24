@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/6a556d448e3cf937a0c334cb1f20d6a1d8b047a1/crates/oxc_parser/src/lexer/string.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/lexer/string.rs
 use std::borrow::Cow;
 
 use robusta_syntax::{
@@ -18,6 +18,13 @@ static STRING_END_TABLE: SafeByteMatchTable =
 
 static TEXT_BLOCK_END_TABLE: SafeByteMatchTable =
     safe_byte_match_table!(|b| matches!(b, b'"' | b'\\'));
+
+/// Count the bytes of plain text before the first quote, escape, or line break.
+#[expect(clippy::inline_always)]
+#[inline(always)]
+fn plain_text_len(bytes: &[u8]) -> usize {
+    prefix_len(bytes, |b| !matches_any(b, *b"\"\\\n\r"))
+}
 
 /// Find the next quote, escape, or line break after an escape sequence.
 #[inline(always)]
@@ -228,6 +235,18 @@ impl Lexer<'_> {
         }
     }
 
+    /// End of the string literal whose opening quote is at `start`, if all of it is plain text.
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
+    pub(super) fn plain_string_literal_end(&self, start: usize) -> Option<usize> {
+        let remaining = &self.src[start + 1..];
+        match plain_text_len(remaining) {
+            // `""` followed by `"` may open a text block
+            0 if remaining.starts_with(b"\"\"") => None,
+            len => (remaining.get(len) == Some(&b'"')).then_some(start + len + 2),
+        }
+    }
+
     pub(super) fn scan_string(&mut self) -> TokenKind {
         let start = self.pos;
         if let Some(content_start) = self.text_block_content_start() {
@@ -235,7 +254,7 @@ impl Lexer<'_> {
         }
         self.pos += 1; // opening quote
         let remaining = &self.src[self.pos..];
-        let len = prefix_len(remaining, |b| !matches_any(b, *b"\"\\\n\r"));
+        let len = plain_text_len(remaining);
         self.pos += len;
         let mut next_byte = remaining.get(len).copied();
         loop {

@@ -3,9 +3,33 @@ use std::borrow::Cow;
 use memchr::memchr;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;
-use robusta_syntax::unicode_escape::{scan_code_unit, unicode_escape};
+use robusta_syntax::{
+    identifier::is_identifier_start,
+    unicode_escape::{scan_code_unit, unicode_escape},
+};
 
-use crate::{diagnostics, offset32, span32};
+use crate::{Lexer, TokenKind, diagnostics, offset32, span32};
+
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/lexer/unicode.rs
+impl Lexer<'_> {
+    pub(super) fn unicode_char_handler(&mut self) -> TokenKind {
+        if is_identifier_start(self.peek_char().unwrap()) {
+            self.identifier_name_handler::<false>()
+        } else {
+            self.unexpected_character()
+        }
+    }
+
+    /// Consume the whole character, so that its span does not split a UTF-8 sequence.
+    #[cold]
+    pub(super) fn unexpected_character(&mut self) -> TokenKind {
+        let start = self.pos;
+        let ch = self.peek_char().unwrap();
+        self.bump_char();
+        self.errors.push(diagnostics::unexpected_character(ch, span32(start, self.pos)));
+        TokenKind::Unknown
+    }
+}
 
 /// Source after Unicode-escape translation, with a map back to original spans.
 pub struct Translated<'a> {

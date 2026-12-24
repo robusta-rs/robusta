@@ -1,10 +1,7 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/lexer/mod.rs
 use memchr::memmem::Finder;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;
-use robusta_syntax::{
-    identifier::{is_ascii_ident_start, is_horizontal_whitespace, is_identifier_start},
-    line_terminator::is_line_terminator,
-};
 
 mod byte_handlers;
 mod comment;
@@ -22,6 +19,7 @@ mod trivia_builder;
 mod unicode;
 mod whitespace;
 
+use byte_handlers::token_handlers::TOKEN_HANDLERS;
 pub use kind::TokenKind;
 pub use string::string_literal_value;
 pub use token::Token;
@@ -49,6 +47,9 @@ const TOKEN_RESERVE_SOURCE_LIMIT: usize = 1024 * 1024;
 
 /// The UTF-8 byte-order mark accepted only at the start of a source file.
 const UTF8_BOM: &str = "\u{feff}";
+
+/// Number of bytes which are always available to read from the position passed to a token handler.
+const TOKEN_HANDLER_MIN_BYTES: usize = 2;
 
 /// Convert a byte offset into span coordinates.
 ///
@@ -135,6 +136,8 @@ struct Lexer<'a> {
     text: &'a str,
     src: &'a [u8],
     pos: usize,
+    /// Start of the token or trivia which a byte handler is reading.
+    token_start: usize,
     tokens: Vec<Token>,
     identifier_names: rustc_hash::FxHashMap<u32, String>,
     trivia_builder: TriviaBuilder,
@@ -149,6 +152,7 @@ impl<'a> Lexer<'a> {
             text: source,
             src: source.as_bytes(),
             pos: initial_offset,
+            token_start: initial_offset,
             // Corpus Java source averages one token per 7.5 bytes. Reserve
             // conservatively to reduce geometric growth, capped for large
             // sparse files.
@@ -161,33 +165,16 @@ impl<'a> Lexer<'a> {
     }
 
     fn run(mut self) -> LexResult {
-        loop {
-            self.skip_trivia();
-            let start = self.pos;
-            let Some(c) = self.peek() else {
-                self.push_token(TokenKind::Eof, start);
-                break;
-            };
-            let kind = if let Some(kind) = byte_handlers::single_byte_token(c) {
-                self.pos += 1;
-                kind
-            } else if is_ascii_ident_start(c)
-                || (!c.is_ascii() && is_identifier_start(self.peek_char().unwrap()))
-            {
-                self.scan_ident_or_keyword()
-            } else if c.is_ascii_digit() {
-                self.scan_number()
-            } else if c == b'.' && matches!(self.peek2(), Some(b'0'..=b'9')) {
-                self.scan_dot_decimal_float()
-            } else if c == b'\'' {
-                self.scan_char()
-            } else if c == b'"' {
-                self.scan_string()
-            } else {
-                self.scan_punct(c)
-            };
-            self.push_token(kind, start);
+        // Token handlers rely on a previous token having reset the state of `trivia_builder`.
+        self.next_token_after_trivia();
+        while self.src.len() - self.pos > TOKEN_HANDLER_MIN_BYTES {
+            self.next_token();
         }
+        while self.pos < self.src.len() {
+            self.next_token_after_trivia();
+        }
+        self.token_start = self.pos;
+        self.push_token(TokenKind::Eof);
         LexResult {
             tokens: self.tokens,
             identifier_names: self.identifier_names,
@@ -196,9 +183,90 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    #[inline]
-    fn push_token(&mut self, kind: TokenKind, start: usize) {
+    /// Read the next token, where more than `TOKEN_HANDLER_MIN_BYTES` bytes of source remain.
+    ///
+    /// This only contains what most tokens need: skip one space, then either complete
+    /// a single-byte token, or call a token handler.
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
+    fn next_token(&mut self) {
+        let mut pos = self.pos;
+        let mut byte = self.src[pos];
+        if byte == b' ' {
+            pos += 1;
+            byte = self.src[pos];
+        }
+        if let Some(kind) = byte_handlers::single_byte_token(byte) {
+            self.pos = pos + 1;
+            return self.finish_fresh_token(kind, pos);
+        }
+        TOKEN_HANDLERS[byte as usize](self, pos);
+    }
+
+    /// Read the next token, starting from the current position of source.
+    /// At the end of the source there is none.
+    ///
+    /// Token handlers continue here once they have skipped whitespace or a comment.
+    #[inline(never)]
+    fn next_token_after_trivia(&mut self) {
+        while let Some(byte) = self.peek() {
+            self.token_start = self.pos;
+            let kind = self.handle_byte(byte);
+            if kind != TokenKind::Skip {
+                return self.push_token(kind);
+            }
+        }
+    }
+
+    /// Finish a token which starts at `start` and ends at the current position,
+    /// where no comments were seen between the previous token and it.
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
+    fn finish_fresh_token(&mut self, kind: TokenKind, start: usize) {
+        #[cfg(debug_assertions)]
+        self.assert_byte_handler_produces_token(kind, start);
+
+        if self.tokens.len() == self.tokens.capacity() {
+            return self.finish_fresh_token_and_grow(kind, start);
+        }
         let token = Token { kind, span: span32(start, self.pos) };
+        self.tokens.push(token);
+        self.trivia_builder.set_previous_token(token);
+    }
+
+    /// Growing `tokens` out of line lets token handlers do without a stack frame.
+    #[cold]
+    #[inline(never)]
+    fn finish_fresh_token_and_grow(&mut self, kind: TokenKind, start: usize) {
+        self.token_start = start;
+        self.push_token(kind);
+    }
+
+    /// Check that the byte handler for the first byte of a token produces that same token.
+    ///
+    /// Code which finishes a token with `finish_fresh_token` decides for itself where the token
+    /// ends, and what kind it is. Byte handlers lex the same token where it follows a comment
+    /// or other trivia, so the two must agree.
+    #[cfg(debug_assertions)]
+    fn assert_byte_handler_produces_token(&mut self, kind: TokenKind, start: usize) {
+        let end = self.pos;
+        let error_count = self.errors.len();
+
+        self.pos = start;
+        let byte_handler_kind = self.handle_byte(self.src[start]);
+
+        assert_eq!(
+            (byte_handler_kind, self.pos),
+            (kind, end),
+            "Byte handler lexes a different token"
+        );
+        assert_eq!(self.errors.len(), error_count, "Byte handler reports an error for the token");
+    }
+
+    /// Finish a token which starts at `token_start` and ends at the current position.
+    #[inline]
+    fn push_token(&mut self, kind: TokenKind) {
+        let token = Token { kind, span: span32(self.token_start, self.pos) };
         self.tokens.push(token);
         self.trivia_builder.handle_token(token);
     }
@@ -213,18 +281,13 @@ impl<'a> Lexer<'a> {
         self.src.get(self.pos + 1).copied()
     }
 
-    fn skip_trivia(&mut self) {
-        loop {
-            match self.peek() {
-                Some(byte) if is_line_terminator(byte) => self.line_break_handler(),
-                Some(byte) if is_horizontal_whitespace(byte) => self.pos += 1,
-                // JLS §3.5 ignores SUB only at the end of the escaped input stream.
-                Some(b'\x1a') if self.pos + 1 == self.src.len() => self.pos += 1,
-                Some(b'/') if self.peek2() == Some(b'/') => self.skip_single_line_comment(),
-                Some(b'/') if self.peek2() == Some(b'*') => self.skip_multi_line_comment(),
-                _ => break,
-            }
-        }
+    /// Peek the next byte, and advance the current position if it matches the given ASCII char.
+    #[inline]
+    fn next_ascii_byte_eq(&mut self, b: u8) -> bool {
+        debug_assert!(b.is_ascii());
+        let matches = self.peek() == Some(b);
+        self.pos += usize::from(matches);
+        matches
     }
 
     fn bump_char(&mut self) {
