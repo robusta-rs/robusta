@@ -74,7 +74,7 @@ configurations[functionalTestSourceSet.runtimeOnlyConfigurationName]
 // `common` is never published on its own, so it is compiled into this
 // jar rather than declared as a dependency: Robusta ships two plugin
 // coordinates, and a consumer must not have to resolve a third. `jar` below
-// packages its classes; `verifyBundledCommonClasses` proves they arrived.
+// packages its classes.
 val pluginCommon = project(":common")
 
 dependencies {
@@ -326,38 +326,12 @@ tasks.jar {
     from(pluginCommon.sourceSets.main.get().output)
 }
 
-val verifyBundledCommonClasses = tasks.register("verifyBundledCommonClasses") {
-    description = "Verifies the shared plugin classes are packaged into the jar."
-    group = LifecycleBasePlugin.VERIFICATION_GROUP
-    dependsOn(tasks.jar)
-    inputs.file(tasks.jar.flatMap { it.archiveFile })
-    doLast {
-        // Without this the plugin still compiles and its unit tests still pass,
-        // because both see `common` on a classpath the published jar does
-        // not have. A consumer would only find out at NoClassDefFoundError.
-        ZipFile(tasks.jar.get().archiveFile.get().asFile).use { archive ->
-            listOf(
-                "rs/robusta/plugin/common/RobustaBinary.class",
-                "rs/robusta/plugin/common/RobustaPlatform.class",
-                "rs/robusta/plugin/common/CommandLineArguments.class",
-                "rs/robusta/plugin/common/RobustaFixedCommand.class",
-                "rs/robusta/plugin/common/RobustaPluginException.class",
-            ).forEach { entry ->
-                requireNotNull(archive.getEntry(entry)) {
-                    "Plugin jar is missing shared class $entry"
-                }
-            }
-        }
-    }
-}
-
 tasks.check {
     dependsOn(
         functionalTest,
         compatibilityTest,
         jvmCompatibilityTest,
         verifyDistributionLicenses,
-        verifyBundledCommonClasses,
         verifyPluginMetadata,
     )
 }

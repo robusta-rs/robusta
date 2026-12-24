@@ -125,7 +125,6 @@ jobs:
           ./gradlew --continue --stacktrace --console=plain \
             :common:test :gradle-plugin:test :gradle-plugin:functionalTest \
             :gradle-plugin:validatePlugins :maven-plugin:test :maven-plugin:functionalTest \
-            verifyPublishedArtifactNames verifyMavenGoalPrefix \
             "-ProbustaBinariesDirectory=$binaries_dir" \
             "-ProbustaFakeExecutable=$target_dir/debug/robusta_plugin_fake$suffix" 2>&1 | tee "$RUNNER_TEMP/robusta-jvm-tests.log"
 

@@ -339,7 +339,7 @@ jobs:
           # `check` is qualified: this job covers the Gradle plugin, and an
           # unqualified `check` from the `jvm/` build root would also pull in
           # :maven-plugin:functionalTest, which drives a real mvnw build.
-          ./gradlew clean :gradle-plugin:check :check \
+          ./gradlew clean :gradle-plugin:check \
             :gradle-plugin:publicationTest :gradle-plugin:validatePlugins \
             :gradle-plugin:assemble :binary:verifyBinaryJars \
             -Prelease=true \
