@@ -16,7 +16,6 @@ use robusta_semantic::SemanticBuilder;
 use crate::baseline::{self, Baseline};
 use crate::output::Output;
 use crate::output_formatter::{ExecutionSummary, OutputFormat, OutputFormatter, ReportStream};
-use crate::parallel::{Buffer, Sink};
 use crate::result::CliRunResult;
 use crate::run::{FormatExecution, format_source, verify_formatted_source};
 use crate::walk::{SelectedFile, selected_files};
@@ -254,6 +253,9 @@ fn finish_diagnostics(
 }
 
 struct FileOutcome {
+    /// What processing leaves for standard output: a preview of the file, or
+    /// the document of a stdin fix. Its report then goes to standard error.
+    output: String,
     /// The file's diagnostics, before `--quiet` and `--silent` filter them.
     report: Option<FileReport>,
     /// A processing failure, which `report` reports.
@@ -291,7 +293,7 @@ struct RunReport {
     deleted: Peekable<vec::IntoIter<(PathBuf, baseline::FileRecord)>>,
     /// The outcomes from the first obsolete allowance on, until the run knows
     /// whether to report it.
-    held: Vec<(Buffer, FileOutcome)>,
+    held: Vec<FileOutcome>,
 }
 
 impl RunReport {
@@ -303,15 +305,9 @@ impl RunReport {
 
     /// Take the outcome of one file, after those of the deleted files before
     /// it.
-    fn absorb(
-        &mut self,
-        out: &mut Output,
-        file: &SelectedFile,
-        buffer: Buffer,
-        outcome: FileOutcome,
-    ) {
+    fn absorb(&mut self, out: &mut Output, file: &SelectedFile, outcome: FileOutcome) {
         self.absorb_deleted(out, Some(&file.path));
-        self.absorb_outcome(out, buffer, outcome);
+        self.absorb_outcome(out, outcome);
     }
 
     /// Take the outcomes of the deleted files before `path`, or of all that
@@ -320,14 +316,19 @@ impl RunReport {
         while let Some((_, record)) =
             self.deleted.next_if(|(deleted, _)| path.is_none_or(|path| deleted.as_path() < path))
         {
-            let outcome = FileOutcome { report: None, fault: None, baseline: Some(record) };
-            self.absorb_outcome(out, Buffer::default(), outcome);
+            let outcome = FileOutcome {
+                output: String::new(),
+                report: None,
+                fault: None,
+                baseline: Some(record),
+            };
+            self.absorb_outcome(out, outcome);
         }
     }
 
     /// Write one outcome, or hold it from the first obsolete allowance on while
     /// a later file decides whether that allowance is reported.
-    fn absorb_outcome(&mut self, out: &mut Output, buffer: Buffer, outcome: FileOutcome) {
+    fn absorb_outcome(&mut self, out: &mut Output, outcome: FileOutcome) {
         if let Some(file_fault) = outcome.fault {
             self.fault = Some(self.fault.map_or(file_fault, |first| first.merge(file_fault)));
         }
@@ -335,23 +336,22 @@ impl RunReport {
         if self.will_update_baseline()
             && (!self.held.is_empty() || outcome.baseline.as_ref().is_some_and(is_obsolete))
         {
-            self.held.push((buffer, outcome));
+            self.held.push(outcome);
             return;
         }
         self.write_held(out);
-        self.write(out, &buffer, outcome);
+        self.write(out, outcome);
     }
 
     fn write_held(&mut self, out: &mut Output) {
-        for (buffer, outcome) in std::mem::take(&mut self.held) {
-            self.write(out, &buffer, outcome);
+        for outcome in std::mem::take(&mut self.held) {
+            self.write(out, outcome);
         }
     }
 
-    /// Write one file's output: its rendered diagnostics, and what processing
-    /// it wrote.
-    fn write(&mut self, out: &mut Output, buffer: &Buffer, outcome: FileOutcome) {
-        let FileOutcome { mut report, baseline, .. } = outcome;
+    /// Write one file's output and its rendered diagnostics.
+    fn write(&mut self, out: &mut Output, outcome: FileOutcome) {
+        let FileOutcome { output, mut report, baseline, .. } = outcome;
         if let Some(record) = &baseline
             && !record.stale.is_empty()
             && !self.will_update_baseline()
@@ -376,17 +376,12 @@ impl RunReport {
         }
         let rendered = report.and_then(|report| self.service.report(report));
         let rendered = rendered.as_deref().unwrap_or_default();
-        // Standard output, written first, carries the diagnostics before the
-        // file's other output, and standard error after it.
         match stream {
             ReportStream::Stdout => {
+                debug_assert!(output.is_empty(), "standard output carries the report");
                 out.report(rendered, &failure_lines);
-                buffer.write_to(out);
             }
-            ReportStream::Stderr => {
-                buffer.write_to(out);
-                out.report("", rendered);
-            }
+            ReportStream::Stderr => out.report(&output, rendered),
         }
         self.baseline_records.extend(baseline);
     }
@@ -581,12 +576,8 @@ impl CliRunner {
         };
         parallel::for_each_file(
             &files,
-            |file| {
-                let mut buffer = Buffer::default();
-                let outcome = process_one(&mut buffer, file, &run);
-                (buffer, outcome)
-            },
-            |file, (buffer, outcome)| totals.absorb(out, file, buffer, outcome),
+            |file| process_one(file, &run),
+            |file, outcome| totals.absorb(out, file, outcome),
         );
         if let Some(baseline) = &baseline {
             settle_baseline(out, baseline, &run, &mut totals);
@@ -697,8 +688,8 @@ impl ProcessedFile {
     }
 }
 
-fn process_one(out: &mut impl Sink, file: &SelectedFile, run: &FileRun<'_>) -> FileOutcome {
-    match processed_outcome(out, file, run) {
+fn process_one(file: &SelectedFile, run: &FileRun<'_>) -> FileOutcome {
+    match processed_outcome(file, run) {
         Ok(outcome) => outcome,
         Err(failure) => failed_outcome(file, &failure),
     }
@@ -707,21 +698,14 @@ fn process_one(out: &mut impl Sink, file: &SelectedFile, run: &FileRun<'_>) -> F
 /// Report a processing failure.
 fn failed_outcome(file: &SelectedFile, failure: &FileFailure) -> FileOutcome {
     let report = Some(failure.report(&file.display_path));
-    FileOutcome { report, fault: Some(failure.fault()), baseline: None }
+    FileOutcome { output: String::new(), report, fault: Some(failure.fault()), baseline: None }
 }
 
-fn processed_outcome(
-    out: &mut impl Sink,
-    file: &SelectedFile,
-    run: &FileRun<'_>,
-) -> Result<FileOutcome, FileFailure> {
+fn processed_outcome(file: &SelectedFile, run: &FileRun<'_>) -> Result<FileOutcome, FileFailure> {
     let execution = run.execution;
     let mut processed = process_file(file, run)?;
     let changed = processed.candidate != processed.original;
-    if execution.is_write() && run.stdin.is_some() {
-        // A stdin document goes to stdout even when unchanged.
-        out.stdout(&processed.candidate);
-    } else if execution.is_write() && changed {
+    if execution.is_write() && run.stdin.is_none() && changed {
         std::fs::write(&file.path, &processed.candidate)
             .map_err(|error| FileFailure::tool(&file.display_path, &error))?;
     }
@@ -735,10 +719,9 @@ fn processed_outcome(
         }
     });
 
-    report_source_change(out, file, run, &processed, changed);
-
     let report = processed_report(file, run, &processed);
-    Ok(FileOutcome { report, fault: None, baseline })
+    let output = processed_output(file, run, processed, changed);
+    Ok(FileOutcome { output, report, fault: None, baseline })
 }
 
 /// Report what processing left of a file's diagnostics.
@@ -833,30 +816,26 @@ fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile,
     })
 }
 
-fn report_source_change(
-    out: &mut impl Sink,
+/// What a processed file leaves for standard output.
+fn processed_output(
     file: &SelectedFile,
     run: &FileRun<'_>,
-    processed: &ProcessedFile,
+    processed: ProcessedFile,
     changed: bool,
-) {
-    if !changed {
-        return;
-    }
+) -> String {
     match run.execution.preview_output() {
-        Some(PreviewOutput::Diff) => {
-            output_formatter::print_unified_diff(
-                out,
-                &file.display_path,
-                &processed.original,
-                &processed.candidate,
-                ReportStream::Stdout.color(&run.color),
-            );
+        Some(PreviewOutput::Diff) if changed => output_formatter::unified_diff(
+            &file.display_path,
+            &processed.original,
+            &processed.candidate,
+            ReportStream::Stdout.color(&run.color),
+        ),
+        Some(PreviewOutput::ListDifferent) if changed => {
+            format!("{}\n", file.display_path.display())
         }
-        Some(PreviewOutput::ListDifferent) => {
-            out.stdout_line(&file.display_path.display().to_string());
-        }
-        None => {}
+        // A stdin document goes to stdout even when unchanged.
+        None if run.stdin.is_some() && run.execution.is_write() => processed.candidate,
+        _ => String::new(),
     }
 }
 

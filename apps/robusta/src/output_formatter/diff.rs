@@ -1,41 +1,35 @@
+use std::fmt::Write as _;
 use std::path::Path;
 
 use robusta_syntax::line_terminator::{is_line_terminator, split_lines_with_endings};
 use similar::{ChangeTag, TextDiff};
-
-use crate::parallel::Sink;
 
 const ANSI_RED: &str = "\x1b[31m";
 const ANSI_GREEN: &str = "\x1b[32m";
 const ANSI_CYAN: &str = "\x1b[36m";
 const ANSI_RESET: &str = "\x1b[0m";
 
-/// Print the unified diff from `before` to `after` on stdout.
+/// Render the unified diff from `before` to `after`.
 ///
 /// Lines end at `\n`, `\r`, or `\r\n`, and each keeps its terminator.
-pub fn print_unified_diff(
-    out: &mut impl Sink,
-    path: &Path,
-    before: &str,
-    after: &str,
-    color: bool,
-) {
+pub fn unified_diff(path: &Path, before: &str, after: &str, color: bool) -> String {
     const CONTEXT_LINES: usize = 3;
     let before_lines = split_lines_with_endings(before).collect::<Vec<_>>();
     let after_lines = split_lines_with_endings(after).collect::<Vec<_>>();
     let diff =
         TextDiff::configure().newline_terminated(true).diff_slices(&before_lines, &after_lines);
 
-    print_styled_line(out, &format!("--- {}", path.display()), ANSI_RED, color);
-    print_styled_line(out, &format!("+++ {}", path.display()), ANSI_GREEN, color);
+    let mut out = String::new();
+    push_styled_line(&mut out, &format!("--- {}", path.display()), ANSI_RED, color);
+    push_styled_line(&mut out, &format!("+++ {}", path.display()), ANSI_GREEN, color);
     for hunk in diff.grouped_ops(CONTEXT_LINES) {
         let (Some(first), Some(last)) = (hunk.first(), hunk.last()) else {
             continue;
         };
         let before_range = first.old_range().start..last.old_range().end;
         let after_range = first.new_range().start..last.new_range().end;
-        print_styled_line(
-            out,
+        push_styled_line(
+            &mut out,
             &format!(
                 "@@ -{},{} +{},{} @@",
                 diff_range_start(before_range.start, before_range.len()),
@@ -52,39 +46,33 @@ pub fn print_unified_diff(
                 ChangeTag::Delete => ('-', Some(ANSI_RED)),
                 ChangeTag::Insert => ('+', Some(ANSI_GREEN)),
             };
-            print_diff_line(out, marker, change.value(), style, color);
+            push_diff_line(&mut out, marker, change.value(), style, color);
         }
     }
+    out
 }
 
 fn diff_range_start(start_index: usize, count: usize) -> usize {
     if count == 0 { start_index } else { start_index + 1 }
 }
 
-fn print_styled_line(out: &mut impl Sink, line: &str, style: &str, color: bool) {
+fn push_styled_line(out: &mut String, line: &str, style: &str, color: bool) {
     if color {
-        out.stdout_line(&format!("{style}{line}{ANSI_RESET}"));
+        let _ = writeln!(out, "{style}{line}{ANSI_RESET}");
     } else {
-        out.stdout_line(line);
+        let _ = writeln!(out, "{line}");
     }
 }
 
-fn print_diff_line(
-    out: &mut impl Sink,
-    prefix: char,
-    line: &str,
-    style: Option<&str>,
-    color: bool,
-) {
+fn push_diff_line(out: &mut String, prefix: char, line: &str, style: Option<&str>, color: bool) {
     let ending_start = line.bytes().position(is_line_terminator).unwrap_or(line.len());
     let (content, ending) = line.split_at(ending_start);
     if color && let Some(style) = style {
-        out.stdout(&format!("{style}{prefix}{content}{ANSI_RESET}{ending}"));
+        let _ = write!(out, "{style}{prefix}{content}{ANSI_RESET}{ending}");
     } else {
-        out.stdout(&format!("{prefix}{line}"));
+        let _ = write!(out, "{prefix}{line}");
     }
     if ending.is_empty() {
-        out.stdout_line("");
-        out.stdout_line("\\ No newline at end of file");
+        out.push_str("\n\\ No newline at end of file\n");
     }
 }
