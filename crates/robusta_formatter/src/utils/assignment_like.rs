@@ -167,9 +167,15 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    fn operator_end(&self, f: &JavaFormatter<'_, 'a>) -> u32 {
+    /// Position just past the operator when a comment is pending before the right side;
+    /// `None` otherwise, nothing to hide or reorder then.
+    fn commented_operator_position(&self, f: &JavaFormatter<'_, 'a>) -> Option<u32> {
+        let comments = f.comments();
+        if !comments.has_comment_before(self.right_start()) {
+            return None;
+        }
         // Every assignment operator ends with its only `=`.
-        f.comments().position_after_character(self.left_end(), b'=')
+        Some(comments.position_after_character(self.left_end(), b'='))
     }
 
     fn has_only_left_hand_side(&self) -> bool {
@@ -218,12 +224,6 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         if is_kept { run } else { &[] }
     }
 
-    /// The right side's leading comments that the operator's line does not take.
-    fn leading_after_operator_line(&self, f: &JavaFormatter<'_, 'a>) -> &'a [Comment] {
-        let run = self.operator_line_run(self.operator_end(f), f).len();
-        &f.comments().comments_before(self.right_start())[run..]
-    }
-
     fn write_right(&self, f: &mut JavaFormatter<'_, 'a>) {
         match self {
             Self::VariableDeclarator(declarator) => {
@@ -234,16 +234,17 @@ impl<'a, 'b> AssignmentLike<'a, 'b> {
         }
     }
 
-    /// The layout of the right side. An annotation's value has its own: an
-    /// array or a text block starts on the operator's line, and any other
-    /// value moves to the next line where it does not fit there.
+    /// The layout of the right side, which the `leading` comments lead. An
+    /// annotation's value has its own: an array or a text block starts on the
+    /// operator's line, and any other value moves to the next line where it does
+    /// not fit there.
     fn layout(
         &self,
         has_line_comment_on_operator_line: bool,
+        leading: &[Comment],
         f: &JavaFormatter<'_, 'a>,
     ) -> AssignmentLikeLayout {
         let right = self.right_expression();
-        let leading = self.leading_after_operator_line(f);
         if has_line_comment_on_operator_line || starts_next_line(leading, right.as_deref(), f) {
             return AssignmentLikeLayout::BreakAfterOperator;
         }
@@ -384,24 +385,30 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
         // The layout depends on how the left side formats, so it goes to a scratch buffer first.
         // The left side's trailing run stops at the operator: comments past it print after the
         // operator or lead the right side.
-        let operator_end = self.operator_end(f);
-        let keeps_operator_line = self.keeps_operator_line(operator_end, f);
-        let view_limit = f.context_mut().comments_mut().limit_comments_up_to(operator_end);
+        let operator_end = self.commented_operator_position(f);
+        let keeps_operator_line = operator_end.is_some_and(|end| self.keeps_operator_line(end, f));
+        let view_limit =
+            operator_end.map(|end| f.context_mut().comments_mut().limit_comments_up_to(end));
         let formatted_left = f.format_to_vec(|f| {
             self.write_left(f);
-            self.write_left_trailing_comments(f);
+            if operator_end.is_some() {
+                self.write_left_trailing_comments(f);
+            }
         });
-        f.context_mut().comments_mut().restore_view_limit(view_limit);
+        if let Some(view_limit) = view_limit {
+            f.context_mut().comments_mut().restore_view_limit(view_limit);
+        }
         let left_end = self.left_end();
         let riding_comment = self.riding_comment(f);
-        let operator_line_run = self.operator_line_run(operator_end, f);
+        let operator_line_run = operator_end.map_or(&[][..], |end| self.operator_line_run(end, f));
+        // The comments after the run lead the right side.
+        let leading = &f.comments().comments_before(self.right_start())[operator_line_run.len()..];
         // A line comment on the operator's line, before it (printed by the left side) or after
         // it (the run): the pending `line_suffix` must be followed by the break.
         // Kept on its own line, the operator's line holds only the comments after it.
-        let operator_line_run = if keeps_operator_line {
-            f.comments().comments_trailing_on_line_after(operator_end)
-        } else {
-            operator_line_run
+        let operator_line_run = match operator_end {
+            Some(end) if keeps_operator_line => f.comments().comments_trailing_on_line_after(end),
+            _ => operator_line_run,
         };
         let has_line_comment_on_operator_line =
             operator_line_run.last().is_some_and(Comment::is_line)
@@ -420,7 +427,7 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AssignmentLike<'a, '_> {
             .last()
             .is_some_and(Comment::is_block)
             .then(|| f.state().group_id("operator_line_comments"));
-        let layout = match self.layout(has_line_comment_on_operator_line, f) {
+        let layout = match self.layout(has_line_comment_on_operator_line, leading, f) {
             // The code such comments lead starts the next line where it does not fit after them.
             AssignmentLikeLayout::FirstThatFits(_) if comment_break.is_some() => {
                 AssignmentLikeLayout::BreakAfterOperator
