@@ -177,7 +177,7 @@ pub fn write_trailing_comments_before(
 /// Right after an opener such as `(`, nothing precedes them to trail, so every
 /// comment prints in place: same-line block comments follow it directly, as in
 /// `for (/* c */;;)`, and a same-line run ending in a line comment moves to its
-/// own line as a whole.
+/// own line as a whole. No blank line precedes the first.
 #[must_use = "a riding line comment needs a line break right after the caller's token"]
 pub fn write_trailing_comments(
     comments: &[Comment],
@@ -205,7 +205,7 @@ pub fn write_trailing_comments(
             if let Some(&previous) = in_place[..index].last() {
                 maybe_space(!should_nestle_adjacent_comments(previous, comment, f)).fmt(f);
             }
-        } else if f.lines_before(comment.span) > 1 {
+        } else if (index > 0 || !after_opener) && f.lines_before(comment.span) > 1 {
             empty_line().fmt(f);
         } else {
             hard_line_break().fmt(f);
