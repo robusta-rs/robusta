@@ -167,7 +167,7 @@ pub fn rule_execution(
     prune_suppressions: bool,
 ) -> Result<(FixExecution, baseline::Mode), CliRunResult> {
     let preview = PreviewOutput::from_change_output(output);
-    let fix_kind = fix_options.kind();
+    let fix_kind = fix_options.fix_kind();
     let fix = match preview {
         Some(output) if fix_options.fix => {
             return Err(redundant_safe_preview(out, output));
@@ -1055,7 +1055,7 @@ mod tests {
         let enforce = baseline::Mode::Enforce;
         for (fix, unsafe_fixes) in [(false, false), (true, false), (false, true), (true, true)] {
             let options = command::FixOptions { fix, unsafe_fixes };
-            let fix_kind = options.kind();
+            let fix_kind = options.fix_kind();
             let write = match (fix, unsafe_fixes) {
                 (true, _) => Ok((FixExecution::Write { fix_kind }, enforce)),
                 (false, true) => Err(CliRunResult::InvalidOptionUnsafeFixesWithoutFix),
@@ -1082,7 +1082,7 @@ mod tests {
         for (fix, unsafe_fixes) in [(false, false), (true, false), (true, true)] {
             let options = command::FixOptions { fix, unsafe_fixes };
             let fix = if fix {
-                FixExecution::Write { fix_kind: options.kind() }
+                FixExecution::Write { fix_kind: options.fix_kind() }
             } else {
                 FixExecution::Verify
             };
