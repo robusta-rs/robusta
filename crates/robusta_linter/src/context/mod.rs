@@ -37,6 +37,8 @@ impl<'ast> LintContext<'ast, '_, '_> {
     }
 
     /// Report a lint rule violation at the configured severity.
+    #[cold]
+    #[inline(never)]
     pub fn diagnostic(&mut self, diagnostic: RobustaDiagnostic) {
         self.push(diagnostic, None);
     }

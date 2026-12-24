@@ -70,7 +70,7 @@ impl FileFailure {
             }
             // The diagnostic has no label, so `message` names the path.
             Self::Tool { message } => {
-                let diagnostic = RobustaDiagnostic::error(message);
+                let diagnostic = RobustaDiagnostic::error(message.clone());
                 let diagnostics = reporter.wrap_diagnostics(display_path, "", vec![diagnostic]);
                 FileReport::new(diagnostics).with_failure()
             }

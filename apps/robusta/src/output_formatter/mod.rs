@@ -403,7 +403,7 @@ pub mod test_support {
     pub(super) fn finding(
         rule: &'static str,
         severity: Severity,
-        message: &str,
+        message: &'static str,
         line: usize,
         column: usize,
     ) -> RobustaDiagnostic {
@@ -414,7 +414,7 @@ pub mod test_support {
     pub(super) fn ranged_finding(
         rule: &'static str,
         severity: Severity,
-        message: &str,
+        message: &'static str,
         start: InfoPosition,
         end: InfoPosition,
     ) -> RobustaDiagnostic {
@@ -425,7 +425,7 @@ pub mod test_support {
     pub(super) fn unpositioned_finding(
         rule: &'static str,
         severity: Severity,
-        message: &str,
+        message: &'static str,
     ) -> RobustaDiagnostic {
         let diagnostic = RobustaDiagnostic::warn(message).with_severity(severity);
         if rule.is_empty() { diagnostic } else { diagnostic.with_error_code(rule) }
@@ -434,8 +434,8 @@ pub mod test_support {
     pub(super) fn finding_with_help(
         rule: &'static str,
         severity: Severity,
-        message: &str,
-        help: &str,
+        message: &'static str,
+        help: &'static str,
         line: usize,
         column: usize,
     ) -> RobustaDiagnostic {

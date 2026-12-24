@@ -8,8 +8,8 @@ fn errors(members: &str) -> Vec<String> {
     let source = format!("class A {{ {members} }}");
     build_with_errors(&allocator, &source)
         .diagnostics
-        .into_iter()
-        .map(|diagnostic| diagnostic.message)
+        .iter()
+        .map(|diagnostic| diagnostic.message.to_string())
         .collect()
 }
 

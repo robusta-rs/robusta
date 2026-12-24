@@ -294,7 +294,7 @@ mod tests {
         }
     }
 
-    fn report(diagnostics: &[(Severity, &str)]) -> FileReport {
+    fn report(diagnostics: &[(Severity, &'static str)]) -> FileReport {
         let path = Path::new("A.java");
         let diagnostics = diagnostics
             .iter()

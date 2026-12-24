@@ -12,7 +12,7 @@ use robusta_span::Span;
 const NONE: [&str; 0] = [];
 
 fn messages(source: &str) -> Vec<String> {
-    tokenize(source).errors.into_iter().map(|error| error.message).collect()
+    tokenize(source).errors.iter().map(|error| error.message.to_string()).collect()
 }
 
 /// Lex and return the token kinds (EOF dropped).

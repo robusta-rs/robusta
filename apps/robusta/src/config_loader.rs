@@ -700,7 +700,7 @@ lint:
             .apply_overrides(Path::new("A.java"))
             .lint(&semantic)
             .iter()
-            .map(|diagnostic| diagnostic.diagnostic().message.clone())
+            .map(|diagnostic| diagnostic.diagnostic().message.to_string())
             .collect()
     }
 
