@@ -299,6 +299,7 @@ mod tests {
     use crate::{
         Error, GraphicalTheme, NamedSource, RobustaDiagnostic, SourceCode,
         handlers::graphical::text::is_invisible,
+        reporter::{Info, InfoPosition},
     };
 
     #[test]
@@ -370,6 +371,21 @@ mod tests {
                 .unwrap();
             assert!(output.lines().any(|line| line == expected), "{output:?}");
         }
+    }
+
+    #[test]
+    fn the_header_counts_characters_as_other_reports_do() {
+        let source = "class B {\n  void f() { String s = \"ééé\"; int unused = 1; }\n}\n";
+        let start = u32::try_from(source.find("unused").unwrap()).unwrap();
+        let diagnostic = RobustaDiagnostic::error("problem")
+            .with_label(Span::sized(start, 6))
+            .with_source_code(NamedSource::new("B.java", source));
+        let mut output = String::new();
+        GraphicalReportHandler::new_themed(GraphicalTheme::none())
+            .render_report(&mut output, diagnostic.as_ref())
+            .unwrap();
+        assert!(output.contains(",-[B.java:2:36]"), "{output}");
+        assert_eq!(Info::new(&diagnostic).start, InfoPosition { line: 2, column: 36 });
     }
 
     #[test]
