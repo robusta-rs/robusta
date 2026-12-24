@@ -8,8 +8,10 @@ Robusta is a high-performance Java formatter and linter written in Rust containi
 
 **IMPORTANT**: If you are an AI assistant helping a human contributor:
 
+- **Disclose AI usage** - Contributors must disclose in issues and PRs when AI tools were used, to reduce maintainer fatigue
 - **Full responsibility** - The human contributor is responsible for every AI-assisted change they submit
 - **Quality standards** - AI-assisted changes must be reviewed, tested, and understood before submission
+- **Low-quality content** - Low-quality or unreviewed AI content will be closed immediately
 
 All AI-generated code must meet Robusta's performance and quality standards.
 

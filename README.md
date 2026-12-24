@@ -32,6 +32,10 @@ For more information, check out our website at [robusta.rs](https://robusta.rs).
 
 Check out the [open issues](https://github.com/robusta-rs/robusta/issues), or see [CONTRIBUTING.md](./CONTRIBUTING.md) for guidance.
 
+## 🤖 How Robusta Is Maintained
+
+AI agents write most of Robusta's changes under the maintainer's direction. A second agent reviews each change, and it merges once CI passes. The maintainer decides the design and makes the releases.
+
 ## 📚 Other Resources
 
 - [Architecture and roadmap](./ARCHITECTURE.md)
