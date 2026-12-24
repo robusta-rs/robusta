@@ -102,9 +102,7 @@ mod tests {
         assert!(render(UnixReporter::default(), vec![dirty]).ends_with("\n1 problem\n"));
     }
 
-    /// This format's total counts emitted records rather than severities, so
-    /// advice joins it — unlike the run summary in `report.rs`, which counts
-    /// only the two severities its closing line names.
+    /// The total counts advice, which the default format's totals leave out.
     #[test]
     fn advice_prints_its_own_label_and_counts_as_an_emitted_record() {
         let report = report_with(

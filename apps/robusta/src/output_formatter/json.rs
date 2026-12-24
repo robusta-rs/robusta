@@ -1,9 +1,9 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/apps/oxlint/src/output_formatter/json.rs
+
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use robusta_diagnostics::{
-    Diagnostic, DiagnosticReporter, DiagnosticResult, FileReport, JSONReportHandler,
-};
+use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, JSONReportHandler};
 use robusta_linter::table::RuleTable;
 use rustc_hash::FxHashSet;
 use serde::Serialize;
@@ -43,7 +43,6 @@ impl InternalFormatter for JsonOutputFormatter {
         Some(get_all_rules_json())
     }
 
-    // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/apps/oxlint/src/output_formatter/json.rs
     /// The run's document around its diagnostics.
     fn execution_summary(&self, summary: &ExecutionSummary) -> Option<String> {
         let diagnostics = self.reporter.render();
@@ -74,14 +73,18 @@ struct JsonReporter(Rc<RefCell<Vec<FileReport>>>);
 impl JsonReporter {
     fn render(&self) -> String {
         let reports = self.0.borrow();
-        let diagnostics = reports
-            .iter()
-            .flat_map(FileReport::diagnostics)
-            .map(|diagnostic| diagnostic.as_ref() as &dyn Diagnostic);
-        let mut output = String::new();
-        JSONReportHandler::new()
-            .render_reports(&mut output, diagnostics)
-            .expect("writing to a String");
+        let handler = JSONReportHandler::new();
+        let mut scanner = None;
+        let mut output = String::from("[");
+        for (index, diagnostic) in reports.iter().flat_map(FileReport::diagnostics).enumerate() {
+            if index > 0 {
+                output.push_str(",\n");
+            }
+            handler
+                .render_report(&mut output, diagnostic.as_ref(), &mut scanner)
+                .expect("writing to a String");
+        }
+        output.push(']');
         output
     }
 }

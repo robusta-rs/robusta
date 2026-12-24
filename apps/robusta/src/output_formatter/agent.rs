@@ -1,10 +1,10 @@
 use std::fmt::Write as _;
 
-use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info, Severity};
+use robusta_diagnostics::{DiagnosticReporter, DiagnosticResult, FileReport, Info};
 use robusta_linter::table::RuleTable;
 use rustc_hash::FxHashSet;
 
-use super::InternalFormatter;
+use super::{InternalFormatter, severity_label};
 
 #[derive(Debug)]
 pub(super) struct AgentOutputFormatter;
@@ -57,11 +57,7 @@ fn agent_finding(out: &mut String, info: &Info) {
         let _ = write!(out, ":{}:{}", start.line, start.column);
     }
     out.push_str(": ");
-    out.push_str(match severity {
-        Severity::Error => "error",
-        Severity::Warning => "warning",
-        Severity::Advice => "advice",
-    });
+    out.push_str(severity_label(*severity));
     if let Some(rule_id) = rule_id {
         out.push(' ');
         out.push_str(rule_id);
@@ -88,6 +84,8 @@ fn compact_message(message: &str, out: &mut String) {
 
 #[cfg(test)]
 mod tests {
+    use robusta_diagnostics::Severity;
+
     use super::super::format_diagnostic;
     use super::super::test_support::{
         DEMO_RULE, RULELESS, finding, finding_with_help, render, report_with, unpositioned_finding,

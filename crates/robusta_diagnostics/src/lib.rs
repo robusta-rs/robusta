@@ -55,7 +55,6 @@ pub struct RobustaDiagnostic {
     pub labels: Labels,
     pub help: Option<String>,
     pub note: Option<String>,
-    /// The name of the lint rule that raised the diagnostic.
     pub code: Option<Cow<'static, str>>,
     pub url: Option<String>,
 }
@@ -96,7 +95,7 @@ impl RobustaDiagnostic {
         self
     }
 
-    /// Add the name of the lint rule that raised this diagnostic.
+    /// Add an error code to this diagnostic.
     pub fn with_error_code(mut self, code: impl Into<Cow<'static, str>>) -> Self {
         self.code = Some(code.into());
         self
