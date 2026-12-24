@@ -1,11 +1,11 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/777d2d1b5cb7845740dd734bf85f420bc5c3e3a5/crates/oxc_diagnostics/src/lib.rs
 
-//! Diagnostics, source positions, and report output.
+//! Error data types and utilities for handling/reporting them.
 //!
-//! [`RobustaDiagnostic`] supplies severity, messages, source labels, help,
-//! notes, and a page link to the graphical renderer. [`DiagnosticService`]
-//! counts a run's diagnostics and renders them through a
-//! [`DiagnosticReporter`]. Concrete report formats live in the CLI.
+//! All Robusta tools report problems as a [`RobustaDiagnostic`], which the
+//! included graphical and JSON report handlers can render.
+//! [`DiagnosticService`] counts a run's diagnostics and renders them through a
+//! [`DiagnosticReporter`]. The CLI has one per report format.
 
 use std::borrow::Cow;
 use std::fmt;
