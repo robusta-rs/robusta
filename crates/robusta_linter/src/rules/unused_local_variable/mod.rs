@@ -56,12 +56,11 @@ impl Rule for UnusedLocalVariable {
         };
         let semantic = context.semantic();
         let symbol = semantic.scoping().symbol(symbol_id);
-        if symbol.name() == "_"
-            || self
-                .settings
-                .ignore_pattern
-                .as_ref()
-                .is_some_and(|pattern| pattern.is_match(symbol.name()))
+        if self
+            .settings
+            .ignore_pattern
+            .as_ref()
+            .is_some_and(|pattern| pattern.is_match(symbol.name()))
             || !matches!(symbol.kind(), SymbolKind::LocalVariable | SymbolKind::PatternVariable)
         {
             return;

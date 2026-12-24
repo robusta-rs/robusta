@@ -3,44 +3,7 @@ use robusta_ast::AstKind;
 use robusta_semantic::{SymbolId, SymbolKind};
 use robusta_span::{GetSpan, Span};
 
-use crate::util::build;
-
-#[test]
-fn resolve_binds_a_reused_pattern_variable_to_its_latest_declaration() {
-    // A pattern variable's name may be reused once it is not definitely matched.
-    for source in [
-        "class A { void f(Object a, Object b) { \
-         if (a instanceof String s) use(s); if (b instanceof String s) use(s); } }",
-        "class A { void f(Object a, Object b) { \
-         if (a instanceof String s && s.isEmpty()) return; \
-         if (b instanceof String s) use(s.length()); } }",
-        "class A { Object f(Object a, Object b) { \
-         return a instanceof String s ? s : b instanceof String s ? s : \"\"; } }",
-    ] {
-        let allocator = Allocator::new();
-        let semantic = build(&allocator, source);
-        let scoping = semantic.scoping();
-
-        let patterns: Vec<(SymbolId, u32)> = scoping
-            .symbols_enumerated()
-            .filter(|(_, symbol)| symbol.kind() == SymbolKind::PatternVariable)
-            .map(|(symbol_id, symbol)| (symbol_id, symbol.name_span().start))
-            .collect();
-        assert_eq!(patterns.len(), 2, "{source}");
-
-        let uses: Vec<_> =
-            scoping.references().iter().filter(|reference| reference.name() == "s").collect();
-        assert_eq!(uses.len(), 2, "{source}");
-        for reference in uses {
-            let expected = patterns
-                .iter()
-                .rev()
-                .find(|&&(_, start)| start < reference.span().start)
-                .map(|&(symbol_id, _)| symbol_id);
-            assert_eq!(reference.symbol_id(), expected, "{source}");
-        }
-    }
-}
+use crate::util::{build, symbol};
 
 #[test]
 fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
@@ -49,6 +12,14 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         ("if (!(o instanceof String s)) return; use(s);", &["pattern 0"][..]),
         (
             "if (o instanceof String s) use(s); if (o instanceof Integer s) use(s);",
+            &["pattern 0", "pattern 1"],
+        ),
+        (
+            "if (o instanceof String s && s.isEmpty()) return; if (p instanceof String s) use(s);",
+            &["pattern 0", "pattern 1"],
+        ),
+        (
+            "use(o instanceof String s ? s : p instanceof String s ? s : null);",
             &["pattern 0", "pattern 1"],
         ),
         ("if (o instanceof String s) {} else { use(s); return; } use(s);", &["field", "pattern 0"]),
@@ -366,10 +337,7 @@ fn a_pattern_variable_after_a_basic_for_binds_in_the_enclosing_block() {
     let semantic = build(&allocator, source);
     let scoping = semantic.scoping();
 
-    let (pattern_id, pattern) = scoping
-        .symbols_enumerated()
-        .find(|(_, symbol)| symbol.kind() == SymbolKind::PatternVariable)
-        .expect("pattern symbol");
+    let (pattern_id, pattern) = symbol(scoping, SymbolKind::PatternVariable, "s");
     let nodes = semantic.nodes();
     let (body_id, body) = nodes
         .iter_enumerated()

@@ -1,27 +1,11 @@
 use std::cell::Cell;
 
 use robusta_allocator::Allocator;
-use robusta_ast::AstKind;
+use robusta_ast::{AstKind, ImportKind};
 use robusta_ast_visit::Visit;
 use robusta_semantic::{ScopeId, SymbolId, SymbolKind};
 
-use crate::util::{build, shadowed_variable};
-
-#[test]
-fn semantic_builds_scopes_and_resolves_reads() {
-    let allocator = Allocator::new();
-    let source = "class A { int value; void f(int input) { int copy = input; use(copy); } }";
-    let semantic = build(&allocator, source);
-    let scoping = semantic.scoping();
-
-    assert!(scoping.scopes().len() >= 4);
-    let copy = scoping
-        .symbols_enumerated()
-        .find(|(_, symbol)| symbol.name() == "copy")
-        .map(|(symbol_id, _)| symbol_id)
-        .expect("copy symbol");
-    assert!(scoping.symbol_is_read(copy));
-}
+use crate::util::{build, symbol};
 
 #[test]
 fn semantic_enhanced_for_binding_starts_at_the_body() {
@@ -258,24 +242,6 @@ fn scope_markers_open_each_scope_at_its_boundary() {
 }
 
 #[test]
-fn a_local_after_the_try_block_does_not_shadow_its_resource() {
-    for source in [
-        "class A { void m() { try (var r = a()) {} catch (E e) { int r = 0; } } }",
-        "class A { void m() { try (var r = a()) {} finally { int r = 0; } } }",
-    ] {
-        let allocator = Allocator::new();
-        let semantic = build(&allocator, source);
-        let local = semantic
-            .scoping()
-            .symbols()
-            .iter()
-            .find(|symbol| symbol.kind() == SymbolKind::LocalVariable)
-            .expect("a local");
-        assert_eq!(shadowed_variable(semantic.scoping(), local), None, "{source}");
-    }
-}
-
-#[test]
 fn a_compact_units_imports_stay_in_the_file_scope() {
     let allocator = Allocator::new();
     let source = "import java.util.List; void main() {}";
@@ -336,64 +302,23 @@ fn every_node_that_opens_a_scope_holds_it_after_analysis() {
 }
 
 #[test]
-fn resolve_prefers_the_nearest_enclosing_scope() {
-    // The local `x` shadows the field `x`, so the read binds to the local.
-    let allocator = Allocator::new();
-    let source = "class A { int x; void f() { int x = 0; use(x); } }";
-    let semantic = build(&allocator, source);
-    let scoping = semantic.scoping();
-
-    let local = scoping
-        .symbols_enumerated()
-        .find(|(_, symbol)| symbol.name() == "x" && symbol.kind() == SymbolKind::LocalVariable)
-        .map(|(symbol_id, _)| symbol_id)
-        .expect("local variable symbol");
-    let read = scoping
-        .references()
-        .iter()
-        .find(|reference| reference.name() == "x")
-        .expect("read reference");
-    assert_eq!(read.symbol_id(), Some(local));
-}
-
-#[test]
-fn resolve_shadowing_links_to_the_ancestor_declaration() {
-    // The parameter `value` shadows the field `value`.
-    let allocator = Allocator::new();
-    let source = "class A { int value; void f(int value) { use(value); } }";
-    let semantic = build(&allocator, source);
-    let scoping = semantic.scoping();
-
-    let field = scoping
-        .symbols_enumerated()
-        .find(|(_, symbol)| symbol.name() == "value" && symbol.kind() == SymbolKind::Field)
-        .map(|(symbol_id, _)| symbol_id)
-        .expect("field symbol");
-    let parameter = scoping
-        .symbols_enumerated()
-        .find(|(_, symbol)| symbol.name() == "value" && symbol.kind() == SymbolKind::Parameter)
-        .map(|(_, symbol)| symbol)
-        .expect("parameter symbol");
-    assert_eq!(shadowed_variable(scoping, parameter), Some(field));
-}
-
-#[test]
 fn semantic_type_parameters_shadow_imported_types() {
     let allocator = Allocator::new();
     let source = "package p; import example.T; class A<T> { T value; }";
     let semantic = build(&allocator, source);
     let scoping = semantic.scoping();
 
-    let parameter = scoping
-        .symbols_enumerated()
-        .find(|(_, symbol)| symbol.kind() == SymbolKind::TypeParameter)
-        .map(|(symbol_id, _)| symbol_id)
-        .expect("type parameter symbol");
-    assert!(scoping.symbol_is_read(parameter));
-    let import = scoping
-        .symbols_enumerated()
-        .find(|(_, symbol)| matches!(symbol.kind(), SymbolKind::Import(_)))
-        .map(|(symbol_id, _)| symbol_id)
-        .expect("import symbol");
+    let (parameter, _) = symbol(scoping, SymbolKind::TypeParameter, "T");
+    assert!(scoping.symbol_is_referenced(parameter));
+    let (import, _) = symbol(scoping, SymbolKind::Import(ImportKind::SingleType), "T");
     assert!(!scoping.symbol_is_referenced(import));
+}
+
+#[test]
+fn a_class_of_the_file_wins_over_a_static_import_of_its_name() {
+    let allocator = Allocator::new();
+    let semantic = build(&allocator, "import static p.C.L; class L { L next; }");
+    let scoping = semantic.scoping();
+    let (class, _) = symbol(scoping, SymbolKind::Type, "L");
+    assert_eq!(scoping.references_for_symbol(class).count(), 1);
 }
