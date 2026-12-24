@@ -62,11 +62,8 @@ impl<T: ContentEq> ContentEq for Box<'_, T> {
 impl<T: ContentEq> ContentEq for Vec<'_, T> {
     #[inline]
     fn content_eq(&self, other: &Self) -> bool {
-        if self.len() == other.len() {
-            !self.iter().zip(other.iter()).any(|(lhs, rhs)| lhs.content_ne(rhs))
-        } else {
-            false
-        }
+        self.len() == other.len()
+            && !self.iter().zip(other.iter()).any(|(lhs, rhs)| lhs.content_ne(rhs))
     }
 }
 
