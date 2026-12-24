@@ -202,6 +202,7 @@ impl<'a> SemanticBuilder<'a> {
             scope_id,
             declaration_node_id: self.current_node_id,
             is_private: false,
+            name_was_bound: false,
         });
         self.symbol_parts.extend(parts.iter().map(|&part| (symbol_id, part)));
         Some(symbol_id)
@@ -306,6 +307,10 @@ impl<'a> SemanticBuilder<'a> {
                 scope_id == symbol.scope_id
                     || !own_scope_only && !self.scoping.scope(scope_id).is_type
             })
+            // A symbol bound before the others of its name conflicts with none.
+            // Only a pattern variable in its annotations can precede it in the
+            // source, and that one is out of scope at its name.
+            .filter(|&scope_id| scope_id != symbol.scope_id || symbol.name_was_bound)
             .find_map(|scope_id| {
                 self.scoping
                     .symbols_for_name(scope_id, symbol.name)

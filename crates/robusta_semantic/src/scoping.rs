@@ -220,6 +220,8 @@ pub struct Symbol<'a> {
     pub(crate) scope_id: ScopeId,
     pub(crate) declaration_node_id: NodeId,
     pub(crate) is_private: bool,
+    /// Whether its scope already bound this name when it was declared.
+    pub(crate) name_was_bound: bool,
 }
 
 impl<'a> Symbol<'a> {
@@ -483,10 +485,11 @@ impl<'a> Scoping<'a> {
         let (name, scope_id) = (symbol.name, symbol.scope_id);
         let symbol_id = self.symbols.push(symbol);
         self.cell.with_dependent_mut(|(allocator, _), inner| {
-            inner.bindings[scope_id]
+            let symbols = inner.bindings[scope_id]
                 .entry(name)
-                .or_insert_with(|| ArenaVec::with_capacity_in(1, &allocator))
-                .push(symbol_id);
+                .or_insert_with(|| ArenaVec::with_capacity_in(1, &allocator));
+            self.symbols[symbol_id].name_was_bound = !symbols.is_empty();
+            symbols.push(symbol_id);
         });
         symbol_id
     }
