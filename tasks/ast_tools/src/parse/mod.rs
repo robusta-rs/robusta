@@ -15,7 +15,11 @@ use std::{io, path::Path};
 
 use oxc_index::IndexVec;
 
-use crate::schema::{File, FileId, Schema};
+use crate::{
+    invalid,
+    schema::{File, FileId, Schema},
+    utils::FxIndexSet,
+};
 
 pub mod attr;
 mod load;
@@ -59,11 +63,17 @@ fn parse_loaded_files(
     files: IndexVec<FileId, File>,
     sources: Vec<syn::File>,
 ) -> io::Result<Schema> {
-    let mut skeletons = Vec::new();
+    // `TypeId` is index into both `type_names` and `skeletons`
+    let mut type_names = FxIndexSet::default();
+    let mut skeletons = IndexVec::new();
     for (file_id, source) in files.indices().zip(sources) {
         for item in source.items {
-            skeletons.extend(parse_item(item, file_id)?);
+            let Some(skeleton) = parse_item(item, file_id)? else { continue };
+            if !type_names.insert(skeleton.name().to_string()) {
+                return Err(invalid(format!("2 types with same name: {}", skeleton.name())));
+            }
+            skeletons.push(skeleton);
         }
     }
-    parse(skeletons, files)
+    parse(type_names, skeletons, files)
 }
