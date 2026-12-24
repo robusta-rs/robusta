@@ -1,7 +1,7 @@
 use robusta_ast::{AstKind, MethodResult, SwitchItem};
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
-use robusta_semantic::{AstNode, AstNodes, NodeId, Unresolved, block_can_complete_normally};
+use robusta_semantic::{AstNode, AstNodes, NodeId, block_can_complete_normally};
 use robusta_span::{GetSpan, Span};
 
 use crate::fixer::{RuleFix, RuleFixer};
@@ -100,9 +100,10 @@ fn ends_body(nodes: &AstNodes<'_>, id: NodeId, span: Span) -> bool {
             }
             AstKind::TryStatement(statement) => {
                 finally_completes = finally_completes
-                    && statement.finally_block.as_ref().is_none_or(|block| {
-                        block_can_complete_normally(&block.statements, &Unresolved)
-                    });
+                    && statement
+                        .finally_block
+                        .as_ref()
+                        .is_none_or(|block| block_can_complete_normally(&block.statements));
             }
             AstKind::IfStatement(_)
             | AstKind::LabeledStatement(_)
