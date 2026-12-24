@@ -45,10 +45,12 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
-      # A push releases the version when no `robusta_v<version>` tag has released it yet.
+      # A push releases the version when no `robusta_v<version>` tag has released it yet, or when an
+      # earlier attempt tagged this commit and stopped before it created the GitHub release.
       - name: Check version
         id: version
         env:
+          GH_TOKEN: ${{ github.token }}
           PUBLISH_MAVEN_CENTRAL: ${{ inputs.publish_maven_central || false }}
           PUBLISH_GRADLE_PLUGIN_PORTAL: ${{ inputs.publish_gradle_plugin_portal || false }}
         run: |
@@ -64,9 +66,9 @@ jobs:
             exit 1
           fi
 
+          current_commit=$(git rev-parse HEAD)
           tag_commit=$(git rev-list -n1 "$release_tag" 2>/dev/null || true)
           if [[ "$PUBLISH_MAVEN_CENTRAL" == "true" || "$PUBLISH_GRADLE_PLUGIN_PORTAL" == "true" ]]; then
-            current_commit=$(git rev-parse HEAD)
             if [[ -z "$tag_commit" || "$tag_commit" != "$current_commit" ]]; then
               echo "::error title=Publishing requires a version tag::$release_tag must point at the selected commit"
               exit 1
@@ -74,7 +76,8 @@ jobs:
           fi
 
           version_changed=false
-          if [[ "$GITHUB_EVENT_NAME" == "push" && -z "$tag_commit" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "push" && "${tag_commit:-$current_commit}" == "$current_commit" ]] &&
+            ! gh api "repos/$GITHUB_REPOSITORY/releases/tags/$release_tag" --silent; then
             version_changed=true
           fi
 
@@ -743,11 +746,14 @@ jobs:
           restore-cache: false
           tools: cargo-release-oxc
 
+      # The changelog starts at the last tag, which must not be the one an earlier attempt pushed.
       - name: Generate changelog
         run: |
+          git update-ref -d "refs/tags/robusta_v$VERSION"
           mkdir -p target
           cargo release-oxc changelog --release robusta
 
+      # The push accepts a tag that already points at this commit and rejects one that points elsewhere.
       - name: Tag Robusta
         run: |
           git tag "robusta_v$VERSION" "$GITHUB_SHA"
@@ -772,7 +778,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "robusta_v$VERSION" dist/* --title "robusta v$VERSION" --verify-tag --notes-file target/ROBUSTA_CHANGELOG
+        run: |
+          if gh api "repos/$GH_REPO/releases/tags/robusta_v$VERSION" --silent; then
+            echo "robusta v$VERSION is already released"
+            exit 0
+          fi
+          gh release create "robusta_v$VERSION" dist/* --title "robusta v$VERSION" --verify-tag --notes-file target/ROBUSTA_CHANGELOG
 
   # Installs the published release as its users do.
   smoke:
