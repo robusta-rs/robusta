@@ -190,11 +190,6 @@ impl<'a> Printer<'a> {
                 // Handled by the group analysis (`format_element/flat.rs`)
             }
 
-            FormatElement::LineIndent => {
-                self.flush_pending_indention_and_space();
-                self.print_indention(indent_stack.indention());
-            }
-
             FormatElement::LineSuffixBoundary => {
                 const HARD_BREAK: &FormatElement = &FormatElement::Line(LineMode::Hard);
                 self.flush_line_suffixes(queue, stack, indent_stack, Some(HARD_BREAK));
@@ -603,7 +598,6 @@ impl<'a> Printer<'a> {
                     | LineMode::ExactLineBreaks(_),
                 )
                 | FormatElement::ExpandParent
-                | FormatElement::LineIndent
                 | FormatElement::LineSuffixBoundary => {
                     debug_assert!(false, "{element:?} in a group with a flat summary");
                 }
@@ -1841,17 +1835,6 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 }
             }
 
-            FormatElement::LineIndent => {
-                self.measure_pending_indention_and_space();
-                self.state.line_width += self
-                    .indent_stack
-                    .indention()
-                    .width(&self.printer.state.prefix_nodes, self.options().indent_width());
-                if self.overflows() {
-                    return Ok(Fits::No);
-                }
-            }
-
             FormatElement::BestFitting(best_fitting) => {
                 let slice = match args.mode() {
                     PrintMode::Flat => best_fitting.most_flat(),
@@ -2407,9 +2390,9 @@ mod tests {
         builders::{
             align, align_to_column, best_fitting_variant, block_indent, dedent, empty_line,
             exact_line_breaks, expand_parent, group, hard_line_break, if_group_breaks,
-            if_group_fits_on_line, indent, indent_from_line, indent_if_group_breaks, line_indent,
-            line_suffix, prefix_align, soft_block_indent, soft_line_break,
-            soft_line_break_or_space, space, text, token,
+            if_group_fits_on_line, indent, indent_from_line, indent_if_group_breaks, line_suffix,
+            prefix_align, soft_block_indent, soft_line_break, soft_line_break_or_space, space,
+            text, token,
         },
         format_args,
         format_element::{
@@ -3164,60 +3147,6 @@ two lines`,
             options,
         );
         assert_eq!("\tx = [a\n\t\tb]", result.as_code());
-    }
-
-    #[test]
-    fn line_indent_writes_the_indention_of_a_new_line_in_place() {
-        let allocator = Allocator::default();
-        let block = test_format_with(|f| {
-            write!(
-                f,
-                [indent_from_line(&format_args!(
-                    token("[a;"),
-                    line_indent(),
-                    token("b"),
-                    hard_line_break(),
-                    token("c]")
-                ))]
-            );
-        });
-
-        let result = format_simple(
-            &allocator,
-            &indent(&format_args!(hard_line_break(), token("x ="), space(), block)),
-        );
-        assert_eq!("  x = [a;    b\n    c]", result.as_code());
-
-        let options =
-            PrinterOptions { indent_style: IndentStyle::Tab, ..PrinterOptions::default() };
-        let result = format_simple_with_options(
-            &allocator,
-            &indent(&format_args!(hard_line_break(), token("x ="), space(), block)),
-            options,
-        );
-        assert_eq!("\tx = [a;\t\tb\n\t\tc]", result.as_code());
-    }
-
-    #[test]
-    fn line_indent_counts_toward_the_width_of_its_line() {
-        let allocator = Allocator::default();
-        let options =
-            PrinterOptions { print_width: PrintWidth::new(10), ..PrinterOptions::default() };
-        let result = format_simple_with_options(
-            &allocator,
-            &indent(&format_args!(
-                hard_line_break(),
-                group(&format_args!(
-                    token("aaaa"),
-                    soft_line_break_or_space(),
-                    token("b"),
-                    line_indent(),
-                    token("c")
-                ))
-            )),
-            options,
-        );
-        assert_eq!("  aaaa\n  b  c", result.as_code());
     }
 
     #[test]

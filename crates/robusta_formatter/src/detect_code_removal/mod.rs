@@ -3,15 +3,15 @@ mod normalize;
 
 use robusta_ast::StringLiteral;
 use robusta_lexer::{TokenKind, tokenize, translate};
+use robusta_syntax::line_terminator::split_lines_with_endings;
 
 use documentation::{
     Documented, declaration_starts, documented_declarations, is_before_declaration,
 };
 use normalize::normalize_tokens;
 
-use crate::print::text_block::{
-    TextBlockLine, spelled_offset, split_closing_line, text_block_lines,
-};
+use crate::print::text_block::{is_blank, spelled_offset, split_closing_line, text_block_lines};
+use crate::source_text::has_escaped_line_break;
 
 /// One lexed revision, with imports sorted and trailing commas dropped.
 #[derive(Debug)]
@@ -158,34 +158,52 @@ fn preserves_source_spelling(kind: TokenKind) -> bool {
 /// The spelling formatting must keep: a text block's without the indentation
 /// the compiler removes, which moves with the text block, and with a closing
 /// `"""` after text on that text's line, from which it may move to the next
-/// line after a `\`. A line break that escapes spell keeps them.
+/// line after a `\`.
 fn spelling(kind: TokenKind, source: &str) -> String {
     if kind != TokenKind::StringLiteral || !StringLiteral::spells_text_block(source) {
         return source.to_string();
     }
+    if has_escaped_line_break(source) {
+        return spelling_as_written(source);
+    }
     let mut lines = text_block_lines(source).collect::<Vec<_>>();
     let closing = lines.pop().expect("a text block has a closing line");
-    let (text, delimiter) = split_closing_line(closing.text);
+    let (text, delimiter) = split_closing_line(closing);
     if let Some(text) = text {
-        lines.push(TextBlockLine { text, ..closing });
+        lines.push(text);
     } else {
         let last = lines.pop().expect("a text block has an opening line");
-        let joined =
-            strip_line_continuation(last.text).filter(|_| closing.escaped_break.is_empty());
-        match joined {
-            Some(text) => lines.push(TextBlockLine { text, ..last }),
-            None => lines.extend([last, TextBlockLine { text: "", ..closing }]),
+        match strip_line_continuation(last) {
+            Some(text) => lines.push(text),
+            None => lines.extend([last, ""]),
         }
     }
+    lines.join("\n") + delimiter
+}
+
+/// The spelling of a text block with an escaped line break. A line terminator
+/// may leave a line break to the escape beside it, and a blank line may gain a
+/// space.
+fn spelling_as_written(source: &str) -> String {
+    let translated = translate(source);
+    let spelled = |offset| spelled_offset(&translated, offset);
     let mut spelling = String::with_capacity(source.len());
-    for (index, line) in lines.iter().enumerate() {
-        if index > 0 {
-            let line_break = if line.escaped_break.is_empty() { "\n" } else { line.escaped_break };
-            spelling.push_str(line_break);
+    let mut start = 0;
+    for line in split_lines_with_endings(&translated.cooked) {
+        let text_end = start + line.trim_end_matches(['\r', '\n']).len();
+        let end = start + line.len();
+        let text = &source[spelled(start)..spelled(text_end)];
+        let line_break = &source[spelled(text_end)..spelled(end)];
+        if !is_blank(text) {
+            spelling.push_str(text);
         }
-        spelling.push_str(line.text);
+        spelling.push_str(match line_break.trim_matches(['\r', '\n']) {
+            "" if text_end < end => "\n",
+            escape => escape,
+        });
+        start = end;
     }
-    spelling + delimiter
+    spelling
 }
 
 /// `line` without the `\` that ends it and the line break after it (JLS

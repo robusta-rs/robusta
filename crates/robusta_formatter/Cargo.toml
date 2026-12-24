@@ -35,13 +35,13 @@ robusta_parser = { workspace = true }
 robusta_span = { workspace = true }
 robusta_syntax = { workspace = true }
 
+cow-utils = { workspace = true }
 fast-glob = { workspace = true }
 robusta-commonmark-java = { workspace = true }
 rustc-hash = { workspace = true }
 smallvec = { workspace = true }
 
 [dev-dependencies]
-cow-utils = { workspace = true }
 insta = { workspace = true }
 robusta_formatter_tests = { workspace = true }
 

@@ -486,6 +486,21 @@ fn multiline_block_comments_after_control_open_parens_break_inside_them() {
 }
 
 #[test]
+fn multiline_block_comments_inside_a_condition_leave_it_on_the_open_paren_line() {
+    let source = "class A { void f() { if (!/* a\n b */ a) {} while (!/* c\n * d */ a) {} } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void f() {
+        if (!/* a
+     b */ a) {}
+        while (!/* c
+                 * d */ a) {}
+      }
+    }
+    ");
+}
+
+#[test]
 fn own_line_block_comments_after_for_separators_keep_their_line() {
     let source = "class A { void f() { for (int i = 0;\n    /* a\n     b */\n    i < n;\n    /* c\n     d */\n    i++) {} } }";
     assert_snapshot!(fmt(source), @"

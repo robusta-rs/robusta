@@ -43,9 +43,6 @@ pub enum FormatElement<'a> {
     /// Forces the parent group to print in expanded mode.
     ExpandParent,
 
-    /// The indention of a new line, see [crate::builders::line_indent] for documentation.
-    LineIndent,
-
     /// A ASCII only Token that contains no line breaks or tab characters.
     Token { text: ThinStr<'static> },
 
@@ -74,7 +71,6 @@ impl std::fmt::Debug for FormatElement<'_> {
             FormatElement::Space => fmt.write_str("Space"),
             FormatElement::Line(mode) => fmt.debug_tuple("Line").field(mode).finish(),
             FormatElement::ExpandParent => fmt.write_str("ExpandParent"),
-            FormatElement::LineIndent => fmt.write_str("LineIndent"),
             FormatElement::Token { text } => fmt.debug_tuple("Token").field(text).finish(),
             FormatElement::Text { text, .. } => fmt.debug_tuple("Text").field(text).finish(),
             FormatElement::LineSuffixBoundary => fmt.write_str("LineSuffixBoundary"),
@@ -202,7 +198,6 @@ impl FormatElements for FormatElement<'_> {
             // `FormatElement::Token` cannot contain line breaks
             FormatElement::Token { .. }
             | FormatElement::LineSuffixBoundary
-            | FormatElement::LineIndent
             | FormatElement::Space
             | FormatElement::Tag(_) => false,
         }

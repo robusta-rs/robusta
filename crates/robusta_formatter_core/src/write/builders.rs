@@ -350,28 +350,6 @@ impl<C> std::fmt::Debug for LineSuffix<'_, '_, C> {
 }
 
 // ---------------------------------------------------------------------------
-// LineIndent
-// ---------------------------------------------------------------------------
-
-/// Writes the indention a line starting here would take, without starting one.
-///
-/// For a line that begins partway along a printed line, such as one after a
-/// line break that a text spells with escapes, so that it lines up with the
-/// lines the printer starts.
-pub const fn line_indent() -> LineIndent {
-    LineIndent
-}
-
-#[derive(Debug, Copy, Clone, Eq, PartialEq)]
-pub struct LineIndent;
-
-impl<C> Format<'_, C> for LineIndent {
-    fn fmt(&self, f: &mut Formatter<'_, '_, C>) {
-        f.write_element(FormatElement::LineIndent);
-    }
-}
-
-// ---------------------------------------------------------------------------
 // LineSuffixBoundary
 // ---------------------------------------------------------------------------
 
