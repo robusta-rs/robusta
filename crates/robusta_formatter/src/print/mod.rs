@@ -69,10 +69,11 @@ use crate::utils::member_chain::{
     ClosingBrackets, closes_on_own_line, innermost_cast_or_assignment,
 };
 use crate::utils::statement_body::{
-    FormatStatementBody, StatementContinuation, format_continuation_keyword,
-    write_comments_after_unbraced_body, write_comments_before_call_opener,
-    write_comments_before_opener, write_comments_between_blocks, write_head_body_separator,
-    write_node_with_terminator, write_trailing_comments, write_trailing_comments_before,
+    FormatStatementBody, StatementContinuation, comment_ends_line_before_opener,
+    format_continuation_keyword, write_comments_after_unbraced_body,
+    write_comments_before_call_opener, write_comments_before_opener, write_comments_between_blocks,
+    write_head_body_separator, write_node_with_terminator, write_trailing_comments,
+    write_trailing_comments_before,
 };
 use crate::utils::{is_header_condition, keyword_end};
 use robusta_allocator::Vec;
@@ -1367,8 +1368,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForStatement<'a>> {
                     end
                 } else {
                     // Nothing precedes these comments, so they print in place after the
-                    // `(`, and a line comment among them ends its own line.
-                    let comments = f.comments().comments_before_character(open_end, b';');
+                    // `(`, and a line comment among them ends its own line. A comment
+                    // that would push the `(` to a later line moves after it with them;
+                    // any other before the `(` leads the next clause or the body.
+                    let moved = comment_ends_line_before_opener(for_end, f);
+                    let start = if moved { for_end } else { open_end };
+                    let comments = f.comments().comments_before_character(start, b';');
                     let _line_comment_riding = write_trailing_comments(comments, true, f);
                     open_end
                 };
@@ -1428,7 +1433,10 @@ fn write_for_head_slot(anchor: u32, f: &mut JavaFormatter<'_, '_>) -> (u32, bool
     let line_comment_riding = write_trailing_comments_before(anchor, b';', f);
     ";".fmt(f);
     let end = f.comments().position_after_character(anchor, b';');
-    FormatTrailingComments::Comments(f.comments().end_of_line_comments_after(end)).fmt(f);
+    // A comment pending from before the `(` prints first, so these wait with it.
+    if !f.comments().has_comment_before(end) {
+        FormatTrailingComments::Comments(f.comments().end_of_line_comments_after(end)).fmt(f);
+    }
     (end, line_comment_riding)
 }
 

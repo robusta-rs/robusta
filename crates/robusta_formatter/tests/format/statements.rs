@@ -913,18 +913,122 @@ fn line_comments_before_a_statement_head_follow_its_opener() {
     ");
 }
 
-/// An empty `for` head has no clause to take the comments before its `(`, so
-/// they lead the body.
+/// A block comment before an empty `for` head's `(` has no clause to lead, so
+/// it leads the body.
 #[test]
-fn comments_before_an_empty_for_head_lead_the_body() {
-    let source = "class A { void m() { for /* l */ (;;) {} for\n/* b */\n(;;) {} } }";
+fn a_block_comment_before_an_empty_for_head_leads_the_body() {
+    let source = "class A { void m() { for /* l */ (;;) {} } }";
     assert_snapshot!(fmt(source), @"
     class A {
       void m() {
         for (;;) /* l */ {}
-        for (;;) {
-          /* b */
-        }
+      }
+    }
+    ");
+}
+
+/// A comment that would push the `(` to a later line moves after it, with an
+/// initializer or without. No blank line comes before the first.
+#[test]
+fn comments_pushing_a_for_paren_to_a_later_line_move_after_it() {
+    let source = "class A { void m() { \
+                  for\n// a\n(int i = 0; // b\n; i++) foo(); \
+                  for\n// a\n(; // b\n; i++) foo(); \
+                  for\n/* a */\n(; // b\n; i++) foo(); \
+                  for\n// a\n(;; // b\ni++) foo(); \
+                  for\n// a\n(; /* b */ ; i++) foo(); \
+                  for // a\n(; // b\n; i++) foo(); \
+                  for\n// a\n(;; i++) foo(); \
+                  for\n/* a */\n(;;) {} \
+                  for\n\n// a\n(\n\n// b\n;;) {} \
+                  for (\n\n// a\n;;) {} } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void m() {
+        for (
+          // a
+          int i = 0; // b
+          ;
+          i++
+        ) foo();
+        for (
+          // a
+          ; // b
+          ;
+          i++
+        ) foo();
+        for (
+          /* a */; // b
+          ;
+          i++
+        ) foo();
+        for (
+          // a
+          ;
+          ; // b
+          i++
+        ) foo();
+        for (
+          // a
+          ;
+          /* b */;
+          i++
+        ) foo();
+        for ( // a
+          ; // b
+          ;
+          i++
+        ) foo();
+        for (
+          // a
+          ;
+          ;
+          i++
+        ) foo();
+        for (
+          /* a */;;
+        ) {}
+        for (
+          // a
+
+          // b
+          ;;
+        ) {}
+        for (
+          // a
+          ;;
+        ) {}
+      }
+    }
+    ");
+}
+
+/// The comments ending a `;`'s line print after one still pending from before
+/// the `(`.
+#[test]
+fn comments_after_a_for_semicolon_follow_one_before_the_paren() {
+    let source = "class A { void m() { \
+                  for /* a */ (; // b\n; i++) foo(); \
+                  for /* a */ (; // b\ni < n; i++) foo(); \
+                  for /* a */ (;; // b\n) foo(); } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void m() {
+        for (
+          ;
+          ;
+          /* a */ // b
+          i++
+        ) foo();
+        for (
+          ;
+          /* a */ // b
+          i < n;
+          i++
+        ) foo();
+        for (;;)
+          /* a */ // b
+          foo();
       }
     }
     ");
