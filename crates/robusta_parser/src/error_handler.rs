@@ -207,7 +207,7 @@ impl Parser<'_> {
         for idx in idx + 1..self.tokens.len() {
             let find = |marker| {
                 self.merge_conflict_marker(idx, marker)
-                    .filter(|span| span.len() == start_span.len())
+                    .filter(|span| span.size() == start_span.size())
             };
             base_span = find(b'|').or(base_span);
             middle_span = find(b'=').or(middle_span);

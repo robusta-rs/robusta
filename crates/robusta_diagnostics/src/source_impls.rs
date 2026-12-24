@@ -70,7 +70,7 @@ struct SpanRequest {
 
 impl SpanRequest {
     fn new(span: Span) -> Self {
-        Self { offset: span.start as usize, len: span.len() as usize }
+        Self { offset: span.start as usize, len: span.size() as usize }
     }
 
     /// Boundary between the bulk prefix scan and the detailed span scan.

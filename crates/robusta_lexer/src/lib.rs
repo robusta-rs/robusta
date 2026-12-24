@@ -91,7 +91,7 @@ pub fn tokenize(source: &str) -> LexResult {
             // Cooked names use original offsets, including after preceding escapes.
             if token.kind.is_identifier() {
                 let name = identifier_names.remove(&cooked.start).or_else(|| {
-                    (cooked.len() != token.span.len())
+                    (cooked.size() != token.span.size())
                         .then(|| cooked.source_text(&translated.cooked).to_owned())
                 });
                 if let Some(name) = name {
