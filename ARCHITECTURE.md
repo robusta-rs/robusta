@@ -108,11 +108,10 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
 
 #### robusta_diagnostics
 
-- **Purpose**: Diagnostic protocol, graphical renderer, and output routing
+- **Purpose**: Diagnostic protocol and graphical renderer
 - **Key Features**:
   - One protocol for every diagnostic producer
   - Graphical renderer for human reports
-  - Fallible stdout and stderr writers
 - **Dependencies**: `robusta_span`, `robusta_syntax`
 
 ### Core Processing Layer
@@ -202,6 +201,7 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
   - Verbs `check`, `format`, `lint`, `init`, and `config`
   - Command-specific execution variants
   - Parallel processing with input-order results
+  - Fallible stdout and stderr writers
   - `.editorconfig` fallback for omitted formatter values
   - One terminal-outcome to exit-code mapping
 - **Dependencies**: All core components

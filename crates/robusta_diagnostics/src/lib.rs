@@ -5,8 +5,7 @@
 //! [`RobustaDiagnostic`] supplies severity, messages, source labels, help,
 //! notes, and a page link to the graphical renderer. [`DiagnosticService`]
 //! counts a run's diagnostics and renders them through a
-//! [`DiagnosticReporter`]. [`Output`] writes stdout and stderr. Concrete
-//! report formats live in the CLI.
+//! [`DiagnosticReporter`]. Concrete report formats live in the CLI.
 
 use std::borrow::Cow;
 use std::fmt;
@@ -16,7 +15,6 @@ use robusta_span::Span;
 
 mod handlers;
 mod named_source;
-mod output;
 mod protocol;
 mod reporter;
 mod service;
@@ -24,7 +22,6 @@ mod source_impls;
 
 pub use handlers::{GraphicalReportHandler, GraphicalTheme, JSONReportHandler};
 pub use named_source::NamedSource;
-pub use output::Output;
 pub use protocol::{Diagnostic, Severity, SourceCode};
 pub use reporter::{DiagnosticReporter, DiagnosticResult, FileReport, Info, InfoPosition};
 pub use service::DiagnosticService;

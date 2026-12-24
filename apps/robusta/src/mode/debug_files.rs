@@ -1,7 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/9cd28b36ba1930f3ee042e5caa18c0a8fd57c635/apps/oxlint/src/mode/debug_files.rs
-use robusta_diagnostics::Output;
-
 use crate::command::{ConfigOptions, FileListing};
+use crate::output::Output;
 use crate::result::CliRunResult;
 use crate::{parallel, walk};
 

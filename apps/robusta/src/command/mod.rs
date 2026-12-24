@@ -10,8 +10,8 @@ use std::{
 };
 
 use bpaf::{Bpaf, OptionParser, Parser};
-use robusta_diagnostics::Output;
 
+use crate::output::Output;
 use crate::output_formatter::{ColorChoice, OutputFormat};
 use crate::result::CliRunResult;
 
