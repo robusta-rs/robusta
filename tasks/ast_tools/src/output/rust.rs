@@ -7,7 +7,7 @@ use std::{
 
 use lazy_regex::{Captures, Lazy, Regex, lazy_regex, regex::Replacer};
 
-use crate::{invalid, workspace_root};
+use crate::invalid;
 
 use super::add_header;
 
@@ -31,7 +31,6 @@ pub fn rust_fmt(source_text: &str) -> io::Result<String> {
     // `cargo +<toolchain>` sets `RUSTUP_TOOLCHAIN`, which would override the toolchain file.
     let mut rustfmt = Command::new("rustfmt")
         .args(["--edition", "2024"])
-        .current_dir(workspace_root())
         .env_remove("RUSTUP_TOOLCHAIN")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

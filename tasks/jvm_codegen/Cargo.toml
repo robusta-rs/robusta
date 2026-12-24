@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 robusta_cli = { workspace = true }
 robusta_config = { workspace = true }
+robusta_tasks_common = { workspace = true }
 
 bpaf = { workspace = true, features = ["docgen"] }
 serde_json = { workspace = true }

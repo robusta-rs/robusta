@@ -12,8 +12,9 @@ use robusta_allocator::Allocator;
 use robusta_diagnostics::{GraphicalReportHandler, GraphicalTheme, NamedSource, RobustaDiagnostic};
 use robusta_formatter::Options;
 use robusta_parser::ParseStatus;
+use robusta_tasks_common::normalize_path;
 
-use crate::{CoverageResult, SourceFile, TestResult, display_path, line_width::Layout};
+use crate::{CoverageResult, SourceFile, TestResult, line_width::Layout};
 
 // ================================
 // Parser
@@ -107,7 +108,7 @@ pub fn run_formatter_corpus(files: &[SourceFile]) -> (Vec<CoverageResult>, Vec<L
 fn render_errors(path: &Path, source: &str, errors: &[RobustaDiagnostic]) -> String {
     let handler = GraphicalReportHandler::new().with_theme(GraphicalTheme::none());
     let mut output = String::new();
-    let named_source = NamedSource::new(display_path(path), source);
+    let named_source = NamedSource::new(normalize_path(path), source);
     for error in errors {
         let error = error.clone().with_source_code(&named_source);
         handler

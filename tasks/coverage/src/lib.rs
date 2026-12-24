@@ -13,6 +13,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
+use robusta_tasks_common::{normalize_path, project_root};
 use similar::TextDiff;
 
 // ================================
@@ -56,17 +57,12 @@ pub struct TestData {
 // Paths
 // ================================
 
-fn workspace_root() -> &'static Path {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
+fn workspace_root() -> PathBuf {
+    project_root().join("tasks").join("coverage")
 }
 
 fn snap_root() -> PathBuf {
     workspace_root().join("snapshots")
-}
-
-#[expect(clippy::disallowed_methods, reason = "the path is returned as an owned string")]
-fn display_path(path: &Path) -> String {
-    path.to_string_lossy().replace('\\', "/")
 }
 
 // ================================
@@ -160,7 +156,7 @@ fn write_coverage(
 }
 
 fn write_result(root: &Path, r: &CoverageResult, out: &mut String) {
-    let path = display_path(&root.join(&r.path));
+    let path = normalize_path(root.join(&r.path));
     match &r.result {
         TestResult::ParseError(error, _) => {
             let _ = writeln!(out, "Expect to Parse: {path}\n{error}");
@@ -186,7 +182,7 @@ fn snapshot_results(name: &str, root: &Path, results: &[CoverageResult]) {
 
     let failures = stats.negatives.into_iter().chain(stats.positives).filter(|r| !r.passed());
     for r in failures {
-        let path = display_path(&root.join(&r.path));
+        let path = normalize_path(root.join(&r.path));
         match &r.result {
             TestResult::IncorrectlyPassed => {
                 let _ = writeln!(out, "Expect Syntax Error: {path}\n");
