@@ -4058,6 +4058,35 @@ fn assignment_targets_keep_their_parentheses_and_the_comments_inside() {
 }
 
 #[test]
+fn comments_inside_either_side_of_an_assignment_stay_there() {
+    let source = "class A { int a[] = call( // b\n1); int c @D [] = call(/* e */ 1), f[] = {1 // g\n}; \
+                  void h(int[] i) { i[/* j */ 0] = 1; i[0 // k\n] = call( // l\n1); \
+                  call(/* m */ 1)[0] += /* n */ 1; } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      int a[] = call( // b
+        1
+      );
+      int c @D [] = call(/* e */ 1),
+        f[] = {
+          1, // g
+        };
+
+      void h(int[] i) {
+        i[/* j */ 0] = 1;
+        i[
+          0 // k
+        ] = call( // l
+          1
+        );
+        call(/* m */ 1)[0] += /* n */ 1;
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn expression_boundaries_keep_comments_local() {
     let source = r"class A {
         int[] empty = { /* empty initializer */ };
