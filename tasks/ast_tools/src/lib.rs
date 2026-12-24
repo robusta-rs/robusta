@@ -118,7 +118,7 @@ fn generate_proc_macro() -> Output {
         }
     };
 
-    Output::from_tokens(output_path(AST_MACROS_CRATE_PATH, "derived_traits.rs"), &tokens)
+    Output { path: output_path(AST_MACROS_CRATE_PATH, "derived_traits.rs"), tokens }
 }
 
 /// Update the list of helper attributes for `Ast` derive proc macro in `robusta_ast_macros` crate

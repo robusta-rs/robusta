@@ -87,7 +87,7 @@ fn generate_inherit_variants(schema: &Schema) -> Output {
         #match_macros
     };
 
-    Output::from_tokens(output_path(AST_CRATE_PATH, "inherit_variants.rs"), &output)
+    Output { path: output_path(AST_CRATE_PATH, "inherit_variants.rs"), tokens: output }
 }
 
 /// Generate `enums.rs` in `robusta_ast_macros`.
@@ -143,7 +143,7 @@ fn generate_enum_details(schema: &Schema) -> Output {
         pub static INHERITED_ENUMS: [InheritedEnum; #count] = [ #(#inherited_enums),* ];
     };
 
-    Output::from_tokens(output_path(AST_MACROS_CRATE_PATH, "enums.rs"), &code)
+    Output { path: output_path(AST_MACROS_CRATE_PATH, "enums.rs"), tokens: code }
 }
 
 /// Generate an `InheritedEnum` describing an inheritable enum's (flattened) variants. e.g.:
@@ -488,6 +488,7 @@ mod tests {
         let outputs = InheritVariantsGenerator.generate(&schema(NODES)).expect("outputs");
         let conversions = &outputs[0];
         assert_eq!(conversions.path, "crates/robusta_ast/src/generated/inherit_variants.rs");
+        let code = conversions.tokens.to_string();
         for expected in [
             "impl < 'a > TryFrom < Top < 'a >> for Middle < 'a >",
             "impl < 'a > From < Leaf < 'a >> for Top < 'a >",
@@ -496,17 +497,18 @@ mod tests {
             "macro_rules ! match_leaf",
             "$ ty :: B (_) | $ ty :: A (_)",
         ] {
-            assert!(conversions.code.contains(expected), "{expected}\n{}", conversions.code);
+            assert!(code.contains(expected), "{expected}\n{code}");
         }
-        assert!(!conversions.code.contains("match_top"), "{}", conversions.code);
+        assert!(!code.contains("match_top"), "{code}");
 
         let enums = &outputs[1];
         assert_eq!(enums.path, "crates/robusta_ast_macros/src/generated/enums.rs");
+        let code = enums.tokens.to_string();
         for expected in [
             "name : \"A\" , inner_name : \"A\" , inner_has_lifetime : false , is_boxed : true , discriminant : 8",
             "is_fieldless : true , inherits : & []",
         ] {
-            assert!(enums.code.contains(expected), "{expected}\n{}", enums.code);
+            assert!(code.contains(expected), "{expected}\n{code}");
         }
     }
 

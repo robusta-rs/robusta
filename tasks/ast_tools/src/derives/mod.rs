@@ -118,7 +118,7 @@ pub trait Derive: Runner {
                 import_paths.sort_unstable();
 
                 let tokens = self.template(&import_paths, content.output);
-                Output::from_tokens(output_path(&format!("crates/{krate}"), &filename), &tokens)
+                Output { path: output_path(&format!("crates/{krate}"), &filename), tokens }
             })
             .collect()
     }

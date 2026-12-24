@@ -171,7 +171,7 @@ mod tests {
         AssertLayoutsGenerator.prepare(&mut schema);
         let outputs = DeriveContentEq.output(&schema);
         assert_eq!(outputs.len(), 1, "one crate's types make one output");
-        outputs.into_iter().next().unwrap().code
+        outputs[0].tokens.to_string()
     }
 
     #[test]

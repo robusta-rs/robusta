@@ -1,6 +1,9 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/tasks/ast_tools/src/generators/formatter/format.rs
 
-use std::{fmt::Write as _, io};
+use std::io;
+
+use proc_macro2::TokenStream;
+use quote::quote;
 
 use crate::{
     generators::{Generator, define_generator},
@@ -10,7 +13,6 @@ use crate::{
 
 use super::{
     FORMATTER_GENERATED_PATH, ast_nodes::has_span, check_choice_payloads, enum_pattern, payload,
-    source,
 };
 
 /// Generator for the formatter's `Format` implementations.
@@ -22,7 +24,7 @@ impl Generator for FormatterFormatGenerator {
     fn generate(&self, schema: &Schema) -> io::Result<Vec<Output>> {
         check_choice_payloads(schema)?;
         let path = format!("{FORMATTER_GENERATED_PATH}/format.rs");
-        Ok(vec![Output { path, code: generate(schema) }])
+        Ok(vec![Output { path, tokens: generate(schema) }])
     }
 }
 
@@ -52,46 +54,64 @@ const AST_NODE_WITHOUT_PRINTING_COMMENTS_LIST: &[&str] = &[
     "CatchParameter",
 ];
 
-pub(super) fn generate(schema: &Schema) -> String {
-    let mut output = String::from(
-        "use robusta_ast::*; use robusta_formatter_core::Format; use robusta_span::GetSpan; use crate::{ast_nodes::AstNode, formatter::{JavaFormatContext, JavaFormatter, JavaFormatterExt as _}, print::FormatWrite};\n",
-    );
-    for item in schema.visited() {
-        if let StructOrEnum::Enum(enum_def) = item {
-            let _ = writeln!(
-                output,
-                "impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, {}> {{ fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {{ match self.inner {{",
-                source(&item, schema)
-            );
-            for variant in enum_def.all_variants(schema) {
-                let pattern = enum_pattern(enum_def, variant);
-                let (ty, inner) = payload(variant, schema);
-                let ty = source(ty, schema);
-                let _ = writeln!(
-                    output,
-                    "{pattern} => {{ AstNode::<{ty}> {{ inner: {inner}, parent: self.parent, following_span_start: self.following_span_start }}.fmt(f); }},"
-                );
+pub(super) fn generate(schema: &Schema) -> TokenStream {
+    let impls = schema.visited().map(|item| {
+        let ty = item.ty(schema);
+        let body = generate_fmt_body(item, schema);
+        quote! {
+            impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, #ty> {
+                fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
+                    #body
+                }
             }
-            output += "}}}\n";
-            continue;
         }
-        let _ = writeln!(
-            output,
-            "impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, {}> {{ fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {{",
-            source(&item, schema)
-        );
-        let comments =
-            has_span(item) && !AST_NODE_WITHOUT_PRINTING_COMMENTS_LIST.contains(&item.name());
-        if comments {
-            // Most nodes have no comment near them: skip all of the comment handling below.
-            output += "if f.comments().is_quiet(self.span(), || self.enclosing_span(), self.following_span_start) { self.write(f); return; }";
-            output += "self.format_leading_comments(f);";
-        }
-        output += "self.write(f);";
-        if comments {
-            output += "self.format_trailing_comments(f);";
-        }
-        output += "}}\n";
+    });
+
+    quote! {
+        use robusta_ast::*;
+        use robusta_formatter_core::Format;
+        use robusta_span::GetSpan;
+        use crate::{
+            ast_nodes::AstNode,
+            formatter::{JavaFormatContext, JavaFormatter, JavaFormatterExt as _},
+            print::FormatWrite,
+        };
+
+        #(#impls)*
     }
-    output
+}
+
+fn generate_fmt_body(item: StructOrEnum<'_>, schema: &Schema) -> TokenStream {
+    if let StructOrEnum::Enum(enum_def) = item {
+        let match_arms = enum_def.all_variants(schema).map(|variant| {
+            let pattern = enum_pattern(enum_def, variant);
+            let (ty, inner) = payload(variant, schema);
+            let ty = ty.ty(schema);
+            quote! {
+                #pattern => {
+                    AstNode::<#ty> {
+                        inner: #inner,
+                        parent: self.parent,
+                        following_span_start: self.following_span_start,
+                    }
+                    .fmt(f);
+                },
+            }
+        });
+        return quote!( match self.inner { #(#match_arms)* } );
+    }
+
+    if !has_span(item) || AST_NODE_WITHOUT_PRINTING_COMMENTS_LIST.contains(&item.name()) {
+        return quote!( self.write(f); );
+    }
+    // Most nodes have no comment near them: skip all of the comment handling below.
+    quote! {
+        if f.comments().is_quiet(self.span(), || self.enclosing_span(), self.following_span_start) {
+            self.write(f);
+            return;
+        }
+        self.format_leading_comments(f);
+        self.write(f);
+        self.format_trailing_comments(f);
+    }
 }

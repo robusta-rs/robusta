@@ -45,7 +45,7 @@ impl Generator for GetIdGenerator {
             #(#enum_impls)*
         };
 
-        Ok(vec![Output::from_tokens(output_path(AST_CRATE_PATH, "get_id.rs"), &tokens)])
+        Ok(vec![Output { path: output_path(AST_CRATE_PATH, "get_id.rs"), tokens }])
     }
 }
 
@@ -215,7 +215,7 @@ mod tests {
         let mut schema = parse_sources(vec![syn::parse_file(source).unwrap()]).unwrap();
         AstKindGenerator.prepare(&mut schema);
         let outputs = GetIdGenerator.generate(&schema).unwrap();
-        let code = &outputs[0].code;
+        let code = outputs[0].tokens.to_string();
         let impls = |name: &str| code.matches(&format!("impl {name}")).count();
         assert_eq!(impls("Node"), 1, "{code}");
         assert_eq!(impls("Boxed"), 1, "{code}");
