@@ -879,6 +879,7 @@ jobs:
       - name: Submit manifest
         env:
           GH_TOKEN: ${{ github.token }}
+          # A classic token with `public_repo` scope, which opens the pull request from its owner's fork.
           WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
         run: |
           if gh api "repos/microsoft/winget-pkgs/contents/manifests/r/robusta-rs/robusta/$VERSION" --silent; then
