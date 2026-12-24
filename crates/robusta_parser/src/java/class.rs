@@ -52,17 +52,11 @@ impl<'a> Parser<'a> {
         if let Some(semi) = self.eat(TokenKind::Semicolon) {
             return Ok(ClassMember::new_empty_statement(semi.span, self));
         }
-        if self.kind() == TokenKind::LBrace
-            || (self.kind() == TokenKind::Static && self.nth_kind(1) == TokenKind::LBrace)
-        {
+        if self.at_initializer_block() {
             return Err(diagnostics::message(
                 "initializer blocks are not valid in compact source files",
                 self.cur().span,
             ));
-        }
-        if self.at_type_declaration_start_with_modifiers() {
-            let modifiers = self.type_modifiers()?;
-            return Ok(ClassMember::from(self.type_declaration_rest(start, modifiers)?));
         }
         let modifiers = self.modifiers()?;
         if self.at_type_declaration_start() {
@@ -80,7 +74,6 @@ impl<'a> Parser<'a> {
             modifiers,
             type_params,
             "a compact source member name",
-            "a field name",
             "type parameters are only allowed on methods",
         )? {
             FieldOrMethodTail::Field(field) => Ok(ClassMember::Field(field)),
@@ -90,11 +83,7 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn type_declaration(&mut self) -> Result<TypeDeclaration<'a>> {
         let start = self.cur_start();
-        let modifiers = if self.at_type_declaration_start_with_modifiers() {
-            self.type_modifiers()?
-        } else {
-            self.modifiers()?
-        };
+        let modifiers = self.modifiers()?;
         self.type_declaration_rest(start, modifiers)
     }
 
@@ -203,10 +192,7 @@ impl<'a> Parser<'a> {
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
     ) -> Result<Box<'a, RecordDeclaration<'a>>> {
-        if self.kind() != TokenKind::Record {
-            return Err(diagnostics::message("expected `record`", self.cur().span));
-        }
-        self.bump();
+        self.expect(TokenKind::Record, "a record declaration")?;
         let name = self.binding_identifier("a record name")?;
         let type_params = self.type_parameters()?;
         let header = self.record_header()?;
@@ -373,12 +359,6 @@ impl<'a> Parser<'a> {
 
     fn annotation_interface_member(&mut self) -> Result<AnnotationInterfaceMember<'a>> {
         let start = self.cur_start();
-        if self.at_type_declaration_start_with_modifiers() {
-            let modifiers = self.type_modifiers()?;
-            return Ok(AnnotationInterfaceMember::from(
-                self.type_declaration_rest(start, modifiers)?,
-            ));
-        }
         let modifiers = self.modifiers()?;
         if self.at_type_declaration_start() {
             return Ok(AnnotationInterfaceMember::from(
@@ -438,19 +418,13 @@ impl<'a> Parser<'a> {
 
     fn interface_member(&mut self) -> Result<InterfaceMember<'a>> {
         let start = self.cur_start();
-        if self.kind() == TokenKind::LBrace
-            || (self.kind() == TokenKind::Static && self.nth_kind(1) == TokenKind::LBrace)
-        {
+        if self.at_initializer_block() {
             return Err(diagnostics::message(
                 "expected an interface member declaration",
                 self.cur().span,
             ));
         }
 
-        if self.at_type_declaration_start_with_modifiers() {
-            let modifiers = self.type_modifiers()?;
-            return Ok(InterfaceMember::from(self.type_declaration_rest(start, modifiers)?));
-        }
         let modifiers = self.modifiers()?;
         if self.at_type_declaration_start() {
             return Ok(InterfaceMember::from(self.type_declaration_rest(start, modifiers)?));
@@ -467,7 +441,6 @@ impl<'a> Parser<'a> {
             modifiers,
             type_params,
             "an interface member name",
-            "an interface constant name",
             "type parameters are only allowed on interface methods",
         )? {
             FieldOrMethodTail::Field(field) => Ok(InterfaceMember::Constant(field)),
@@ -586,15 +559,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn at_local_type_declaration_start(&self) -> bool {
-        if self.at_type_declaration_start_with_modifiers() {
-            return true;
-        }
-        let n = self.modifier_list_end_from(0);
-        matches!(self.nth_kind(n), TokenKind::Class | TokenKind::Interface | TokenKind::Enum)
-            || self.is_record_declaration_start_at(n)
-    }
-
     /// Parse a local type, excluding annotation interfaces (JLS §14.3).
     pub(crate) fn local_type_declaration_rest(
         &mut self,
@@ -632,14 +596,8 @@ impl<'a> Parser<'a> {
     fn class_like_member(&mut self, allow_compact_constructor: bool) -> Result<ClassMember<'a>> {
         let start = self.cur_start();
         // Initializer blocks have no declarator (JLS §8.6, §8.7).
-        if self.kind() == TokenKind::LBrace
-            || (self.kind() == TokenKind::Static && self.nth_kind(1) == TokenKind::LBrace)
-        {
+        if self.at_initializer_block() {
             return Ok(ClassMember::Initializer(self.initializer_block()?));
-        }
-        if self.at_type_declaration_start_with_modifiers() {
-            let modifiers = self.type_modifiers()?;
-            return Ok(ClassMember::from(self.type_declaration_rest(start, modifiers)?));
         }
         let modifiers = self.modifiers()?;
         // Member types start with their declaration keyword.
@@ -665,7 +623,6 @@ impl<'a> Parser<'a> {
             modifiers,
             type_params,
             "a member name",
-            "a field name",
             "type parameters are only allowed on methods and constructors",
         )? {
             FieldOrMethodTail::Field(field) => Ok(ClassMember::Field(field)),
@@ -679,19 +636,13 @@ impl<'a> Parser<'a> {
         modifiers: Vec<'a, Modifier<'a>>,
         type_params: Option<Box<'a, TypeParameters<'a>>>,
         name_context: &'static str,
-        underscore_name_context: &'static str,
         type_params_on_field_message: &'static str,
     ) -> Result<FieldOrMethodTail<'a>> {
         let ty = self.method_result()?;
-        if self.kind() == TokenKind::Underscore {
-            let name = self.variable_declarator_id(underscore_name_context)?;
-            let ty = Self::field_type(ty)?;
-            Self::reject_field_type_params(type_params.as_deref(), type_params_on_field_message)?;
-            return Ok(FieldOrMethodTail::Field(self.field_rest(start, modifiers, ty, name)?));
-        }
-
-        let name = self.binding_identifier(name_context)?;
-        if self.kind() == TokenKind::LParen {
+        // `_` names a field, never a method.
+        let is_unnamed = self.kind() == TokenKind::Underscore;
+        let name = self.variable_declarator_id(name_context)?;
+        if !is_unnamed && self.kind() == TokenKind::LParen {
             let method = self.method_rest(start, modifiers, type_params, ty, name)?;
             Ok(FieldOrMethodTail::Method(method))
         } else {
@@ -733,6 +684,11 @@ impl<'a> Parser<'a> {
         } else {
             Ok(())
         }
+    }
+
+    fn at_initializer_block(&self) -> bool {
+        self.kind() == TokenKind::LBrace
+            || (self.kind() == TokenKind::Static && self.nth_kind(1) == TokenKind::LBrace)
     }
 
     /// Parse `{ … }` or `static { … }`.

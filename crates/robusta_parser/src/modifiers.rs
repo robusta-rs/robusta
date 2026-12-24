@@ -2,7 +2,6 @@ use super::*;
 
 #[derive(Clone, Copy)]
 enum ModifierContext {
-    Type,
     Declaration,
     RecordComponent,
     EnumConstant,
@@ -56,10 +55,6 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn type_modifiers(&mut self) -> Result<Vec<'a, Modifier<'a>>> {
-        self.parse_modifiers(ModifierContext::Type)
-    }
-
     pub(crate) fn modifiers(&mut self) -> Result<Vec<'a, Modifier<'a>>> {
         self.parse_modifiers(ModifierContext::Declaration)
     }
@@ -86,11 +81,12 @@ impl<'a> Parser<'a> {
             if matches!(context, ModifierContext::RecordComponent | ModifierContext::EnumConstant) {
                 break;
             }
-            let (span, kind) = if matches!(context, ModifierContext::Type)
-                && self.kind() == TokenKind::Sealed
+            let (span, kind) = if self.kind() == TokenKind::Sealed
+                && self.at_type_declaration_start_with_modifiers()
             {
                 (self.bump().span, ModifierKind::Sealed)
-            } else if matches!(context, ModifierContext::Type) && self.is_non_sealed_modifier_at(0)
+            } else if self.is_non_sealed_modifier_at(0)
+                && self.at_type_declaration_start_with_modifiers()
             {
                 let start = self.cur_start();
                 self.bump();

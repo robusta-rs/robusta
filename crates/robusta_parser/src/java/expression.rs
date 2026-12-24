@@ -54,9 +54,6 @@ impl<'a> Parser<'a> {
         if let Some(underscore) = self.eat(TokenKind::Underscore) {
             return Ok(self.binding(underscore.span, "_"));
         }
-        if !self.kind().is_identifier() {
-            return Err(diagnostics::expected(what, self.cur().span));
-        }
         self.binding_identifier(what)
     }
 
