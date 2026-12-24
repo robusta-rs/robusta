@@ -1,5 +1,5 @@
 use robusta_allocator::Allocator;
-use robusta_benchmark::{BenchmarkId, Criterion, black_box, criterion_group, criterion_main};
+use robusta_benchmark::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use robusta_tasks_common::TestFiles;
 
 fn bench_parser(criterion: &mut Criterion) {
@@ -9,9 +9,9 @@ fn bench_parser(criterion: &mut Criterion) {
             // Do not include initializing the arena in the benchmark: the
             // product reuses one per worker across files, so do the same here.
             let mut allocator = Allocator::new();
-            b.iter(|| {
-                black_box(robusta_parser::parse(&allocator, file.source_text).status);
+            b.iter_with_setup_wrapper(|runner| {
                 allocator.reset();
+                runner.run(|| robusta_parser::parse(&allocator, file.source_text));
             });
         });
     }
