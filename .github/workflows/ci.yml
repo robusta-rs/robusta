@@ -48,6 +48,9 @@ jobs:
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
           cache-provider: basic
+          # A saved entry is never replaced, so do not save one which a failed job left incomplete.
+          # The action reads this again when it saves, after the job's other steps.
+          cache-read-only: ${{ github.ref_name != 'main' || job.status != 'success' }}
 
       # The distribution the Maven functional suite's `mvnw` downloads.
       # Saved only on `main`, and only when the key changes. PRs restore `main`'s cache.
