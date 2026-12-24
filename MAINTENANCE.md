@@ -15,6 +15,7 @@ In no specific order:
   - Runs automatically every Saturday at 4am UTC
   - Bumps the version in the files `oxc_release.toml` lists and writes their `CHANGELOG.md`, grouped by `cliff.toml`
   - The CLI, the Gradle plugin, and the Maven coordinates all read the version in `apps/robusta/Cargo.toml`
+  - Starts the website's [Release](https://github.com/robusta-rs/website/actions/workflows/release.yml), which opens a pull request there with the generated references
 - Merge the pull request, which runs [Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/release_apps.yml)
   - Runs when a push to `main` changes the version, and by hand without publishing the plugins
   - Builds and tests the five native executables, their install scripts, the Homebrew formula, the winget manifest, the five jars that publish them, and the two plugin jars

@@ -18,6 +18,9 @@ jobs:
     if: github.repository == 'robusta-rs/robusta'
     name: Prepare Release
     runs-on: ubuntu-latest
+    outputs:
+      pull-request-number: ${{ steps.pr.outputs.pull-request-number }}
+      robusta_version: ${{ steps.run.outputs.ROBUSTA_VERSION }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,6 +55,7 @@ jobs:
           permission-pull-requests: write
 
       - uses: peter-evans/create-pull-request@5f6978faf089d4d20b00c7766989d076bb2fc7f1 # v8.1.1
+        id: pr
         with:
           # bot account with PAT required for triggering workflow runs
           # See https://github.com/peter-evans/create-pull-request/blob/main/docs/concepts-guidelines.md#triggering-further-workflow-runs
@@ -64,3 +68,24 @@ jobs:
           body-path: ./target/ROBUSTA_CHANGELOG
           assignees: ThomasRopke
           labels: run-robusta-ecosystem-ci
+
+  website:
+    needs: prepare
+    name: Update robusta.rs
+    runs-on: ubuntu-slim
+    steps:
+      - uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1 # v3.2.0
+        id: app-token
+        with:
+          client-id: ${{ secrets.APP_ID }}
+          private-key: ${{ secrets.APP_PRIVATE_KEY }}
+          permission-actions: write
+          owner: robusta-rs
+          repositories: website
+      - uses: benc-uk/workflow-dispatch@d004979be141727c7a17c28f603e2facc40d0855 # v1.3.3
+        with:
+          repo: robusta-rs/website
+          workflow: release.yml
+          token: ${{ steps.app-token.outputs.token }}
+          ref: main
+          inputs: '{ "issue-number": "${{ needs.prepare.outputs.pull-request-number }}", "version": "${{ needs.prepare.outputs.robusta_version }}" }'
