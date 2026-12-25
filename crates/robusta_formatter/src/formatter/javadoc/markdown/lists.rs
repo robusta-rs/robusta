@@ -87,7 +87,7 @@ impl<'a> Normalizer<'_, 'a> {
             group.append(&mut numbers);
         }
         group.retain(|edit| self.content[edit.range.clone()] != *edit.text);
-        self.lists.push(group);
+        self.lists.extend(group);
 
         if scope.root
             && (interrupts || same_kind > 0)

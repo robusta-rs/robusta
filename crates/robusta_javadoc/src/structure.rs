@@ -10,9 +10,10 @@ use crate::html::{
     HtmlBlock, block_tag_at, find_block_tag, opens_element, preformatted_end, starts_preformatted,
     starts_with_block_element,
 };
-use crate::markdown::{Tree, children, is_delimiter_row, sections};
+use crate::markdown::{Tree, children, is_block, is_delimiter_row, replace_tags, sections};
 use crate::parser::javadoc_tag::{
-    Tag, TagForm, enclosed_ranges, parse_block_tags, parse_inline_tags, type_parameter_tag_len,
+    Tag, TagForm, closed_ranges, enclosed_ranges, parse_block_tags, parse_inline_tags,
+    type_parameter_tag_len,
 };
 use crate::{Javadoc, JavadocKind};
 
@@ -303,13 +304,13 @@ impl Structure {
     /// `///` margins are removed.
     pub fn from_markdown(content: &str) -> Self {
         let (markdown, ranges) = parse_markdown_ranges(content);
-        let inline = parse_inline_tags(content, &markdown.literal_ranges);
-        let mut tags = parse_block_tags(content, &enclosed_ranges(content, &ranges, &inline));
-        let sections = parse_sections(content, markdown, &tags);
+        let enclosed = enclosed_ranges(content, &ranges, &markdown.tags);
+        let mut tags = parse_block_tags(content, &enclosed);
+        let mut sections = parse_sections(content, markdown, &tags);
         // The literal regions hide the tags in a `<table>`, whose own text is Markdown.
-        for (section, markdown) in &sections {
-            let inline = parse_inline_tags(&content[section.clone()], &markdown.literal_ranges);
-            tags.extend(inline.into_iter().map(|tag| tag.in_section_at(section.start)));
+        for (section, markdown) in &mut sections {
+            let inline = markdown.tags.drain(..);
+            tags.extend(inline.map(|tag| tag.in_section_at(section.start)));
         }
         tags.sort_by_key(|tag| tag.range().start);
         let mut structure = Self {
@@ -519,21 +520,83 @@ struct MarkdownRanges {
 struct MarkdownParse {
     ranges: MarkdownRanges,
     literal_ranges: Vec<Range<usize>>,
+    /// The inline tags outside code.
+    tags: Vec<Tag>,
     /// The lines holding each code block's text.
     code: Vec<Range<usize>>,
+    /// The paragraphs and headings, in containers too.
+    texts: Vec<Range<usize>>,
+    /// The HTML blocks that end with a blank line or a closing tag, in containers too.
+    html_blocks: Vec<Range<usize>>,
+    /// The inline nodes whose text is not Markdown.
+    raw_inlines: Vec<Range<usize>>,
     ends_in_list_or_code: bool,
 }
 
 impl MarkdownParse {
+    /// Whether the text of `tag` could change how the Markdown around it is read.
+    ///
+    /// In an HTML block, only text that closes an element can. In a paragraph or heading, only text
+    /// that starts an inline node ending after the tag can. Elsewhere, its lines can start or end a
+    /// block.
+    fn depends_on(&self, content: &str, tag: &Range<usize>) -> bool {
+        let text = &content[tag.clone()];
+        if !text.contains(['\n', '`', '<', '>']) {
+            return false;
+        }
+        let holds_tag = |range: &Range<usize>| range.start <= tag.start && tag.end <= range.end;
+        if self.html_blocks.iter().any(holds_tag) {
+            return text.contains("</");
+        }
+        !self.texts.iter().any(holds_tag)
+            || self.raw_inlines.iter().any(|raw| tag.contains(&raw.start) && tag.end < raw.end)
+    }
+
     /// Whether the line ending at `line_end` holds code text.
     fn holds_code(&self, line_end: usize) -> bool {
         self.code.iter().any(|range| range.start <= line_end && line_end <= range.end)
     }
 }
 
+/// Parse Markdown `content` with its inline tags replaced, as javadoc does.
+///
+/// The text of a tag can hide the code and the tags after it, so each parse finds the tags up to
+/// the first that the parse depends on.
 fn parse_markdown(content: &str) -> MarkdownParse {
+    let mut replaced = Cow::Borrowed(content);
+    let mut tags = Vec::<Tag>::new();
+    let mut found = 0;
+    loop {
+        let mut markdown = parse_replaced(content, &replaced);
+        let rest = parse_inline_tags(content, &markdown.literal_ranges);
+        tags.extend(rest.into_iter().filter(|tag| tag.range().start >= found));
+        let next = tags.iter().position(|tag| {
+            let range = tag.range();
+            range.start >= found
+                && markdown.depends_on(content, &range)
+                && balanced_inline_end(content, range.start).is_some()
+        });
+        if let Some(next) = next {
+            tags.truncate(next + 1);
+            let range = tags[next].range();
+            found = range.end;
+            replaced.to_mut().replace_range(range.clone(), &"$".repeat(range.len()));
+            continue;
+        }
+        // javadoc finds every tag before it puts a block on a line of its own.
+        if closed_ranges(content, &tags).any(|range| is_block(&content[range])) {
+            markdown =
+                parse_replaced(content, &replace_tags(content, closed_ranges(content, &tags)));
+        }
+        markdown.tags = tags;
+        return markdown;
+    }
+}
+
+/// Parse `replaced`, Markdown `content` with some of its inline tags replaced.
+fn parse_replaced(content: &str, replaced: &str) -> MarkdownParse {
     let arena = Arena::new();
-    let tree = Tree::parse(&arena, content);
+    let tree = Tree::parse(&arena, replaced);
     let mut markdown = MarkdownParse {
         ends_in_list_or_code: tree.root().get_last_child().is_some_and(|last| {
             last.as_list_block().is_some()
@@ -543,7 +606,7 @@ fn parse_markdown(content: &str) -> MarkdownParse {
         ..MarkdownParse::default()
     };
     for node in children(tree.root()) {
-        collect_markdown_literal_ranges(&tree, node, &mut markdown);
+        collect_markdown_ranges(&tree, node, &mut markdown);
         // Text whose lines the definition before it holds is preserved with it, as a new line
         // break could make its start the definition's title.
         let Some(range) = tree.span(node) else { continue };
@@ -593,15 +656,31 @@ fn indented_marker_prefix_len(source: &str) -> usize {
         .sum()
 }
 
-fn collect_markdown_literal_ranges(tree: &Tree<'_>, node: &Node<'_>, markdown: &mut MarkdownParse) {
-    if let NodeData::FencedCodeBlock(_) | NodeData::IndentedCodeBlock(_) | NodeData::Code(_) =
-        node.data()
-    {
-        markdown.literal_ranges.extend(tree.span(node));
-        markdown.code.extend(tree.code_text(node));
+fn collect_markdown_ranges(tree: &Tree<'_>, node: &Node<'_>, markdown: &mut MarkdownParse) {
+    match node.data() {
+        NodeData::FencedCodeBlock(_) | NodeData::IndentedCodeBlock(_) => {
+            markdown.literal_ranges.extend(tree.span(node));
+            markdown.code.extend(tree.code_text(node));
+        }
+        NodeData::Code(_) => {
+            markdown.literal_ranges.extend(tree.span(node));
+            markdown.raw_inlines.extend(tree.span(node));
+        }
+        NodeData::HtmlInline(_) | NodeData::Link(_) => {
+            markdown.raw_inlines.extend(tree.span(node));
+        }
+        NodeData::Paragraph(_) | NodeData::Heading(_) => markdown.texts.extend(tree.span(node)),
+        NodeData::HtmlBlock(html) => {
+            let html = html.get_literal().trim_start();
+            // A comment, an instruction, or a declaration ends with its own closing text.
+            if !html.starts_with("<!") && !html.starts_with("<?") {
+                markdown.html_blocks.extend(tree.span(node));
+            }
+        }
+        _ => {}
     }
     for child in children(node) {
-        collect_markdown_literal_ranges(tree, child, markdown);
+        collect_markdown_ranges(tree, child, markdown);
     }
 }
 
@@ -1287,6 +1366,33 @@ mod tests {
             assert_eq!(
                 structure.tags().iter().map(Tag::name).collect::<Vec<_>>(),
                 ["link"],
+                "{content}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_text_of_a_tag_hides_no_tag_after_it() {
+        for (content, tags) in [
+            ("{@code `} {@link List} `x`", &["{@code `}", "{@link List}"][..]),
+            ("{@code `} `{@link Map}` {@link List}", &["{@code `}", "{@link List}"]),
+            ("{@code a\n```} b\n\n{@link List}", &["{@code a\n```}", "{@link List}"]),
+            ("{@code a\n~~~} b\n\n{@link List}", &["{@code a\n~~~}", "{@link List}"]),
+            ("{@code <a b=\"} `{@link Map}` \">", &["{@code <a b=\"}"]),
+            ("```{@code `\n} {@link List}", &["{@code `\n}", "{@link List}"]),
+            ("a {@link List {@code x}", &["{@link List {@code x}", "{@code x}"]),
+            ("<pre>\n{@code </pre>}\n```\n{@link Map}", &["{@code </pre>}", "{@link Map}"]),
+            ("<!--\n{@code -->}\n```\n{@link Map}", &["{@code -->}", "{@link Map}"]),
+            ("<p>\n{@snippet :\n}\n```\n{@link Map}", &["{@snippet :\n}", "{@link Map}"]),
+            (
+                "<pre>\n{@code </pre>\n\n~~~}\n{@link List}",
+                &["{@code </pre>\n\n~~~}", "{@link List}"],
+            ),
+        ] {
+            let structure = Structure::from_markdown(content);
+            assert_eq!(
+                structure.tags().iter().map(|tag| &content[tag.range()]).collect::<Vec<_>>(),
+                tags,
                 "{content}"
             );
         }

@@ -1,4 +1,4 @@
-use std::{iter, ops::Range, sync::LazyLock};
+use std::{borrow::Cow, iter, ops::Range, sync::LazyLock};
 
 use robusta_commonmark_java::{
     Arena,
@@ -7,7 +7,8 @@ use robusta_commonmark_java::{
     parser::{IncludeSourceSpans, Parser},
 };
 
-use crate::{Tag, TagForm};
+use crate::parser::javadoc_tag::tag_name_character;
+use crate::{Tag, TagForm, balanced_inline_end};
 
 /// The parser javadoc reads Markdown comments with.
 static PARSER: LazyLock<Parser> = LazyLock::new(|| {
@@ -16,6 +17,41 @@ static PARSER: LazyLock<Parser> = LazyLock::new(|| {
         .include_source_spans(IncludeSourceSpans::BlocksAndInlines)
         .build()
 });
+
+/// `content` with each of `tags`, which are in order, as one word or HTML comment of its length.
+///
+/// javadoc replaces the tags before it reads the Markdown, so the text of a tag starts, ends, or
+/// joins nothing around it. It puts a tag that is a block on a line of its own.
+pub fn replace_tags(content: &str, tags: impl IntoIterator<Item = Range<usize>>) -> Cow<'_, str> {
+    let mut replaced = String::new();
+    let mut cursor = 0;
+    for tag in tags {
+        // An unclosed tag can hold others.
+        if tag.start < cursor {
+            continue;
+        }
+        replaced.push_str(&content[cursor..tag.start]);
+        let newline = if replaced.is_empty() || replaced.ends_with('\n') { "" } else { "\n" };
+        match tag.len().checked_sub(newline.len() + "<!---->".len()) {
+            Some(width) if is_block(&content[tag.clone()]) => {
+                replaced.extend([newline, "<!--", &"$".repeat(width), "-->"]);
+            }
+            _ => replaced.extend(iter::repeat_n('$', tag.len())),
+        }
+        cursor = tag.end;
+    }
+    if cursor == 0 {
+        return Cow::Borrowed(content);
+    }
+    replaced.push_str(&content[cursor..]);
+    Cow::Owned(replaced)
+}
+
+/// Whether javadoc renders `tag` as a block: a snippet, or an unclosed tag, which is an error.
+pub fn is_block(tag: &str) -> bool {
+    tag.strip_prefix("{@snippet").is_some_and(|rest| !rest.starts_with(tag_name_character))
+        || tag.starts_with('{') && balanced_inline_end(tag, 0).is_none()
+}
 
 /// The nodes javadoc reads from the Markdown `content`, with their positions in it.
 pub struct Tree<'a> {
