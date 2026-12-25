@@ -303,8 +303,8 @@ impl<'a> Parser<'a> {
             let declaration_start = self.cur_start();
             let modifiers = self.modifiers()?;
             let ty = self.variable_type()?;
-            let name = self.variable_declarator_id("the loop variable name")?;
-            let dims = self.variable_declarator_dims(&name)?;
+            let name = self.binding_identifier("the loop variable name")?;
+            let dims = self.array_type_dimensions()?;
             Self::reject_var_dims(&ty, &dims)?;
             let span = self.end_span(name.span.start);
             let declarator = VariableDeclarator::new(span, name, dims, None, self);
@@ -475,7 +475,7 @@ impl<'a> Parser<'a> {
             let start = self.cur_start();
             let modifiers = self.modifiers()?;
             let ty = self.variable_type()?;
-            let name = self.variable_declarator_id("the resource name")?;
+            let name = self.binding_identifier("the resource name")?;
             self.expect(TokenKind::Assign, "`=` in the resource declaration")?;
             let init = self.expression()?;
             let span = self.end_span(name.span.start);
@@ -520,7 +520,7 @@ impl<'a> Parser<'a> {
         } else {
             CatchType::from(first)
         };
-        let name = self.variable_declarator_id("the catch parameter name")?;
+        let name = self.binding_identifier("the catch parameter name")?;
         Ok(CatchParameter::new(self.end_span(start), modifiers, ty, name, self))
     }
 

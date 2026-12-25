@@ -296,8 +296,8 @@ impl<'a> Parser<'a> {
         what: &'static str,
     ) -> Result<FormalParameter<'a>> {
         let (varargs_annotations, varargs) = self.varargs_marker()?;
-        let name = self.variable_declarator_id(what)?;
-        let dims = self.parameter_dims(varargs, &name)?;
+        let name = self.binding_identifier(what)?;
+        let dims = self.parameter_dims(varargs)?;
         Self::reject_var_dims(&ty, &dims)?;
         Ok(FormalParameter::new(
             self.end_span(start),
@@ -312,12 +312,8 @@ impl<'a> Parser<'a> {
     }
 
     /// Leave forbidden post-name varargs dimensions for caller diagnostics (JLS §8.4.1).
-    fn parameter_dims(
-        &mut self,
-        varargs: bool,
-        name: &BindingIdentifier<'a>,
-    ) -> Result<Vec<'a, ArrayTypeDimension<'a>>> {
-        if varargs { Ok(Vec::new_in(self)) } else { self.variable_declarator_dims(name) }
+    fn parameter_dims(&mut self, varargs: bool) -> Result<Vec<'a, ArrayTypeDimension<'a>>> {
+        if varargs { Ok(Vec::new_in(self)) } else { self.array_type_dimensions() }
     }
 
     /// Consume annotations only when followed by `...`.

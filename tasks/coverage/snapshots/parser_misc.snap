@@ -1,7 +1,7 @@
 parser_misc Summary:
-AST Parsed     : 29/29 (100.00%)
-Positive Passed: 29/29 (100.00%)
-Negative Passed: 224/224 (100.00%)
+AST Parsed     : 30/30 (100.00%)
+Positive Passed: 30/30 (100.00%)
+Negative Passed: 219/219 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -1946,38 +1946,6 @@ Negative Passed: 224/224 (100.00%)
    `----
    ,-[misc/fail/unclosed-method-body.java:6:1]
  5 |         }
-   `----
-
-  x expected an expression
-   ,-[misc/fail/underscore-assignment-target.java:1:22]
- 1 | class A { void f() { _ = 1; } }
-   :                      ^
-   `----
-
-  x expected `;` after `break`
-   ,-[misc/fail/underscore-break-label.java:1:28]
- 1 | class A { void f() { break _; } }
-   :                            |
-   :                            `-- `;` after `break` expected here
-   `----
-
-  x expected a class name
-   ,-[misc/fail/underscore-class-name.java:1:7]
- 1 | class _ {}
-   :       |
-   :       `-- a class name expected here
-   `----
-
-  x `_` cannot be followed by array dimensions
-   ,-[misc/fail/underscore-local-dimensions.java:1:27]
- 1 | class A { void f() { int _[] = null; } }
-   :                           ^^
-   `----
-
-  x `void` is only valid as a method return type
-   ,-[misc/fail/underscore-method-name.java:1:11]
- 1 | class A { void _() {} }
-   :           ^^^^
    `----
 
   x expected a record component name

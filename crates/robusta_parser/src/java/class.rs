@@ -221,6 +221,10 @@ impl<'a> Parser<'a> {
         let modifiers = self.record_component_modifiers()?;
         let ty = self.ty()?;
         let (varargs_annotations, varargs) = self.varargs_marker()?;
+        // No Java release has both records and `_` as an ordinary name.
+        if self.kind() == TokenKind::Underscore {
+            return Err(self.expected_error("a record component name"));
+        }
         let name = self.binding_identifier("a record component name")?;
         Ok(RecordComponent::new(
             self.end_span(start),
@@ -455,7 +459,11 @@ impl<'a> Parser<'a> {
     }
 
     fn is_record_declaration_start_at(&self, n: usize) -> bool {
-        if self.nth_kind(n) != TokenKind::Record || !self.nth_kind(n + 1).is_identifier() {
+        // `record _()` declares a method, since no Java release allows a record named `_`.
+        if self.nth_kind(n) != TokenKind::Record
+            || !self.nth_kind(n + 1).is_identifier()
+            || self.nth_kind(n + 1) == TokenKind::Underscore
+        {
             return false;
         }
         let mut after_name = n + 2;
@@ -569,10 +577,8 @@ impl<'a> Parser<'a> {
         type_params_allowed_on: &'static str,
     ) -> Result<FieldOrMethodTail<'a>> {
         let ty = self.method_result()?;
-        // `_` names a field, never a method.
-        let is_unnamed = self.kind() == TokenKind::Underscore;
-        let name = self.variable_declarator_id(name_context)?;
-        if !is_unnamed && self.kind() == TokenKind::LParen {
+        let name = self.binding_identifier(name_context)?;
+        if self.kind() == TokenKind::LParen {
             let method = self.method_rest(start, modifiers, type_params, ty, name)?;
             Ok(FieldOrMethodTail::Method(method))
         } else {

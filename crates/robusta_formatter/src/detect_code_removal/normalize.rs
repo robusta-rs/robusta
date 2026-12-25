@@ -81,7 +81,7 @@ fn import_token_key(tokens: &[TokenFingerprint]) -> (u8, String) {
         tokens.iter().skip(name_start).take_while(|token| token.kind != TokenKind::Semicolon)
     {
         match token.kind {
-            kind if kind.is_identifier() || kind == TokenKind::Underscore => {
+            kind if kind.is_identifier() => {
                 match &token.spelling {
                     Some(spelling) => imported.push_str(spelling),
                     // A contextual keyword has no spelling. Its kind keeps

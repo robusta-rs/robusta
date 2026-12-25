@@ -327,10 +327,6 @@ parser_diagnostics! {
             .with_label(span)
     };
 
-    dimensions_after_underscore(span: Span) @ span => {
-        RobustaDiagnostic::error("`_` cannot be followed by array dimensions").with_label(span)
-    };
-
     var_array_element(span: Span) @ span => {
         RobustaDiagnostic::error("`var` is not allowed as an array element type")
             .with_label(span)

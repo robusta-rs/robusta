@@ -188,7 +188,8 @@ impl<'a> SemanticBuilder<'a> {
         scope_id: ScopeId,
         parts: &[Span],
     ) -> Option<SymbolId> {
-        // The unnamed `_` declares nothing.
+        // `_` declares nothing: Java 22 leaves it unnamed, and a file does not say which
+        // Java version it is written for.
         if name == "_" {
             return None;
         }

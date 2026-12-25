@@ -160,16 +160,11 @@ impl TokenKind {
     }
 
     /// Whether the token may stand where the grammar expects an identifier, as contextual
-    /// keywords do in `int record = 0;` and `void yield() {}`. `_` may not (JLS §3.9).
+    /// keywords do in `int record = 0;` and `void yield() {}`. So may `_`, an ordinary
+    /// name until Java 9 (JLS SE 8 §3.8) and an unnamed variable since Java 22 (JLS §14.4).
     #[inline]
     pub const fn is_identifier(self) -> bool {
-        matches!(self, Self::Identifier) || self.is_contextual_keyword()
-    }
-
-    /// Whether the token may name a declared variable: an identifier, or `_` (JLS §14.4).
-    #[inline]
-    pub const fn is_binding_identifier(self) -> bool {
-        self.is_identifier() || matches!(self, Self::Underscore)
+        matches!(self, Self::Identifier | Self::Underscore) || self.is_contextual_keyword()
     }
 
     /// Whether the token is a literal (JLS §3.10), including the boolean and
@@ -351,6 +346,7 @@ mod tests {
         assert!(!Null.is_contextual_keyword());
         assert!(!LBrace.is_contextual_keyword());
         assert!(!Class.is_identifier(), "a reserved word may not name things");
-        assert!(!Underscore.is_identifier(), "`_` is admitted only by its own binders");
+        assert!(!Underscore.is_contextual_keyword());
+        assert!(Underscore.is_identifier(), "`_` was an ordinary name until Java 9");
     }
 }

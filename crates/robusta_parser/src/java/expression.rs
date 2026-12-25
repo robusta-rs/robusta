@@ -50,17 +50,6 @@ impl<'a> Parser<'a> {
         BindingIdentifier::new(span, name, self)
     }
 
-    /// Parse a variable name, allowing `_` for unnamed binders.
-    pub(super) fn variable_declarator_id(
-        &mut self,
-        what: &'static str,
-    ) -> Result<BindingIdentifier<'a>> {
-        if let Some(underscore) = self.eat(TokenKind::Underscore) {
-            return Ok(self.binding(underscore.span, "_"));
-        }
-        self.binding_identifier(what)
-    }
-
     pub(crate) fn expression(&mut self) -> Result<Expression<'a>> {
         // `when test(x -> x > 0) ->` permits nested lambdas.
         self.with_case_label(false, Self::assignment_expression)
@@ -282,7 +271,7 @@ impl<'a> Parser<'a> {
         }
         let next = self.nth_kind(close + 1);
         // `(a) x` and `(a) _ -> x`.
-        next.is_binding_identifier()
+        next.is_identifier()
             || next.is_literal()
             // `(a) int.class` and `(a) int[]::new`.
             || next.is_primitive_type()
