@@ -25,6 +25,8 @@ pub enum FlowKind {
 }
 
 /// Atoms separated by breakable spaces; spaces inside an atom stay intact.
+///
+/// An atom after the first starts with `@` only where it is an escape, which has to start a line.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Flow {
     kind: FlowKind,
@@ -104,7 +106,7 @@ impl Flow {
     }
 
     /// Whether the first atom is only the block-level HTML tag that starts this
-    /// flow. A tag shares its atom with a word that starts with `@`.
+    /// flow. A tag shares its atom with a word on its line that starts with `@`.
     pub fn starts_with_bare_tag(&self) -> bool {
         self.html_start.is_some()
             && self
@@ -161,9 +163,10 @@ impl Flow {
         if self.atoms.is_empty() {
             self.starts_verbatim = verbatim;
             self.atoms.push(text.to_string());
-        } else if (self.pending_space || after_start_tag)
-            && !is_line_start_hazard(text, self.document_kind)
-            && !ends_with_inline_tag_name(self.atoms.last().expect("non-empty atom list"))
+        } else if (self.pending_line && starts_with_escape(text))
+            || ((self.pending_space || after_start_tag)
+                && !is_line_start_hazard(text, self.document_kind)
+                && !ends_with_inline_tag_name(self.atoms.last().expect("non-empty atom list")))
         {
             if self.pending_line {
                 self.line_starts.push(self.atoms.len());
@@ -264,16 +267,18 @@ impl Structure {
                     builder.blank();
                 } else {
                     let mut segments_start = line_start;
-                    // `@@` and `@*` are escapes only at the start of a line, so they keep theirs.
-                    let text = line.trim_start_matches(is_horizontal_whitespace_char);
-                    let escape = text.starts_with("@@") || text.starts_with("@*");
-                    let hidden = if escape { &ranges } else { &enclosed };
-                    if let Some(start) = block_tag_start(&content, line_start, line_end, hidden) {
+                    if let Some(start) = block_tag_start(&content, line_start, line_end, &enclosed)
+                    {
                         builder.begin_tag();
                         if let Some(len) = type_parameter_tag_len(&content[start..line_end]) {
                             builder.append_prose(&content[start..start + len]);
                             segments_start = start + len;
                         }
+                    } else if starts_with_escape(
+                        line.trim_start_matches(is_horizontal_whitespace_char),
+                    ) {
+                        // Another `@` would join the flow before it.
+                        builder.ensure_flow();
                     }
                     append_line_segments(&mut builder, &content, segments_start, line_end, &ranges);
 
@@ -641,10 +646,9 @@ pub fn markdown_reflow_start(node: &Node<'_>, source: &str) -> Option<usize> {
 
 fn indented_marker_prefix_len(source: &str) -> usize {
     if !source.starts_with(is_horizontal_whitespace_char)
-        || source
-            .split_ascii_whitespace()
-            .next()
-            .is_none_or(|word| !is_line_start_hazard(word, JavadocKind::Markdown))
+        || source.split_ascii_whitespace().next().is_none_or(|word| {
+            word.starts_with('@') || !is_line_start_hazard(word, JavadocKind::Markdown)
+        })
     {
         return 0;
     }
@@ -873,8 +877,16 @@ pub fn block_tag_start(
     let start = line_start + leading;
     (start < line_end
         && content.as_bytes()[start] == b'@'
+        && !starts_with_escape(&content[start..])
         && !ranges.iter().any(|range| range.contains(&start)))
     .then_some(start)
+}
+
+/// Whether `text`, at the start of a line, starts with `@@` or `@*`, which stand for `@` and `*`.
+///
+/// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#escape-sequences>.
+pub fn starts_with_escape(text: &str) -> bool {
+    text.starts_with("@@") || text.starts_with("@*")
 }
 
 fn intersects(left: &Range<usize>, right: Range<usize>) -> bool {

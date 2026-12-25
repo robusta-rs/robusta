@@ -396,9 +396,10 @@ impl<'a> Normalizer<'_, 'a> {
         };
         let text = self.content[first.start..last.end].trim_end_matches([' ', '\t']);
         // A trailing `#` would become a closing sequence. An `@` that starts its line, as of a
-        // block tag, and a snippet on the line of the underline have to stay there.
+        // block tag or an escape, and a snippet on the line of the underline have to stay there.
         if text.ends_with('#')
             || self.source[first.start..].starts_with('@')
+            || text.split('\n').any(starts_with_at)
             || self.source[range.end..].starts_with('{')
             || children(node).any(|child| child.as_hard_line_break().is_some())
         {
@@ -478,6 +479,13 @@ impl<'a> Normalizer<'_, 'a> {
             .collect::<Vec<_>>();
         // A tag over several lines has no width.
         if rows.iter().any(|(_, row)| self.source[row.clone()].contains('\n')) {
+            return;
+        }
+        // A `|` cannot go before an `@` that starts its line.
+        if rows
+            .iter()
+            .any(|(_, row)| self.source[..row.end].rsplit('\n').next().is_some_and(starts_with_at))
+        {
             return;
         }
         let mut widths = vec![3; align.len()];
@@ -583,6 +591,11 @@ impl<'a> Normalizer<'_, 'a> {
         }
         Some(Edit::new(start..end, delimiter))
     }
+}
+
+/// Whether `line` starts with an `@`, as of a block tag or an escape such as `@@`.
+fn starts_with_at(line: &str) -> bool {
+    line.trim_start_matches([' ', '\t']).starts_with('@')
 }
 
 /// Whether `gap` holds only spaces around one `|`, which only a row's edge

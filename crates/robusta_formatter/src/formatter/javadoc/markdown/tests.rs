@@ -381,12 +381,17 @@ fn the_text_of_a_tag_is_no_markdown() {
         "a|b\n-|-\nccc|{@code d\ne}|",
         // An `@` escapes the one after it only where it starts a line.
         "@@a\n===",
+        "a\n  @@b\n===",
+        "@@a|b\n-|-\nc|d",
+        "a|b\n-|-\n  @*c|d",
+        "@see a|b\n-|-\nc|d",
     ] {
         // The guard would also undo the emphasis edit before it.
         assert_eq!(normalized(&format!("*z*\n\n{kept}")), format!("_z_\n\n{kept}"));
     }
     assert_eq!(normalized("*a {@link B c_d}* *{@code *}*"), "_a {@link B c_d}_ _{@code *}_");
     assert_eq!(normalized("a {@code b\nc}\n==="), "# a {@code b\nc}");
+    assert_eq!(normalized("a {@link B\n@@c}\n==="), "# a {@link B\n@@c}");
     assert_eq!(
         normalized("a|b\n-|-\nc {@link D"),
         "| a   | b   |\n| --- | --- |\n| c   |     |{@link D"
