@@ -1,6 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/lexer/whitespace.rs
 use robusta_syntax::{
-    identifier::{is_ascii_ident_start, is_horizontal_whitespace},
+    identifier::{is_horizontal_whitespace, is_identifier_start_ascii},
     line_terminator::is_line_terminator,
 };
 
@@ -41,7 +41,7 @@ impl Lexer<'_> {
     pub(super) fn line_break_token(&mut self, pos: usize) {
         let start = self.line_whitespace_end(pos + 1);
         if let Some(&byte) = self.src.get(start) {
-            if is_ascii_ident_start(byte) {
+            if is_identifier_start_ascii(byte) {
                 // Keywords are more common than identifiers at the start of a line,
                 // so check for a keyword whatever the first letter is.
                 return self.identifier_token::<true>(start);

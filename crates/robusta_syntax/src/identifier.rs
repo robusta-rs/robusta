@@ -20,18 +20,18 @@ pub const fn is_horizontal_whitespace_char(character: char) -> bool {
 #[inline]
 pub fn is_identifier_start(ch: char) -> bool {
     if ch.is_ascii() {
-        is_ascii_ident_start(ch as u8)
+        is_identifier_start_ascii(ch as u8)
     } else {
-        is_ident_start_category(get_general_category(ch))
+        is_identifier_start_category(get_general_category(ch))
     }
 }
 
 #[inline]
-pub fn is_ascii_ident_start(byte: u8) -> bool {
+pub fn is_identifier_start_ascii(byte: u8) -> bool {
     byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'$')
 }
 
-fn is_ident_start_category(category: GeneralCategory) -> bool {
+fn is_identifier_start_category(category: GeneralCategory) -> bool {
     matches!(
         category,
         GeneralCategory::UppercaseLetter
@@ -52,8 +52,8 @@ pub enum IdentifierPart {
 
 pub fn identifier_part(ch: char) -> Option<IdentifierPart> {
     if ch.is_ascii() {
-        return is_ascii_ident_continue(ch as u8).then_some({
-            if is_ascii_ident_ignorable(ch as u8) {
+        return is_identifier_part_ascii(ch as u8).then_some({
+            if is_identifier_ignorable_ascii(ch as u8) {
                 IdentifierPart::Ignorable
             } else {
                 IdentifierPart::Significant
@@ -63,7 +63,7 @@ pub fn identifier_part(ch: char) -> Option<IdentifierPart> {
     let category = get_general_category(ch);
     if category == GeneralCategory::Format {
         Some(IdentifierPart::Ignorable)
-    } else if is_ident_start_category(category)
+    } else if is_identifier_start_category(category)
         || matches!(
             category,
             GeneralCategory::DecimalNumber
@@ -80,12 +80,14 @@ pub fn identifier_part(ch: char) -> Option<IdentifierPart> {
 }
 
 #[inline]
-pub fn is_ascii_ident_continue(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'$') || is_ascii_ident_ignorable(byte)
+pub fn is_identifier_part_ascii(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric()
+        || matches!(byte, b'_' | b'$')
+        || is_identifier_ignorable_ascii(byte)
 }
 
 #[inline]
-pub fn is_ascii_ident_ignorable(byte: u8) -> bool {
+pub fn is_identifier_ignorable_ascii(byte: u8) -> bool {
     matches!(byte, b'\x00'..=b'\x08' | b'\x0e'..=b'\x1b' | b'\x7f')
 }
 
