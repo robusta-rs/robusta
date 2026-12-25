@@ -36,17 +36,10 @@ fn normalize(content: &str, structure: &Structure, capitalize: bool) -> Option<S
         return None;
     }
     let sections = sections(content, structure.tags());
-    // Tags are not Markdown, so no rule edits inside one.
-    let mut protected = structure
-        .literal_ranges()
-        .iter()
-        .filter(|range| content[range.start..].starts_with("{@"))
-        .cloned()
-        .collect::<Vec<_>>();
-    protected.extend(structure.tags().iter().map(Tag::range));
     let mut edits = Vec::new();
     for (index, section) in sections.iter().enumerate() {
-        let protected = ranges_in(&protected, section);
+        // Tags are not Markdown, so no rule edits inside one.
+        let protected = tags_in(structure.tags(), section);
         // Block tag descriptions keep their case.
         let capitalize = capitalize && index == 0;
         let found = section_edits(&content[section.clone()], &protected, capitalize);
@@ -61,12 +54,12 @@ fn normalize(content: &str, structure: &Structure, capitalize: bool) -> Option<S
         .filter(|normalized| normalized != content)
 }
 
-/// The `ranges` that start in `section`, relative to it and cut at its end.
-pub(super) fn ranges_in(ranges: &[Range<usize>], section: &Range<usize>) -> Vec<Range<usize>> {
-    ranges
-        .iter()
+/// The ranges of the `tags` in `section`, relative to it.
+pub(super) fn tags_in(tags: &[Tag], section: &Range<usize>) -> Vec<Range<usize>> {
+    tags.iter()
+        .map(Tag::range)
         .filter(|range| section.contains(&range.start))
-        .map(|range| range.start - section.start..range.end.min(section.end) - section.start)
+        .map(|range| range.start - section.start..range.end - section.start)
         .collect()
 }
 

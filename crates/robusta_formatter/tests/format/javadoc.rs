@@ -1604,6 +1604,29 @@ fn markdown_javadoc_wraps_paragraphs_inside_a_table_element() {
     ");
 }
 
+/// The Markdown rules apply inside a `<table>` or `<pre>` after a blank line, but not to the text of
+/// an inline tag there.
+#[test]
+fn markdown_javadoc_keeps_inline_tags_inside_literal_elements() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    for (open, close) in [("<table>\n<tr><td>", "</td></tr>\n</table>"), ("See <pre>", "</pre>")] {
+        for tag in
+            ["{@code *a*   b}", "{@link Object *a*}", "{@snippet lang=text :\n* one\n* two\n}"]
+        {
+            let comment = |emphasis: &str| {
+                markdown_comment(&format!("{open}\n\n{emphasis} and\n{tag}\n\n{close}"))
+            };
+            assert_eq!(
+                format_stable_with_options(
+                    &format!("{}class A {{}}\n", comment("*text*")),
+                    &options
+                ),
+                format!("{}class A {{}}\n", comment("_text_"))
+            );
+        }
+    }
+}
+
 /// An inline tag without its `}` ends with the description.
 #[test]
 fn markdown_javadoc_wraps_block_tags_after_an_unclosed_inline_tag() {

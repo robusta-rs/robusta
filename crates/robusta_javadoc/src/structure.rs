@@ -11,7 +11,9 @@ use crate::html::{
     starts_with_block_element,
 };
 use crate::markdown::{Tree, children, is_delimiter_row, sections};
-use crate::parser::javadoc_tag::{Tag, TagForm, parse_tags, type_parameter_tag_len};
+use crate::parser::javadoc_tag::{
+    Tag, TagForm, parse_block_tags, parse_inline_tags, parse_tags, type_parameter_tag_len,
+};
 use crate::{Javadoc, JavadocKind};
 
 /// Whether a flow contains leading prose or a block tag and its continuation.
@@ -294,13 +296,21 @@ impl Structure {
     /// `///` margins are removed.
     pub fn from_markdown(content: &str) -> Self {
         let (markdown, ranges) = parse_markdown_ranges(content);
+        let mut tags = parse_block_tags(content, &ranges);
+        let sections = parse_sections(content, markdown, &tags);
+        // The literal regions hide the tags in a `<table>`, whose own text is Markdown.
+        for (section, markdown) in &sections {
+            let inline = parse_inline_tags(&content[section.clone()], &markdown.literal_ranges);
+            tags.extend(inline.into_iter().map(|tag| tag.in_section_at(section.start)));
+        }
+        tags.sort_by_key(|tag| tag.range().start);
         let mut structure = Self {
             blocks: Vec::new(),
-            tags: parse_tags(content, &ranges),
+            tags,
             literals: ranges,
             has_ignorable_names: matches!(identifier_name(content), Cow::Owned(_)),
         };
-        structure.blocks = markdown_blocks(content, markdown, &structure);
+        structure.blocks = markdown_blocks(content, sections, &structure);
         structure
     }
 
@@ -312,6 +322,7 @@ impl Structure {
         self.blocks
     }
 
+    /// The tags outside literal regions and, in a Markdown comment, every inline tag outside code.
     pub fn tags(&self) -> &[Tag] {
         &self.tags
     }
@@ -376,36 +387,53 @@ fn normalized_content(document: Javadoc<'_>) -> (String, bool) {
     (lines.join("\n"), has_interior_line)
 }
 
-/// Build Markdown blocks from the reflowable and preserved source ranges.
-///
-/// javadoc reads the description and each block tag in `structure` as separate Markdown, each to
-/// the end of its last non-empty line, so each section's blocks come from its own `markdown`
-/// parse, and the empty lines after one are outside every block. `markdown` parses all of
-/// `content`.
-fn markdown_blocks(content: &str, markdown: MarkdownParse, structure: &Structure) -> Vec<Block> {
+/// Parse the description and each block tag in `tags` as separate Markdown, as javadoc does.
+/// `markdown` parses all of `content`.
+fn parse_sections(
+    content: &str,
+    markdown: MarkdownParse,
+    tags: &[Tag],
+) -> Vec<(Range<usize>, MarkdownParse)> {
     let mut markdown = Some(markdown);
-    let sections = sections(content, structure.tags())
+    sections(content, tags)
         .into_iter()
         .map(|section| {
-            let text = &content[section.clone()];
-            let mut markdown = markdown
+            let markdown = markdown
                 .take_if(|_| section.len() == content.len())
-                .unwrap_or_else(|| parse_markdown(text));
-            // A paragraph can start inside an inline tag or `<pre>`, whose spacing is text. The
-            // literal regions hide the tags in a `<table>`, whose own text is Markdown.
-            let mut inline_tags = parse_tags(text, &markdown.literal_ranges);
-            inline_tags.retain(|tag| tag.form() == TagForm::Inline);
+                .unwrap_or_else(|| parse_markdown(&content[section.clone()]));
+            (section, markdown)
+        })
+        .collect()
+}
+
+/// Build Markdown blocks from the reflowable and preserved source ranges.
+///
+/// The blocks of each of the `sections` come from its own parse. A section ends with its last
+/// non-empty line, so the empty lines after it are outside every block.
+fn markdown_blocks(
+    content: &str,
+    sections: Vec<(Range<usize>, MarkdownParse)>,
+    structure: &Structure,
+) -> Vec<Block> {
+    let sections = sections
+        .into_iter()
+        .map(|(section, mut markdown)| {
+            // A paragraph can start inside an inline tag or `<pre>`, whose spacing is text.
             markdown.ranges.reflowable.retain(|paragraph| {
                 let start = section.start + paragraph.start;
-                !inline_tags.iter().any(|tag| tag.range().contains(&paragraph.start))
+                !structure
+                    .tags()
+                    .iter()
+                    .any(|tag| tag.form() == TagForm::Inline && tag.range().contains(&start))
                     && !structure.literal_ranges().iter().any(|range| {
                         range.contains(&start) && opens_element(&content[range.start..], "pre")
                     })
             });
             // Whitespace after the last text is text only in code.
-            let text_end =
-                text.trim_end_matches(|ch| ch == '\n' || is_horizontal_whitespace_char(ch));
-            (section.clone(), section.start + text_end.len(), markdown)
+            let text = content[section.clone()]
+                .trim_end_matches(|ch| ch == '\n' || is_horizontal_whitespace_char(ch));
+            let text_end = section.start + text.len();
+            (section, text_end, markdown)
         })
         .collect::<Vec<_>>();
 
@@ -1168,11 +1196,27 @@ mod tests {
 
         assert_eq!(
             structure.tags().iter().map(|tag| text(tag.range())).collect::<Vec<_>>(),
-            ["{@link List}", "@param"]
+            ["{@link List}", "{@code x}", "@param"]
         );
         assert_eq!(
             structure.literal_ranges().iter().cloned().map(text).collect::<Vec<_>>(),
             ["{@code x}", "`{@link Map}`"]
+        );
+    }
+
+    #[test]
+    fn markdown_table_elements_hold_inline_tags() {
+        let content = "<table>\n<tr><td>\n\n{@link List} `{@link Map}`\n\n</td></tr>\n</table>";
+        let structure = Structure::from_markdown(content);
+        let text = |range: Range<usize>| &content[range];
+
+        assert_eq!(
+            structure.tags().iter().map(|tag| text(tag.range())).collect::<Vec<_>>(),
+            ["{@link List}"]
+        );
+        assert_eq!(
+            structure.literal_ranges().iter().cloned().map(text).collect::<Vec<_>>(),
+            [content]
         );
     }
 

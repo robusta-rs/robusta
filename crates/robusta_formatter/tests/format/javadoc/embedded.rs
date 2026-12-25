@@ -75,6 +75,16 @@ fn markdown_snippets_format_the_code_after_a_blank_line() {
 }
 
 #[test]
+fn markdown_fences_inside_an_inline_tag_stay_as_written() {
+    for source in [
+        "/// {@code\n/// ```java\n/// int   x=1;\n/// ```\n/// }\nclass A {}\n",
+        "/// <table>\n/// <tr><td>\n///\n/// {@code\n/// ```java\n/// int   x=1;\n/// ```\n/// }\n///\n/// </td></tr>\n/// </table>\nclass A {}\n",
+    ] {
+        assert_eq!(format_stable_with_options(source, &options()), source);
+    }
+}
+
+#[test]
 fn snippets_accept_quoted_attributes_and_plain_java_comments() {
     let source =
         "/** {@snippet id=\"a:b\" lang='java' :\n * int   x=1; // value\n * } */\nclass A {}";

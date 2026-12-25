@@ -16,7 +16,7 @@ use crate::formatter::{
 use crate::{LineEnding, LineWidth, Options};
 
 use super::html::{Break, Unit, UnitContent};
-use super::markdown::ranges_in;
+use super::markdown::tags_in;
 use super::{write_markdown, write_units};
 
 /// What formatting the snippets of one comment shares.
@@ -182,8 +182,8 @@ fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind)
             let arena = Arena::new();
             let tree = Tree::parse(&arena, text);
             let first = edits.len();
-            let literals = ranges_in(structure.literal_ranges(), &section);
-            code_blocks(context, &tree, tree.root(), &literals, &mut edits);
+            let tags = tags_in(structure.tags(), &section);
+            code_blocks(context, &tree, tree.root(), &tags, &mut edits);
             for (range, _) in &mut edits[first..] {
                 *range = range.start + section.start..range.end + section.start;
             }
@@ -283,7 +283,7 @@ fn code_blocks(
     context: SnippetContext<'_>,
     tree: &Tree<'_>,
     node: &Node<'_>,
-    literals: &[Range<usize>],
+    tags: &[Range<usize>],
     edits: &mut Vec<(Range<usize>, String)>,
 ) {
     let content = tree.content();
@@ -295,11 +295,7 @@ fn code_blocks(
             .next()
             .is_none_or(|language| language.eq_ignore_ascii_case("java"))
         && let Some(range) = tree.span(node)
-        && !literals.iter().any(|literal| {
-            literal.start <= range.start
-                && range.end <= literal.end
-                && content[literal.start..].starts_with("{@")
-        })
+        && !tags.iter().any(|tag| tag.contains(&range.start))
     {
         let prefix = continuation_prefix(content, range.start);
         let margin = 4 + text_width(&prefix, context.options.indent_width) as usize;
@@ -312,7 +308,7 @@ fn code_blocks(
         }
     }
     for child in children(node) {
-        code_blocks(context, tree, child, literals, edits);
+        code_blocks(context, tree, child, tags, edits);
     }
 }
 
