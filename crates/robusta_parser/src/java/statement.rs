@@ -35,7 +35,7 @@ impl<'a> Parser<'a> {
             TokenKind::Assert => self.assert_statement(),
             TokenKind::Try => self.try_statement(),
             TokenKind::Return => self.return_statement(),
-            TokenKind::Yield if !self.yield_starts_statement_expression() => self.yield_statement(),
+            TokenKind::Yield if self.at_yield_statement() => self.yield_statement(),
             TokenKind::At
             | TokenKind::Class
             | TokenKind::Interface
@@ -214,7 +214,7 @@ impl<'a> Parser<'a> {
     fn switch_label(&mut self) -> Result<Option<SwitchLabel<'a>>> {
         match self.kind() {
             // `case (int) X -> 1` casts `X`.
-            TokenKind::Case => self.with_case_label(true, Self::case_label).map(Some),
+            TokenKind::Case => self.context_add(Context::CaseLabel, Self::case_label).map(Some),
             TokenKind::Default => {
                 self.bump();
                 Ok(None)
@@ -545,18 +545,20 @@ impl<'a> Parser<'a> {
         Ok(Statement::new_yield_statement(self.end_span(start), value, self))
     }
 
-    // A variable named `yield` can start a statement expression.
-    fn yield_starts_statement_expression(&self) -> bool {
+    /// Check whether `yield` starts a yield statement instead of being a name.
+    ///
+    /// Before Java 14 it is an ordinary name, so outside a switch expression
+    /// `yield x;` declares a variable and `yield(x);` calls a method.
+    fn at_yield_statement(&self) -> bool {
         match self.nth_kind(1) {
-            TokenKind::Dot | TokenKind::LBracket => true,
-            kind if kind.is_assignment_operator() || kind.is_update_operator() => true,
-            TokenKind::Gt if self.adjacent(1) => {
-                self.nth_kind(2) == TokenKind::GtEq
-                    || (self.nth_kind(2) == TokenKind::Gt
-                        && self.adjacent(2)
-                        && self.nth_kind(3) == TokenKind::GtEq)
-            }
-            _ => false,
+            // `>` begins `>>=` and `>>>=`, which the lexer splits.
+            TokenKind::Dot | TokenKind::LBracket | TokenKind::Colon | TokenKind::Gt => false,
+            kind if kind.is_assignment_operator() => false,
+            // `yield++;` updates a variable, while `yield ++x;` yields a value.
+            kind if kind.is_update_operator() => self.nth_kind(2) != TokenKind::Semicolon,
+            _ if self.ctx.has_yield() => true,
+            TokenKind::LParen => false,
+            _ => !self.at_variable_declaration(),
         }
     }
 

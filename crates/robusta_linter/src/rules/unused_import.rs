@@ -119,6 +119,12 @@ mod tests {
     }
 
     #[test]
+    fn keeps_an_import_that_the_type_of_a_local_variable_named_yield_uses() {
+        Tester::new(UnusedImport::NAME)
+            .passes("import p.yield; class A { void f() { yield a = null; } }");
+    }
+
+    #[test]
     fn reports_unused_type_and_static_imports() {
         let report = Tester::new(UnusedImport::NAME).reports(
             "import java.util.List; import static java.util.Collections.emptyList; class A {}",

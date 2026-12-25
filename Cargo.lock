@@ -1415,6 +1415,7 @@ dependencies = [
 name = "robusta_parser"
 version = "0.0.0"
 dependencies = [
+ "bitflags",
  "pico-args",
  "robusta_allocator",
  "robusta_ast",

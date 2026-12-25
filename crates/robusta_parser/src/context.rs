@@ -1,4 +1,34 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/context.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_parser/src/context.rs
+
+use bitflags::bitflags;
+
+use crate::Parser;
+
+bitflags! {
+    /// What encloses the code being parsed, where that decides how to read it.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub struct Context: u8 {
+        /// In a `case` label, where `->` is a rule arrow (JLS §14.11.1).
+        /// [`Parser::expression`] clears this for nested expressions.
+        const CaseLabel = 1 << 0;
+
+        /// In a switch expression, where `yield` starts a statement (JLS §14.21).
+        /// Code that has one is too new to name a type or call a method `yield`.
+        const Yield = 1 << 1;
+    }
+}
+
+impl Context {
+    #[inline]
+    pub(crate) fn has_case_label(self) -> bool {
+        self.contains(Self::CaseLabel)
+    }
+
+    #[inline]
+    pub(crate) fn has_yield(self) -> bool {
+        self.contains(Self::Yield)
+    }
+}
 
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum StatementContext {
@@ -6,4 +36,32 @@ pub enum StatementContext {
     StatementList,
     /// Body of a control-flow or labeled statement.
     Embedded,
+}
+
+impl Parser<'_> {
+    #[expect(clippy::inline_always)]
+    #[inline(always)] // inline because this is always on a hot path
+    pub(crate) fn context_add<F, T>(&mut self, add_flags: Context, cb: F) -> T
+    where
+        F: FnOnce(&mut Self) -> T,
+    {
+        let ctx = self.ctx;
+        self.ctx = ctx.union(add_flags);
+        let result = cb(self);
+        self.ctx = ctx;
+        result
+    }
+
+    #[expect(clippy::inline_always)]
+    #[inline(always)] // inline because this is always on a hot path
+    pub(crate) fn context_remove<F, T>(&mut self, remove_flags: Context, cb: F) -> T
+    where
+        F: FnOnce(&mut Self) -> T,
+    {
+        let ctx = self.ctx;
+        self.ctx = ctx.difference(remove_flags);
+        let result = cb(self);
+        self.ctx = ctx;
+        result
+    }
 }

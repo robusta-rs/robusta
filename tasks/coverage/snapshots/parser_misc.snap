@@ -1,6 +1,6 @@
 parser_misc Summary:
-AST Parsed     : 32/32 (100.00%)
-Positive Passed: 32/32 (100.00%)
+AST Parsed     : 34/34 (100.00%)
+Positive Passed: 34/34 (100.00%)
 Negative Passed: 207/207 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments

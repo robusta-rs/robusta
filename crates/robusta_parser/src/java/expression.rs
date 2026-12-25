@@ -52,7 +52,7 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn expression(&mut self) -> Result<Expression<'a>> {
         // `when test(x -> x > 0) ->` permits nested lambdas.
-        self.with_case_label(false, Self::assignment_expression)
+        self.context_remove(Context::CaseLabel, Self::assignment_expression)
     }
 
     pub(crate) fn assignment_expression(&mut self) -> Result<Expression<'a>> {
@@ -318,7 +318,7 @@ impl<'a> Parser<'a> {
     fn switch_expression(&mut self) -> Result<Expression<'a>> {
         let start = self.cur_start();
         self.expect(TokenKind::Switch, "`switch`")?;
-        let (selector, cases) = self.switch_rest()?;
+        let (selector, cases) = self.context_add(Context::Yield, Self::switch_rest)?;
         Ok(Expression::new_switch_expression(self.end_span(start), selector, cases, self))
     }
 
