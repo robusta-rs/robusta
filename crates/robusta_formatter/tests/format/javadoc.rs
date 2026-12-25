@@ -1627,6 +1627,50 @@ fn markdown_javadoc_keeps_inline_tags_inside_literal_elements() {
     }
 }
 
+/// A line that starts with `@` inside an inline tag is the tag's text.
+#[test]
+fn javadoc_keeps_at_lines_inside_an_inline_tag() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let text = "See {@link Object the\n@since label} here.\n@see Object {@link Object\n@param one}\n@since   1";
+    let traditional = format!("/**\n * {}\n */\nclass A {{}}\n", text.cow_replace('\n', "\n * "));
+    assert_snapshot!(format_stable_with_options(&traditional, &options), @"
+    /**
+     * See {@link Object the @since label} here.
+     *
+     * @see Object {@link Object @param one}
+     * @since 1
+     */
+    class A {}
+    ");
+    let markdown = format!("{}class A {{}}\n", markdown_comment(text));
+    assert_snapshot!(format_stable_with_options(&markdown, &options), @"
+    /// See {@link Object the
+    /// @since label} here.
+    ///
+    /// @see Object {@link Object
+    /// @param one}
+    /// @since 1
+    class A {}
+    ");
+}
+
+/// `@@` and `@*` are escapes only at the start of a line.
+#[test]
+fn traditional_javadoc_keeps_escapes_inside_an_inline_tag_at_the_start_of_a_line() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source =
+        "/**\n * See {@link Object the\n * @@since   label\n * @* a} here.\n */\nclass A {}\n";
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    /**
+     * See {@link Object the
+     *
+     * @@since label
+     * @* a} here.
+     */
+    class A {}
+    ");
+}
+
 /// An inline tag without its `}` ends with the description.
 #[test]
 fn markdown_javadoc_wraps_block_tags_after_an_unclosed_inline_tag() {
@@ -1638,6 +1682,27 @@ fn markdown_javadoc_wraps_block_tags_after_an_unclosed_inline_tag() {
     /// kept   words
     ///
     /// @see Object the class
+    class A {}
+    ");
+}
+
+/// Sorting the block tags after an unclosed inline tag can move a `}` that closes it.
+#[test]
+fn markdown_javadoc_sorts_block_tags_after_an_unclosed_inline_tag() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "/// See {@link Object\n/// @since 2 {\n/// @author me }\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// See {@link Object
+    ///
+    /// @author me }
+    /// @since 2 {
+    class A {}
+    ---------- Not idempotent (second pass) ----------
+    /// See {@link Object
+    ///
+    /// @author me }
+    ///
+    /// @since 2 {
     class A {}
     ");
 }
