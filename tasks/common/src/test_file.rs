@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/tasks/common/src/test_file.rs
-
 use std::path::Path;
 
 pub struct TestFiles {

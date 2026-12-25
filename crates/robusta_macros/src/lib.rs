@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_macros/src/lib.rs
+// Directory adapted from https://github.com/oxc-project/oxc/tree/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_macros/src
 
 //! Macros for declaring lint rules.
 use proc_macro::TokenStream;
@@ -6,30 +6,65 @@ use syn::parse_macro_input;
 
 mod declare_robusta_lint;
 
-/// Declares one lint rule: its doc-commented struct, its registry static, and
-/// its `DeclaredRule` metadata impl.
+/// Macro used to declare a Robusta lint rule
 ///
-/// The hand-written half is only the `impl Rule` beneath it. The rule name is
-/// the struct name in kebab case, and must match the rule's file name (with
-/// `-` for `_`); the linter's registry test enforces that.
+/// Every lint declaration consists of 5 parts:
 ///
-/// `node_types` lists the `AstKind` variants the rule's `run` matches on, or
-/// `any` for a rule that inspects every node. The optional `settings` names
-/// the settings type and its default registry value.
+/// 1. The documentation
+/// 2. The lint's struct
+/// 3. The lint's category
+/// 4. What kind of auto-fixes the lint supports, if any
+/// 5. A short description, which editors and reports show
+///
+/// And optionally, a 6th part for the type that holds the rule's settings, if it has any.
+///
+/// The rule name is the struct name in kebab case, and must match the rule's file name (with
+/// `-` for `_`), which `cargo lintgen` reads the struct name from.
+///
+/// ## Documentation
+/// Lint rule documentation added here will be used to build documentation pages
+/// for [our website](https://robusta.rs). Please make sure they are clear and
+/// concise. Remember, end users will depend on it to understand the purpose of
+/// the lint and how to use it!
+///
+/// ## Category
+/// One of `correctness`, `suspicious`, `pedantic`, and `style`: the first that fits every finding.
+///
+/// ## Auto-fixes
+///
+/// Lints that support auto-fixes **must** specify what kind of auto-fixes they
+/// support:
+/// - `none`: no auto-fixes are available (default)
+/// - `fix`: safe, automatic fixes are available
+/// - `unsafe_fix`: automatic fixes are available, but may not be safe
+/// - `safe_fix_or_unsafe_fix`: some automatic fixes are safe, and others may not be
+///
+/// With `conditional_` before it, such as `conditional_fix`, a kind is available in some cases
+/// only.
 ///
 /// # Example
 ///
 /// ```rust,ignore
-/// declare_robusta_lint! {
-///     /// Replaces the visually ambiguous lowercase `l` suffix on integer literals.
-///     UppercaseLongSuffix {
-///         rule: UPPERCASE_LONG_SUFFIX,
-///         summary: "Reports integer literals with the visually ambiguous lowercase `l` long suffix.",
-///         category: Style,
-///         fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
-///         node_types: [IntLiteral],
-///     }
+/// use robusta_macros::declare_robusta_lint;
+///
+/// #[derive(Debug, Default, Clone)]
+/// pub struct UnusedLocalVariable(Box<UnusedLocalVariableConfig>);
+///
+/// #[derive(Debug, Default, Clone, Deserialize, JsonSchema)]
+/// #[serde(rename_all = "kebab-case", default)]
+/// pub struct UnusedLocalVariableConfig {
+///     /// Explanation for the config goes here.
+///     ignore_pattern: Option<Regex>,
 /// }
+///
+/// declare_robusta_lint!(
+///     /// Reports never-read locals and removes their declarations and writes.
+///     UnusedLocalVariable,
+///     correctness,
+///     safe_fix_or_unsafe_fix,
+///     config = UnusedLocalVariableConfig,
+///     short_description = "Reports local variables whose value is never read.",
+/// );
 /// ```
 #[proc_macro]
 pub fn declare_robusta_lint(input: TokenStream) -> TokenStream {

@@ -47,7 +47,7 @@
 //! count. Any character may be written as a Unicode escape (JLS §3.3), so the
 //! scans read `\u0029` as `)`.
 
-use robusta_allocator::Allocator;
+use robusta_allocator::{Allocator, Vec as ArenaVec};
 use robusta_ast::Comment;
 use robusta_formatter_core::SourceText;
 use robusta_javadoc::{Javadoc, JavadocKind};
@@ -115,7 +115,7 @@ impl<'a, 'c> Comments<'a, 'c> {
             rest = &rest[consumed..];
         }
         if grouped.len() < self.lexed.len() {
-            self.inner = allocator.alloc_slice_fill_iter(grouped);
+            self.inner = ArenaVec::from_iter_in(grouped, &allocator).into_arena_slice();
             self.view_limit = self.inner.len();
         }
         self
@@ -285,7 +285,8 @@ impl<'c> Comments<'_, 'c> {
         &comments[..count]
     }
 
-    fn trailing_comment_count(
+    /// How many of `comments` [`Comments::get_trailing_comments`] gives the preceding node.
+    pub(crate) fn trailing_comment_count(
         &self,
         comments: &[Comment],
         enclosing_span: Span,

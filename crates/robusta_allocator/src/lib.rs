@@ -1,19 +1,31 @@
-//! Arena allocator for robusta's per-file data.
+//! # Robusta Memory Allocator
 //!
-//! Every node the parser produces is allocated in one bump arena that the file
-//! holds while it is being processed, then freed all at once without running
-//! per-node drop glue. This is what makes the abstract typed AST fast: no
-//! per-node allocation or reference counting, and good cache locality.
+//! Robusta uses a bump-based memory arena for faster AST allocations.
+//!
+//! This crate contains an [`Allocator`] for creating such arenas, as well as ports of data types
+//! from `std` adapted to use this arena:
+//!
+//! * [`Box`]
+//! * [`Vec`]
+//! * [`HashMap`]
+//!
+//! ## Features
+//!
+//! * `pool` - Enables `AllocatorPool`.
+//!
+//! * `track_allocations` - Count allocations and reallocations.
+//!   For internal use only, in `tasks/track_memory_allocations`.
+//!
+//! * `disable_track_allocations` - Disables `track_allocations` feature.
+//!   Purpose is to prevent `--all-features` enabling allocation tracking.
+//!
+//! * `testing` - Exposes the `arena` module to this crate's own integration tests.
 
 mod accessor;
 mod address;
+mod alloc;
 mod allocator;
 mod allocator_api2;
-#[cfg(not(feature = "testing"))]
-mod arena;
-#[cfg(feature = "testing")]
-#[doc(hidden)]
-pub mod arena;
 mod boxed;
 mod convert;
 pub mod hash_map;
@@ -26,22 +38,23 @@ mod tracking;
 mod vec;
 mod vec2;
 
-pub use self::address::{Address, GetAddress, UnstableAddress};
-pub use self::allocator::Allocator;
-pub use self::hash_map::HashMap;
-#[cfg(feature = "pool")]
-pub use self::pool::{AllocatorGuard, AllocatorPool};
-pub use self::string_builder::StringBuilder;
+// Only expose `arena` module for integration tests
+#[cfg(not(feature = "testing"))]
+mod arena;
+#[cfg(feature = "testing")]
+pub mod arena;
 
-/// Arena-backed collection types the AST is built from. AST list fields use
-/// [`Vec`]; single owned children use [`Box`].
-pub use self::{
-    accessor::GetAllocator,
-    boxed::Box,
-    convert::{FromIn, IntoIn},
-    take_in::{Dummy, TakeIn},
-    vec::Vec,
-};
+pub use accessor::GetAllocator;
+pub use address::{Address, GetAddress, UnstableAddress};
+pub use allocator::Allocator;
+pub use boxed::Box;
+pub use convert::{FromIn, IntoIn};
+pub use hash_map::HashMap;
+#[cfg(feature = "pool")]
+pub use pool::*;
+pub use string_builder::StringBuilder;
+pub use take_in::{Dummy, TakeIn};
+pub use vec::Vec;
 
 #[cfg(test)]
 mod tests {

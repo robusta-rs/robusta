@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/tasks/ast_tools/src/generators/formatter/format.rs
-
 use std::io;
 
 use proc_macro2::TokenStream;

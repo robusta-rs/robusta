@@ -1,15 +1,15 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/tasks/ast_tools/src/output/mod.rs
+// Directory adapted from https://github.com/oxc-project/oxc/tree/9c2aca202632ade8ef1a20031aa9a011170a3651/tasks/ast_tools/src/output
 
 use std::{fs, io, path::Path};
 
 use cow_utils::CowUtils;
 use proc_macro2::TokenStream;
+use robusta_tasks_common::rust_fmt;
 
 mod rust;
 mod yaml;
 
 pub use rust::print_rust;
-use rust::rust_fmt;
 
 /// Get path for an output.
 #[must_use]

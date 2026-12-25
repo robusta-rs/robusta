@@ -446,29 +446,20 @@ pub fn has_comment_around_last_argument(
     f: &JavaFormatter<'_, '_>,
 ) -> bool {
     let has_comment_before_last = if let Some(penultimate) = penultimate {
-        // Check for comments between the penultimate and last argument
+        // Check for comments between the penultimate and last argument that the
+        // penultimate one, which prints first, does not take
         let comments = f.comments().comments_in_range(penultimate.end, last_span.start);
-        comments.last().is_some_and(|&comment| {
-            // Exclude end-of-line comments (treated as previous node's comment)
-            // and comments followed by a comma
-            !comment.followed_by_newline()
-                && !f.context().source_text().next_non_whitespace_byte_is(comment.span.end, b',')
-        })
-            // A comment that starts its line leads the last argument and keeps
-            // the line break before it, which a grouped argument cannot indent
-            || comments.iter().any(Comment::preceded_by_newline)
+        let enclosing = Span::new(penultimate.start, last_span.end);
+        f.comments().trailing_comment_count(comments, enclosing, penultimate, last_span.start)
+            < comments.len()
     } else {
         f.comments().has_comment_before(last_span.start)
     };
 
     has_comment_before_last
-        // Check for comments after the last argument, before the `)` that
-        // ends the list or the `,` that ends a row of it
+        // Check for comments after the last argument
         || f.comments().comments_after(last_span.end).first().is_some_and(|comment| {
-            !f.source_text()
-                .bytes_range(last_span.end, comment.span.start)
-                .iter()
-                .any(|&byte| matches!(byte, b')' | b','))
+            !f.source_text().bytes_range(last_span.end, comment.span.start).contains(&b')')
         })
 }
 
@@ -599,9 +590,13 @@ fn write_argument_rows<'p, 'a, T: Argument<'a>>(
         for start in (0..count).step_by(width) {
             let row = start..count.min(start + width);
             // Chosen before the row prints, as a list's grouped argument is,
-            // so that the comments before it count.
+            // so that the comments before it count. Those after the row don't,
+            // since a line break follows it with or without them.
+            let row_end = node[row.end - 1].span().end;
+            let view_limit = f.context_mut().comments_mut().limit_comments_up_to(row_end);
             let grouped = T::grouped_layout(node, row.clone(), f)
                 .map(|layout| GroupedArguments::new(node, row.clone(), layout, f));
+            f.context_mut().comments_mut().restore_view_limit(view_limit);
             for index in row {
                 let argument = node.get(index).expect("argument");
                 let content = format_with(|f| match &grouped {
@@ -757,9 +752,9 @@ where
     }
 
     /// Formats the grouped argument. A lambda caches its signature and body,
-    /// so that its grouped format reuses them. A comment beside the argument
-    /// keeps it from grouping, so the comments after it follow the list's `)`,
-    /// as before a class body, and stay pending.
+    /// so that its grouped format reuses them. A comment before a list's `)`
+    /// keeps the argument from grouping, so the comments after it follow that
+    /// `)`, as before a class body, or end a row, and stay pending.
     fn format_grouped(&self, argument: &AstNode<'p, 'a, T>, f: &mut JavaFormatter<'_, 'a>) {
         if T::is_direct_call(argument) {
             f.context_mut().push_direct_call(argument.span(), DirectCall::OnlyArgument);

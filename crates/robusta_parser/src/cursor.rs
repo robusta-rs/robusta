@@ -82,16 +82,4 @@ impl Parser<'_> {
     pub(crate) fn expect_identifier(&mut self, what: &'static str) -> Result<Token> {
         if self.kind().is_identifier() { Ok(self.bump()) } else { Err(self.expected_error(what)) }
     }
-
-    /// Temporarily set [`Self::in_case_label`] while running `parse`.
-    pub(crate) fn with_case_label<T>(
-        &mut self,
-        value: bool,
-        parse: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        let in_case_label = std::mem::replace(&mut self.in_case_label, value);
-        let result = parse(self);
-        self.in_case_label = in_case_label;
-        result
-    }
 }

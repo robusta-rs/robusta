@@ -23,5 +23,5 @@ robusta_allocator = { workspace = true }
 robusta_ast_macros = { workspace = true }
 robusta_span = { workspace = true }
 
+icu_properties = { workspace = true }
 oxc_index = { workspace = true }
-unicode-general-category = { workspace = true }

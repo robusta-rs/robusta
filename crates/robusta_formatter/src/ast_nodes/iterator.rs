@@ -23,8 +23,8 @@ impl<'parent, 'a, T: AstNodeListElement> AstNode<'parent, 'a, Vec<'a, T>> {
         Some(AstNode {
             inner: self.inner.get(index)?,
             parent: self.parent,
-            following_span_start: self.inner.get(index + 1).map_or_else(
-                || if T::HAS_FOLLOWING_SPAN { self.following_span_start } else { 0 },
+            following_span_start: self.inner.get(index + 1).map_or(
+                if T::HAS_FOLLOWING_SPAN { self.following_span_start } else { 0 },
                 |next| next.span().start,
             ),
         })

@@ -1,5 +1,6 @@
+use cow_utils::CowUtils;
+
 use super::*;
-use crate::DeclaredRule;
 use crate::tester::Tester;
 
 #[test]
@@ -11,7 +12,7 @@ fn escaped_and_plain_spellings_are_reads_of_the_same_local() {
         r"class A { int f() { int \uD835\uDC82 = 1; return 𝒂; } }",
         r"class A { int f() { int 𝒂 = 1; return \uD835\uDC82; } }",
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).passes(source);
+        Tester::new(UnusedLocalVariable::NAME).passes(source);
     }
 }
 
@@ -22,13 +23,17 @@ fn identifier_ignorable_characters_do_not_change_a_locals_identity() {
         r"class A { int f() { int count = 1; return coun\u200Ct; } }",
         "class A { int f() { int coun\u{200c}t = 1; return count; } }",
         "class A { int f() { int count = 1; return coun\u{200c}t; } }",
-        r"class A { int f() { int coun\uDB40\uDC01t = 1; return count; } }",
-        r"class A { int f() { int count = 1; return coun\uD834\uDD73t; } }",
-        "class A { int f() { int coun\u{e0001}t = 1; return count; } }",
-        "class A { int f() { int count = 1; return coun\u{1d173}t; } }",
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).passes(source);
+        Tester::new(UnusedLocalVariable::NAME).passes(source);
     }
+}
+
+#[test]
+fn a_supplementary_ignorable_character_makes_another_local() {
+    let report = Tester::new(UnusedLocalVariable::NAME).reports(
+        r"class A { int f() { int coun\uDB40\uDC01t = 1; int count = 2; return count; } }",
+    );
+    insta::assert_snapshot!(report.cow_replace('\u{e0001}', "<U+E0001>"), @r#"1:25: warning[unused-local-variable]: local variable `coun<U+E0001>t` is never read ("coun\\uDB40\\uDC01t")"#);
 }
 
 #[test]
@@ -45,13 +50,13 @@ fn fixes_identifier_ignorable_write_only_locals() {
             "class A { void f() { get(); } }",
         ),
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(source, expected);
+        Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(source, expected);
     }
 }
 
 #[test]
 fn reports_never_read_and_write_only_locals() {
-    let report = Tester::new(&UNUSED_LOCAL_VARIABLE)
+    let report = Tester::new(UnusedLocalVariable::NAME)
         .reports("class A { void f() { int stale = 1; int assigned; assigned = 2; } }");
     insta::assert_snapshot!(report, @r#"
         1:26: warning[unused-local-variable]: local variable `stale` is never read ("stale")
@@ -61,16 +66,17 @@ fn reports_never_read_and_write_only_locals() {
 
 #[test]
 fn accepts_reads_and_unnamed_variables() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+    Tester::new(UnusedLocalVariable::NAME).passes(
         "class A { void f(java.util.List<String> values) { \
              int used = 1; consume(used); for (String value : values) consume(value); \
-             int _ = sideEffect(); } }",
+             int _ = sideEffect(); } \
+             int g() { int _ = 1; _ = 2; return _; } }",
     );
 }
 
 #[test]
 fn a_local_in_a_switch_case_is_read_in_later_cases() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+    Tester::new(UnusedLocalVariable::NAME).passes(
         "class A { void f(int n) { switch (n) { case 1: int y; break; case 2: y = 2; use(y); } } \
              int g(int n) { return switch (n) { case 1: int y; yield 0; default: y = 2; yield y; }; } }",
     );
@@ -80,7 +86,7 @@ fn a_local_in_a_switch_case_is_read_in_later_cases() {
 fn ignore_pattern_exempts_names_that_contain_a_match() {
     let source = "class A { void f() { String unused = next(); String spare = next(); \
                   String _ = next(); } }";
-    let report = Tester::new(&UNUSED_LOCAL_VARIABLE)
+    let report = Tester::new(UnusedLocalVariable::NAME)
         .configured(serde_json::json!({ "ignore-pattern": "^unused" }))
         .reports(source);
     insta::assert_snapshot!(report, @r#"1:53: warning[unused-local-variable]: local variable `spare` is never read ("spare")"#);
@@ -108,7 +114,7 @@ fn settings_parse_into_the_configured_rule() {
 
 #[test]
 fn reused_pattern_variable_names_are_read_through_their_own_binding() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+    Tester::new(UnusedLocalVariable::NAME).passes(
         "class A { void f(Object a, Object b) { \
              if (a instanceof String s) consume(s); \
              if (b instanceof String s) consume(s); } \
@@ -116,7 +122,7 @@ fn reused_pattern_variable_names_are_read_through_their_own_binding() {
              if (a instanceof String s && s.isEmpty()) return; \
              if (b instanceof String s) consume(s.length()); } }",
     );
-    let report = Tester::new(&UNUSED_LOCAL_VARIABLE).reports(
+    let report = Tester::new(UnusedLocalVariable::NAME).reports(
         "class A { void f(Object a, Object b) { \
              if (a instanceof String s) consume(s); \
              if (b instanceof String s) return; } }",
@@ -129,7 +135,7 @@ fn reused_pattern_variable_names_are_read_through_their_own_binding() {
 
 #[test]
 fn pattern_variables_are_read_where_java_flow_puts_them_in_scope() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+    Tester::new(UnusedLocalVariable::NAME).passes(
         "class A { void f(Object o) { \
              for (; !(o instanceof String s); ) {} \
              System.out.println(s); } \
@@ -149,7 +155,7 @@ fn pattern_variables_are_read_where_java_flow_puts_them_in_scope() {
              static final boolean RUN = true; }",
     );
     // `while (c)` can complete normally, so the read is of the field.
-    let report = Tester::new(&UNUSED_LOCAL_VARIABLE).reports(
+    let report = Tester::new(UnusedLocalVariable::NAME).reports(
         "class A { String s; void f(Object o, boolean c) { \
              if (!(o instanceof String s)) { while (c) {} } \
              System.out.println(s); } }",
@@ -159,7 +165,7 @@ fn pattern_variables_are_read_where_java_flow_puts_them_in_scope() {
         @r#"1:77: warning[unused-local-variable]: local variable `s` is never read ("s")"#
     );
     // The `else` reads the field, so only the pattern binding goes.
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         "class A { String s; void f(Object o) { \
              if (o instanceof String s) {} else { use(s); } } }",
         "class A { String s; void f(Object o) { \
@@ -172,7 +178,7 @@ fn a_name_that_may_refer_to_a_pattern_variable_is_a_read_of_both() {
     // Whether each `switch` can complete normally depends on declarations
     // outside the file, so each `s` after one may be the pattern variable or
     // the field or local, and neither binding nor the write goes.
-    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+    Tester::new(UnusedLocalVariable::NAME).passes(
         "class A { String s; void f(Object o, int n) { \
              if (!(o instanceof String s)) \
              switch (n) { case Integer.MAX_VALUE -> throw new AssertionError(); } \
@@ -187,12 +193,12 @@ fn a_name_that_may_refer_to_a_pattern_variable_is_a_read_of_both() {
 fn a_pattern_variable_an_abrupt_finally_block_may_keep_in_scope_is_read() {
     // JLS 14.22 lets the `break` exit the loop, but javac stops it at the
     // `finally` block, so `s` may still be in scope after the `if`.
-    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+    Tester::new(UnusedLocalVariable::NAME).passes(
         "class A { void f(Object o) { if (!(o instanceof String s)) { while (true) { \
              try { throw new RuntimeException(); } catch (RuntimeException e) { break; } \
              finally { return; } } } System.out.println(s); } }",
     );
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         "class A { void f(Object o) { if (!(o instanceof String s)) { while (true) { \
              try { throw new RuntimeException(); } catch (RuntimeException e) { break; } \
              finally { return; } } } } }",
@@ -203,21 +209,54 @@ fn a_pattern_variable_an_abrupt_finally_block_may_keep_in_scope_is_read() {
 }
 
 #[test]
+fn a_pattern_variable_javac_keeps_in_scope_after_a_do_body_is_read() {
+    Tester::new(UnusedLocalVariable::NAME).passes(
+        "class A { void f(Object o, int n) { \
+             do if (!(o instanceof String s)) return; while (n++ < 3); \
+             System.out.println(s); } \
+             void g(Object o) { \
+             do if (!(o instanceof String s)) return; while (s.isEmpty()); } }",
+    );
+    // A body in braces keeps the variable to itself.
+    Tester::new(UnusedLocalVariable::NAME).fixes(
+        "class A { void f(Object o, int n) { \
+             do { if (!(o instanceof String s)) return; } while (n++ < 3); } }",
+        "class A { void f(Object o, int n) { \
+             do { if (!(o instanceof String)) return; } while (n++ < 3); } }",
+    );
+}
+
+#[test]
+fn a_pattern_variable_javac_17_keeps_in_scope_after_a_labeled_if_is_read() {
+    Tester::new(UnusedLocalVariable::NAME).passes(
+        "class A { void f(Object o, boolean c) { \
+             l: if (!(o instanceof String s)) { if (c) break l; return; } \
+             System.out.println(s); } }",
+    );
+    Tester::new(UnusedLocalVariable::NAME).fixes(
+        "class A { void f(Object o, boolean c) { \
+             l: if (!(o instanceof String s)) { if (c) break l; return; } } }",
+        "class A { void f(Object o, boolean c) { \
+             l: if (!(o instanceof String)) { if (c) break l; return; } } }",
+    );
+}
+
+#[test]
 fn honors_suppression_annotations() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+    Tester::new(UnusedLocalVariable::NAME).passes(
             "class A { void f() { @SuppressWarnings(\"robusta:unused-local-variable\") int stale = 1; } }",
         );
 }
 
 #[test]
 fn safe_deletes_sole_uninitialized_declaration() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE)
+    Tester::new(UnusedLocalVariable::NAME)
         .fixes("class A { void f() { int stale; } }", "class A { void f() { } }");
 }
 
 #[test]
 fn safe_removes_first_declarator_and_keeps_the_type() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         "class A { void f() { int stale, kept; consume(kept); } }",
         "class A { void f() { int kept; consume(kept); } }",
     );
@@ -225,7 +264,7 @@ fn safe_removes_first_declarator_and_keeps_the_type() {
 
 #[test]
 fn safe_removes_middle_declarator() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         "class A { void f() { int first, stale, last; consume(first); consume(last); } }",
         "class A { void f() { int first, last; consume(first); consume(last); } }",
     );
@@ -233,7 +272,7 @@ fn safe_removes_middle_declarator() {
 
 #[test]
 fn safe_removes_last_declarator() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         "class A { void f() { int kept, stale; consume(kept); } }",
         "class A { void f() { int kept; consume(kept); } }",
     );
@@ -241,7 +280,7 @@ fn safe_removes_last_declarator() {
 
 #[test]
 fn safe_clears_declaration_shaped_for_initializer_but_keeps_semicolon() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         "class A { void f() { for (int stale; ready(); ) step(); } }",
         "class A { void f() { for (; ready(); ) step(); } }",
     );
@@ -250,7 +289,7 @@ fn safe_clears_declaration_shaped_for_initializer_but_keeps_semicolon() {
 #[test]
 fn safe_keeps_the_spelling_of_an_escaped_for_separator() {
     for separator in [r"\u003b", r"\uuuu003b"] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+        Tester::new(UnusedLocalVariable::NAME).fixes(
             &format!(
                 "class A {{ void f() {{ for (int stale = 0{separator} ready(); ) step(); }} }}"
             ),
@@ -261,7 +300,7 @@ fn safe_keeps_the_spelling_of_an_escaped_for_separator() {
 
 #[test]
 fn safe_keeps_a_comment_before_a_for_separator() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         "class A { void f() { for (int stale = 0 /* why */; ready(); ) step(); } }",
         "class A { void f() { for ( /* why */; ready(); ) step(); } }",
     );
@@ -269,13 +308,13 @@ fn safe_keeps_a_comment_before_a_for_separator() {
 
 #[test]
 fn safe_preserves_crlf_and_missing_final_newline() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE)
+    Tester::new(UnusedLocalVariable::NAME)
         .fixes("class A {\r\n  void f() { int stale; }\r\n}", "class A {\r\n  void f() { }\r\n}");
 }
 
 #[test]
 fn deletes_the_lines_left_without_a_statement() {
-    let tester = Tester::new(&UNUSED_LOCAL_VARIABLE);
+    let tester = Tester::new(UnusedLocalVariable::NAME);
     tester.fixes(
         "class A {\n  void f() {\n    int stale =\n        1;\n    run();\n  }\n}\n",
         "class A {\n  void f() {\n    run();\n  }\n}\n",
@@ -292,13 +331,13 @@ fn deletes_the_lines_left_without_a_statement() {
 
 #[test]
 fn fixes_write_only_local_and_its_assignments_together() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE)
+    Tester::new(UnusedLocalVariable::NAME)
         .fixes("class A { void f() { int assigned; assigned = 2; } }", "class A { void f() { } }");
 }
 
 #[test]
 fn fixes_writes_through_parentheses_as_plain_writes() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         "class A { void f() { int assigned; (assigned) = 2; ((assigned)) = 3; } }",
         "class A { void f() { } }",
     );
@@ -307,19 +346,19 @@ fn fixes_writes_through_parentheses_as_plain_writes() {
         ("int x; consume((x) = 1);", " consume(1);"),
         ("int x; ((x)) = next();", " next();"),
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+        Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
             &format!("class A {{ void f() {{ {source} }} }}"),
             &format!("class A {{ void f() {{{expected} }} }}"),
         );
     }
-    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+    Tester::new(UnusedLocalVariable::NAME).passes(
         "class A { int f; void f() { int[] a = new int[1]; (a[0]) = 1; A b = this; (b.f) = 1; } }",
     );
 }
 
 #[test]
 fn unsafe_fix_unwraps_a_method_call_initializer() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+    Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
         "class A { void f() { int ignored = sendEmail(); } }",
         "class A { void f() { sendEmail(); } }",
     );
@@ -346,13 +385,13 @@ fn unsafe_fix_covers_every_statement_expression_category() {
             "class A { void f(int[] counts) { ++counts[0]; } }",
         ),
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(source, expected);
+        Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(source, expected);
     }
 }
 
 #[test]
 fn unsafe_fix_is_not_applied_with_safe_fixes_only() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fix_leaves_unchanged(
+    Tester::new(UnusedLocalVariable::NAME).fix_leaves_unchanged(
         FixKind::SAFE_FIX,
         "class A { void f() { int ignored = sendEmail(); } }",
     );
@@ -360,7 +399,7 @@ fn unsafe_fix_is_not_applied_with_safe_fixes_only() {
 
 #[test]
 fn unsafe_fix_deletes_a_nested_effect() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+    Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
         "class A { void f(int[] data) { int stale = compute() + 1; } }",
         "class A { void f(int[] data) { } }",
     );
@@ -368,21 +407,21 @@ fn unsafe_fix_deletes_a_nested_effect() {
 
 #[test]
 fn unsafe_fix_deletes_an_array_initializer() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE)
+    Tester::new(UnusedLocalVariable::NAME)
         .fixes_unsafe("class A { void f() { int[] stale = {1, 2}; } }", "class A { void f() { } }");
 }
 
 #[test]
 fn deleting_a_nested_effect_is_not_applied_with_safe_fixes_only() {
     let source = "class A { void f(int[] data) { int stale = compute() + 1; } }";
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fix_leaves_unchanged(FixKind::SAFE_FIX, source);
+    Tester::new(UnusedLocalVariable::NAME).fix_leaves_unchanged(FixKind::SAFE_FIX, source);
 }
 
 #[test]
 fn safe_deletes_a_literal_and_a_type_patterns_variable() {
     // The fix for `unused` spans its assignment in the `if`, so the pattern's
     // fix overlaps it and applies on the next pass.
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_to_fixpoint(
+    Tester::new(UnusedLocalVariable::NAME).fixes_to_fixpoint(
         FixKind::SAFE_FIX,
         "void draw() {
     Shape shape = getShape(), unused = null;
@@ -399,7 +438,7 @@ fn safe_deletes_a_literal_and_a_type_patterns_variable() {
 
 #[test]
 fn unsafe_fix_keeps_effects_and_deletes_other_values() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+    Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
         "void open() throws FileNotFoundException {
     int status = send();
     int ratio = total / count;
@@ -420,7 +459,7 @@ fn unsafe_fix_keeps_effects_and_deletes_other_values() {
 
 #[test]
 fn unsafe_fix_deletes_effects_and_values_typed_by_the_variable() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+    Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
         "void read() {
     int unused = next() + 1;
     Comparator<String> order = Comparator.comparing(s -> s.length());
@@ -449,7 +488,7 @@ fn excludes_bindings_that_cannot_lose_their_name() {
         "record R(int x) {} class A { void f(Object o) { if (o instanceof R(int stale)) {} } }",
         "class A { void f(Object o) { switch (o) { case String stale -> {} default -> {} } } }",
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).passes(source);
+        Tester::new(UnusedLocalVariable::NAME).passes(source);
     }
 }
 
@@ -462,7 +501,7 @@ fn splits_a_shared_declaration_around_a_kept_initializer() {
     ] {
         let tail =
             if declaration.contains("last") { "consume(kept, last);" } else { "consume(kept);" };
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+        Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
             &format!("class A {{ void f() {{ {declaration} {tail} }} }}"),
             &format!("class A {{ void f() {{ {expected} {tail} }} }}"),
         );
@@ -471,7 +510,7 @@ fn splits_a_shared_declaration_around_a_kept_initializer() {
 
 #[test]
 fn safe_deletes_an_initializer_string_spelling_a_comment_lead() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         "class A { void f() { String stale = \"http://example.com\"; } }",
         "class A { void f() { } }",
     );
@@ -479,7 +518,7 @@ fn safe_deletes_an_initializer_string_spelling_a_comment_lead() {
 
 #[test]
 fn a_deletion_that_deletes_a_comment_is_an_unsafe_fix() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_only_unsafely(
+    Tester::new(UnusedLocalVariable::NAME).fixes_only_unsafely(
         r"class A { void f() { int stale = \u002f\u002ac\u002a\u002f 1; } }",
         "class A { void f() { } }",
     );
@@ -487,7 +526,7 @@ fn a_deletion_that_deletes_a_comment_is_an_unsafe_fix() {
 
 #[test]
 fn leaves_a_semicolon_where_a_deletion_follows_a_documentation_comment() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         concat!(
             "class A { void f(int i, boolean c) { /** @deprecated */ int a = 0; class L {}\n",
             "int b; /*** d */ /* c */ b = 0; /// d\nint d;\n",
@@ -505,20 +544,20 @@ fn leaves_a_semicolon_where_a_deletion_follows_a_documentation_comment() {
 
 #[test]
 fn removes_comment_frames_as_an_unsafe_fix() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_only_unsafely(
+    Tester::new(UnusedLocalVariable::NAME).fixes_only_unsafely(
         "class A { void f() { int /* reserved for downstream */ unused = 1; } }",
         "class A { void f() { } }",
     );
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_only_unsafely(
+    Tester::new(UnusedLocalVariable::NAME).fixes_only_unsafely(
         "class A { void f() { int /* keep */ stale; } }",
         "class A { void f() { } }",
     );
     // The kept type copies one of the two comments, not both.
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_only_unsafely(
+    Tester::new(UnusedLocalVariable::NAME).fixes_only_unsafely(
         "class A { void f(Object o) { if (o instanceof final /* x */ java.util./* x */ List<?> l) {} } }",
         "class A { void f(Object o) { if (o instanceof java.util./* x */ List<?>) {} } }",
     );
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+    Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
         "class A { void f() { int ignored = /* effect */ sendEmail(); } }",
         "class A { void f() { sendEmail(); } }",
     );
@@ -526,7 +565,7 @@ fn removes_comment_frames_as_an_unsafe_fix() {
 
 #[test]
 fn the_declaration_names_every_kind_the_rule_emits() {
-    let declared = UNUSED_LOCAL_VARIABLE.meta().fix;
+    let declared = UnusedLocalVariable::FIX;
     assert_eq!(declared, RuleFixMeta::Fixable(FixKind::ALL));
     for kind in [FixKind::SAFE_FIX, FixKind::UNSAFE_FIX] {
         assert!(declared.supports_fix(kind), "{} is emitted but not declared", kind.as_str());
@@ -538,7 +577,7 @@ fn safe_and_unsafe_arms_are_emitted_from_one_declaration() {
     const SOURCE: &str =
         "class A { void f(int[] data) { int a; int b = sendEmail(); int c = compute() + 1; } }";
 
-    let tester = Tester::new(&UNUSED_LOCAL_VARIABLE);
+    let tester = Tester::new(UnusedLocalVariable::NAME);
     // Safe alone reaches the uninitialized declarator and nothing else.
     tester.fixes_only(
         FixKind::SAFE_FIX,
@@ -552,7 +591,7 @@ fn safe_and_unsafe_arms_are_emitted_from_one_declaration() {
 fn overlapping_unused_declarators_apply_deterministically_and_converge() {
     // Two unused declarators in one declaration produce overlapping edits;
     // the fixer keeps the first, and a second pass removes the rest.
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_to_fixpoint(
+    Tester::new(UnusedLocalVariable::NAME).fixes_to_fixpoint(
         FixKind::SAFE_FIX,
         "class A { void f() { int stale, other; } }",
         "class A { void f() { } }",
@@ -563,8 +602,8 @@ fn overlapping_unused_declarators_apply_deterministically_and_converge() {
 fn discarded_updates_and_own_rhs_reads_are_not_usages() {
     for update in ["x++;", "++x;", "x += 2;", "x = x + 1;", "x = x == 0 ? 1 : 2;"] {
         let source = format!("class A {{ void f() {{ int x = 0; {update} }} }}");
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fix_leaves_unchanged(FixKind::SAFE_FIX, &source);
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(&source, "class A { void f() { } }");
+        Tester::new(UnusedLocalVariable::NAME).fix_leaves_unchanged(FixKind::SAFE_FIX, &source);
+        Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(&source, "class A { void f() { } }");
     }
     for body in [
         "consume(x++);",
@@ -579,16 +618,16 @@ fn discarded_updates_and_own_rhs_reads_are_not_usages() {
         "for (; x-- > 0; ) {}",
         "int y = x++; consume(y);",
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE)
+        Tester::new(UnusedLocalVariable::NAME)
             .passes(&format!("class A {{ int field; void f() {{ int x = 0; {body} }} }}"));
     }
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+    Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
         "class A { void f() { A b = null; b = b.next; } }",
         "class A { void f() { } }",
     );
-    Tester::new(&UNUSED_LOCAL_VARIABLE)
+    Tester::new(UnusedLocalVariable::NAME)
         .passes("class A { void f() { boolean x = false; for (; x = !x; ) {} } }");
-    Tester::new(&UNUSED_LOCAL_VARIABLE).passes(
+    Tester::new(UnusedLocalVariable::NAME).passes(
         "class A { void f() { Runnable x = null; x = x == null ? () -> x.run() : () -> {}; } }",
     );
 }
@@ -596,7 +635,7 @@ fn discarded_updates_and_own_rhs_reads_are_not_usages() {
 #[test]
 fn removes_a_long_discarded_self_update() {
     let value = vec!["x"; 2_048].join(" + ");
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+    Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
         &format!("class A {{ void f() {{ int x = 0; x = {value}; }} }}"),
         "class A { void f() { } }",
     );
@@ -605,7 +644,7 @@ fn removes_a_long_discarded_self_update() {
 #[test]
 fn aggregates_the_most_cautious_kind_across_all_writes() {
     let source = "class A { void f() { int x = 0; x = 2; x++; x = next() + 1; } }";
-    let tester = Tester::new(&UNUSED_LOCAL_VARIABLE);
+    let tester = Tester::new(UnusedLocalVariable::NAME);
     tester.fix_leaves_unchanged(FixKind::SAFE_FIX, source);
     tester.fixes_unsafe(source, "class A { void f() { } }");
     tester.fixes_unsafe(
@@ -624,7 +663,7 @@ fn replaces_nested_assignments_with_their_values() {
         ("int x; x = x = next();", " next();"),
         ("int x; int y = x = 1; consume(y);", " int y = 1; consume(y);"),
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+        Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
             &format!("class A {{ void f() {{ {source} }} }}"),
             &format!("class A {{ void f() {{{expected} }} }}"),
         );
@@ -654,7 +693,7 @@ fn keeps_the_parentheses_a_replaced_value_needs() {
         ("int x; use((x = (x = a)) + 1);", " use(((a)) + 1);"),
         ("Integer x; use((x = 1).hashCode());", " use((1).hashCode());"),
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+        Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
             &format!("class A {{ void f() {{ {source} }} }}"),
             &format!("class A {{ void f() {{{expected} }} }}"),
         );
@@ -677,7 +716,7 @@ fn deletes_whole_statement_bodies_as_empty_blocks() {
             "switch (n) { case 0 -> {} default -> {} }",
         ),
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+        Tester::new(UnusedLocalVariable::NAME).fixes(
             &format!("class A {{ void f(int n) {{ int x; {statement} }} }}"),
             &format!("class A {{ void f(int n) {{ {expected} }} }}"),
         );
@@ -700,14 +739,14 @@ fn preserves_for_lists_and_shared_initializer_policy() {
             "for (next(); ready(); next(), next()) {}",
         ),
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+        Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
             &format!("class A {{ void f() {{ {body} }} }}"),
             &format!("class A {{ void f() {{ {expected} }} }}"),
         );
     }
     let source = "class A { void f() { for (int i = 0, x = next(); i < 3; i++) {} } }";
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fix_leaves_unchanged(FixKind::SAFE_FIX, source);
-    Tester::new(&UNUSED_LOCAL_VARIABLE)
+    Tester::new(UnusedLocalVariable::NAME).fix_leaves_unchanged(FixKind::SAFE_FIX, source);
+    Tester::new(UnusedLocalVariable::NAME)
         .fixes_unsafe(source, "class A { void f() { for (int i = 0; i < 3; i++) {} } }");
 }
 
@@ -725,7 +764,7 @@ fn removes_consecutive_for_expressions_as_one_group() {
         ("x = 1, x = 2, x += next()", "next()"),
         ("x = 1, x = 2, x = next(), x = 3, x = 4", "next()"),
     ] {
-        Tester::new(&UNUSED_LOCAL_VARIABLE).fixes_unsafe(
+        Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
             &format!("class A {{ void f() {{ int x = 0; for ({expressions}; ready(); {expressions}) {{}} }} }}"),
             &format!("class A {{ void f() {{ for ({expected}; ready(); {expected}) {{}} }} }}"),
         );
@@ -734,7 +773,7 @@ fn removes_consecutive_for_expressions_as_one_group() {
 
 #[test]
 fn classifies_evaluated_effects_and_target_typing() {
-    let tester = Tester::new(&UNUSED_LOCAL_VARIABLE);
+    let tester = Tester::new(UnusedLocalVariable::NAME);
     for value in [
         "total / count",
         "data[0] + 1",
@@ -771,7 +810,7 @@ fn classifies_evaluated_effects_and_target_typing() {
 
 #[test]
 fn removes_the_instanceof_pattern_binding_and_modifiers() {
-    Tester::new(&UNUSED_LOCAL_VARIABLE).fixes(
+    Tester::new(UnusedLocalVariable::NAME).fixes(
         "class A { void f(Object o) { if (o instanceof final String s) {} } }",
         "class A { void f(Object o) { if (o instanceof String) {} } }",
     );

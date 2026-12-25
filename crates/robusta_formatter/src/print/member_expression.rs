@@ -114,6 +114,8 @@ pub fn format_member_separator(
 /// or `::`.
 #[derive(Debug, Clone, Copy)]
 pub enum MemberLayout {
+    /// The line never breaks between the object and the member.
+    Attached,
     /// The member stays on its object's line unless nothing else can break.
     NoBreak,
     /// The line breaks after the object when the member does not fit after it.
@@ -228,6 +230,7 @@ fn format_member_with_layout<'a>(
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     match layout {
+        MemberLayout::Attached => member.fmt(f),
         MemberLayout::NoBreak => {
             format_wrapped_continuation(
                 soft_line_break(),

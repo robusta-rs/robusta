@@ -264,8 +264,8 @@ fn coverage_gaps(loaded: &[TestCase], filtered: bool) -> Vec<String> {
         return Vec::new();
     }
     let mut gaps = Vec::new();
-    for rule in rules::builtin_rules() {
-        if !rule.meta().fix.has_fix() {
+    for rule in rules::RULES.iter() {
+        if !rule.fix().has_fix() {
             continue;
         }
         let name = rule.name();

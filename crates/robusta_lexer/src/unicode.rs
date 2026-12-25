@@ -23,10 +23,9 @@ impl Lexer<'_> {
     /// Consume the whole character, so that its span does not split a UTF-8 sequence.
     #[cold]
     pub(super) fn unexpected_character(&mut self) -> TokenKind {
-        let start = self.pos;
         let ch = self.peek_char().unwrap();
         self.bump_char();
-        self.errors.push(diagnostics::unexpected_character(ch, span32(start, self.pos)));
+        self.errors.push(diagnostics::unexpected_character(ch, self.unterminated_range()));
         TokenKind::Unknown
     }
 }

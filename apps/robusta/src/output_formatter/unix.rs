@@ -29,7 +29,7 @@ impl DiagnosticReporter for UnixReporter {
 
     fn render_errors(&mut self, report: FileReport) -> Option<String> {
         let mut out = String::new();
-        for info in report.infos() {
+        for info in Info::from_diagnostics(report.diagnostics()) {
             unix_finding(&mut out, &info);
             self.total += 1;
         }

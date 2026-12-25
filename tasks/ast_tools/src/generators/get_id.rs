@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/tasks/ast_tools/src/generators/get_id.rs
-
 //! Generator for ID getter/setter methods on all structs with a semantic ID field
 //! (`node_id`, `scope_id`, `symbol_id`, `reference_id`), and on choices whose variants all hold
 //! a struct with a `node_id`.

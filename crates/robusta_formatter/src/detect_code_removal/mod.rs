@@ -150,9 +150,9 @@ fn documented_mismatch_message(before: &[Documented], after: &[Documented]) -> S
 
 /// Whether formatting must keep the token's spelling, not just its kind.
 ///
-/// Keywords print canonically, contextual ones included: `record` -> `record`.
+/// Keywords print canonically, contextual ones and `_` included: `rec\u006frd` -> `record`.
 fn preserves_source_spelling(kind: TokenKind) -> bool {
-    matches!(kind, TokenKind::Identifier | TokenKind::Underscore) || kind.is_literal()
+    kind == TokenKind::Identifier || kind.is_literal()
 }
 
 /// The spelling formatting must keep: a text block's without the indentation

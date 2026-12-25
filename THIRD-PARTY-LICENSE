@@ -1,6 +1,7 @@
 * oxc
 * Biome
 * bumpalo (and the Rust Project Developers)
+* jsparagus
 * Rust
 * zkat/miette
 * zesterer/ariadne
@@ -72,23 +73,58 @@ bumpalo (and the Rust Project Developers)
 
 https://github.com/fitzgen/bumpalo
 
-The packed arena-vector buffer in `crates/robusta_allocator/src/vec2/raw_vec.rs`
-is adapted from oxc's `oxc_allocator/src/vec2/raw_vec.rs`, which is derived
-from bumpalo's `src/collections/raw_vec.rs`, which is in turn derived from the
-Rust Project's `RawVec`. The arena in `crates/robusta_allocator/src/arena/` and
-its tests in `crates/robusta_allocator/tests/` are adapted from oxc's
+The arena vector in `crates/robusta_allocator/src/vec2/` is adapted from oxc's
+`oxc_allocator/src/vec2`, which is derived from bumpalo's
+`src/collections/vec.rs` and `src/collections/raw_vec.rs`, which are in turn
+derived from the Rust Project's `Vec` and `RawVec`. The arena in
+`crates/robusta_allocator/src/arena/` and its tests in
+`crates/robusta_allocator/tests/` are adapted from oxc's
 `oxc_allocator/src/arena` and `oxc_allocator/tests`, which are derived from
 bumpalo at commit a47f6d6b7b5fee9c99a285f0de80257a0a982ef3; the arena's
 `AllocErr` type comes from the Rust Project's former `alloc` API by way of
-bumpalo. bumpalo and the Rust Project both offer their work under
-either the MIT license or the Apache License 2.0; the MIT terms are taken here.
-The Apache License 2.0 text reproduced further below therefore also covers this
-entry for anyone who prefers those terms.
+bumpalo. bumpalo and the Rust Project both offer their work under either the MIT
+license or the Apache License 2.0; the MIT terms are taken here. The Apache
+License 2.0 text reproduced further below therefore also covers this entry for
+anyone who prefers those terms.
 
 MIT License
 
 Copyright (c) 2019 Nick Fitzgerald
-Copyright (c) 2015 The Rust Project Developers
+Copyright (c) 2014-2015 The Rust Project Developers
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+--------------------------------------------------------------------------------
+
+jsparagus
+
+https://github.com/mozilla-spidermonkey/jsparagus
+
+The arena `Box` and `Vec` in `crates/robusta_allocator/src/boxed.rs` and
+`crates/robusta_allocator/src/vec.rs` are adapted from oxc's
+`oxc_allocator/src/boxed.rs` and `oxc_allocator/src/vec.rs`, which are based on
+jsparagus's `crates/ast/src/arena.rs`. jsparagus is offered under either the MIT
+license or the Apache License 2.0; the MIT terms are taken here.
+
+MIT License
+
+Copyright (c) 2020 Mozilla Foundation
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

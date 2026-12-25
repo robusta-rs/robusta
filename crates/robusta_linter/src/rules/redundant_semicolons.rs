@@ -4,7 +4,7 @@ use robusta_macros::declare_robusta_lint;
 use robusta_span::Span;
 
 use crate::utils::{follows_documentation, removal_span};
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn redundant_semicolons_diagnostic(span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::warn("redundant semicolon")
@@ -12,7 +12,10 @@ fn redundant_semicolons_diagnostic(span: Span) -> RobustaDiagnostic {
         .with_label(span)
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct RedundantSemicolons;
+
+declare_robusta_lint!(
     /// Removes empty declarations and empty statements in statement lists.
     ///
     /// Empty statements used as a control-flow or labeled-statement body are not
@@ -20,14 +23,11 @@ declare_robusta_lint! {
     /// which statement the construct owns. Neither is a semicolon directly after
     /// a documentation comment, which keeps the comment off the next
     /// declaration, where a `@deprecated` tag would mark it deprecated.
-    RedundantSemicolons {
-        rule: REDUNDANT_SEMICOLONS,
-        summary: "Reports empty declarations and redundant empty statements.",
-        category: Correctness,
-        fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
-        node_types: [EmptyStatement],
-    }
-}
+    RedundantSemicolons,
+    correctness,
+    fix,
+    short_description = "Reports empty declarations and redundant empty statements.",
+);
 
 impl Rule for RedundantSemicolons {
     fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
@@ -67,7 +67,7 @@ mod tests {
         let source =
             "; class A { ; void f() { ;; if (ready) ; else { ; } while (ready) ; label: ; } } ;";
 
-        let report = Tester::new(&REDUNDANT_SEMICOLONS).fixes(
+        let report = Tester::new(RedundantSemicolons::NAME).fixes(
             source,
             "class A { void f() {if (ready) ; else { } while (ready) ; label: ; } }",
         );
@@ -84,7 +84,7 @@ mod tests {
 
     #[test]
     fn removes_semicolons_among_the_members_of_every_type_body() {
-        let tester = Tester::new(&REDUNDANT_SEMICOLONS);
+        let tester = Tester::new(RedundantSemicolons::NAME);
         tester.fixes(
             "interface I { ; } enum E { A; ; } @interface N { ; } record R() { ; }",
             "interface I { } enum E { A; } @interface N { } record R() { }",
@@ -94,7 +94,7 @@ mod tests {
 
     #[test]
     fn keeps_semicolons_that_are_bodies_or_keep_a_deprecation_detached() {
-        Tester::new(&REDUNDANT_SEMICOLONS).fixes(
+        Tester::new(RedundantSemicolons::NAME).fixes(
             "/** @deprecated Old */ ;;
 class Example {
     void run(boolean ready) {
@@ -120,7 +120,7 @@ class Example {
 
     #[test]
     fn deletes_the_lines_of_semicolons_alone_on_them() {
-        Tester::new(&REDUNDANT_SEMICOLONS).fixes(
+        Tester::new(RedundantSemicolons::NAME).fixes(
             "class A {\r\n    ;\r\n    void f() {\r\n\t;\r\n        work();\r\n    }\r\n}\r\n  ;",
             "class A {\r\n    void f() {\r\n        work();\r\n    }\r\n}\r\n",
         );
@@ -134,7 +134,7 @@ class Example {
             r"\u002f** e */ ;",
         );
 
-        let report = Tester::new(&REDUNDANT_SEMICOLONS).fixes(
+        let report = Tester::new(RedundantSemicolons::NAME).fixes(
             source,
             concat!(
                 "/** @deprecated */ ;class A { /** d */ /* c */ ; void f() { /// d\n",
@@ -157,7 +157,7 @@ class Example {
             r"\u003b; /** d */ int x;\u0020; }",
         );
 
-        let report = Tester::new(&REDUNDANT_SEMICOLONS).fixes(
+        let report = Tester::new(RedundantSemicolons::NAME).fixes(
             source,
             concat!(
                 r"/** @deprecated */\u0020\u0009\u000c; class A { /** d */\uu000A/* c */\u000D\u003b",

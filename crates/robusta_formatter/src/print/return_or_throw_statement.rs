@@ -42,8 +42,7 @@ pub fn format_keyword_expression_statement<'ast>(
             }
         }
     });
-    let content_end =
-        value.map_or_else(|| keyword_end(f, span.start, keyword), |value| value.span().end);
+    let content_end = value.map_or_else(|| keyword_end(f, span.start), |value| value.span().end);
     let mut format = FormatContentWithSemicolon::new(&content, content_end, span.end);
     // The `;` of a switch rule's `throw` ends the rule (JLS 14.11.1).
     if matches!(statement.parent(), AstNodes::SwitchRule(_)) {

@@ -1,7 +1,9 @@
+use std::borrow::Cow;
 use std::cell::OnceCell;
 
 use robusta_ast::{AstKind, Comment, TypeDeclaration};
 use robusta_span::GetSpan;
+use robusta_syntax::identifier::identifier_name;
 
 use crate::{Javadoc, Structure};
 
@@ -69,12 +71,14 @@ impl<'a> JavadocFinder<'a> {
         Self { documents }
     }
 
-    /// Iterate over each document's [translated
-    /// structure](Javadoc::translated_structure) in source order.
+    /// Whether any document [mentions](Structure::mentions) `name`.
     ///
-    /// A structure is created on first access and reused thereafter.
-    pub fn structures(&self) -> impl Iterator<Item = &Structure> {
-        self.documents.iter().map(CachedJavadoc::structure)
+    /// Only a document whose text can hold `name` is parsed.
+    pub fn mentions(&self, name: &str) -> bool {
+        let name = identifier_name(name);
+        self.documents
+            .iter()
+            .any(|document| document.may_mention(&name) && document.structure().mentions(&name))
     }
 }
 
@@ -119,6 +123,13 @@ impl<'a> CachedJavadoc<'a> {
         Self { document, structure: OnceCell::new() }
     }
 
+    /// Whether the text holds `name`, or may spell it with an escape or an
+    /// identifier-ignorable character.
+    fn may_mention(&self, name: &str) -> bool {
+        let text = self.document.text();
+        text.contains(name) || text.contains('\\') || matches!(identifier_name(text), Cow::Owned(_))
+    }
+
     fn structure(&self) -> &Structure {
         self.structure.get_or_init(|| self.document.translated_structure())
     }
@@ -126,10 +137,10 @@ impl<'a> CachedJavadoc<'a> {
 
 #[cfg(test)]
 mod tests {
-    use robusta_ast::{Comment, CommentContent};
+    use robusta_ast::{Comment, CommentContent, CommentKind};
     use robusta_span::Span;
 
-    use crate::parser::tests::line;
+    use crate::parser::tests::{comment, line};
 
     use super::*;
 
@@ -166,5 +177,41 @@ mod tests {
         assert!(structure.mentions("List"));
         assert!(structure.mentions("Map"));
         assert!(structure.mentions("Entry"));
+    }
+
+    #[test]
+    fn structure_is_parsed_once() {
+        let source = "/** First List. */";
+        let comment = comment(source, CommentKind::MultiLineBlock);
+        let document =
+            CachedJavadoc::new(Javadoc::from_comment(source, &comment).expect("Javadoc"));
+
+        assert!(std::ptr::eq(document.structure(), document.structure()));
+    }
+
+    #[test]
+    fn only_a_document_that_can_hold_the_name_is_parsed() {
+        for (source, name, parsed, mentioned) in [
+            ("/** {@link Map} */", "Map", true, true),
+            ("/** Maps */", "Map", true, false),
+            ("/** {@link List}\n * é */", "Map", false, false),
+            ("/// [List]", "Map", false, false),
+            (r"/** {@link M\u0061p} */", "Map", true, true),
+            (r"/** {@link Gr\u00f6\u00dfe} */", "Größe", true, true),
+            ("/** {@link Ma\u{200c}p} */", "Map", true, true),
+            ("/** {@link Map} */", "Ma\u{200c}p", true, true),
+            (r"/// [my\_type]", "my_type", true, false),
+        ] {
+            let kind = if source.starts_with("///") {
+                CommentKind::Line
+            } else {
+                CommentKind::MultiLineBlock
+            };
+            let document = Javadoc::from_comment(source, &comment(source, kind)).expect("Javadoc");
+            let finder = JavadocFinder { documents: vec![CachedJavadoc::new(document)] };
+
+            assert_eq!(finder.mentions(name), mentioned, "{source:?}");
+            assert_eq!(finder.documents[0].structure.get().is_some(), parsed, "{source:?}");
+        }
     }
 }

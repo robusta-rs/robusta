@@ -744,8 +744,8 @@ fn comments_in_argument_rows_keep_their_places() {
             log(event);
           }, // after start
           "stop", event -> {
-              stop(event);
-            } /* after stop */,
+            stop(event);
+          } /* after stop */,
           "end", event -> end(event)
           // after end
         );
@@ -771,6 +771,84 @@ fn comments_in_argument_rows_keep_their_places() {
             // chain
             startTheEvent(event, context),
           "stop", event -> stop(event)
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
+fn comments_after_an_argument_row_leave_its_lines_as_they_are() {
+    // A row's grouped argument breaks the same without the comment, on either
+    // side of the row's comma and before the list's `)`.
+    let source = r#"class C {
+  void f() {
+    put(
+        1, () -> { ping(); } // line
+        ,
+        2, () -> { ping(); }
+        // own line
+        ,
+        3, () -> { ping(); } /* block */
+        ,
+        4, () -> { ping(); }, /* after the comma */
+        5, () -> { ping(); } // last
+        );
+    kinds(
+        1, new Runnable() { public void run() {} } // class
+        ,
+        2, (() -> { ping(); }) // parentheses
+        ,
+        3, (Runnable) () -> { ping(); } // cast
+        ,
+        4, (Runnable) () -> first.isOpenNowAndReadyForTheCustomer(ready) // expression
+        ,
+        5, new String[] {"north", "south", "east", "west", "central", "all"} // array
+        );
+  }
+}"#;
+    let options = Options { line_width: line_width(60), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class C {
+      void f() {
+        put(
+          1, () -> {
+            ping();
+          }, // line
+          2, () -> {
+            ping();
+          },
+          // own line
+          3, () -> {
+            ping();
+          } /* block */,
+          4, () -> {
+            ping();
+          } /* after the comma */,
+          5, () -> {
+            ping();
+          } // last
+        );
+        kinds(
+          1, new Runnable() {
+            public void run() {}
+          }, // class
+          2, (() -> {
+            ping();
+          }), // parentheses
+          3, (Runnable) () -> {
+            ping();
+          }, // cast
+          4, (Runnable) () ->
+            first.isOpenNowAndReadyForTheCustomer(ready), // expression
+          5, new String[] {
+            "north",
+            "south",
+            "east",
+            "west",
+            "central",
+            "all",
+          } // array
         );
       }
     }
@@ -2851,6 +2929,153 @@ add((() -> { ping(); /* inside */ }), 500);
         add((() -> {
           ping(); /* inside */
         }), 500);
+      }
+    }
+    ");
+}
+
+#[test]
+fn comments_that_lead_the_last_argument_keep_it_from_grouping() {
+    // The first comment that ends its line is the last that the argument
+    // before takes.
+    let source = r#"class C { void f() {
+put(500 /* a */
+, /* b */
+() -> { ping(); });
+put(500 /* a */
+, // b
+() -> { ping(); });
+put(500 /* a */ /* b */
+, /* c */ /* d */
+(() -> { ping(); }));
+put(1, 500 /* a */
+, /* b */
+(Runnable) () -> { ping(); });
+put(500 /* a */
+, /* b */
+new R() { int a; });
+put(500 /* a */
+, /* b */
+"""
+text
+""");
+put(500 /* a */
+, () -> { ping(); });
+put(500 /* a */, /* b */
+() -> { ping(); });
+put(
+  1, 500 /* a */
+     , /* b */
+     () -> { ping(); },
+  2, 600, () -> { ping(); });
+} }"#;
+    assert_snapshot!(format_stable(source), @r#"
+    class C {
+      void f() {
+        put(
+          500 /* a */,
+          /* b */
+          () -> {
+            ping();
+          }
+        );
+        put(
+          500 /* a */,
+          // b
+          () -> {
+            ping();
+          }
+        );
+        put(
+          500 /* a */ /* b */,
+          /* c */ /* d */
+          (() -> {
+            ping();
+          })
+        );
+        put(
+          1,
+          500 /* a */,
+          /* b */
+          (Runnable) () -> {
+            ping();
+          }
+        );
+        put(
+          500 /* a */,
+          /* b */
+          new R() {
+            int a;
+          }
+        );
+        put(
+          500 /* a */,
+          /* b */
+          """
+          text
+          """
+        );
+        put(500 /* a */, () -> {
+          ping();
+        });
+        put(500 /* a */ /* b */, () -> {
+          ping();
+        });
+        put(
+          1, 500 /* a */, /* b */ () -> {
+              ping();
+            },
+          2, 600, () -> {
+            ping();
+          }
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
+fn comments_after_a_comma_that_starts_a_line_in_a_row_move_before_it_on_the_second_pass() {
+    let source = "class C { void f() {
+put(
+  1 /* a */
+    , /* b */ // c
+    two,
+  3, two);
+put(
+  1 /* a */
+    , /* b */ // c
+    () -> ping(two),
+  3, two);
+} }";
+    assert_snapshot!(fmt(source), @"
+    class C {
+      void f() {
+        put(
+          1 /* a */, /* b */ // c
+            two,
+          3, two
+        );
+        put(
+          1 /* a */, /* b */ // c
+            () -> ping(two),
+          3, two
+        );
+      }
+    }
+    ---------- Not idempotent (second pass) ----------
+    class C {
+      void f() {
+        put(
+          1 /* a */ /* b */, // c
+            two,
+          3, two
+        );
+        put(
+          1 /* a */ /* b */, // c
+            () -> ping(two),
+          3, two
+        );
       }
     }
     ");

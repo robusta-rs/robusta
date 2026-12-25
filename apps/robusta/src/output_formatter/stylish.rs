@@ -58,11 +58,11 @@ fn render(reports: &[FileReport], color: bool) -> String {
     for report in reports {
         // The block is laid out only after its widest position is known, so
         // this format resolves a whole file's items before writing any of them.
-        let mut entries: Vec<Info> = report.infos().collect();
+        let mut entries: Vec<Info> = Info::from_diagnostics(report.diagnostics()).collect();
         entries.sort_by_key(|entry| (entry.start.line, entry.start.column));
         let Some(first) = entries.first() else { continue };
 
-        let width = entries.iter().map(|entry| position(entry.start).len()).max().unwrap_or(0);
+        let width = entries.iter().map(|entry| position(&entry.start).len()).max().unwrap_or(0);
         out.push('\n');
         if color {
             let _ = writeln!(out, "{UNDERLINE}{}{RESET}", first.filename);
@@ -78,7 +78,7 @@ fn render(reports: &[FileReport], color: bool) -> String {
                 // advice prints its own entry without joining the problem total.
                 Severity::Advice => {}
             }
-            let position = position(entry.start);
+            let position = position(&entry.start);
             let severity = severity_label(entry.severity);
             let message = &entry.message;
             if color {
@@ -116,7 +116,7 @@ fn render(reports: &[FileReport], color: bool) -> String {
     out
 }
 
-fn position(position: InfoPosition) -> String {
+fn position(position: &InfoPosition) -> String {
     format!("{}:{}", position.line, position.column)
 }
 

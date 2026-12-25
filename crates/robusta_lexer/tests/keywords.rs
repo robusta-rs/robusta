@@ -106,6 +106,27 @@ fn escaped_keywords_resolve_and_keep_their_spelling() {
 }
 
 #[test]
+fn ignorable_characters_do_not_change_keywords() {
+    for (word, kind) in KEYWORDS {
+        let (first, rest) = word.split_at(1);
+        for ch in ['\0', '\u{200c}'] {
+            for source in [format!("{first}{ch}{rest}"), format!("{word}{ch} x")] {
+                let result = tokenize(&source);
+                assert!(result.errors.is_empty(), "{source:?}: {:?}", result.errors);
+                assert_eq!(result.tokens[0].kind, kind, "{source:?}");
+                // A keyword that may name something keeps its name without the character.
+                let name = kind.is_identifier().then_some(word);
+                assert_eq!(result.identifier_names.get(&0).map(String::as_str), name, "{source:?}");
+            }
+        }
+        // javac drops no supplementary character from a word.
+        for ch in ["\u{e0001}", "\0\u{e0001}"] {
+            assert_eq!(kinds(&format!("{first}{ch}{rest}")), [Identifier], "{word}");
+        }
+    }
+}
+
+#[test]
 fn near_misses_stay_identifiers() {
     assert_eq!(kinds("inté int\u{0301}"), [Identifier, Identifier]);
 }

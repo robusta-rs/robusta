@@ -1,5 +1,15 @@
 use robusta_lexer::TokenKind;
-use robusta_syntax::operator::{AssignOp, BinaryOp, UpdateOp};
+use robusta_syntax::operator::{AssignOp, BinaryOp, UnaryOp, UpdateOp};
+
+pub fn unary_op(kind: TokenKind) -> Option<UnaryOp> {
+    Some(match kind {
+        TokenKind::Plus => UnaryOp::Plus,
+        TokenKind::Minus => UnaryOp::Minus,
+        TokenKind::Bang => UnaryOp::Not,
+        TokenKind::Tilde => UnaryOp::BitNot,
+        _ => return None,
+    })
+}
 
 pub fn update_op(kind: TokenKind) -> Option<UpdateOp> {
     Some(match kind {

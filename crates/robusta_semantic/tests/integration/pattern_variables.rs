@@ -33,8 +33,183 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         ("while (!(o instanceof String s)) { if (c) break; } use(s);", &["field"]),
         ("while (o instanceof String s) use(s); use(s);", &["pattern 0", "field"]),
         ("do {} while (!(o instanceof String s)); use(s);", &["pattern 0"]),
+        // JLS 6.3.2.4 ends the scope of a variable that a `do` body introduces
+        // with the body, but javac keeps it in the block around the `do`.
+        (
+            "do if (!(o instanceof String s)) return; while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "do while (!(o instanceof String s)) {} while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "do for (; !(o instanceof String s); ) {} while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "do l: if (!(o instanceof String s)) return; while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "do do if (!(o instanceof String s)) return; while (use(s)); while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "l: do if (!(o instanceof String s)) { if (c) break l; return; } while (c); use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "l: do while (!(o instanceof String s)) { break l; } while (c); use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "if (c) do if (!(o instanceof String s)) return; while (use(s)); use(s);",
+            &["field or pattern 0", "field"],
+        ),
+        (
+            "do if (o instanceof String s) use(s); else return; while (c); use(s);",
+            &["pattern 0", "field or pattern 0"],
+        ),
+        (
+            "do if (o instanceof String s) use(s); else run(); while (c); use(s);",
+            &["pattern 0", "field"],
+        ),
+        (
+            "do if (o instanceof String s) continue; else return; while (use(s)); use(s);",
+            &["field", "field"],
+        ),
+        (
+            "do if (!(o instanceof String s)) { while (ext) {} } while (c); use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "do { if (!(o instanceof String s)) return; } while (use(s)); use(s);",
+            &["field", "field"],
+        ),
+        (
+            "do if (!(o instanceof String s)) return; while (c); String s = \"\"; use(s);",
+            &["local"],
+        ),
+        // JLS 6.3.2.7 does not let a variable past a label that a `break`
+        // exits to, but javac 17 does where an `if` introduces it.
+        (
+            "l: if (!(o instanceof String s)) { if (c) break l; return; } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "l: if (o instanceof String s) { use(s); if (c) break l; } else return; use(s);",
+            &["pattern 0", "field or pattern 0"],
+        ),
+        (
+            "l: m: if (!(o instanceof String s)) { if (c) break m; break l; } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "do l: if (!(o instanceof String s)) { if (c) break l; return; } while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "if (c) l: if (o instanceof String s) { use(s); if (c) break l; } else return; use(s);",
+            &["pattern 0", "field"],
+        ),
+        ("l: if (!(o instanceof String s)) { if (c) break l; run(); } use(s);", &["field"]),
+        (
+            "l: if (!(o instanceof String s)) { if (c) break l; return; } \
+             if (!(p instanceof String s)) return; use(s);",
+            &["pattern 1"],
+        ),
         ("l: while (!(o instanceof String s)) { break l; } use(s);", &["field"]),
         ("l: while (!(o instanceof String s)) { for (;;) break; } use(s);", &["pattern 0"]),
+        // JLS 6.3.2.3 keeps a variable out only where a `break` leaves the loop
+        // that introduces it. For javac 17 any `break` does, but one out of
+        // another loop or a labeled statement in the body.
+        (
+            "l: { while (!(o instanceof String s)) { if (c) break l; } use(s); }",
+            &["field or pattern 0"],
+        ),
+        (
+            "l: { for (; !(o instanceof String s); ) { for (;;) break l; } use(s); }",
+            &["field or pattern 0"],
+        ),
+        (
+            "l: { do { if (c) break l; } while (!(o instanceof String s)); use(s); }",
+            &["field or pattern 0"],
+        ),
+        (
+            "l: { m: while (!(o instanceof String s)) { if (c) break l; } use(s); }",
+            &["field or pattern 0"],
+        ),
+        ("l: { if (c) while (!(o instanceof String s)) { break l; } use(s); }", &["field"]),
+        (
+            "while (!(o instanceof String s)) { switch (n) { case 1: break; } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { while (c) { switch (n) { case 1: break; } } } use(s);",
+            &["field or pattern 0"],
+        ),
+        // javac ends a `switch` rule that can complete normally with a `break`.
+        (
+            "while (!(o instanceof String s)) { switch (n) { case 1 -> run(); } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { switch (n) { case 1 -> { while (ext) {} } } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { switch (n) { case 1 -> { return; } default -> throw new Error(); } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { int z = switch (n) { default -> n; }; } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { k: switch (n) { case 1: break k; } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { switch (n) { case 1: while (c) break; } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { Runnable r = () -> { switch (n) { case 1: break; } }; } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { while (c) { Runnable r = () -> { switch (n) { case 1: break; } }; } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { new Object() { void g() { switch (n) { case 1: break; } } }; } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { class L { void g() { switch (n) { case 1: break; } } } } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { while (test(() -> { switch (n) { case 1: break; } })) {} } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "while (!(o instanceof String s)) { for (; c; test(() -> { switch (n) { case 1: break; } })) {} } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "l: { while (!(o instanceof String s)) { new Object() { void g() { l: while (c) break l; } }; } use(s); }",
+            &["pattern 0"],
+        ),
+        (
+            "l: { while (!(o instanceof String s)) { new Object() { void g() { l: while (c) break l; } }; if (c) break l; } use(s); }",
+            &["field or pattern 0"],
+        ),
+        (
+            "l: for (;;) { while (!(o instanceof String s)) { if (c) continue l; } use(s); }",
+            &["pattern 0"],
+        ),
         (
             "if (!(o instanceof String s) || s.isEmpty()) return; use(s);",
             &["pattern 0", "pattern 0"],
@@ -46,6 +221,7 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         ("use(o instanceof String s ? s : s);", &["pattern 0", "field"]),
         ("use(!(o instanceof String s) ? s : s);", &["field", "pattern 0"]),
         ("if (!(o instanceof String s)) { use(s); } use(s);", &["field", "field"]),
+        ("if (c) if (o instanceof String s) use(s); else run(); use(s);", &["pattern 0", "field"]),
         (
             "if (!(o instanceof String s)) { throw new Error(); } else { use(s); } use(s);",
             &["pattern 0", "pattern 0"],
@@ -246,6 +422,47 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         ),
         (
             "if (!(o instanceof String s)) { switch (p) { case String t -> throw new Error(); case Object t -> { return; } } } use(s);",
+            &["pattern 0"],
+        ),
+        // javac lets a `break` leave a switch expression for a `switch` statement.
+        (
+            "if (!(o instanceof String s)) switch (n) { default: int z = switch (n) { default -> { if (c) break; yield 1; } }; return; } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default -> throw switch (n) { default -> { if (c) break; yield new Error(); } }; } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: while (switch (n) { default -> { if (c) break; yield true; } }) {} return; } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: switch (switch (n) { default -> { if (c) break; yield 1; } }) { default: return; } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: try (var r = switch (n) { default -> { if (c) break; yield p; } }) { return; } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: try { n = switch (n) { default -> { if (c) break; yield 1; } }; } finally { return; } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: int z = switch (n) { default -> { while (true) { if (c) break; } yield 1; } }; return; } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: switch (n) { default: int z = switch (n) { default -> { if (c) break; yield 1; } }; } return; } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (p) { case String t when switch (n) { default -> { if (c) break; yield true; } } -> { return; } default -> { return; } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { l: while (true) { interface L { default void g() { l: while (true) { break l; } } } } } use(s);",
             &["pattern 0"],
         ),
         ("if (!(o instanceof Box(String s))) return; use(s);", &["pattern 0"]),

@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/crates/oxc_allocator/src/allocator.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_allocator/src/allocator.rs
 
 use crate::arena::Arena;
 
@@ -15,31 +15,24 @@ impl Allocator {
     }
 
     /// Allocate `value` in the arena and return a mutable reference to it.
-    #[inline]
+    //
+    // `#[inline(always)]` because this is a very hot path and `Arena::alloc` is a very small function.
+    // We always want it to be inlined.
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     pub fn alloc<T>(&self, value: T) -> &mut T {
-        const {
-            assert!(!std::mem::needs_drop::<T>(), "cannot arena-allocate a type that needs Drop");
-        }
+        const { assert!(!std::mem::needs_drop::<T>(), "Cannot allocate Drop type in arena") };
+
         self.arena.alloc(value)
     }
 
-    /// Move the items of `iter` into the arena and return a mutable slice over
-    /// them. Used to relocate a built-up sequence of nodes into arena storage.
-    #[inline]
-    pub fn alloc_slice_fill_iter<T, I>(&self, iter: I) -> &mut [T]
-    where
-        I: IntoIterator<Item = T>,
-        I::IntoIter: ExactSizeIterator,
-    {
-        const {
-            assert!(!std::mem::needs_drop::<T>(), "cannot arena-allocate a type that needs Drop");
-        }
-        self.arena.alloc_slice_fill_iter(iter)
-    }
-
-    /// Copy `src` into the arena and return an arena-owned string slice.
-    #[inline]
-    pub fn alloc_str(&self, src: &str) -> &mut str {
+    /// Copy a string slice into this [`Allocator`] and return a reference to it.
+    //
+    // `#[inline(always)]` because this is a hot path and `Arena::alloc_str` is a very small function.
+    // We always want it to be inlined.
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
+    pub fn alloc_str<'alloc>(&'alloc self, src: &str) -> &'alloc str {
         self.arena.alloc_str(src)
     }
 

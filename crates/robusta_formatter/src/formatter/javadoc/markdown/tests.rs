@@ -2,8 +2,10 @@ use super::*;
 
 /// Normalize `content` and check that normalizing again changes nothing.
 fn normalized_with(content: &str, capitalize: bool) -> String {
-    let normalize =
-        |content: &str| normalize(content, &Structure::from_markdown(content), capitalize);
+    let normalize = |content: &str| {
+        normalize(content, &Structure::from_markdown(content), capitalize)
+            .map(|(normalized, _)| normalized)
+    };
     let normalized = normalize(content).unwrap_or_else(|| content.to_string());
     assert_eq!(normalize(&normalized), None, "not idempotent: {normalized:?}");
     normalized
@@ -23,7 +25,7 @@ fn assert_kept(content: &str) {
 fn setext_headings_become_atx_headings() {
     assert_eq!(normalized("Title\nline two\n===\n\n  Sub\n  ---"), "# Title line two\n\n## Sub");
     assert_eq!(normalized("- Item\n  Heading\n  ==="), "- # Item Heading");
-    for kept in ["# Already", "Uses C#\n===", "Hard\\\nbreak\n==="] {
+    for kept in ["# Already", "Uses C#\n===", "In C:\\\n===", "Hard\\\nbreak\n==="] {
         assert_kept(kept);
     }
 }
@@ -216,20 +218,15 @@ fn code_blocks_are_fenced_with_more_backticks_than_any_run_inside() {
         "- item\n\n  ```\n  code\n  more\n  ```\n- next"
     );
     assert_eq!(normalized("    {@code *raw*}"), "```\n{@code *raw*}\n```");
-    assert_eq!(
-        normalized("-     {@code *raw*}\n\n      continuation"),
-        "- ```\n  {@code *raw*}\n\n  continuation\n  ```"
-    );
-    assert_eq!(normalized(">     {@link A}"), "> ```\n> {@link A}\n> ```");
-    assert_eq!(
-        normalized("- Outer\n  -     {@link A}"),
-        "- Outer\n  - ```\n    {@link A}\n    ```"
-    );
 }
 
 #[test]
 fn code_blocks_javadoc_reads_differently_are_kept_as_written() {
     assert_kept("~~~ a`b\nx\n~~~");
+    // javadoc reads no indented code after a marker, so these are tags.
+    assert_kept("-     {@code *raw*}\n\n      continuation");
+    assert_kept("- Outer\n  -     {@link A}");
+    assert_kept(">     {@link A}");
 }
 
 #[test]
@@ -344,9 +341,67 @@ fn links_escapes_and_inline_tags_are_kept_as_written() {
     );
     assert_kept(kept);
     assert_eq!(normalized("*y* {@code *x*}"), "_y_ {@code *x*}");
-    // Neither indented fence line opens code that would hide the tag.
-    assert_kept("Text\n    ~~~\n{@literal *a*}");
+    // The fence in the item hides no tag after it.
     assert_kept("1. ```\n   x\n   ```\n\n@param x {@literal *a*}");
+}
+
+#[test]
+fn the_text_of_a_tag_is_no_markdown() {
+    for kept in [
+        "See {@code a\n```} end.",
+        "- a {@code b\n  ```} c\n- d",
+        "> a {@code b\n> ```} c",
+        "{@code a\n\n    b}\nc",
+        "- a {@code\n\nx}\n- b",
+        "- a {@code b\n\nc} d\n\n    e",
+        "- a {@code b\n\nz} c\n\n* b",
+        // A `<` or a backtick can hide the tag after it.
+        "{@code a\n```}\n\n```\n*code*   b\n```",
+        "{@code <a b=\"} {@code \">*x*}",
+        "{@code `} {@code *a*} {@code `}",
+        // The tag's line is a fence once the tag is replaced.
+        "a\n\n```{@literal `\n==\n}",
+        "- ```{@literal `}\n  c\n\n* d",
+        // A snippet is an HTML block, which ends with its last line.
+        "{@snippet lang=text :\n  a\n} *b* c",
+        "{@snippet file=\"A.java\"} *b* c",
+        // It ends the item it is in, which makes a heading of the marker or code of the text after.
+        "a\n- {@snippet :\n}",
+        "-  {@snippet :\n   }\n\n     x {@link A}",
+        "-  a {@snippet :\n   }\n\n     x {@link A}",
+        "{@snippet :\n}\n     x {@link A}",
+        "{@snippet :\n}\n     x {@snippet :\n}",
+        // An unclosed tag runs to the end.
+        "{@link A {@code *b*}\n\n* c",
+        // Spaces cannot pad a cell of two lines.
+        "a|b\n-|-\nccc|{@code d\ne}|",
+        // An `@` escapes the one after it only where it starts a line.
+        "@@a\n===",
+        "a\n  @@b\n===",
+        "@@a|b\n-|-\nc|d",
+        "a|b\n-|-\n  @*c|d",
+        "@see a|b\n-|-\nc|d",
+    ] {
+        // The guard would also undo the emphasis edit before it.
+        assert_eq!(normalized(&format!("*z*\n\n{kept}")), format!("_z_\n\n{kept}"));
+    }
+    assert_eq!(normalized("*a {@link B c_d}* *{@code *}*"), "_a {@link B c_d}_ _{@code *}_");
+    assert_eq!(normalized("a {@code b\nc}\n==="), "# a {@code b\nc}");
+    assert_eq!(normalized("a {@link B\n@@c}\n==="), "# a {@link B\n@@c}");
+    assert_eq!(
+        normalized("a|b\n-|-\nc {@link D"),
+        "| a   | b   |\n| --- | --- |\n| c   |     |{@link D"
+    );
+    assert_eq!(normalized("{@code a\n7. x}\n1. y"), "{@code a\n7. x}\n\n1. y");
+    assert_eq!(
+        normalized("a|b\n-|-\n{@code c|\u{e9}}|e"),
+        concat!("| a           | b   |\n", "| ----------- | --- |\n", "| {@code c|\u{e9}} | e   |")
+    );
+    // The row's last edit is after its tag, which moves with its list.
+    assert_eq!(
+        normalized("001) x\n\n     a|b\n     -|-\n     c|{@code d}"),
+        "1. x\n\n   | a   | b         |\n   | --- | --------- |\n   | c   | {@code d} |"
+    );
 }
 
 #[test]
@@ -359,8 +414,8 @@ fn the_description_and_each_block_tag_are_separate_markdown() {
         normalized_with("- one\n@return a list:\n- two", true),
         "- One\n@return a list:\n\n- two"
     );
-    assert_kept("@return the value\n---");
-    assert_kept("Text\n\n  @return the value\n  ---");
+    assert_eq!(normalized("@return the value\n---"), "@return ## the value");
+    assert_eq!(normalized("Text\n\n  @return the value\n  ---"), "Text\n\n  @return ## the value");
     assert_eq!(normalized("```\n@Override\n```\n* a"), "```\n@Override\n```\n\n- a");
     assert_eq!(normalized("- ```\n  x\n\n@param y z"), "- ```\n  x\n  ```\n\n@param y z");
 }
@@ -593,10 +648,10 @@ fn code_in_an_item_with_a_shorter_marker_takes_its_new_column() {
     ] {
         assert_eq!(normalized(source), expected, "{source:?}");
     }
-    // A list with a continuation line in a tag keeps its markers, and its code their column.
+    // The lines of a tag stay as written.
     assert_eq!(
         normalized("000000001. {@code a\n           b}\n000000002. ```java\n\tc"),
-        "000000001. {@code a\n           b}\n000000002. ```java\n           ```\n\n```\nc\n```"
+        "1. {@code a\n           b}\n2. ```java\n   ```\n\n```\nc\n```"
     );
 }
 

@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 
-use unicode_general_category::{GeneralCategory, get_general_category};
+use icu_properties::{CodePointMapData, props::GeneralCategory};
 
 /// Whether `byte` is Java horizontal whitespace: space, tab, or form feed
 /// (JLS §3.6). Line terminators are classified separately.
@@ -22,7 +22,7 @@ pub fn is_identifier_start(ch: char) -> bool {
     if ch.is_ascii() {
         is_identifier_start_ascii(ch as u8)
     } else {
-        is_identifier_start_category(get_general_category(ch))
+        is_identifier_start_category(CodePointMapData::<GeneralCategory>::new().get(ch))
     }
 }
 
@@ -60,9 +60,10 @@ pub fn identifier_part(ch: char) -> Option<IdentifierPart> {
             }
         });
     }
-    let category = get_general_category(ch);
+    let category = CodePointMapData::<GeneralCategory>::new().get(ch);
     if category == GeneralCategory::Format {
-        Some(IdentifierPart::Ignorable)
+        // javac keeps those above U+FFFF, so it reads `a` and `a\uDB40\uDC01` as two names
+        Some(if ch > '\u{ffff}' { IdentifierPart::Significant } else { IdentifierPart::Ignorable })
     } else if is_identifier_start_category(category)
         || matches!(
             category,
@@ -97,7 +98,7 @@ fn is_identifier_ignorable(ch: char) -> bool {
 
 /// Remove identifier-ignorable characters from a cooked binding spelling.
 pub fn identifier_name(name: &str) -> Cow<'_, str> {
-    if name.bytes().all(|byte| (b' '..b'\x7f').contains(&byte)) {
+    if name.bytes().all(|byte| byte.is_ascii() && !is_identifier_ignorable_ascii(byte)) {
         return Cow::Borrowed(name);
     }
     let Some(first) = name.find(is_identifier_ignorable) else {

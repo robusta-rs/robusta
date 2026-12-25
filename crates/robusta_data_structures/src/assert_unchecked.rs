@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_data_structures/src/assert_unchecked.rs
-
 //! `assert_unchecked!` and `unreachable_unchecked!` macros.
 
 /// Macro that makes a soundness promise to the compiler that this condition always holds.

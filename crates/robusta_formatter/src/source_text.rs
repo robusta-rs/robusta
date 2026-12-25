@@ -10,7 +10,7 @@ use robusta_ast::Comment;
 use robusta_formatter_core::{LineEnding, SourceText};
 use robusta_span::Span;
 use robusta_syntax::{
-    identifier::is_horizontal_whitespace,
+    identifier::{identifier_part, is_horizontal_whitespace},
     line_terminator::{contains_line_terminator, split_lines_with_endings},
     unicode_escape::{SourceBytes, skip_whitespace, unicode_escape},
 };
@@ -157,9 +157,9 @@ pub trait SourceTextExt {
     /// Whether only horizontal whitespace follows `position` on its line.
     fn ends_line(&self, position: u32) -> bool;
 
-    /// Where the `count` characters from `from` end, each written as itself or
-    /// as a Unicode escape.
-    fn characters_end(&self, from: u32, count: usize) -> u32;
+    /// Where the keyword at `from` ends, its characters each written as itself
+    /// or as a Unicode escape, with any ignorable characters among them.
+    fn word_end(&self, from: u32) -> u32;
 
     /// Whether every character between `start` and `end`, each written as
     /// itself or as a Unicode escape, satisfies `predicate`.
@@ -205,13 +205,21 @@ impl SourceTextExt for SourceText<'_> {
     }
 
     #[expect(clippy::cast_possible_truncation, reason = "parsed source spans fit u32")]
-    fn characters_end(&self, from: u32, count: usize) -> u32 {
-        let bytes = self.as_bytes();
+    fn word_end(&self, from: u32) -> u32 {
         let mut position = from as usize;
-        for _ in 0..count {
-            position = unicode_escape(bytes, position).map_or(position + 1, |(_, end)| end);
+        loop {
+            let (character, end) =
+                if let Some((value, end)) = unicode_escape(self.as_bytes(), position) {
+                    (char::from_u32(value), end)
+                } else {
+                    let character = self[position..].chars().next();
+                    (character, position + character.map_or(0, char::len_utf8))
+                };
+            if character.is_none_or(|character| identifier_part(character).is_none()) {
+                return position as u32;
+            }
+            position = end;
         }
-        position as u32
     }
 
     fn all_characters_match(&self, start: u32, end: u32, predicate: impl Fn(u8) -> bool) -> bool {
