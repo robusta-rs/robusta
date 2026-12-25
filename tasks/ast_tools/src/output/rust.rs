@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/566b11b2db6b664e787e67e2199d4ffcaa31c30a/tasks/ast_tools/src/output/rust.rs
-
 use std::io;
 
 use lazy_regex::{Captures, Lazy, Regex, lazy_regex, regex::Replacer};
