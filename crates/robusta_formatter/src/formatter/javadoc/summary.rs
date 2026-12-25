@@ -55,7 +55,7 @@ fn summary_end(
         }
         let editable =
             flow.kind() == FlowKind::Prose && matches!(start, None | Some(HtmlBlock::Paragraph));
-        let atoms = flow.atoms();
+        let atoms = hide_inline_tags(flow.atoms());
         // Layout drops a `<p>` before block HTML.
         let dropped = usize::from(block_element && start == Some(HtmlBlock::Paragraph));
         for (atom_index, atom) in atoms.iter().enumerate().skip(dropped) {
@@ -86,28 +86,45 @@ fn summary_end(
     end
 }
 
-/// Whether javadoc ends the summary in `text`: at a period before white space
-/// or at the end, or at `{@return` or `{@summary`. Other inline tags hold no
-/// break.
-fn ends_summary(text: &str) -> bool {
+/// The `atoms` with the text of each inline tag, which can take several, replaced by as many `_`,
+/// since it holds no break. A `{@` that nothing closes, such as one in an HTML comment, hides only
+/// the rest of its atom. Javadoc ends the summary at `{@return` and `{@summary`, which stay.
+fn hide_inline_tags(atoms: &[String]) -> Vec<String> {
+    let mut text = atoms.join("\n");
     let mut from = 0;
-    while let Some(offset) = text[from..].find(['.', '{']) {
+    while let Some(offset) = text[from..].find("{@") {
         let start = from + offset;
-        if let Some(after) = text[start..].strip_prefix('.') {
-            if after.bytes().next().is_none_or(|byte| byte.is_ascii_whitespace()) {
-                return true;
-            }
-        } else if let Some(name) = text[start..].strip_prefix("{@") {
-            let name = name.split(|ch: char| ch.is_whitespace() || ch == '}').next();
-            if matches!(name, Some("return" | "summary")) {
-                return true;
-            }
-            from = balanced_inline_end(text, start).unwrap_or(text.len());
-            continue;
+        from = start + "{@".len();
+        if !is_summary_tag(&text[start..]) {
+            let end = balanced_inline_end(&text, start)
+                .or_else(|| text[from..].find('\n').map(|offset| from + offset))
+                .unwrap_or(text.len());
+            let hidden = text[from..end].bytes().map(|byte| if byte == b'\n' { '\n' } else { '_' });
+            let hidden = hidden.collect::<String>();
+            text.replace_range(from..end, &hidden);
+            from = end;
         }
-        from = start + 1;
     }
-    false
+    text.split('\n').map(str::to_string).collect()
+}
+
+/// Whether `text` starts with `{@return` or `{@summary`.
+fn is_summary_tag(text: &str) -> bool {
+    text.strip_prefix("{@").is_some_and(|name| {
+        let name = name.split(|ch: char| ch.is_whitespace() || ch == '}').next();
+        matches!(name, Some("return" | "summary"))
+    })
+}
+
+/// Whether javadoc ends the summary in `text`: at a period before white space
+/// or at the end, or at `{@return` or `{@summary`.
+fn ends_summary(text: &str) -> bool {
+    text.match_indices(['.', '{']).any(|(start, _)| {
+        is_summary_tag(&text[start..])
+            || text[start..].strip_prefix('.').is_some_and(|after| {
+                after.bytes().next().is_none_or(|byte| byte.is_ascii_whitespace())
+            })
+    })
 }
 
 /// The next complete `<p>`, `<pre>`, or heading tag in `atom` from byte
