@@ -65,6 +65,20 @@ fn unicode_escapes_preserve_names_and_literals_but_normalize_keywords() {
 }
 
 #[test]
+fn keywords_print_without_ignorable_characters() {
+    let src = "cl\u{200c}ass A { void f() { fo\u{200c}r (;;) { bre\u{200c}ak\u{200c}; } } }";
+    assert_snapshot!(fmt(src), @r"
+    class A {
+      void f() {
+        for (;;) {
+          break;
+        }
+      }
+    }
+    ");
+}
+
+#[test]
 fn every_literal_kind_keeps_its_unicode_escape_spelling() {
     let src = r#"class A { boolean a = \u0074rue; boolean b = \u0066alse; Object c = nul\u006c;
         int d = 1\u0030; double e = 1\u002e5; char f = '\u0041'; String g = "\u0041"; }"#;

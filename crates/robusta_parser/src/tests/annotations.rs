@@ -37,7 +37,7 @@ fn marker_and_empty_argument_annotations_stay_distinct() {
     };
     let bar = y.modifiers[0].as_annotation().unwrap();
     assert!(!bar.is_marker());
-    assert!(matches!(bar.args.as_deref(), Some([])));
+    assert!(bar.args.as_ref().is_some_and(|args| args.is_empty()));
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn normal_annotation_parses_pairs_nested_annotations_and_arrays() {
     };
     let named = class.modifiers[0].as_annotation().unwrap();
     let Some([AnnotationArgument::Pair(value), AnnotationArgument::Pair(scopes)]) =
-        named.args.as_deref()
+        named.args.as_ref().map(|args| args.as_slice())
     else {
         panic!("expected two pairs");
     };
@@ -68,7 +68,9 @@ fn normal_annotation_parses_pairs_nested_annotations_and_arrays() {
     let ElementValue::Annotation(scope) = &scopes.values[0] else {
         panic!("expected a nested annotation");
     };
-    assert!(matches!(scope.args.as_deref(), Some([argument]) if argument.is_element_value()));
+    assert!(
+        matches!(scope.args.as_ref().map(|args| args.as_slice()), Some([argument]) if argument.is_element_value())
+    );
 }
 
 #[test]
@@ -100,7 +102,9 @@ fn annotation_arrays_accept_a_comma_without_values() {
         panic!("expected a class");
     };
     let annotation = class.modifiers[0].as_annotation().unwrap();
-    let Some([AnnotationArgument::Array(array)]) = annotation.args.as_deref() else {
+    let Some([AnnotationArgument::Array(array)]) =
+        annotation.args.as_ref().map(|args| args.as_slice())
+    else {
         panic!("expected an annotation array");
     };
     assert!(array.values.is_empty());

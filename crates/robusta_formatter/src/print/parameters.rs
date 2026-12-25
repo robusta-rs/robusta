@@ -146,7 +146,7 @@ fn format_receiver_parameter<'ast>(
 ) {
     let name_break = format_modifiers_and_type(&receiver.modifiers(), &receiver.ty(), f);
     if let Some(qualifier) = receiver.qualifier() {
-        let qualified = format_once(|f| format_qualified_keyword(f, &qualifier, "this"));
+        let qualified = format_once(|f| format_qualified_keyword(f, &qualifier, "this", false));
         format_name_after_type(qualifier.span().start, &qualified, name_break, f);
     } else {
         let this_start = f.comments().position_after_character(receiver.ty.span().end, b't') - 1;

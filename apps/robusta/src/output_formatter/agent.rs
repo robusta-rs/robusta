@@ -44,7 +44,9 @@ impl DiagnosticReporter for AgentReporter {
 
     fn render_errors(&mut self, report: FileReport) -> Option<String> {
         let mut out = String::new();
-        for (diagnostic, info) in report.diagnostics().iter().zip(report.infos()) {
+        for (diagnostic, info) in
+            report.diagnostics().iter().zip(Info::from_diagnostics(report.diagnostics()))
+        {
             agent_finding(&mut out, diagnostic, &info);
         }
         Some(out)

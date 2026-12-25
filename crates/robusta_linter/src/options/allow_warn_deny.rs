@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -37,10 +39,10 @@ impl RuleSeverityConfig {
     }
 }
 
-impl TryFrom<&str> for RuleSeverityConfig {
-    type Error = &'static str;
+impl FromStr for RuleSeverityConfig {
+    type Err = &'static str;
 
-    fn try_from(s: &str) -> Result<Self, Self::Error> {
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "allow" => Ok(Self::Allow),
             "warn" => Ok(Self::Warn),

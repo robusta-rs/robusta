@@ -10,6 +10,7 @@ mod lambda;
 mod method;
 mod module;
 mod operator;
+mod pattern;
 mod statement;
 mod types;
 

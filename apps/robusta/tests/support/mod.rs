@@ -1,4 +1,4 @@
-use std::io::Write;
+use std::io::{PipeWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
@@ -259,22 +259,35 @@ pub fn redact_dir_with_separator(text: &str, dir: &str, separator: char) -> Stri
     text.replace(&format!("{dir}{separator}"), "<temp>/").replace(dir, "<temp>")
 }
 
-/// Run robusta with stdout piped to a reader that is closed immediately,
-/// so writes beyond the OS pipe buffer fail with a broken pipe.
+/// Run robusta with stdout piped to a reader that has already closed.
 pub fn robusta_with_closed_stdout(args: &[&str], dir: &Path) -> Output {
-    let mut child = robusta_command()
+    robusta_command()
         .current_dir(dir)
         .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("failed to run robusta");
-    drop(child.stdout.take().expect("stdout should be piped"));
-    child.wait_with_output().expect("failed to wait for robusta")
+        .stdout(closed_pipe())
+        .output()
+        .expect("failed to run robusta")
 }
 
-/// A valid compilation unit whose formatted output far exceeds the OS pipe
-/// buffer, guaranteeing the closed-stdout tests actually hit a failing write.
+/// Run robusta with stderr piped to a reader that has already closed.
+pub fn robusta_with_closed_stderr(args: &[&str], dir: &Path) -> Output {
+    robusta_command()
+        .current_dir(dir)
+        .args(args)
+        .stderr(closed_pipe())
+        .output()
+        .expect("failed to run robusta")
+}
+
+/// A pipe without a reader, so every write to it fails with a broken pipe.
+fn closed_pipe() -> PipeWriter {
+    let (reader, writer) = std::io::pipe().expect("failed to create a pipe");
+    drop(reader);
+    writer
+}
+
+/// A valid compilation unit whose formatted output far exceeds the CLI's
+/// output buffer, so a closed pipe fails the write itself and not the flush.
 pub fn oversized_java_source() -> String {
     use std::fmt::Write as _;
 

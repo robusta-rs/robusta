@@ -1,56 +1,54 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/5b4787fb0d4d6d6f26fbbb1477e4643a67d7659f/crates/oxc_allocator/src/allocator_api2.rs
+// Copied from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_allocator/src/allocator_api2.rs
+
+// All methods just delegate to `Arena`, so all marked `#[inline(always)]`.
+// All have same safety preconditions of `Arena` methods of the same name.
+#![expect(clippy::inline_always, clippy::undocumented_unsafe_blocks)]
 
 use std::{alloc::Layout, ptr::NonNull};
 
-use allocator_api2::alloc::{AllocError, Allocator as AllocatorApi};
+use allocator_api2::alloc::{AllocError, Allocator};
 
-use crate::Allocator;
-
-// SAFETY: every method delegates to the backing arena's implementation of the
-// same trait, whose preconditions the caller already upholds. The borrow keeps
-// the arena alive while collections hold its allocations.
-unsafe impl AllocatorApi for &Allocator {
-    #[inline]
+/// SAFETY: See `arena.rs` for the implementation of `Allocator` for `&Arena`.
+unsafe impl Allocator for &crate::Allocator {
+    #[inline(always)]
     fn allocate(&self, layout: Layout) -> Result<NonNull<[u8]>, AllocError> {
-        AllocatorApi::allocate(&self.arena(), layout)
+        Allocator::allocate(&self.arena(), layout)
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn deallocate(&self, ptr: NonNull<u8>, layout: Layout) {
-        // SAFETY: the caller supplies a live allocation and its original layout.
-        unsafe { AllocatorApi::deallocate(&self.arena(), ptr, layout) };
+        unsafe {
+            Allocator::deallocate(&self.arena(), ptr, layout);
+        }
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn shrink(
         &self,
         ptr: NonNull<u8>,
         old_layout: Layout,
         new_layout: Layout,
     ) -> Result<NonNull<[u8]>, AllocError> {
-        // SAFETY: the caller upholds `shrink`'s contract for this allocation.
-        unsafe { AllocatorApi::shrink(&self.arena(), ptr, old_layout, new_layout) }
+        unsafe { Allocator::shrink(&self.arena(), ptr, old_layout, new_layout) }
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn grow(
         &self,
         ptr: NonNull<u8>,
         old_layout: Layout,
         new_layout: Layout,
     ) -> Result<NonNull<[u8]>, AllocError> {
-        // SAFETY: the caller upholds `grow`'s contract for this allocation.
-        unsafe { AllocatorApi::grow(&self.arena(), ptr, old_layout, new_layout) }
+        unsafe { Allocator::grow(&self.arena(), ptr, old_layout, new_layout) }
     }
 
-    #[inline]
+    #[inline(always)]
     unsafe fn grow_zeroed(
         &self,
         ptr: NonNull<u8>,
         old_layout: Layout,
         new_layout: Layout,
     ) -> Result<NonNull<[u8]>, AllocError> {
-        // SAFETY: the caller upholds `grow_zeroed`'s contract for this allocation.
-        unsafe { AllocatorApi::grow_zeroed(&self.arena(), ptr, old_layout, new_layout) }
+        unsafe { Allocator::grow_zeroed(&self.arena(), ptr, old_layout, new_layout) }
     }
 }

@@ -385,7 +385,9 @@ fn for_each_line_start<'a>(kind: AstKind<'a>, each: impl FnMut(&'a Expression<'a
         AstKind::ClassInstanceCreation(creation) => &creation.args,
         AstKind::QualifiedClassInstanceCreation(creation) => &creation.args,
         AstKind::ConstructorInvocation(invocation) => &invocation.args,
-        AstKind::EnumConstant(constant) => constant.args.as_deref().unwrap_or_default(),
+        AstKind::EnumConstant(constant) => {
+            constant.args.as_ref().map_or(&[], |args| args.as_slice())
+        }
         AstKind::ArrayInitializer(initializer) => {
             initializer
                 .elements

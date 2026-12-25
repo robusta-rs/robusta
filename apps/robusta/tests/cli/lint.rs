@@ -1,5 +1,5 @@
 use cow_utils::CowUtils;
-use robusta_linter::{RuleCategory, rules::builtin_rules};
+use robusta_linter::{RuleCategory, rules::RULES};
 
 use crate::support::*;
 
@@ -181,7 +181,7 @@ fn assert_preview_and_write_remove_lambda_parentheses(source: &str, expected: &s
         &temp.file,
     );
     assert_eq!(preview.status.code(), Some(1), "{}", stderr(&preview));
-    assert_eq!(stderr_without_summary(&preview), "");
+    assert!(stderr(&preview).contains("redundant-lambda-parameter-parentheses:"));
     assert_eq!(candidate_from_diff(&stdout(&preview)), expected);
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
     for _ in 0..2 {
@@ -205,30 +205,35 @@ fn assert_preview_and_write_remove_lambda_parentheses(source: &str, expected: &s
 
 #[test]
 fn lint_fix_binds_identifier_ignorable_spellings() {
-    let removed = "class A { void f() { } }";
-    for spelling in [
-        "coun\u{200c}t",
-        r"coun\u200Ct",
-        "coun\u{e0001}t",
-        r"coun\uDB40\uDC01t",
-        r"coun\uD834\uDD73t",
-    ] {
+    let removed = "class A { void f() { } }".to_owned();
+    let mut cases = Vec::new();
+    for spelling in ["coun\u{200c}t", r"coun\u200Ct"] {
         let read = format!("class A {{ int f() {{ int {spelling} = 1; return count; }} }}");
-        for (source, expected) in [
-            (format!("class A {{ void f() {{ int {spelling}; count = 1; }} }}"), removed),
-            (format!("class A {{ void f() {{ int count; {spelling} = 1; }} }}"), removed),
-            (read.clone(), &read),
-        ] {
-            let temp = TempJava::new(&source);
-            let output = robusta_with_path(
-                &["lint", "-D", "unused-local-variable", "--fix", "--reporter", "json"],
-                &temp.file,
-            );
-            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-            assert!(output.stderr.is_empty(), "{}", stderr(&output));
-            assert!(stdout(&output).contains("\"diagnostics\": []"));
-            assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), expected, "{source:?}");
-        }
+        cases.extend([
+            (format!("class A {{ void f() {{ int {spelling}; count = 1; }} }}"), removed.clone()),
+            (format!("class A {{ void f() {{ int count; {spelling} = 1; }} }}"), removed.clone()),
+            (read.clone(), read),
+        ]);
+    }
+    // javac keeps an ignorable character above U+FFFF, so these are not `count`
+    for spelling in ["coun\u{e0001}t", r"coun\uDB40\uDC01t", r"coun\uD834\uDD73t"] {
+        cases.push((
+            format!(
+                "class A {{ int f() {{ int {spelling} = 1; int count = 2; return {spelling}; }} }}"
+            ),
+            format!("class A {{ int f() {{ int {spelling} = 1; return {spelling}; }} }}"),
+        ));
+    }
+    for (source, expected) in cases {
+        let temp = TempJava::new(&source);
+        let output = robusta_with_path(
+            &["lint", "-D", "unused-local-variable", "--fix", "--reporter", "json"],
+            &temp.file,
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert!(output.stderr.is_empty(), "{}", stderr(&output));
+        assert!(stdout(&output).contains("\"diagnostics\": []"));
+        assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), expected, "{source:?}");
     }
 }
 
@@ -328,17 +333,17 @@ fn lint_rules_lists_sorted_metadata_as_json() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-    let mut rules: Vec<_> = builtin_rules().iter().map(|rule| rule.meta()).collect();
-    rules.sort_unstable_by_key(|rule| rule.name);
+    let mut rules: Vec<_> = RULES.iter().collect();
+    rules.sort_unstable_by_key(|rule| rule.name());
     assert_eq!(rows.len(), rules.len());
     for (row, rule) in rows.iter().zip(rules) {
         assert_eq!(
             *row,
             serde_json::json!({
-                "value": rule.name,
-                "category": rule.category.as_str(),
-                "fix": rule.fix.as_str(),
-                "default": rule.category == RuleCategory::Correctness,
+                "value": rule.name(),
+                "category": rule.category().as_str(),
+                "fix": rule.fix().as_str(),
+                "default": rule.category() == RuleCategory::Correctness,
             }),
         );
     }
@@ -505,7 +510,7 @@ fn lint_rules_lists_with_accepted_fix_and_source_flags_without_touching_files() 
         assert_eq!(output.status.code(), Some(0), "{args:?}: {}", stderr(&output));
         assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
         let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(rows.len(), builtin_rules().len(), "{args:?}");
+        assert_eq!(rows.len(), RULES.len(), "{args:?}");
     }
     assert_eq!(std::fs::read_to_string(temp.dir.join("Example.java")).unwrap(), source);
     assert!(!temp.dir.join("robusta-suppressions.json").exists());
@@ -1065,7 +1070,7 @@ fn lint_fix_does_not_rewrite_files_that_redeclare_a_local() {
     for (source, name) in [
         ("class A { int f() { int x = 1; int x = 2; return x; } }", "x"),
         (
-            "class A { int f() { int coun\u{e0001}t = 1; int count = 2; return coun\u{e0001}t + count; } }",
+            "class A { int f() { int coun\u{200c}t = 1; int count = 2; return coun\u{200c}t + count; } }",
             "count",
         ),
         (
@@ -1141,7 +1146,7 @@ fn lint_preview_and_write_use_the_same_safe_fix_candidate() {
 
     let diff = robusta_with_path(&["lint", "--diff"], &temp.file);
     assert_eq!(diff.status.code(), Some(0), "{}", stderr(&diff));
-    assert_eq!(stderr_without_summary(&diff), "");
+    assert!(stderr(&diff).contains("uppercase-long-suffix:"), "{}", stderr(&diff));
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
     let candidate = candidate_from_diff(&stdout(&diff));
 

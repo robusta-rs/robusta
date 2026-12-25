@@ -17,7 +17,7 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-// Java 17 otherwise reads sources in the ANSI code page on Windows.
+// Java 17's default on Windows is the ANSI code page.
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
     options.release = BUILD_JAVA_VERSION

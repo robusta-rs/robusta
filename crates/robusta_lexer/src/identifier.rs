@@ -25,7 +25,7 @@ impl Lexer<'_> {
         // Unicode characters and ignorable ASCII controls take the uncommon path.
         let next_byte = self.byte_search(&NOT_ASCII_ID_CONTINUE_TABLE);
         if next_byte.is_some_and(|byte| !byte.is_ascii() || is_ascii_ident_ignorable(byte)) {
-            self.scan_ident_uncommon(start);
+            return self.identifier_name_uncommon(start);
         }
         self.identifier_kind::<CHECK_KEYWORD>(start)
     }
@@ -61,16 +61,15 @@ impl Lexer<'_> {
     #[cold]
     #[inline(never)]
     fn identifier_token_uncommon(&mut self, start: usize) {
-        self.scan_ident_uncommon(start);
-        // A character no identifier may contain can end a keyword, as in `class☃`
-        let kind = match_keyword(&self.src[start..self.pos]);
+        let kind = self.identifier_name_uncommon(start);
         self.finish_fresh_token(kind, start);
     }
 
-    /// Consume the rest of an identifier from its first Unicode or ignorable character.
+    /// Consume the rest of an identifier from its first Unicode or ignorable character,
+    /// and return its kind.
     #[cold]
     #[inline(never)]
-    fn scan_ident_uncommon(&mut self, start: usize) {
+    fn identifier_name_uncommon(&mut self, start: usize) -> TokenKind {
         let mut first_ignorable = None;
         while let Some(&byte) = self.src.get(self.pos) {
             if byte.is_ascii() {
@@ -93,10 +92,17 @@ impl Lexer<'_> {
                 self.pos += ch.len_utf8();
             }
         }
-        if let Some(first) = first_ignorable {
-            let name = remove_ignorable_characters(&self.text[start..self.pos], first - start);
+        let Some(first) = first_ignorable else {
+            // A character no identifier may contain can end a keyword, as in `class☃`
+            return match_keyword(&self.src[start..self.pos]);
+        };
+        let name = remove_ignorable_characters(&self.text[start..self.pos], first - start);
+        // `cl\u200cass` is `class`
+        let kind = match_keyword(name.as_bytes());
+        if kind.is_identifier() {
             self.identifier_names.insert(offset32(start), name);
         }
+        kind
     }
 }
 
@@ -114,7 +120,6 @@ mod tests {
             .chain('\u{000e}'..='\u{001b}')
             .chain('\u{007f}'..='\u{009f}')
             .chain(['\u{00ad}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}'])
-            .chain(['\u{1d173}', '\u{e0001}'])
         {
             let source = format!("co{ch}un{ch}t{ch}");
             let result = tokenize(&source);
@@ -147,9 +152,29 @@ mod tests {
 
     #[test]
     fn unchanged_identifier_names_need_no_cooked_storage() {
-        for name in
-            ["count", "_", "$value2", "Á", "A\u{0301}", "α", "a\u{034f}", "a\u{fe0f}", "a\u{e0100}"]
-        {
+        for name in [
+            "count",
+            "_",
+            "$value2",
+            "Á",
+            "A\u{0301}",
+            "α",
+            "a\u{034f}",
+            "a\u{fe0f}",
+            "a\u{e0100}",
+            "a\u{1d173}",
+            "a\u{e0001}",
+            // New in Unicode 17, one of each category
+            "\u{a7ce}",
+            "\u{a7cf}",
+            "\u{a7f1}",
+            "\u{88f}",
+            "\u{16ff4}",
+            "\u{20c1}",
+            "a\u{1acf}",
+            "a\u{11b61}",
+            "a\u{11de0}",
+        ] {
             let result = tokenize(name);
             assert!(result.errors.is_empty(), "{:?}", result.errors);
             assert!(result.identifier_names.is_empty(), "{name:?}");

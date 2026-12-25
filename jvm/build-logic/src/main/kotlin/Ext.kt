@@ -30,8 +30,7 @@ val Project.robustaVersion: String
 val Project.isRelease: Boolean
     get() = providers.gradleProperty("release").orNull.toBoolean()
 
-// A build that is not a release is a snapshot of the next minor version, so it never claims a
-// published version or shares its binary cache.
+// Outside a release, a snapshot, so it never claims a published version or shares its binary cache.
 val Project.pluginVersion: String
     get() {
         if (isRelease) return robustaVersion
@@ -39,7 +38,6 @@ val Project.pluginVersion: String
         return "$major.${minor.toInt() + 1}.0-SNAPSHOT"
     }
 
-// The repositories the functional tests and the release rehearsal resolve from.
 val LOCAL_REPOSITORIES = listOf("functionalTest", "releaseRehearsal")
 
 fun Project.localRepository(name: String): Provider<Directory> =
@@ -47,7 +45,7 @@ fun Project.localRepository(name: String): Provider<Directory> =
 
 fun String.capitalized(): String = replaceFirstChar(Char::uppercase)
 
-// Names the native fake from `tasks/plugin_fake`, which -ProbustaFakeExecutable selects.
+// The fake is built from `tasks/plugin_fake`.
 fun Test.useFakeRobusta() {
     val fake = project.providers.gradleProperty("robustaFakeExecutable").map(project::file)
     inputs.file(fake)

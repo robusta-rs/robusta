@@ -1,5 +1,17 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/diagnostics.rs
+
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;
+
+/// A syntax error, holding its arguments until [`Self::into_diagnostic`] builds the message.
+///
+/// One pointer wide, so that a grammar function returns its [`Result`] in registers.
+#[derive(Debug, Clone)]
+pub struct ParserDiagnostic {
+    inner: Box<ParserDiagnosticInner>,
+}
+
+const _: () = assert!(size_of::<ParserDiagnostic>() == size_of::<usize>());
 
 macro_rules! parser_diagnostics {
     (
@@ -10,7 +22,7 @@ macro_rules! parser_diagnostics {
     ) => {
         #[derive(Debug, Clone)]
         #[expect(non_camel_case_types)]
-        pub enum ParserDiagnostic {
+        enum ParserDiagnosticInner {
             $(
                 $name { $($parameter: $ty),* },
             )*
@@ -22,33 +34,34 @@ macro_rules! parser_diagnostics {
             /// Materialize the diagnostic, allocating its strings and labels.
             #[cold]
             pub fn into_diagnostic(self) -> RobustaDiagnostic {
-                match self {
+                match *self.inner {
                     $(
-                        Self::$name { $($parameter),* } => $body,
+                        ParserDiagnosticInner::$name { $($parameter),* } => $body,
                     )*
-                    Self::Eager(diagnostic) => *diagnostic,
+                    ParserDiagnosticInner::Eager(diagnostic) => *diagnostic,
                 }
             }
 
             /// Project the source span without allocating diagnostic strings.
             pub fn primary_span(&self) -> Span {
-                match self {
+                match &*self.inner {
                     $(
-                        Self::$name { $primary, .. } => *$primary,
+                        ParserDiagnosticInner::$name { $primary, .. } => *$primary,
                     )*
-                    Self::Eager(diagnostic) => diagnostic.primary_span(),
+                    ParserDiagnosticInner::Eager(diagnostic) => diagnostic.primary_span(),
                 }
             }
 
             pub fn eager(diagnostic: RobustaDiagnostic) -> Self {
-                Self::Eager(Box::new(diagnostic))
+                Self { inner: Box::new(ParserDiagnosticInner::Eager(Box::new(diagnostic))) }
             }
         }
 
         $(
-            #[inline]
+            #[cold]
+            #[inline(never)]
             pub fn $name($($parameter: $ty),*) -> ParserDiagnostic {
-                ParserDiagnostic::$name { $($parameter),* }
+                ParserDiagnostic { inner: Box::new(ParserDiagnosticInner::$name { $($parameter),* }) }
             }
         )*
     };
@@ -133,18 +146,6 @@ parser_diagnostics! {
         RobustaDiagnostic::error("`void` is only valid as a method return type").with_label(span)
     };
 
-    multiple_variables_in_var(span: Span) @ span => {
-        RobustaDiagnostic::error("`var` declarations must declare exactly one variable")
-            .with_label(span)
-            .with_help("Split the declaration or use an explicit type.")
-    };
-
-    missing_initializer_in_var(span: Span) @ span => {
-        RobustaDiagnostic::error("`var` declarations need an initializer")
-            .with_label(span)
-            .with_help("Add an initializer or use an explicit type.")
-    };
-
     array_initializer_in_var(span: Span) @ span => {
         RobustaDiagnostic::error("`var` declarations need an expression initializer")
             .with_label(span)
@@ -214,12 +215,6 @@ parser_diagnostics! {
         RobustaDiagnostic::error("lambda parameters must either all declare types or all omit them")
             .with_label(span)
             .with_help("Declare a type for every parameter or omit every parameter type.")
-    };
-
-    var_varargs_parameter(span: Span) @ span => {
-        RobustaDiagnostic::error("`var` lambda parameters cannot be varargs")
-            .with_label(span)
-            .with_help("Use an explicit element type for the varargs parameter.")
     };
 
     receiver_parameter_first(span: Span) @ span => {
@@ -292,11 +287,6 @@ parser_diagnostics! {
             .with_label(span)
     };
 
-    var_not_allowed(span: Span) @ span => {
-        RobustaDiagnostic::error("`var` is only valid as an inferred variable type")
-            .with_label(span)
-    };
-
     expected_primitive_type(span: Span) @ span => {
         RobustaDiagnostic::error("expected a primitive type").with_label(span)
     };
@@ -314,16 +304,6 @@ parser_diagnostics! {
             .with_label(span)
     };
 
-    dimensions_after_underscore(span: Span) @ span => {
-        RobustaDiagnostic::error("`_` cannot be followed by array dimensions").with_label(span)
-    };
-
-    var_array_element(span: Span) @ span => {
-        RobustaDiagnostic::error("`var` is not allowed as an array element type")
-            .with_label(span)
-            .with_help("Use an explicit array type.")
-    };
-
     expected_list_separator(span: Span) @ span => {
         RobustaDiagnostic::error("expected `,` between list items").with_label(span)
     };
@@ -333,7 +313,6 @@ parser_diagnostics! {
             .with_label(span)
     };
 
-    // Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/crates/oxc_parser/src/diagnostics.rs
     // Adapted from https://github.com/rust-lang/rust/blob/f516a2cf64d7968acca0ca006efd395506af700e/compiler/rustc_parse/src/parser/diagnostics.rs
     merge_conflict_marker(
         start_span: Span,

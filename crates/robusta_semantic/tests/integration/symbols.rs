@@ -290,10 +290,7 @@ fn identifier_ignorable_spellings_share_names_and_preserve_spans() {
     for ch in [
         '\u{0000}', '\u{0008}', '\u{000e}', '\u{001b}', '\u{007f}', '\u{0085}', '\u{009f}',
         '\u{00ad}', '\u{200c}', '\u{2060}', '\u{feff}',
-    ]
-    .into_iter()
-    .chain(['\u{1d173}', '\u{e0001}'])
-    {
+    ] {
         let escaped = ch
             .encode_utf16(&mut [0; 2])
             .iter()
@@ -351,6 +348,32 @@ fn names_that_only_look_alike_are_different_names() {
 }
 
 #[test]
+fn supplementary_ignorable_characters_make_another_name() {
+    for (spelling, name) in [
+        ("coun\u{1d173}t", "coun\u{1d173}t"),
+        (r"coun\uD834\uDD73t", "coun\u{1d173}t"),
+        ("coun\u{e0001}t", "coun\u{e0001}t"),
+        (r"coun\uDB40\uDC01t", "coun\u{e0001}t"),
+    ] {
+        let source = format!(
+            "class A {{ int count; int {spelling}; \
+             int f() {{ int {spelling} = 1; int count = 2; return {spelling} - count; }} }}"
+        );
+        let allocator = Allocator::new();
+        let semantic = build(&allocator, &source);
+        let scoping = semantic.scoping();
+        for (written, name) in [(spelling, name), ("count", "count")] {
+            symbol(scoping, SymbolKind::Field, name);
+            let (id, local) = symbol(scoping, SymbolKind::LocalVariable, name);
+            assert_eq!(local.name_span().source_text(&source), written);
+            let references: Vec<_> = scoping.references_for_symbol(id).collect();
+            assert_eq!(references.len(), 1, "{source:?}");
+            assert_eq!(references[0].span().source_text(&source), written);
+        }
+    }
+}
+
+#[test]
 fn escaped_imports_and_type_references_share_the_cooked_qualified_name() {
     for source in [
         r"import java.ut\u0069l.L\u0069st; class A { List field; }",
@@ -378,6 +401,22 @@ fn receiver_parameters_declare_no_symbol() {
         .map(|(_, symbol)| symbol.name())
         .collect::<Vec<_>>();
     assert_eq!(parameters, ["value"]);
+}
+
+#[test]
+fn an_underscore_declares_no_symbol() {
+    let allocator = Allocator::new();
+    let source = "class _ { int _; int _(int _) { int _ = 1; _ = 2; return _; } }";
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+
+    assert_eq!(scoping.symbols_enumerated().count(), 0);
+    let references = scoping
+        .references()
+        .iter()
+        .map(|reference| (reference.name(), reference.kind(), reference.symbol_id()))
+        .collect::<Vec<_>>();
+    assert_eq!(references, [("_", ReferenceKind::Write, None), ("_", ReferenceKind::Read, None)]);
 }
 
 #[test]
@@ -502,6 +541,38 @@ fn a_local_or_parameter_redeclared_in_its_scope_is_an_error() {
             &[],
         ),
         ("void m(Object o) { while (!(o instanceof String s)) { break; } String s = \"\"; }", &[]),
+        (
+            "void m(Object o) { while (!(o instanceof String s)) { for (;;) break; } String s = \"\"; }",
+            &["s"],
+        ),
+        // javac 17 alone accepts these: it takes the `break` for one out of the loop.
+        (
+            "void m(Object o, boolean c) { l: { while (!(o instanceof String s)) { \
+             if (c) break l; } String s = \"\"; } }",
+            &[],
+        ),
+        (
+            "void m(Object o, int n) { while (!(o instanceof String s)) { \
+             switch (n) { case 1: break; } } String s = \"\"; }",
+            &[],
+        ),
+        (
+            "void m(Object o, int n) { while (!(o instanceof String s)) { \
+             switch (n) { case 1 -> n++; default -> n--; } } String s = \"\"; }",
+            &[],
+        ),
+        // javac alone rejects these, the second only in 17: it keeps the pattern
+        // variable in scope.
+        (
+            "void m(Object o, int n) { do if (!(o instanceof String s)) return; \
+             while (n++ < 3); String s = \"\"; }",
+            &[],
+        ),
+        (
+            "void m(Object o, boolean c) { l: if (!(o instanceof String s)) { \
+             if (c) break l; return; } String s = \"\"; }",
+            &[],
+        ),
         // Whether these `switch` and `while` statements can complete normally
         // depends on declarations outside the file.
         (

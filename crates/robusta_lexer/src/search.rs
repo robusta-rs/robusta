@@ -112,17 +112,9 @@ impl SafeByteMatchTable {
 macro_rules! safe_byte_match_table {
     (|$byte:ident| $res:expr) => {{
         use crate::search::SafeByteMatchTable;
-        const TABLE: SafeByteMatchTable = {
-            let mut bytes = [false; 256];
-            let mut i = 0;
-            while i < 256 {
-                #[expect(clippy::cast_possible_truncation)]
-                let $byte = i as u8;
-                bytes[i] = $res;
-                i += 1;
-            }
-            SafeByteMatchTable::new(bytes)
-        };
+        const TABLE: SafeByteMatchTable = seq_macro::seq!($byte in 0u8..=255 {
+            SafeByteMatchTable::new([#($res,)*])
+        });
         TABLE
     }};
 }

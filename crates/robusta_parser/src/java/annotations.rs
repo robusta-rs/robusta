@@ -40,6 +40,11 @@ impl<'a> Parser<'a> {
         n
     }
 
+    /// The kind of the token after any annotations.
+    pub(crate) fn kind_after_annotations(&self) -> TokenKind {
+        self.nth_kind(self.annotations_end_from(0))
+    }
+
     /// Parse type-use annotations (JLS §4.11).
     pub(crate) fn annotations(&mut self) -> Result<Vec<'a, Annotation<'a>>> {
         let mut annotations = Vec::new_in(self);

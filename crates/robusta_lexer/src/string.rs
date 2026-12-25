@@ -154,33 +154,34 @@ fn decode_unicode_escape(bytes: &[u8], pos: usize) -> (EscapeScan, usize) {
 }
 
 impl Lexer<'_> {
-    pub(super) fn scan_char(&mut self) -> TokenKind {
-        let start = self.pos;
+    pub(super) fn read_char_literal(&mut self) -> TokenKind {
         self.pos += 1; // opening quote
+        let escape_start = self.pos;
         let mut malformed_content = false;
         match self.peek() {
             None | Some(b'\n' | b'\r') => {
                 self.errors
-                    .push(diagnostics::unterminated_character_literal(span32(start, self.pos)));
+                    .push(diagnostics::unterminated_character_literal(self.unterminated_range()));
                 return TokenKind::CharLiteral;
             }
             Some(b'\'') => {
                 self.pos += 1;
-                self.errors.push(diagnostics::empty_character_literal(span32(start, self.pos)));
+                self.errors.push(diagnostics::empty_character_literal(self.unterminated_range()));
                 return TokenKind::CharLiteral;
             }
-            Some(b'\\') => match self.scan_escape_sequence() {
+            Some(b'\\') => match self.read_escape_sequence() {
                 EscapeScan::Valid(_) => {}
                 EscapeScan::Invalid => {
                     malformed_content = true;
                     self.errors.push(diagnostics::invalid_escape_sequence(
                         "character literal",
-                        span32(start, self.pos),
+                        span32(escape_start, self.pos),
                     ));
                 }
                 EscapeScan::Unterminated => {
-                    self.errors
-                        .push(diagnostics::unterminated_character_literal(span32(start, self.pos)));
+                    self.errors.push(diagnostics::unterminated_character_literal(
+                        self.unterminated_range(),
+                    ));
                     return TokenKind::CharLiteral;
                 }
             },
@@ -197,27 +198,28 @@ impl Lexer<'_> {
                 self.pos += 1;
             }
             if !malformed_content {
-                self.errors.push(diagnostics::multi_character_literal(span32(start, self.pos)));
+                self.errors.push(diagnostics::multi_character_literal(self.unterminated_range()));
             }
         } else {
-            self.errors.push(diagnostics::unterminated_character_literal(span32(start, self.pos)));
+            self.errors
+                .push(diagnostics::unterminated_character_literal(self.unterminated_range()));
         }
 
         TokenKind::CharLiteral
     }
 
-    fn scan_escape_sequence(&mut self) -> EscapeScan {
+    fn read_escape_sequence(&mut self) -> EscapeScan {
         self.pos += 1; // backslash
-        self.scan_escape_sequence_tail()
+        self.read_escape_sequence_tail()
     }
 
-    fn scan_escape_sequence_tail(&mut self) -> EscapeScan {
+    fn read_escape_sequence_tail(&mut self) -> EscapeScan {
         let (escape, end) = decode_escape_sequence(self.text, self.pos);
         self.pos = end;
         escape
     }
 
-    fn scan_text_block_escape_sequence(&mut self) -> EscapeScan {
+    fn read_text_block_escape_sequence(&mut self) -> EscapeScan {
         self.pos += 1; // backslash
         match self.peek() {
             Some(b'\n') => {
@@ -231,7 +233,7 @@ impl Lexer<'_> {
                 }
                 EscapeScan::Valid(None)
             }
-            _ => self.scan_escape_sequence_tail(),
+            _ => self.read_escape_sequence_tail(),
         }
     }
 
@@ -247,10 +249,9 @@ impl Lexer<'_> {
         }
     }
 
-    pub(super) fn scan_string(&mut self) -> TokenKind {
-        let start = self.pos;
+    pub(super) fn read_string_literal(&mut self) -> TokenKind {
         if let Some(content_start) = self.text_block_content_start() {
-            return self.scan_text_block(start, content_start);
+            return self.read_text_block(content_start);
         }
         self.pos += 1; // opening quote
         let remaining = &self.src[self.pos..];
@@ -264,18 +265,19 @@ impl Lexer<'_> {
                     break;
                 }
                 Some(b'\\') => {
-                    match self.scan_escape_sequence() {
+                    let escape_start = self.pos;
+                    match self.read_escape_sequence() {
                         EscapeScan::Valid(_) => {}
                         EscapeScan::Invalid => {
                             self.errors.push(diagnostics::invalid_escape_sequence(
                                 "string literal",
-                                span32(start, self.pos),
+                                span32(escape_start, self.pos),
                             ));
                         }
                         EscapeScan::Unterminated => {
-                            self.errors.push(diagnostics::unterminated_string_literal(span32(
-                                start, self.pos,
-                            )));
+                            self.errors.push(diagnostics::unterminated_string_literal(
+                                self.unterminated_range(),
+                            ));
                             break;
                         }
                     }
@@ -291,7 +293,7 @@ impl Lexer<'_> {
                 // The end of the source, or a line break
                 _ => {
                     self.errors
-                        .push(diagnostics::unterminated_string_literal(span32(start, self.pos)));
+                        .push(diagnostics::unterminated_string_literal(self.unterminated_range()));
                     break;
                 }
             }
@@ -314,12 +316,13 @@ impl Lexer<'_> {
         }
     }
 
-    fn scan_text_block(&mut self, start: usize, content_start: usize) -> TokenKind {
+    fn read_text_block(&mut self, content_start: usize) -> TokenKind {
         self.pos = content_start;
         loop {
             match self.byte_search(&TEXT_BLOCK_END_TABLE) {
                 None => {
-                    self.errors.push(diagnostics::unterminated_text_block(span32(start, self.pos)));
+                    self.errors
+                        .push(diagnostics::unterminated_text_block(self.unterminated_range()));
                     break;
                 }
                 Some(b'"') => {
@@ -332,18 +335,19 @@ impl Lexer<'_> {
                 Some(next_byte) => {
                     // `TEXT_BLOCK_END_TABLE` only matches `"` and `\`
                     debug_assert_eq!(next_byte, b'\\');
-                    match self.scan_text_block_escape_sequence() {
+                    let escape_start = self.pos;
+                    match self.read_text_block_escape_sequence() {
                         EscapeScan::Valid(_) => {}
                         EscapeScan::Invalid => {
                             self.errors.push(diagnostics::invalid_escape_sequence(
                                 "text block",
-                                span32(start, self.pos),
+                                span32(escape_start, self.pos),
                             ));
                         }
                         EscapeScan::Unterminated => {
-                            self.errors.push(diagnostics::unterminated_text_block(span32(
-                                start, self.pos,
-                            )));
+                            self.errors.push(diagnostics::unterminated_text_block(
+                                self.unterminated_range(),
+                            ));
                             break;
                         }
                     }

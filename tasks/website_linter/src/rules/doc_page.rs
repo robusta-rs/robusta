@@ -13,7 +13,7 @@ pub(super) fn render_rule_docs_page(rule: &RuleTableRow, renderer: &Renderer) ->
     let fix = rule.autofix.as_str();
     let source = rule_source(rule);
     let documentation = rule.documentation;
-    let configuration = if let Some(Schema::Object(schema)) = &rule.settings_schema {
+    let configuration = if let Some(Schema::Object(schema)) = &rule.schema {
         let section = renderer.render_schema(2, "", schema);
         let settings = section.to_md(renderer);
         if settings.trim().is_empty() {

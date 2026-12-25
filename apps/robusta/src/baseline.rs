@@ -5,7 +5,10 @@ use std::marker::PhantomData;
 use std::path::{Component, Path, PathBuf};
 
 use robusta_diagnostics::{Error, RobustaDiagnostic, Severity};
-use robusta_linter::{LintDiagnostic, Rule, rules};
+use robusta_linter::{
+    LintDiagnostic,
+    rules::{self, RuleEnum},
+};
 use rustc_hash::FxHashSet;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -246,7 +249,7 @@ fn baselined_rule(diagnostic: &LintDiagnostic) -> Option<&'static str> {
     if diagnostic.severity != Severity::Error {
         return None;
     }
-    rules::find_builtin_rule(diagnostic.code.as_deref()?).map(Rule::name)
+    rules::find_builtin_rule(diagnostic.code.as_deref()?).map(RuleEnum::name)
 }
 
 /// Whether `segment` can be one `/`-separated part of a key on this host.
@@ -312,7 +315,7 @@ fn parse(bytes: &[u8]) -> Result<Allowances, String> {
         }
         let mut allowed = BTreeMap::new();
         for (rule, Count { count }) in entries.0 {
-            let Some(rule) = rules::find_builtin_rule(&rule).map(Rule::name) else {
+            let Some(rule) = rules::find_builtin_rule(&rule).map(RuleEnum::name) else {
                 return Err(format!("`{key}`: `{rule}` is not a rule ID"));
             };
             if count == 0 {

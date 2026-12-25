@@ -12,7 +12,7 @@ use schemars::{
 use serde::de::{IgnoredAny, IntoDeserializer, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::{RuleSeverityConfig, rules::builtin_rules};
+use crate::{RuleSeverityConfig, rules::RULES};
 
 /// Built-in rule IDs mapped to their values.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, Eq, PartialEq)]
@@ -50,10 +50,10 @@ impl JsonSchema for LintRules {
 
     fn json_schema(r#gen: &mut SchemaGenerator) -> Schema {
         let severity = r#gen.subschema_for::<RuleSeverityConfig>();
-        let properties = builtin_rules()
+        let properties = RULES
             .iter()
             .map(|rule| {
-                let mut value = rule.settings_schema(r#gen).map_or_else(
+                let mut value = rule.schema(r#gen).map_or_else(
                     || severity.clone().into_object(),
                     |settings| {
                         let pair = SchemaObject {
@@ -71,7 +71,7 @@ impl JsonSchema for LintRules {
                         value
                     },
                 );
-                value.metadata().description = Some(rule.meta().summary.to_string());
+                value.metadata().description = Some(rule.short_description().to_string());
                 (rule.name().to_string(), value.into())
             })
             .collect();
@@ -142,7 +142,7 @@ mod tests {
     use serde_json::Value;
 
     use super::LintRules;
-    use crate::rules::builtin_rules;
+    use crate::rules::{RULES, RuleEnum};
 
     fn schema() -> Value {
         serde_json::to_value(schemars::schema_for!(LintRules)).expect("schema should serialize")
@@ -158,10 +158,10 @@ mod tests {
             .keys()
             .map(String::as_str)
             .collect::<BTreeSet<_>>();
-        let expected = builtin_rules().iter().map(|rule| rule.name()).collect();
+        let expected = RULES.iter().map(RuleEnum::name).collect();
         assert_eq!(actual, expected);
-        for rule in builtin_rules() {
-            assert_eq!(schema["properties"][rule.name()]["description"], rule.meta().summary);
+        for rule in RULES.iter() {
+            assert_eq!(schema["properties"][rule.name()]["description"], rule.short_description());
         }
     }
 

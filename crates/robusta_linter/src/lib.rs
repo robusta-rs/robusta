@@ -1,3 +1,5 @@
+#![expect(clippy::self_named_module_files)] // for rules.rs
+
 use robusta_ast::AstType;
 use robusta_semantic::Semantic;
 
@@ -15,6 +17,11 @@ mod tester;
 mod timing;
 mod utils;
 
+mod generated {
+    mod rule_runner_impls;
+    pub mod rules_enum;
+}
+
 use context::ContextHost;
 use disable_directives::Suppressions;
 use timing::RuleTimings;
@@ -28,7 +35,7 @@ pub use disable_directives::UNUSED_SUPPRESSION_ID;
 pub use fixer::{Fix, FixError, FixKind, FixResult, apply_fixes, apply_safe_fixes};
 pub use options::{LintFilter, LintFilterKind, LintOptions, RuleSeverityConfig};
 pub use rule::{
-    DeclaredRule, LintDiagnostic, Rule, RuleCategory, RuleConfiguration, RuleFixMeta, RuleMeta,
+    LintDiagnostic, Rule, RuleCategory, RuleConfiguration, RuleFixMeta, RuleMeta, RuleRunner,
 };
 pub use timing::{RuleTimingRecord, RuleTimingStore};
 
@@ -50,7 +57,7 @@ impl Linter {
         let rules: Vec<_> = rules.into_iter().collect();
         let mut buckets = vec![Vec::new(); AstType::COUNT];
         for (index, configured) in rules.iter().enumerate() {
-            match configured.rule().node_types() {
+            match configured.rule().types_info() {
                 Some(types) => {
                     for ty in AstType::ALL {
                         if types.has(ty) {
@@ -86,7 +93,7 @@ impl Linter {
         &self.rules
     }
 
-    /// Run each node, in preorder, through the rules that declared its kind.
+    /// Run each node, in preorder, through the rules that run on its kind.
     pub fn lint(&self, semantic: &Semantic<'_>) -> Vec<LintDiagnostic> {
         self.lint_with_options(semantic, LintOptions::default())
     }
@@ -104,7 +111,7 @@ impl Linter {
             self.run_rules::<false>(semantic, &suppressions, None)
         };
         if let Some(severity) = options.report_unused_suppressions {
-            diagnostics.extend(suppressions.unused_diagnostics(semantic, severity));
+            diagnostics.extend(suppressions.unused_diagnostics(severity));
         }
         diagnostics
     }
@@ -116,7 +123,7 @@ impl Linter {
     pub(crate) fn run_rules<'ast, const TIMINGS: bool>(
         &self,
         semantic: &Semantic<'ast>,
-        suppressions: &Suppressions<'ast>,
+        suppressions: &Suppressions<'ast, '_>,
         timings: Option<&RuleTimingStore>,
     ) -> Vec<LintDiagnostic> {
         let mut diagnostics = Vec::new();
@@ -124,11 +131,11 @@ impl Linter {
         for node in semantic.nodes().iter() {
             for &rule_index in &self.buckets[node.kind().ty() as usize] {
                 let configured = &self.rules[rule_index];
-                let meta = configured.rule().meta();
+                let rule = configured.rule();
                 let mut context = LintContext {
                     host: ContextHost { semantic, suppressions, diagnostics: &mut diagnostics },
-                    rule_name: meta.name,
-                    fix_capabilities: meta.fix,
+                    rule_name: rule.name(),
+                    fix_capabilities: rule.fix(),
                     severity: configured.severity(),
                 };
                 if TIMINGS {
@@ -136,9 +143,9 @@ impl Linter {
                         .as_mut()
                         .expect("the timed dispatch loop allocates its measurements")
                         .stat(rule_index)
-                        .time(|| configured.rule().run(node, &mut context));
+                        .time(|| rule.run(node, &mut context));
                 } else {
-                    configured.rule().run(node, &mut context);
+                    rule.run(node, &mut context);
                 }
             }
         }
@@ -159,11 +166,12 @@ mod tests {
     use robusta_semantic::SemanticBuilder;
 
     use super::*;
+    use crate::rules::RuleEnum;
 
     /// Triggers every built-in rule, so the two dispatches are compared on real
     /// findings. In `scan`, `unused-local-variable` reports the pattern variable
     /// and must skip the loop variable, resource, and catch parameter, whose
-    /// node kinds it does not declare.
+    /// node kinds it does not run on.
     const FIXTURE: &str = "
 import java.util.List;
 import java.util.Map;
@@ -212,18 +220,18 @@ public final class Example {
         let mut diagnostics = Vec::new();
         for node in semantic.nodes().iter() {
             for configured in &linter.rules {
-                let meta = configured.rule().meta();
+                let rule = configured.rule();
                 let mut context = LintContext {
                     host: ContextHost {
                         semantic,
                         suppressions: &suppressions,
                         diagnostics: &mut diagnostics,
                     },
-                    rule_name: meta.name,
-                    fix_capabilities: meta.fix,
+                    rule_name: rule.name(),
+                    fix_capabilities: rule.fix(),
                     severity: configured.severity(),
                 };
-                configured.rule().run(node, &mut context);
+                rule.run(node, &mut context);
             }
         }
         diagnostics
@@ -238,9 +246,10 @@ public final class Example {
         let semantic = SemanticBuilder::new().build(unit).semantic;
 
         let linter = Linter::new(
-            rules::builtin_rules()
+            rules::RULES
                 .iter()
-                .map(|rule| RuleConfiguration::new(*rule, Severity::Warning)),
+                .cloned()
+                .map(|rule| RuleConfiguration::new(rule, Severity::Warning)),
         );
         let bucketed = linter.lint(&semantic);
         let full = full_dispatch(&linter, &semantic);
@@ -253,8 +262,15 @@ public final class Example {
             .collect();
         reported.sort_unstable();
         reported.dedup();
-        let mut declared: Vec<_> = rules::builtin_rules().iter().map(|rule| rule.name()).collect();
+        let mut declared: Vec<_> = rules::RULES.iter().map(RuleEnum::name).collect();
         declared.sort_unstable();
         assert_eq!(reported, declared, "fixture must trigger every built-in rule");
+    }
+
+    /// The dispatch loop reads a `RuleEnum` for every rule call, so a rule boxes its settings.
+    #[cfg(target_pointer_width = "64")]
+    #[test]
+    fn rule_enum_fits_in_two_words() {
+        assert_eq!(size_of::<RuleEnum>(), 16);
     }
 }

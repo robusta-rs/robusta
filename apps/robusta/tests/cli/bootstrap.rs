@@ -61,6 +61,28 @@ fn missing_and_unknown_commands_are_argument_errors() {
     assert!(stderr(&unknown).contains("no such command or positional: `formt`"));
 }
 
+#[test]
+fn help_and_version_tolerate_a_closed_stdout() {
+    let temp = TempProject::new();
+
+    for args in [&["--help"][..], &["--version"], &["lint", "--help"]] {
+        let output = robusta_with_closed_stdout(args, &temp.dir);
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {}", stderr(&output));
+        assert_eq!(stderr(&output), "", "{args:?}");
+    }
+}
+
+#[test]
+fn argument_errors_tolerate_a_closed_stderr() {
+    let temp = TempProject::new();
+
+    for args in [&[][..], &["formt"], &["lint", "--nope"]] {
+        let output = robusta_with_closed_stderr(args, &temp.dir);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert_eq!(stdout(&output), "", "{args:?}");
+    }
+}
+
 // Primary-platform-only: see `generated_help_defines_the_public_command_surface`.
 #[cfg(not(windows))]
 #[test]

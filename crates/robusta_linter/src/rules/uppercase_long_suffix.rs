@@ -4,7 +4,7 @@ use robusta_macros::declare_robusta_lint;
 use robusta_span::Span;
 
 use crate::utils::strip_suffix;
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn uppercase_long_suffix_diagnostic(span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::warn("use uppercase `L` for the long literal suffix")
@@ -12,16 +12,17 @@ fn uppercase_long_suffix_diagnostic(span: Span) -> RobustaDiagnostic {
         .with_label(span)
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct UppercaseLongSuffix;
+
+declare_robusta_lint!(
     /// Replaces the visually ambiguous lowercase `l` suffix on integer literals.
-    UppercaseLongSuffix {
-        rule: UPPERCASE_LONG_SUFFIX,
-        summary: "Reports integer literals with the visually ambiguous lowercase `l` long suffix.",
-        category: Style,
-        fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
-        node_types: [IntLiteral],
-    }
-}
+    UppercaseLongSuffix,
+    style,
+    fix,
+    short_description =
+        "Reports integer literals with the visually ambiguous lowercase `l` long suffix.",
+);
 
 impl Rule for UppercaseLongSuffix {
     fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
@@ -49,7 +50,7 @@ mod tests {
     fn reports_and_fixes_lowercase_suffixes_in_every_integer_base() {
         let source = "class Numbers {\n    long[] values = {10, 10l, 0xffl, 0b10l, 077l};\n}\n";
 
-        let report = Tester::new(&UPPERCASE_LONG_SUFFIX).fixes(
+        let report = Tester::new(UppercaseLongSuffix::NAME).fixes(
             source,
             "class Numbers {\n    long[] values = {10, 10L, 0xffL, 0b10L, 077L};\n}\n",
         );
@@ -66,7 +67,7 @@ mod tests {
     fn reports_and_fixes_unicode_escaped_suffixes() {
         let source = r"class A { long[] values = { 10\u006c, 0xFF\uuuu006C, 0b10\u006c, 077\u006c, 1\u0030l, 1\u0030\u006c }; }";
 
-        let report = Tester::new(&UPPERCASE_LONG_SUFFIX).fixes(
+        let report = Tester::new(UppercaseLongSuffix::NAME).fixes(
             source,
             r"class A { long[] values = { 10L, 0xFFL, 0b10L, 077L, 1\u0030L, 1\u0030L }; }",
         );
@@ -83,7 +84,7 @@ mod tests {
 
     #[test]
     fn ignores_uppercase_and_non_integer_literal_suffixes() {
-        Tester::new(&UPPERCASE_LONG_SUFFIX).passes(
+        Tester::new(UppercaseLongSuffix::NAME).passes(
             r#"class A {
             long value = 10L;
             float low = 10f;

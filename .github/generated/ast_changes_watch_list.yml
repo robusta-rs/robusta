@@ -19,3 +19,4 @@ src:
   - 'crates/robusta_syntax/src/**/*.rs'
   - 'rust-toolchain.toml'
   - 'tasks/ast_tools/src/**'
+  - 'tasks/common/src/**'

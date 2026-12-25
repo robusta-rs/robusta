@@ -1,14 +1,18 @@
 use robusta_ast::{AstKind, BreakStatement, ContinueStatement, LabelIdentifier, LabeledStatement};
 use robusta_diagnostics::RobustaDiagnostic;
+use robusta_span::{GetSpan, Span};
 
 use crate::{SemanticBuilder, builder::is_type_scope, diagnostics};
 
 pub fn check_break_statement(stmt: &BreakStatement, ctx: &SemanticBuilder<'_>) {
     // It is a compile-time error if a break statement has no break target in
     // its method, constructor, initializer, lambda body, or switch expression
-    // (JLS 14.15).
+    // (JLS 14.15). javac lets one without a label leave a switch expression
+    // when its target is then a `switch` statement.
+    let mut left_switch_expression = false;
     for kind in ctx.nodes.ancestor_kinds(ctx.current_node_id) {
         match kind {
+            AstKind::SwitchExpression(_) if stmt.label.is_none() => left_switch_expression = true,
             kind if is_jump_boundary(kind) => {
                 return ctx.error(stmt.label.as_ref().map_or_else(
                     || diagnostics::invalid_break(stmt.span),
@@ -23,14 +27,32 @@ pub fn check_break_statement(stmt: &BreakStatement, ctx: &SemanticBuilder<'_>) {
             {
                 break;
             }
-            kind if (kind.is_iteration_statement()
-                || matches!(kind, AstKind::SwitchStatement(_)))
-                && stmt.label.is_none() =>
-            {
+            kind if stmt.label.is_none() && is_break_target(kind, stmt.span) => {
+                if left_switch_expression && kind.is_iteration_statement() {
+                    return ctx.error(diagnostics::invalid_break(stmt.span));
+                }
                 break;
             }
             _ => {}
         }
+    }
+}
+
+/// Whether `kind` is the target of a `break` without a label at `span` inside
+/// it. One that a switch expression holds in a selector or a loop's header has
+/// its target further out, except that javac counts a `for` update as part of
+/// the loop.
+fn is_break_target(kind: AstKind<'_>, span: Span) -> bool {
+    match kind {
+        AstKind::SwitchStatement(stmt) => !stmt.selector.span().contains_inclusive(span),
+        AstKind::WhileStatement(stmt) => stmt.body.span().contains_inclusive(span),
+        AstKind::DoStatement(stmt) => stmt.body.span().contains_inclusive(span),
+        AstKind::ForStatement(stmt) => {
+            stmt.body.span().contains_inclusive(span)
+                || stmt.update.as_ref().is_some_and(|it| it.span.contains_inclusive(span))
+        }
+        AstKind::EnhancedForStatement(stmt) => stmt.body.span().contains_inclusive(span),
+        _ => false,
     }
 }
 
@@ -69,17 +91,21 @@ pub fn check_continue_statement(stmt: &ContinueStatement, ctx: &SemanticBuilder<
 
 /// Whether a jump's target search stops at `kind`: a jump never leaves its
 /// method, constructor, initializer, lambda body, or switch expression (JLS
-/// 14.15, 14.16).
+/// 14.15, 14.16). Around a switch expression outside all of these, as in a
+/// field's initializer or an annotation, it stops at the type's body or the
+/// compilation unit.
 const fn is_jump_boundary(kind: AstKind<'_>) -> bool {
-    matches!(
-        kind,
-        AstKind::MethodDeclaration(_)
-            | AstKind::ConstructorDeclaration(_)
-            | AstKind::CompactConstructorDeclaration(_)
-            | AstKind::InitializerBlock(_)
-            | AstKind::LambdaExpression(_)
-            | AstKind::SwitchExpression(_)
-    )
+    is_type_scope(kind)
+        || matches!(
+            kind,
+            AstKind::MethodDeclaration(_)
+                | AstKind::ConstructorDeclaration(_)
+                | AstKind::CompactConstructorDeclaration(_)
+                | AstKind::InitializerBlock(_)
+                | AstKind::LambdaExpression(_)
+                | AstKind::SwitchExpression(_)
+                | AstKind::CompilationUnit(_)
+        )
 }
 
 /// The error for a jump to `label` whose target search stopped at `boundary`.

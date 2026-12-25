@@ -5,7 +5,7 @@ use robusta_semantic::AstNode;
 use robusta_span::Span;
 
 use crate::utils::keep_interior;
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn redundant_lambda_parameter_parentheses_diagnostic(span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::warn("parentheses around the concise lambda parameter are redundant")
@@ -13,7 +13,10 @@ fn redundant_lambda_parameter_parentheses_diagnostic(span: Span) -> RobustaDiagn
         .with_label(span)
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct RedundantLambdaParameterParentheses;
+
+declare_robusta_lint!(
     /// Reports parentheses around one concise lambda parameter: `(value) ->
     /// value` is `value -> value`.
     ///
@@ -21,14 +24,11 @@ declare_robusta_lint! {
     /// interchangeable. Typed, `var`, annotated, final, varargs, empty, and
     /// multi-parameter lists stay parenthesized because they use different
     /// grammar productions.
-    RedundantLambdaParameterParentheses {
-        rule: REDUNDANT_LAMBDA_PARAMETER_PARENTHESES,
-        summary: "Reports parentheses around one concise lambda parameter.",
-        category: Style,
-        fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
-        node_types: [LambdaExpression],
-    }
-}
+    RedundantLambdaParameterParentheses,
+    style,
+    fix,
+    short_description = "Reports parentheses around one concise lambda parameter.",
+);
 
 impl Rule for RedundantLambdaParameterParentheses {
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
@@ -62,7 +62,7 @@ mod tests {
     use crate::tester::Tester;
 
     fn tester() -> Tester {
-        Tester::new(&REDUNDANT_LAMBDA_PARAMETER_PARENTHESES)
+        Tester::new(RedundantLambdaParameterParentheses::NAME)
     }
 
     #[test]

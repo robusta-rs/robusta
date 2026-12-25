@@ -10,7 +10,10 @@ use robusta_diagnostics::{
     FileReport, Severity,
     reporter::{DiagnosticReporter, DiagnosticResult, Info},
 };
-use robusta_linter::{Rule, UNUSED_SUPPRESSION_ID, WEBSITE_BASE_RULES_URL, rules};
+use robusta_linter::{
+    UNUSED_SUPPRESSION_ID, WEBSITE_BASE_RULES_URL,
+    rules::{self, RuleEnum},
+};
 
 use super::{FORMAT_RULE_ID, InternalFormatter, to_pretty_document};
 
@@ -321,7 +324,7 @@ impl DiagnosticReporter for SarifReporter {
 fn render(reports: &[FileReport]) -> String {
     let mut builder = SarifBuilder::default();
     for report in reports {
-        for info in report.infos() {
+        for info in Info::from_diagnostics(report.diagnostics()) {
             if report.is_failure() {
                 builder.add_notification(info);
             } else {
@@ -332,19 +335,18 @@ fn render(reports: &[FileReport]) -> String {
     to_pretty_document(&builder.finish())
 }
 
-fn rule_descriptor(rule: &dyn Rule) -> SarifReportingDescriptor {
-    let meta = rule.meta();
-    let id = meta.name;
+fn rule_descriptor(rule: &RuleEnum) -> SarifReportingDescriptor {
+    let id = rule.name();
     SarifReportingDescriptor {
         id,
         name: id,
-        short_description: sarif_message(meta.summary),
+        short_description: sarif_message(rule.short_description()),
         full_description: sarif_message(rule.documentation().trim_end()),
-        help: sarif_message(meta.summary),
+        help: sarif_message(rule.short_description()),
         help_uri: Some(format!("{WEBSITE_BASE_RULES_URL}/{id}")),
         properties: Some(SarifRuleProperties {
-            category: meta.category.as_str(),
-            fix: meta.fix.as_str(),
+            category: rule.category().as_str(),
+            fix: rule.fix().as_str(),
         }),
     }
 }
@@ -758,7 +760,7 @@ mod tests {
 
     #[test]
     fn every_code_has_the_texts_github_requires() {
-        let codes = rules::builtin_rules().iter().map(|rule| rule.name()).chain([
+        let codes = rules::RULES.iter().map(RuleEnum::name).chain([
             FORMAT_RULE_ID,
             UNUSED_SUPPRESSION_ID,
             RULELESS,

@@ -1,88 +1,114 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_macros/src/declare_oxc_lint.rs
-
 use convert_case::{Boundary, Case, Converter};
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::{
-    Attribute, Error, Expr, ExprLit, Ident, Lit, LitStr, Meta, MetaNameValue, Result, Token, Type,
-    braced, bracketed,
-    parse::{Parse, ParseStream},
+    Attribute, Error, Expr, Ident, LitStr, Meta, Path, Result, Token,
+    parse::{Parse, ParseStream, Parser},
     punctuated::Punctuated,
-    token::Bracket,
 };
 
 pub struct LintRuleMeta {
-    /// The doc comments, kept on the rule's struct.
-    attributes: Vec<Attribute>,
-    /// The doc comments as one string, a line per comment without its leading space.
-    documentation: String,
     name: Ident,
-    instance: Ident,
-    summary: LitStr,
-    category: Ident,
-    fix: Expr,
-    /// The node kinds `run` matches on, or `None` for every node.
-    node_types: Option<Vec<Ident>>,
-    /// The settings type and its default registry value.
-    settings: Option<(Type, Expr)>,
+    /// The path of the rule's category
+    category: proc_macro2::TokenStream,
+    /// Describes what auto-fixing capabilities the rule has
+    fix: Option<proc_macro2::TokenStream>,
+    documentation: String,
+    /// Rule configuration
+    /// This is the path to a type implementing `schemars::JsonSchema`
+    config: Option<Path>,
+    /// A short, one-line summary of what the rule does.
+    short_description: LitStr,
 }
 
 impl Parse for LintRuleMeta {
     fn parse(input: ParseStream<'_>) -> Result<Self> {
-        let attributes = input.call(Attribute::parse_outer)?;
         let mut documentation = String::new();
-        for attr in &attributes {
-            let Some(line) = parse_doc_attr(attr) else {
+        let mut backtick_fences_count: usize = 0;
+
+        for attr in input.call(Attribute::parse_outer)? {
+            let Some(value) = parse_doc_attr(&attr)? else {
                 return Err(Error::new_spanned(attr, "unexpected attribute"));
             };
-            documentation.push_str(line.strip_prefix(' ').unwrap_or(&line));
+            let line = value.strip_prefix(' ').unwrap_or(&value);
+            documentation.push_str(line);
             documentation.push('\n');
+
+            // Count occurrences of "```" to ensure the markdown code blocks are closed properly.
+            backtick_fences_count += line.matches("```").count();
         }
 
-        let name: Ident = input.parse()?;
-        let content;
-        braced!(content in input);
-        let mut instance = None;
-        let mut summary = None;
-        let mut category = None;
+        let struct_name: Ident = input.parse()?;
+        input.parse::<Token!(,)>()?;
+        let category = parse_category(&input.parse()?)?;
+
+        // Parse the fix capabilities if they are specified. They will otherwise be excluded from
+        // the RuleMeta impl, falling back on default set by RuleMeta itself.
         let mut fix = None;
-        let mut node_types = None;
-        let mut settings = None;
-        let mut keys = Vec::new();
+        let mut config = None;
+        let mut short_description = None;
 
-        // Each field is `key: value,`.
-        while !content.is_empty() {
-            let key: Ident = content.parse()?;
-            if keys.contains(&key) {
-                return Err(Error::new_spanned(key, "key already specified in rule declaration"));
+        // Remaining options are `key = value` pairs or a standalone fix kind.
+        while input.peek(Token!(,)) {
+            input.parse::<Token!(,)>()?;
+            if input.is_empty() {
+                break;
             }
-            content.parse::<Token![:]>()?;
+            let key: Ident = input.parse()?;
             match key.to_string().as_str() {
-                "rule" => instance = Some(content.parse()?),
-                "summary" => summary = Some(content.parse()?),
-                "category" => category = Some(content.parse()?),
-                "fix" => fix = Some(content.parse()?),
-                "node_types" => node_types = Some(parse_node_types(&content)?),
-                "settings" => settings = Some(assignment(&content)?),
-                _ => return Err(Error::new_spanned(key, "unexpected key in rule declaration")),
+                // config = path::to::StructImplementingJsonSchemaTrait
+                "config" => {
+                    input.parse::<Token!(=)>()?;
+                    config.replace(input.parse()?);
+                }
+                // short_description = "One-line summary."
+                "short_description" => {
+                    input.parse::<Token!(=)>()?;
+                    short_description.replace(input.parse()?);
+                }
+                _ => {
+                    if input.peek(Token!(=)) {
+                        return Err(Error::new_spanned(key, "unexpected key in rule declaration"));
+                    }
+                    if fix.is_some() {
+                        return Err(Error::new_spanned(key, "fix capabilities already specified"));
+                    }
+                    fix.replace(parse_fix(&key)?);
+                }
             }
-            content.parse::<Token![,]>()?;
-            keys.push(key);
         }
 
-        let span = name.span();
-        let missing = |key| Error::new(span, format!("missing `{key}` in `declare_robusta_lint!`"));
-        Ok(Self {
-            attributes,
-            documentation,
-            name,
-            instance: instance.ok_or_else(|| missing("rule"))?,
-            summary: summary.ok_or_else(|| missing("summary"))?,
-            category: category.ok_or_else(|| missing("category"))?,
-            fix: fix.ok_or_else(|| missing("fix"))?,
-            node_types: node_types.ok_or_else(|| missing("node_types"))?,
-            settings,
-        })
+        let remaining = input.parse::<proc_macro2::TokenStream>()?;
+        if !remaining.is_empty() {
+            return Err(Error::new_spanned(
+                remaining,
+                "unexpected tokens in rule declaration, missing a comma?",
+            ));
+        }
+
+        let Some(short_description) = short_description else {
+            return Err(Error::new(
+                struct_name.span(),
+                "missing `short_description = \"...\"` in `declare_robusta_lint!`",
+            ));
+        };
+
+        // Validate that any markdown fenced code blocks (```) in rule docs are properly closed.
+        // If the total number of fences found is odd, a block was not closed.
+        if !backtick_fences_count.is_multiple_of(2) {
+            return Err(Error::new(
+                struct_name.span(),
+                "unclosed markdown code block in documentation, please close all ``` fences",
+            ));
+        }
+        if documentation.is_empty() {
+            return Err(Error::new(
+                struct_name.span(),
+                "rule documentation must be specified via doc comments",
+            ));
+        }
+
+        Ok(Self { name: struct_name, category, fix, documentation, config, short_description })
     }
 }
 
@@ -91,127 +117,104 @@ pub fn rule_name_converter() -> Converter {
 }
 
 pub fn declare_robusta_lint(metadata: LintRuleMeta) -> TokenStream {
-    let LintRuleMeta {
-        attributes,
-        documentation,
-        name,
-        instance,
-        summary,
-        category,
-        fix,
-        node_types,
-        settings,
-    } = metadata;
+    let LintRuleMeta { name, category, fix, documentation, config, short_description } = metadata;
 
-    let rule_name = rule_name_converter().convert(name.to_string());
-    let (fields, value) = match &settings {
-        Some((settings, default)) => {
-            (quote! { { settings: #settings } }, quote! { #name { settings: #default } })
-        }
-        None => (quote! { ; }, quote! { #name }),
-    };
-    let has_config = settings.is_some();
-    let settings_schema = settings.map(|(settings, _)| {
+    let canonical_name = rule_name_converter().convert(name.to_string());
+    let fix = fix.map(|fix| {
         quote! {
-            fn settings_schema(
-                &self,
-                generator: &mut ::schemars::SchemaGenerator,
-            ) -> Option<::schemars::schema::Schema> {
-                Some(generator.subschema_for::<#settings>())
+            const FIX: RuleFixMeta = #fix;
+        }
+    });
+    let config = config.map(|config| {
+        quote! {
+            const HAS_CONFIG: bool = true;
+
+            fn config_schema(generator: &mut schemars::SchemaGenerator) -> Option<schemars::schema::Schema> {
+                Some(generator.subschema_for::<#config>())
             }
         }
     });
-    let node_types = if let Some(kinds) = node_types {
-        quote! {{
-            static NODE_TYPES: ::robusta_semantic::AstTypesBitset =
-                ::robusta_semantic::AstTypesBitset::from_types(&[
-                    #(::robusta_ast::AstType::#kinds),*
-                ]);
-            ::core::option::Option::Some(&NODE_TYPES)
-        }}
-    } else {
-        quote! { ::core::option::Option::None }
-    };
 
     let output = quote! {
-        #(#attributes)*
-        #[derive(Debug, Default)]
-        pub struct #name #fields
+        use crate::{rule::{RuleCategory, RuleMeta, RuleInfo, RuleFixMeta}, fixer::FixKind};
 
-        /// Registry instance dispatched for the rule's declared node kinds.
-        pub static #instance: #name = #value;
+        impl RuleMeta for #name {
+            const NAME: &'static str = #canonical_name;
 
-        impl crate::DeclaredRule for #name {
-            fn documentation(&self) -> &'static str {
+            const CATEGORY: RuleCategory = #category;
+
+            #fix
+
+            fn documentation() -> &'static str {
                 #documentation
             }
 
-            fn meta(&self) -> &'static crate::RuleMeta {
-                static META: crate::RuleMeta = crate::RuleMeta {
-                    name: #rule_name,
-                    summary: #summary,
-                    category: crate::RuleCategory::#category,
-                    fix: #fix,
-                };
-                &META
-            }
+            #config
 
-            fn node_types(&self) -> Option<&'static ::robusta_semantic::AstTypesBitset> {
-                #node_types
-            }
-
-            fn has_config(&self) -> bool {
-                #has_config
-            }
-
-            #settings_schema
-
-            fn configure(
-                &self,
-                value: ::serde_json::Value,
-            ) -> Result<::std::sync::Arc<dyn crate::Rule>, ::serde_json::Error> {
-                let rule = <#name as crate::Rule>::from_configuration(value)?;
-                Ok(::std::sync::Arc::new(rule))
-            }
+            const INFO: RuleInfo = RuleInfo {
+                short_description: #short_description,
+            };
         }
     };
 
     TokenStream::from(output)
 }
 
-/// Parses `left = right`.
-fn assignment<L: Parse, R: Parse>(input: ParseStream<'_>) -> Result<(L, R)> {
-    let left = input.parse()?;
-    input.parse::<Token![=]>()?;
-    Ok((left, input.parse()?))
-}
-
-/// Parses `any` or a bracketed, non-empty list of node kinds.
-fn parse_node_types(input: ParseStream<'_>) -> Result<Option<Vec<Ident>>> {
-    if !input.peek(Bracket) {
-        let any: Ident = input.parse()?;
-        if any != "any" {
-            return Err(Error::new_spanned(any, "expected `any` or a list of node kinds"));
+fn parse_doc_attr(attr: &Attribute) -> Result<Option<String>> {
+    if let Meta::NameValue(name_value) = &attr.meta {
+        if !name_value.path.is_ident("doc") {
+            return Ok(None);
         }
-        return Ok(None);
+
+        match &name_value.value {
+            Expr::Lit(expr_lit) => {
+                if let syn::Lit::Str(lit) = &expr_lit.lit {
+                    return Ok(Some(lit.value()));
+                }
+            }
+            Expr::Macro(expr_macro) if expr_macro.mac.path.is_ident("concat") => {
+                let literals = Punctuated::<LitStr, Token![,]>::parse_terminated
+                    .parse2(expr_macro.mac.tokens.clone())?;
+                return Ok(Some(literals.iter().map(LitStr::value).collect()));
+            }
+            _ => {}
+        }
     }
-    let content;
-    bracketed!(content in input);
-    let kinds = Punctuated::<Ident, Token![,]>::parse_terminated(&content)?;
-    if kinds.is_empty() {
-        return Err(Error::new(content.span(), "expected at least one node kind"));
-    }
-    Ok(Some(kinds.into_iter().collect()))
+    Ok(None)
 }
 
-/// The text of a `#[doc = "..."]` attribute.
-fn parse_doc_attr(attr: &Attribute) -> Option<String> {
-    match &attr.meta {
-        Meta::NameValue(MetaNameValue {
-            path,
-            value: Expr::Lit(ExprLit { lit: Lit::Str(lit), .. }),
-            ..
-        }) if path.is_ident("doc") => Some(lit.value()),
-        _ => None,
+fn parse_category(category: &Ident) -> Result<proc_macro2::TokenStream> {
+    Ok(match category.to_string().as_str() {
+        "correctness" => quote! { RuleCategory::Correctness },
+        "suspicious" => quote! { RuleCategory::Suspicious },
+        "pedantic" => quote! { RuleCategory::Pedantic },
+        "style" => quote! { RuleCategory::Style },
+        _ => return Err(Error::new_spanned(category, "invalid rule category")),
+    })
+}
+
+fn parse_fix(fix: &Ident) -> Result<proc_macro2::TokenStream> {
+    let name = fix.to_string();
+    if name == "none" {
+        return Ok(quote! { RuleFixMeta::None });
     }
+
+    let conditional_kind = name.strip_prefix("conditional_");
+    let fix_kind = match conditional_kind.unwrap_or(&name) {
+        "fix" => quote! { FixKind::SAFE_FIX },
+        "unsafe_fix" => quote! { FixKind::UNSAFE_FIX },
+        "safe_fix_or_unsafe_fix" => quote! { FixKind::ALL },
+        _ => {
+            return Err(Error::new_spanned(
+                fix,
+                "invalid fix capabilities. Valid capabilities are none, or [conditional_?][fix|unsafe_fix|safe_fix_or_unsafe_fix].",
+            ));
+        }
+    };
+
+    Ok(if conditional_kind.is_some() {
+        quote! { RuleFixMeta::Conditional(#fix_kind) }
+    } else {
+        quote! { RuleFixMeta::Fixable(#fix_kind) }
+    })
 }

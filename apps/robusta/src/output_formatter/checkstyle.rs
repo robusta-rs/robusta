@@ -38,7 +38,7 @@ impl DiagnosticReporter for CheckstyleReporter {
 fn render(reports: &[FileReport]) -> String {
     let mut files = String::new();
     for report in reports {
-        let infos: Vec<Info> = report.infos().collect();
+        let infos: Vec<Info> = Info::from_diagnostics(report.diagnostics()).collect();
         // A file with nothing to say gets no element, so the document never
         // carries an empty `<file>`.
         let Some(first) = infos.first() else { continue };

@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/tasks/ast_tools/src/generators/inherit_variants.rs
-
 //! Generator for conversion methods between enums which inherit variants from other enums.
 //!
 //! Where enum `Parent` inherits all the variants of enum `Child`, the 2 enums are laid out in memory

@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/tasks/ast_tools/src/output/yaml.rs
-
 use std::fmt::Write;
 
 use crate::AST_CHANGES_WATCH_LIST_PATH;
@@ -20,7 +18,7 @@ impl RawOutput {
     /// The watch list includes:
     /// * Glob patterns for watched crates (`{crate}/src/**/*.rs`)
     /// * Generated output file paths (excluding those already covered by crate globs)
-    /// * `ast_tools` crate itself
+    /// * `ast_tools` crate itself, and the task helpers it uses
     /// * CI workflow file
     /// * Config files (`Cargo.toml`, `Cargo.lock`, `rust-toolchain.toml`, `.rustfmt.toml`)
     ///
@@ -48,6 +46,7 @@ impl RawOutput {
         let mut paths = [
             AST_CHANGES_WATCH_LIST_PATH,
             "tasks/ast_tools/src/**",
+            "tasks/common/src/**",
             ".github/workflows/ci.yml",
             ".rustfmt.toml",
             "rust-toolchain.toml",

@@ -23,6 +23,16 @@ fn code_text<'a>(literal: &str, source: &'a str) -> (usize, &'a str) {
 }
 
 impl<'a> Normalizer<'_, 'a> {
+    /// Whether `node` is a code block without a tag in it or on its last line. A block with one is
+    /// code only because the tag is replaced, and stays as written.
+    pub(super) fn is_code(&self, node: &Node<'a>) -> bool {
+        (node.as_fenced_code_block().is_some() || node.as_indented_code_block().is_some())
+            && self.tree.span(node).is_some_and(|range| {
+                self.source[range.clone()] == self.content[range.clone()]
+                    && !self.source[range.end..].starts_with('{')
+            })
+    }
+
     /// Replace both fences, or close a block that runs to its container's end.
     pub(super) fn fenced_code(
         &mut self,
@@ -70,13 +80,14 @@ impl<'a> Normalizer<'_, 'a> {
 
     /// Whether `node` is fenced code that runs to its container's end and gets a closing fence.
     pub(super) fn closes_fence(&self, node: &Node<'a>) -> bool {
-        node.as_fenced_code_block().is_some_and(|code| {
-            code.get_closing_fence_length().is_none()
-                && self
-                    .tree
-                    .span(node)
-                    .is_some_and(|range| self.opening_fence(code, &range).is_some())
-        })
+        self.is_code(node)
+            && node.as_fenced_code_block().is_some_and(|code| {
+                code.get_closing_fence_length().is_none()
+                    && self
+                        .tree
+                        .span(node)
+                        .is_some_and(|range| self.opening_fence(code, &range).is_some())
+            })
     }
 
     /// Fence indented code, whose first line starts at `range`.
@@ -130,10 +141,7 @@ impl<'a> Normalizer<'_, 'a> {
     /// Put a blank line between `previous` and the block after it, `next`, where either is a
     /// code block.
     pub(super) fn separate_code(&mut self, previous: &Node<'a>, next: &Node<'a>) {
-        let is_code = |node: &Node<'a>| {
-            node.as_fenced_code_block().is_some() || node.as_indented_code_block().is_some()
-        };
-        if !is_code(previous) && !is_code(next) {
+        if !self.is_code(previous) && !self.is_code(next) {
             return;
         }
         let (Some(previous), Some(next)) = (self.tree.span(previous), self.tree.span(next)) else {
@@ -150,15 +158,12 @@ impl<'a> Normalizer<'_, 'a> {
     }
 
     /// The prefix that lines generated inside the block at `start` continue, after the list
-    /// edits on its line: a shorter marker moves the item's content to an earlier column. A
-    /// list with an edit in a protected range keeps its markers.
+    /// edits on its line: a shorter marker moves the item's content to an earlier column.
     fn continuation_prefix(&self, start: usize) -> String {
         let line_start = self.content[..start].rfind('\n').map_or(0, |newline| newline + 1);
         let mut edits = self
             .lists
             .iter()
-            .filter(|group| group.iter().all(|edit| edit.outside(self.protected)))
-            .flatten()
             .filter(|edit| line_start <= edit.range.start && edit.range.end <= start)
             .collect::<Vec<_>>();
         edits.sort_by_key(|edit| edit.range.start);

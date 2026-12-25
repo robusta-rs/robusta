@@ -1,8 +1,16 @@
+<!-- Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_linter/AGENTS.md -->
+
 # AGENTS.md
 
-## Adding Linting Rule
+## Adding or changing a lint rule
 
-1. Add `crates/robusta_linter/src/rules/<rule_name>.rs` with a `<rule_name>_diagnostic` function and `declare_robusta_lint!`
-2. Implement `Rule::run` for the node types the declaration lists
-3. Add tests in same module with `Tester`
-4. Register in `rules/mod.rs`; a fixable rule also needs a fixture in `tasks/conformance/fixtures/`
+Run commands from the repository root.
+
+- For a new rule, run `just new-rule <name>`. It creates `src/rules/<rule_name>.rs`, registers the rule in `src/rules.rs`, and runs `cargo lintgen`. Replace each `FIXME` and `TODO` in the new file.
+- For an existing rule, edit its module under `src/rules/` directly. Follow the pattern used by nearby rules.
+- Start `Rule::run` with a match on `node.kind()` that returns for every other node, so `cargo lintgen` can read the node types it runs on.
+- Add tests to the rule's own module with `Tester`. See [uppercase_long_suffix.rs](src/rules/uppercase_long_suffix.rs) and run its tests with `cargo test -p robusta_linter --lib rules::uppercase_long_suffix`. A fixable rule also needs a fixture in `tasks/conformance/fixtures/`.
+
+## Rule code generation
+
+- After adding or modifying a rule, run `cargo lintgen` to regenerate the rule enum and the node types each rule runs on.

@@ -215,14 +215,14 @@ jobs:
 
   gradle-compatibility:
     name: Gradle and JVM compatibility
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04 # the newest image that has Java 8
     steps:
       - name: Checkout
         uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
 
       - parallel:
-          # The published plugin runs on Java 8, 11, and 17 consumer daemons, so all three
-          # must be present. The last entry becomes JAVA_HOME and builds the plugin itself.
+          # Test on Java 8 and every later LTS release.
+          # The last entry becomes JAVA_HOME and builds the plugin itself.
           - name: Provision consumer JVMs
             uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
             with:
@@ -230,6 +230,8 @@ jobs:
               java-version: |
                 8
                 11
+                21
+                25
                 17
 
           - name: Build plugin test fake
@@ -243,19 +245,18 @@ jobs:
           cache-provider: basic
           cache-read-only: true
 
-      # Gradle does not scan the runner tool cache, so each provisioned JDK is named
-      # explicitly; a missing one is skipped rather than silently unverified.
+      # Gradle does not scan the runner tool cache, so each provisioned JDK is named.
       - name: Test supported Gradle versions, consumer JVMs, and published metadata
         working-directory: jvm
         run: |
           ./gradlew :gradle-plugin:compatibilityTest :gradle-plugin:jvmCompatibilityTest \
             :gradle-plugin:verifyPluginMetadata :gradle-plugin:validatePlugins \
             "-ProbustaFakeExecutable=$GITHUB_WORKSPACE/target/debug/robusta_plugin_fake" \
-            "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_11_X64,JAVA_HOME_17_X64" \
+            "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_11_X64,JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64" \
             -PrequireAllConsumerJvms=true
 
   test-big-endian:
-    if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref_name == 'main' }}
     name: Test big-endian # s390x-unknown-linux-gnu is a big-endian
     runs-on: ubuntu-latest
     steps:
@@ -272,7 +273,7 @@ jobs:
       - run: cross test --workspace --lib --bins --tests --all-features --exclude robusta_cli --exclude robusta_ast_tools --target s390x-unknown-linux-gnu
 
   test-32bit:
-    if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref_name == 'main' }}
     name: Test 32-bit # armv7-unknown-linux-gnueabihf is a 32-bit target
     runs-on: ubuntu-latest
     steps:
@@ -302,7 +303,7 @@ jobs:
       # failure pinpoints the culprit commit, so not worth doubling clippy time on every PR.
       # `--all-targets` is omitted because test/bench code is never built in release mode
       # with warnings denied.
-      - if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
+      - if: ${{ github.ref_name == 'main' }}
         run: cargo clippy --all-features --profile dev-no-debug-assertions
 
   doc:
@@ -414,6 +415,33 @@ jobs:
           cargo run -p robusta_ast_tools
           git diff --exit-code ||
           (echo 'AST changes caused the "generated" code to get outdated. Have you forgotten to run the `just ast` command and/or commit generated codes?' && exit 1)
+
+  lintgen:
+    name: Linter changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
+      - uses: $/.github/actions/check-changes
+        id: filter
+        with:
+          packages: robusta_linter
+          paths: tasks/linter_codegen/,tasks/common/,.github/workflows/ci.yml,.rustfmt.toml
+          token: ${{ secrets.GITHUB_TOKEN }}
+          pr-number: ${{ github.event.pull_request.number }}
+
+      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
+        if: steps.filter.outputs.changed == 'true'
+        with:
+          components: rustfmt
+          cache-key: lintgen
+          save-cache: ${{ github.ref_name == 'main' }}
+
+      - name: Check linter changes
+        if: steps.filter.outputs.changed == 'true'
+        run: |
+          cargo lintgen
+          git diff --exit-code ||
+          (echo 'Linter generated files have changed. Run `cargo lintgen`, then commit the generated files.' && exit 1)
 
   msrv:
     name: MSRV

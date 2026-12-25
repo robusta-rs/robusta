@@ -5,3 +5,8 @@ crates/robusta_formatter/tests/fixtures/java/comments-and-trivia/blank-line-norm
 
 # Gradle acceptance fixtures are byte-exact product inputs.
 jvm/gradle-plugin/src/functionalTest/resources/fixtures/** text=auto eol=lf
+
+# Use 'ours' merge strategy to avoid conflicts.
+# After merging, run `cargo lintgen` to regenerate with the combined rules.
+crates/robusta_linter/src/generated/rules_enum.rs linguist-generated=true merge=ours
+crates/robusta_linter/src/generated/rule_runner_impls.rs linguist-generated=true merge=ours

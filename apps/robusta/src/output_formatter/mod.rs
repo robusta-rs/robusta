@@ -236,10 +236,10 @@ const REPORT_FORMATS: [(&str, OutputFormat); 11] = [
 ];
 
 impl OutputFormat {
-    /// Whether a report may name a file by its URL. `gitlab` needs the file's
-    /// path in the repository, and `sarif` encodes the path itself.
+    /// Whether a report may name a file by its URL. A person reads these two
+    /// formats and can click the URL; a program reads the others.
     pub const fn takes_url(self) -> bool {
-        !matches!(self, Self::Gitlab | Self::Sarif)
+        matches!(self, Self::Default | Self::Stylish)
     }
 
     pub fn wrap_diagnostics(
@@ -394,16 +394,15 @@ pub mod test_support {
         InfoPosition { line, column }
     }
 
-    fn offset(position: InfoPosition) -> u32 {
-        assert!(position.line <= LINES && position.column <= COLUMNS + 1);
-        u32::try_from((position.line - 1) * (COLUMNS + 1) + position.column - 1)
-            .expect("the test source is small")
+    fn offset(InfoPosition { line, column }: InfoPosition) -> u32 {
+        assert!(line <= LINES && column <= COLUMNS + 1);
+        u32::try_from((line - 1) * (COLUMNS + 1) + column - 1).expect("the test source is small")
     }
 
     pub(super) fn finding(
         rule: &'static str,
         severity: Severity,
-        message: &str,
+        message: &'static str,
         line: usize,
         column: usize,
     ) -> RobustaDiagnostic {
@@ -414,7 +413,7 @@ pub mod test_support {
     pub(super) fn ranged_finding(
         rule: &'static str,
         severity: Severity,
-        message: &str,
+        message: &'static str,
         start: InfoPosition,
         end: InfoPosition,
     ) -> RobustaDiagnostic {
@@ -425,7 +424,7 @@ pub mod test_support {
     pub(super) fn unpositioned_finding(
         rule: &'static str,
         severity: Severity,
-        message: &str,
+        message: &'static str,
     ) -> RobustaDiagnostic {
         let diagnostic = RobustaDiagnostic::warn(message).with_severity(severity);
         if rule.is_empty() { diagnostic } else { diagnostic.with_error_code(rule) }
@@ -434,8 +433,8 @@ pub mod test_support {
     pub(super) fn finding_with_help(
         rule: &'static str,
         severity: Severity,
-        message: &str,
-        help: &str,
+        message: &'static str,
+        help: &'static str,
         line: usize,
         column: usize,
     ) -> RobustaDiagnostic {

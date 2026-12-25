@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/tasks/ast_tools/src/generators/ast_kind.rs
-
 //! Generator for `AstKind` and `AstType`.
 
 use std::io;
@@ -59,8 +57,10 @@ fn generate(schema: &Schema) -> TokenStream {
         let ident = struct_def.ident();
         let ty = struct_def.ty(schema);
 
-        kind_variants.extend(quote!( #ident(&'a #ty), ));
-        type_variants.extend(quote!( #ident, ));
+        assert!(u8::try_from(count).is_ok());
+        let index = number_lit(count);
+        kind_variants.extend(quote!( #ident(&'a #ty) = AstType::#ident as u8, ));
+        type_variants.extend(quote!( #ident = #index, ));
         all_types.extend(quote!( Self::#ident, ));
         span_match_arms.extend(quote!( Self::#ident(node) => node.span(), ));
         address_match_arms.extend(quote!( Self::#ident(it) => it.unstable_address(), ));
@@ -85,6 +85,7 @@ fn generate(schema: &Schema) -> TokenStream {
         ///
         /// Dispatch enums such as [`Expression`] have no variant, only their payload nodes.
         #[derive(Debug, Clone, Copy)]
+        #[repr(C, u8)]
         pub enum AstKind<'a> {
             #kind_variants
         }
