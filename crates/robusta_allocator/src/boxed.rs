@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/5b4787fb0d4d6d6f26fbbb1477e4643a67d7659f/crates/oxc_allocator/src/boxed.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_allocator/src/boxed.rs
 
 use std::{
     fmt::{self, Debug, Formatter},
@@ -28,15 +28,22 @@ unsafe impl<T: Send + ?Sized> Send for Box<'_, T> {}
 unsafe impl<T: Sync + ?Sized> Sync for Box<'_, T> {}
 
 impl<T: ?Sized> Box<'_, T> {
+    /// Const assertion that `T` is not `Drop`.
+    /// Must be referenced in all methods which create a `Box`.
     const ASSERT_T_IS_NOT_DROP: () =
-        assert!(!std::mem::needs_drop::<T>(), "cannot arena-allocate a type that needs Drop");
+        assert!(!std::mem::needs_drop::<T>(), "Cannot create a Box<T> where T is a Drop type");
 }
 
 impl<'alloc, T> Box<'alloc, T> {
     /// Allocate `value` in the arena without attaching per-value drop glue.
-    #[inline]
-    pub fn new_in<A: GetAllocator<'alloc>>(value: T, allocator: &A) -> Self {
+    //
+    // `#[inline(always)]` because this is a hot path and `Allocator::alloc` is a very small function.
+    // We always want it to be inlined.
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
+    pub fn new_in(value: T, allocator: &impl GetAllocator<'alloc>) -> Self {
         const { Self::ASSERT_T_IS_NOT_DROP };
+
         Self(NonNull::from(allocator.allocator().alloc(value)), PhantomData)
     }
 }
@@ -93,5 +100,57 @@ impl<T: ?Sized> AsMut<T> for Box<'_, T> {
 impl<T: ?Sized + Debug> Debug for Box<'_, T> {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         Debug::fmt(&**self, formatter)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{cell::Cell, sync::MutexGuard};
+
+    use robusta_data_structures::types::implements;
+
+    use crate::Allocator;
+
+    use super::Box;
+
+    // A `Box` grants what a `&mut T` does, so it gets the same auto traits.
+    // See `unsafe impl Send for Box`.
+    #[test]
+    fn box_send_sync() {
+        assert!(implements!(Box<u32>: Send));
+        assert!(implements!(Box<u32>: Sync));
+
+        // `Cell` is `Send` but not `Sync`
+        assert!(implements!(Box<Cell<u32>>: Send));
+        assert!(implements!(Box<Cell<u32>>: !Sync));
+        // `MutexGuard` is `Sync` but not `Send`
+        assert!(implements!(Box<MutexGuard<u32>>: !Send));
+        assert!(implements!(Box<MutexGuard<u32>>: Sync));
+    }
+
+    #[test]
+    fn box_deref_mut() {
+        let allocator = Allocator::default();
+        let allocator = &allocator;
+        let mut b = Box::new_in("x", &allocator);
+        let b = &mut *b;
+        *b = allocator.alloc("v");
+        assert_eq!(*b, "v");
+    }
+
+    #[test]
+    fn box_debug() {
+        let allocator = Allocator::default();
+        let allocator = &allocator;
+        let b = Box::new_in("x", &allocator);
+        let b = format!("{b:?}");
+        assert_eq!(b, "\"x\"");
+    }
+
+    #[test]
+    fn lifetime_variance() {
+        fn _assert_box_variant_lifetime<'a: 'b, 'b, T>(program: Box<'a, T>) -> Box<'b, T> {
+            program
+        }
     }
 }

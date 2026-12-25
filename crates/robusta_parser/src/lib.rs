@@ -124,10 +124,7 @@ pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> ParseResult<'a> {
         identifier_names: lexed
             .identifier_names
             .into_iter()
-            .map(|(start, name)| {
-                let name: &'a str = allocator.alloc_str(&name);
-                (start, name)
-            })
+            .map(|(start, name)| (start, allocator.alloc_str(&name)))
             .collect(),
         comments: lexed.comments,
         idx: 0,

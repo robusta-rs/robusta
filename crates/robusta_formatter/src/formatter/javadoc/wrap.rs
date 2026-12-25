@@ -22,7 +22,7 @@ pub(super) fn kept_lines_or_fill(
     let mut lines = Vec::with_capacity(line_starts.len() + 1);
     let mut start = 0;
     for &end in line_starts.iter().chain(std::iter::once(&atoms.len())) {
-        lines.push(&*f.allocator().alloc_str(&atoms[start..end].join(" ")));
+        lines.push(f.allocator().alloc_str(&atoms[start..end].join(" ")));
         start = end;
     }
     let group_id = f.state().group_id("javadoc_kept_lines");
@@ -69,7 +69,7 @@ pub(super) fn single_line_or_block(atoms: Vec<String>, f: &mut JavaFormatter<'_,
 }
 
 fn alloc_atoms<'ast>(atoms: Vec<String>, f: &JavaFormatter<'_, 'ast>) -> Vec<&'ast str> {
-    atoms.into_iter().map(|atom| &*f.allocator().alloc_str(&atom)).collect()
+    atoms.into_iter().map(|atom| f.allocator().alloc_str(&atom)).collect()
 }
 
 fn write_fill<'ast>(atoms: &[&'ast str], f: &mut JavaFormatter<'_, 'ast>) {
