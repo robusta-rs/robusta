@@ -248,6 +248,47 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
             "if (!(o instanceof String s)) { switch (p) { case String t -> throw new Error(); case Object t -> { return; } } } use(s);",
             &["pattern 0"],
         ),
+        // javac lets a `break` leave a switch expression for a `switch` statement.
+        (
+            "if (!(o instanceof String s)) switch (n) { default: int z = switch (n) { default -> { if (c) break; yield 1; } }; return; } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default -> throw switch (n) { default -> { if (c) break; yield new Error(); } }; } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: while (switch (n) { default -> { if (c) break; yield true; } }) {} return; } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: switch (switch (n) { default -> { if (c) break; yield 1; } }) { default: return; } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: try (var r = switch (n) { default -> { if (c) break; yield p; } }) { return; } } use(s);",
+            &["field"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: try { n = switch (n) { default -> { if (c) break; yield 1; } }; } finally { return; } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: int z = switch (n) { default -> { while (true) { if (c) break; } yield 1; } }; return; } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (n) { default: switch (n) { default: int z = switch (n) { default -> { if (c) break; yield 1; } }; } return; } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) switch (p) { case String t when switch (n) { default -> { if (c) break; yield true; } } -> { return; } default -> { return; } } use(s);",
+            &["pattern 0"],
+        ),
+        (
+            "if (!(o instanceof String s)) { l: while (true) { interface L { default void g() { l: while (true) { break l; } } } } } use(s);",
+            &["pattern 0"],
+        ),
         ("if (!(o instanceof Box(String s))) return; use(s);", &["pattern 0"]),
         ("if (o instanceof String s) use(s); String s = \"\"; use(s);", &["pattern 0", "local"]),
         ("run(() -> o instanceof String s && s.isEmpty()); use(s);", &["pattern 0", "field"]),

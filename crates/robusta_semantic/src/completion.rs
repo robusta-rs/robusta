@@ -1,7 +1,9 @@
 use robusta_ast::{
-    DoStatement, Expression, LabeledStatement, Statement, SwitchItem, SwitchLabel, SwitchRuleBody,
-    SwitchStatement, match_expression,
+    BreakStatement, ClassBody, ContinueStatement, DoStatement, EnhancedForStatement, Expression,
+    ForStatement, LabeledStatement, LambdaExpression, LocalTypeDeclaration, Statement, SwitchItem,
+    SwitchLabel, SwitchRuleBody, SwitchStatement, TryStatement, WhileStatement, match_expression,
 };
+use robusta_ast_visit::{Visit, walk};
 
 use crate::constant_evaluation::{
     NameContext, NameValue, Unresolved, constant_boolean, is_constant,
@@ -10,7 +12,7 @@ use crate::constant_evaluation::{
 /// Whether `statement` can complete normally (JLS 14.22), or `None` where
 /// declarations outside the file decide or javac departs from that rule.
 pub fn can_complete_normally<'a>(
-    statement: &Statement<'a>,
+    statement: &'a Statement<'a>,
     names: &impl NameContext<'a>,
 ) -> Option<bool> {
     let completes = |possible| Completion { names, possible }.can_complete_normally(statement);
@@ -24,13 +26,13 @@ pub fn can_complete_normally<'a>(
 }
 
 /// Whether a block holding `statements` is known to complete normally (JLS 14.22).
-pub fn block_can_complete_normally(statements: &[Statement<'_>]) -> bool {
+pub fn block_can_complete_normally<'a>(statements: &'a [Statement<'a>]) -> bool {
     Completion { names: &Unresolved, possible: false }.block_can_complete_normally(statements)
 }
 
 /// Whether `statement` holds a `break` whose target is the statement around it
 /// (JLS 14.15): one without a label, or one to `label` where that is given.
-pub fn has_break(statement: &Statement<'_>, label: Option<&str>) -> bool {
+pub fn has_break<'a>(statement: &'a Statement<'a>, label: Option<&str>) -> bool {
     let target = match &label {
         Some(label) => JumpTarget::labeled_break(std::slice::from_ref(label)),
         None => JumpTarget::BREAK,
@@ -49,7 +51,7 @@ struct Completion<'n, N> {
 }
 
 impl<'a, N: NameContext<'a>> Completion<'_, N> {
-    fn can_complete_normally(&self, statement: &Statement<'a>) -> bool {
+    fn can_complete_normally(&self, statement: &'a Statement<'a>) -> bool {
         match statement {
             Statement::Block(block) => self.block_can_complete_normally(&block.statements),
             Statement::If(statement) => statement.else_branch.as_ref().is_none_or(|else_branch| {
@@ -102,12 +104,12 @@ impl<'a, N: NameContext<'a>> Completion<'_, N> {
         }
     }
 
-    fn block_can_complete_normally(&self, statements: &[Statement<'a>]) -> bool {
+    fn block_can_complete_normally(&self, statements: &'a [Statement<'a>]) -> bool {
         statements.last().is_none_or(|statement| self.can_complete_normally(statement))
     }
 
     /// `L1: L2: do …` gives the `do` statement both labels.
-    fn labeled_can_complete_normally(&self, statement: &LabeledStatement<'a>) -> bool {
+    fn labeled_can_complete_normally(&self, statement: &'a LabeledStatement<'a>) -> bool {
         let mut labels = vec![statement.label.name];
         let mut inner = &statement.statement;
         while let Statement::Labeled(next) = inner {
@@ -125,7 +127,7 @@ impl<'a, N: NameContext<'a>> Completion<'_, N> {
             )
     }
 
-    fn do_can_complete_normally(&self, statement: &DoStatement<'a>, labels: &[&str]) -> bool {
+    fn do_can_complete_normally(&self, statement: &'a DoStatement<'a>, labels: &[&str]) -> bool {
         let continues = JumpTarget { is_continue: true, unlabeled: true, labels, exits: true };
         (!self.may_be_constant_true(&statement.condition)
             && (self.can_complete_normally(&statement.body)
@@ -133,9 +135,7 @@ impl<'a, N: NameContext<'a>> Completion<'_, N> {
             || self.has_jump(&statement.body, JumpTarget::EXITING_BREAK)
     }
 
-    fn switch_can_complete_normally(&self, statement: &SwitchStatement<'a>) -> bool {
-        let breaks =
-            |statement: &Statement<'a>| self.has_jump(statement, JumpTarget::EXITING_BREAK);
+    fn switch_can_complete_normally(&self, statement: &'a SwitchStatement<'a>) -> bool {
         let cases = &statement.cases;
         cases.last().is_none_or(|case| match case {
             SwitchItem::Rule(_) => false,
@@ -143,13 +143,12 @@ impl<'a, N: NameContext<'a>> Completion<'_, N> {
         }) || cases.iter().any(|case| match case {
             SwitchItem::Rule(rule) => match &rule.body {
                 match_expression!(SwitchRuleBody) => true,
-                SwitchRuleBody::Block(block) => {
-                    self.block_can_complete_normally(&block.statements)
-                        || block.statements.iter().any(breaks)
-                }
+                SwitchRuleBody::Block(block) => self.block_can_complete_normally(&block.statements),
                 SwitchRuleBody::Throw(_) => false,
             },
-            SwitchItem::Case(case) => case.statements.iter().any(breaks),
+            SwitchItem::Case(_) => false,
+        }) || self.finds_jump(JumpTarget::EXITING_BREAK, |finder| {
+            finder.visit_switch_items(cases);
         }) || self.may_match_no_label(cases.iter().map(|case| match case {
             SwitchItem::Rule(rule) => rule.label.as_ref(),
             SwitchItem::Case(case) => case.label.as_ref(),
@@ -198,66 +197,118 @@ impl<'a, N: NameContext<'a>> Completion<'_, N> {
         })
     }
 
-    fn has_jump(&self, statement: &Statement<'a>, target: JumpTarget<'_>) -> bool {
-        let in_block = |statements: &[Statement<'a>], target| {
-            statements.iter().any(|statement| self.has_jump(statement, target))
-        };
-        match statement {
-            Statement::Break(statement) => {
-                target.reaches(false, statement.label.as_ref().map(|label| label.name))
-            }
-            Statement::Continue(statement) => {
-                target.reaches(true, statement.label.as_ref().map(|label| label.name))
-            }
-            Statement::Block(block) => in_block(&block.statements, target),
-            Statement::If(statement) => {
-                self.has_jump(&statement.then_branch, target)
-                    || statement
-                        .else_branch
-                        .as_ref()
-                        .is_some_and(|branch| self.has_jump(branch, target))
-            }
-            Statement::Labeled(statement) => self.has_jump(&statement.statement, target),
-            Statement::Synchronized(statement) => in_block(&statement.body.statements, target),
-            Statement::Try(statement) => {
-                // An abrupt `finally` block stops a jump out of the `try` block.
-                // JLS 14.22 lets a jump out of a `catch` block exit, but javac
-                // stops that one too, so it only may exit.
-                let finally_completes = statement
-                    .finally_block
-                    .as_ref()
-                    .is_none_or(|block| self.block_can_complete_normally(&block.statements));
-                let exits = finally_completes || !target.exits;
-                (exits && in_block(&statement.block.statements, target))
-                    || ((exits || self.possible)
-                        && statement
-                            .catches
-                            .iter()
-                            .any(|catch| in_block(&catch.block.statements, target)))
-                    || statement
-                        .finally_block
-                        .as_ref()
-                        .is_some_and(|block| in_block(&block.statements, target))
-            }
-            Statement::Switch(statement) => {
-                let target = target.nested(false);
-                statement.cases.iter().any(|case| match case {
-                    SwitchItem::Rule(rule) => match &rule.body {
-                        SwitchRuleBody::Block(block) => in_block(&block.statements, target),
-                        _ => false,
-                    },
-                    SwitchItem::Case(case) => in_block(&case.statements, target),
-                })
-            }
-            Statement::While(statement) => self.has_jump(&statement.body, target.nested(true)),
-            Statement::Do(statement) => self.has_jump(&statement.body, target.nested(true)),
-            Statement::For(statement) => self.has_jump(&statement.body, target.nested(true)),
-            Statement::EnhancedFor(statement) => {
-                self.has_jump(&statement.body, target.nested(true))
-            }
-            _ => false,
+    fn has_jump(&self, statement: &'a Statement<'a>, target: JumpTarget<'_>) -> bool {
+        self.finds_jump(target, |finder| finder.visit_statement(statement))
+    }
+
+    fn finds_jump<'c, 'l>(
+        &'c self,
+        target: JumpTarget<'l>,
+        visit: impl FnOnce(&mut JumpFinder<'c, 'l, Self>),
+    ) -> bool {
+        let mut finder = JumpFinder { completion: self, target, found: false };
+        visit(&mut finder);
+        finder.found
+    }
+}
+
+/// Finds a jump to `target` in the code it visits.
+struct JumpFinder<'c, 'l, C> {
+    completion: &'c C,
+    target: JumpTarget<'l>,
+    found: bool,
+}
+
+impl<'a, N: NameContext<'a>> JumpFinder<'_, '_, Completion<'_, N>> {
+    fn visit_nested(&mut self, is_loop: bool, visit: impl FnOnce(&mut Self)) {
+        let target = self.target;
+        self.target = target.nested(is_loop);
+        visit(self);
+        self.target = target;
+    }
+}
+
+impl<'a, N: NameContext<'a>> Visit<'a> for JumpFinder<'_, '_, Completion<'_, N>> {
+    fn visit_statement(&mut self, statement: &'a Statement<'a>) {
+        if !self.found {
+            walk::walk_statement(self, statement);
         }
     }
+
+    /// The only jump that leaves an expression is a `break` without a label,
+    /// which javac lets leave a switch expression for a `switch` statement.
+    fn visit_expression(&mut self, expression: &'a Expression<'a>) {
+        if !self.found && self.target.unlabeled && !self.target.is_continue {
+            walk::walk_expression(self, expression);
+        }
+    }
+
+    fn visit_break_statement(&mut self, statement: &'a BreakStatement<'a>) {
+        self.found |= self.target.reaches(false, statement.label.as_ref().map(|label| label.name));
+    }
+
+    fn visit_continue_statement(&mut self, statement: &'a ContinueStatement<'a>) {
+        self.found |= self.target.reaches(true, statement.label.as_ref().map(|label| label.name));
+    }
+
+    fn visit_try_statement(&mut self, statement: &'a TryStatement<'a>) {
+        // An abrupt `finally` block stops a jump out of the `try` block.
+        // JLS 14.22 lets a jump out of a `catch` block exit, but javac
+        // stops that one too, so it only may exit.
+        let finally_completes = statement
+            .finally_block
+            .as_ref()
+            .is_none_or(|block| self.completion.block_can_complete_normally(&block.statements));
+        let exits = finally_completes || !self.target.exits;
+        if exits {
+            self.visit_resources(&statement.resources);
+            self.visit_block(&statement.block);
+        }
+        if exits || self.completion.possible {
+            self.visit_catch_clauses(&statement.catches);
+        }
+        if let Some(block) = &statement.finally_block {
+            self.visit_block(block);
+        }
+    }
+
+    fn visit_switch_statement(&mut self, statement: &'a SwitchStatement<'a>) {
+        self.visit_expression(&statement.selector);
+        self.visit_nested(false, |finder| finder.visit_switch_items(&statement.cases));
+    }
+
+    /// javac does not look for jumps in a guard.
+    fn visit_switch_label(&mut self, _label: &'a SwitchLabel<'a>) {}
+
+    fn visit_while_statement(&mut self, statement: &'a WhileStatement<'a>) {
+        self.visit_expression(&statement.condition);
+        self.visit_nested(true, |finder| finder.visit_statement(&statement.body));
+    }
+
+    fn visit_do_statement(&mut self, statement: &'a DoStatement<'a>) {
+        self.visit_nested(true, |finder| finder.visit_statement(&statement.body));
+        self.visit_expression(&statement.condition);
+    }
+
+    fn visit_for_statement(&mut self, statement: &'a ForStatement<'a>) {
+        if let Some(init) = &statement.init {
+            self.visit_for_init(init);
+        }
+        if let Some(condition) = &statement.condition {
+            self.visit_expression(condition);
+        }
+        self.visit_nested(true, |finder| finder.visit_statement(&statement.body));
+    }
+
+    fn visit_enhanced_for_statement(&mut self, statement: &'a EnhancedForStatement<'a>) {
+        self.visit_expression(&statement.iterable);
+        self.visit_nested(true, |finder| finder.visit_statement(&statement.body));
+    }
+
+    // No jump leaves a class or a lambda body.
+    fn visit_local_type_declaration(&mut self, _declaration: &'a LocalTypeDeclaration<'a>) {}
+    fn visit_class_body(&mut self, _body: &'a ClassBody<'a>) {}
+    fn visit_lambda_expression(&mut self, _lambda: &'a LambdaExpression<'a>) {}
 }
 
 /// The `break` or `continue` statements that reach one statement (JLS 14.15–14.16).
