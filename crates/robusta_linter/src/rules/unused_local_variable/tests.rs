@@ -1,3 +1,5 @@
+use cow_utils::CowUtils;
+
 use super::*;
 use crate::tester::Tester;
 
@@ -21,13 +23,17 @@ fn identifier_ignorable_characters_do_not_change_a_locals_identity() {
         r"class A { int f() { int count = 1; return coun\u200Ct; } }",
         "class A { int f() { int coun\u{200c}t = 1; return count; } }",
         "class A { int f() { int count = 1; return coun\u{200c}t; } }",
-        r"class A { int f() { int coun\uDB40\uDC01t = 1; return count; } }",
-        r"class A { int f() { int count = 1; return coun\uD834\uDD73t; } }",
-        "class A { int f() { int coun\u{e0001}t = 1; return count; } }",
-        "class A { int f() { int count = 1; return coun\u{1d173}t; } }",
     ] {
         Tester::new(UnusedLocalVariable::NAME).passes(source);
     }
+}
+
+#[test]
+fn a_supplementary_ignorable_character_makes_another_local() {
+    let report = Tester::new(UnusedLocalVariable::NAME).reports(
+        r"class A { int f() { int coun\uDB40\uDC01t = 1; int count = 2; return count; } }",
+    );
+    insta::assert_snapshot!(report.cow_replace('\u{e0001}', "<U+E0001>"), @r#"1:25: warning[unused-local-variable]: local variable `coun<U+E0001>t` is never read ("coun\\uDB40\\uDC01t")"#);
 }
 
 #[test]

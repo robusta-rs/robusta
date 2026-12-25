@@ -205,30 +205,35 @@ fn assert_preview_and_write_remove_lambda_parentheses(source: &str, expected: &s
 
 #[test]
 fn lint_fix_binds_identifier_ignorable_spellings() {
-    let removed = "class A { void f() { } }";
-    for spelling in [
-        "coun\u{200c}t",
-        r"coun\u200Ct",
-        "coun\u{e0001}t",
-        r"coun\uDB40\uDC01t",
-        r"coun\uD834\uDD73t",
-    ] {
+    let removed = "class A { void f() { } }".to_owned();
+    let mut cases = Vec::new();
+    for spelling in ["coun\u{200c}t", r"coun\u200Ct"] {
         let read = format!("class A {{ int f() {{ int {spelling} = 1; return count; }} }}");
-        for (source, expected) in [
-            (format!("class A {{ void f() {{ int {spelling}; count = 1; }} }}"), removed),
-            (format!("class A {{ void f() {{ int count; {spelling} = 1; }} }}"), removed),
-            (read.clone(), &read),
-        ] {
-            let temp = TempJava::new(&source);
-            let output = robusta_with_path(
-                &["lint", "-D", "unused-local-variable", "--fix", "--reporter", "json"],
-                &temp.file,
-            );
-            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-            assert!(output.stderr.is_empty(), "{}", stderr(&output));
-            assert!(stdout(&output).contains("\"diagnostics\": []"));
-            assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), expected, "{source:?}");
-        }
+        cases.extend([
+            (format!("class A {{ void f() {{ int {spelling}; count = 1; }} }}"), removed.clone()),
+            (format!("class A {{ void f() {{ int count; {spelling} = 1; }} }}"), removed.clone()),
+            (read.clone(), read),
+        ]);
+    }
+    // javac keeps an ignorable character above U+FFFF, so these are not `count`
+    for spelling in ["coun\u{e0001}t", r"coun\uDB40\uDC01t", r"coun\uD834\uDD73t"] {
+        cases.push((
+            format!(
+                "class A {{ int f() {{ int {spelling} = 1; int count = 2; return {spelling}; }} }}"
+            ),
+            format!("class A {{ int f() {{ int {spelling} = 1; return {spelling}; }} }}"),
+        ));
+    }
+    for (source, expected) in cases {
+        let temp = TempJava::new(&source);
+        let output = robusta_with_path(
+            &["lint", "-D", "unused-local-variable", "--fix", "--reporter", "json"],
+            &temp.file,
+        );
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert!(output.stderr.is_empty(), "{}", stderr(&output));
+        assert!(stdout(&output).contains("\"diagnostics\": []"));
+        assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), expected, "{source:?}");
     }
 }
 
@@ -1065,7 +1070,7 @@ fn lint_fix_does_not_rewrite_files_that_redeclare_a_local() {
     for (source, name) in [
         ("class A { int f() { int x = 1; int x = 2; return x; } }", "x"),
         (
-            "class A { int f() { int coun\u{e0001}t = 1; int count = 2; return coun\u{e0001}t + count; } }",
+            "class A { int f() { int coun\u{200c}t = 1; int count = 2; return coun\u{200c}t + count; } }",
             "count",
         ),
         (

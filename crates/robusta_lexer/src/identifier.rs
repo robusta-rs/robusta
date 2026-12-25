@@ -96,15 +96,9 @@ impl Lexer<'_> {
             // A character no identifier may contain can end a keyword, as in `class☃`
             return match_keyword(&self.src[start..self.pos]);
         };
-        let word = &self.text[start..self.pos];
-        let name = remove_ignorable_characters(word, first - start);
-        // javac reads `cl\u200cass` as `class`, but looks a word up with its supplementary
-        // ignorable characters, such as U+E0001, so none with one is a keyword
-        let kind = if word.contains(|ch| ch > '\u{ffff}') {
-            TokenKind::Identifier
-        } else {
-            match_keyword(name.as_bytes())
-        };
+        let name = remove_ignorable_characters(&self.text[start..self.pos], first - start);
+        // `cl\u200cass` is `class`
+        let kind = match_keyword(name.as_bytes());
         if kind.is_identifier() {
             self.identifier_names.insert(offset32(start), name);
         }
@@ -126,7 +120,6 @@ mod tests {
             .chain('\u{000e}'..='\u{001b}')
             .chain('\u{007f}'..='\u{009f}')
             .chain(['\u{00ad}', '\u{200b}', '\u{200c}', '\u{200d}', '\u{2060}', '\u{feff}'])
-            .chain(['\u{1d173}', '\u{e0001}'])
         {
             let source = format!("co{ch}un{ch}t{ch}");
             let result = tokenize(&source);
@@ -159,9 +152,19 @@ mod tests {
 
     #[test]
     fn unchanged_identifier_names_need_no_cooked_storage() {
-        for name in
-            ["count", "_", "$value2", "Á", "A\u{0301}", "α", "a\u{034f}", "a\u{fe0f}", "a\u{e0100}"]
-        {
+        for name in [
+            "count",
+            "_",
+            "$value2",
+            "Á",
+            "A\u{0301}",
+            "α",
+            "a\u{034f}",
+            "a\u{fe0f}",
+            "a\u{e0100}",
+            "a\u{1d173}",
+            "a\u{e0001}",
+        ] {
             let result = tokenize(name);
             assert!(result.errors.is_empty(), "{:?}", result.errors);
             assert!(result.identifier_names.is_empty(), "{name:?}");

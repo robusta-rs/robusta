@@ -120,7 +120,9 @@ fn ignorable_characters_do_not_change_keywords() {
             }
         }
         // javac drops no supplementary character from a word.
-        assert_eq!(kinds(&format!("{first}\u{e0001}{rest}")), [Identifier], "{word}");
+        for ch in ["\u{e0001}", "\0\u{e0001}"] {
+            assert_eq!(kinds(&format!("{first}{ch}{rest}")), [Identifier], "{word}");
+        }
     }
 }
 
