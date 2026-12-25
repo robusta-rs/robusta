@@ -92,22 +92,16 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
             &["local"],
         ),
         // JLS 6.3.2.7 does not let a variable past a label that a `break`
-        // exits to, but javac 17 does where an `if` introduces it.
-        (
-            "l: if (!(o instanceof String s)) { if (c) break l; return; } use(s);",
-            &["field or pattern 0"],
-        ),
+        // exits to. javac 17 does where an `if` introduces it.
+        ("l: if (!(o instanceof String s)) { if (c) break l; return; } use(s);", &["field"]),
         (
             "l: if (o instanceof String s) { use(s); if (c) break l; } else return; use(s);",
-            &["pattern 0", "field or pattern 0"],
+            &["pattern 0", "field"],
         ),
-        (
-            "l: m: if (!(o instanceof String s)) { if (c) break m; break l; } use(s);",
-            &["field or pattern 0"],
-        ),
+        ("l: m: if (!(o instanceof String s)) { if (c) break m; break l; } use(s);", &["field"]),
         (
             "do l: if (!(o instanceof String s)) { if (c) break l; return; } while (use(s)); use(s);",
-            &["field or pattern 0", "field or pattern 0"],
+            &["field", "field"],
         ),
         (
             "if (c) l: if (o instanceof String s) { use(s); if (c) break l; } else return; use(s);",
@@ -121,42 +115,30 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         ),
         ("l: while (!(o instanceof String s)) { break l; } use(s);", &["field"]),
         ("l: while (!(o instanceof String s)) { for (;;) break; } use(s);", &["pattern 0"]),
-        // JLS 6.3.2.3 keeps a variable out only where a `break` leaves the loop
-        // that introduces it. For javac 17 any `break` does, but one out of
-        // another loop or a labeled statement in the body.
-        (
-            "l: { while (!(o instanceof String s)) { if (c) break l; } use(s); }",
-            &["field or pattern 0"],
-        ),
-        (
-            "l: { for (; !(o instanceof String s); ) { for (;;) break l; } use(s); }",
-            &["field or pattern 0"],
-        ),
-        (
-            "l: { do { if (c) break l; } while (!(o instanceof String s)); use(s); }",
-            &["field or pattern 0"],
-        ),
-        (
-            "l: { m: while (!(o instanceof String s)) { if (c) break l; } use(s); }",
-            &["field or pattern 0"],
-        ),
+        // JLS 6.3.2.3 keeps a variable out only where the target of a `break` is
+        // the loop that introduces it. javac 17 also does where the target is a
+        // statement around the loop or a `switch` in its body.
+        ("l: { while (!(o instanceof String s)) { if (c) break l; } use(s); }", &["pattern 0"]),
+        ("l: { for (; !(o instanceof String s); ) { for (;;) break l; } use(s); }", &["pattern 0"]),
+        ("l: { do { if (c) break l; } while (!(o instanceof String s)); use(s); }", &["pattern 0"]),
+        ("l: { m: while (!(o instanceof String s)) { if (c) break l; } use(s); }", &["pattern 0"]),
         ("l: { if (c) while (!(o instanceof String s)) { break l; } use(s); }", &["field"]),
         (
             "while (!(o instanceof String s)) { switch (n) { case 1: break; } } use(s);",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
         (
             "while (!(o instanceof String s)) { while (c) { switch (n) { case 1: break; } } } use(s);",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
-        // javac ends a `switch` rule that can complete normally with a `break`.
+        // javac 17 ends a `switch` rule that can complete normally with a `break`.
         (
             "while (!(o instanceof String s)) { switch (n) { case 1 -> run(); } } use(s);",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
         (
             "while (!(o instanceof String s)) { switch (n) { case 1 -> { while (ext) {} } } } use(s);",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
         (
             "while (!(o instanceof String s)) { switch (n) { case 1 -> { return; } default -> throw new Error(); } } use(s);",
@@ -176,27 +158,27 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         ),
         (
             "while (!(o instanceof String s)) { Runnable r = () -> { switch (n) { case 1: break; } }; } use(s);",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
         (
             "while (!(o instanceof String s)) { while (c) { Runnable r = () -> { switch (n) { case 1: break; } }; } } use(s);",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
         (
             "while (!(o instanceof String s)) { new Object() { void g() { switch (n) { case 1: break; } } }; } use(s);",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
         (
             "while (!(o instanceof String s)) { class L { void g() { switch (n) { case 1: break; } } } } use(s);",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
         (
             "while (!(o instanceof String s)) { while (test(() -> { switch (n) { case 1: break; } })) {} } use(s);",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
         (
             "while (!(o instanceof String s)) { for (; c; test(() -> { switch (n) { case 1: break; } })) {} } use(s);",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
         (
             "l: { while (!(o instanceof String s)) { new Object() { void g() { l: while (c) break l; } }; } use(s); }",
@@ -204,7 +186,7 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         ),
         (
             "l: { while (!(o instanceof String s)) { new Object() { void g() { l: while (c) break l; } }; if (c) break l; } use(s); }",
-            &["field or pattern 0"],
+            &["pattern 0"],
         ),
         (
             "l: for (;;) { while (!(o instanceof String s)) { if (c) continue l; } use(s); }",
