@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_macros/src/lib.rs
+// Directory adapted from https://github.com/oxc-project/oxc/tree/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_macros/src
 
 //! Macros for declaring lint rules.
 use proc_macro::TokenStream;

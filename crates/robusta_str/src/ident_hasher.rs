@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_str/src/ident_hasher.rs
-
 //! A custom hasher for `Ident` keys with precomputed hashes.
 //!
 //! [`IdentBuildHasher`] creates [`IdentHasher`]s that handle two hash paths:

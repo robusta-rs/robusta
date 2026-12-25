@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_data_structures/src/types.rs
-
 //! Type-related utilities.
 //!
 //! Currently just the [`implements!`] macro, answering "does this type implement this trait?" as a `bool`.
