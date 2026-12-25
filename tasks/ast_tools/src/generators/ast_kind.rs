@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/tasks/ast_tools/src/generators/ast_kind.rs
-
 //! Generator for `AstKind` and `AstType`.
 
 use std::io;

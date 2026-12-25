@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_macros/src/declare_oxc_lint.rs
-
 use convert_case::{Boundary, Case, Converter};
 use proc_macro::TokenStream;
 use quote::quote;
