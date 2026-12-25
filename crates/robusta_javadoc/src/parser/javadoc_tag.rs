@@ -5,8 +5,6 @@ use robusta_syntax::identifier::{
     identifier_part, is_horizontal_whitespace_char, is_identifier_start,
 };
 
-use crate::structure::{balanced_inline_end, block_tag_start};
-
 /// Whether a tag uses `@name` at a line boundary or `{@name ...}` inline.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TagForm {
@@ -70,12 +68,17 @@ impl Tag {
         self.referenced_name.as_deref()
     }
 
-    /// Whether this is an inline tag whose text is kept as written.
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed
+    }
+
+    /// Whether this is an inline tag whose text is kept as written: a literal, or an unclosed tag.
     pub(crate) fn is_literal(&self) -> bool {
         self.form == TagForm::Inline
-            && ["code", "literal", "snippet"]
-                .iter()
-                .any(|name| self.name.eq_ignore_ascii_case(name))
+            && (!self.closed
+                || ["code", "literal", "snippet"]
+                    .iter()
+                    .any(|name| self.name.eq_ignore_ascii_case(name)))
     }
 
     /// Whether javadoc renders an inline tag as a block: a snippet, or an unclosed tag, which is
@@ -139,56 +142,6 @@ fn after_reference(text: &str) -> &str {
         .filter(|reference| reference.matches('(').count() == reference.matches(')').count())
         .map_or(0, str::len);
     &text[len..]
-}
-
-/// The `verbatim_ranges` and the closed tags among `inline_tags`, in which no block tag starts.
-///
-/// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#inline-tags>.
-pub fn enclosed_ranges(verbatim_ranges: &[Range<usize>], inline_tags: &[Tag]) -> Vec<Range<usize>> {
-    let mut ranges = verbatim_ranges.to_vec();
-    ranges.extend(inline_tags.iter().filter(|tag| tag.closed).map(Tag::range));
-    ranges
-}
-
-pub fn parse_block_tags(content: &str, enclosed_ranges: &[Range<usize>]) -> Vec<Tag> {
-    let mut tags = Vec::new();
-    let mut line_start = 0usize;
-    for line in content.split('\n') {
-        let line_end = line_start + line.len();
-        if let Some(start) = block_tag_start(content, line_start, line_end, enclosed_ranges) {
-            let tag = Tag::block(&content[start + 1..line_end], start);
-            if !tag.name.is_empty() {
-                tags.push(tag);
-            }
-        }
-        line_start = line_end.saturating_add(1);
-    }
-    tags
-}
-
-pub fn parse_inline_tags(content: &str, verbatim_ranges: &[Range<usize>]) -> Vec<Tag> {
-    let mut tags = Vec::new();
-    let mut position = 0usize;
-    while position + 2 <= content.len() {
-        let Some(offset) = content[position..].find("{@") else {
-            break;
-        };
-        let start = position + offset;
-        if verbatim_ranges.iter().any(|range| range.contains(&start)) {
-            position = start + 2;
-            continue;
-        }
-        let closed_end = balanced_inline_end(content, start);
-        let end = closed_end.unwrap_or(content.len());
-        let body_end = closed_end.map_or(end, |closed| closed - 1);
-        let tag = Tag::parse(TagForm::Inline, &content[start + 2..body_end], start..end);
-        if !tag.name.is_empty() {
-            tags.push(tag.with_closed(closed_end.is_some()));
-        }
-        // An unclosed tag can hold closed ones.
-        position = closed_end.unwrap_or(start + 2);
-    }
-    tags
 }
 
 fn reference_target(body: &str) -> Option<&str> {

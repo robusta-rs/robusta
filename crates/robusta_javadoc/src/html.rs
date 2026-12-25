@@ -172,12 +172,12 @@ pub fn starts_preformatted(text: &str) -> bool {
 }
 
 /// The end of the `<pre>` or `<table>` element at `position`, or of `content`
-/// when the element is not closed.
-pub fn preformatted_end(content: &str, position: usize) -> Option<usize> {
+/// when no closing tag at or after `from` closes the element.
+pub fn preformatted_end(content: &str, position: usize, from: usize) -> Option<usize> {
     let text = &content[position..];
     let name = ["pre", "table"].into_iter().find(|name| opens_element(text, name))?;
     let open_end = position + text.find('>')? + 1;
-    Some(close_end(content, open_end, name).unwrap_or(content.len()))
+    Some(close_end(content, open_end.max(from), name).unwrap_or(content.len()))
 }
 
 /// Whether `text` opens a `name` element.

@@ -15,6 +15,7 @@ use crate::{
 use super::{
     Javadoc, JavadocKind,
     javadoc_tag::{Tag, TagForm, description_start, tag_name_character},
+    utils::run_len,
 };
 
 impl<'a> Javadoc<'a> {
@@ -73,26 +74,27 @@ fn markdown_lines_are_consecutive(source: &str, previous: Comment, next: Comment
         && gap.bytes().all(|byte| is_horizontal_whitespace(byte) || is_line_terminator(byte))
 }
 
-/// The tags of a Markdown comment, in order, with the escapes and code around them.
+/// The tags of a comment, in order, with the escapes and code around them.
 #[derive(Default)]
 pub struct JavadocParts {
     pub tags: Vec<Tag>,
     /// The escapes `@@`, `@*`, and `@/`.
     pub escapes: Vec<Range<usize>>,
-    /// The code spans, and the lines of the code blocks.
+    /// The code spans, and the lines of the code blocks, of a Markdown comment.
     pub code: Vec<Range<usize>>,
     /// Whether the last code block has no closing fence.
     pub ends_in_fence: bool,
 }
 
-/// Find the tags and escapes in the `content` of a Markdown comment, stepping over code.
+/// Find the tags and escapes in the `content` of a comment, stepping over the code in Markdown.
 ///
 /// As in javadoc, this comes before the Markdown is parsed, and HTML and tables are text here.
 ///
 /// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#inline-tags-and-block-tags>.
-pub fn parse_javadoc(content: &str) -> JavadocParts {
+pub fn parse_javadoc(content: &str, kind: JavadocKind) -> JavadocParts {
     let mut parser = Parser {
         content,
+        kind,
         position: 0,
         items: Vec::new(),
         block: OpenBlock::None,
@@ -106,6 +108,7 @@ pub fn parse_javadoc(content: &str) -> JavadocParts {
 
 struct Parser<'a> {
     content: &'a str,
+    kind: JavadocKind,
     position: usize,
     /// The columns where the text of the open list items starts.
     items: Vec<usize>,
@@ -154,11 +157,11 @@ impl<'a> Parser<'a> {
                 }
                 // An escaped line break does not start a line. A blank line after it still ends the
                 // paragraph.
-                b'\\' if !self.rest()[1..].starts_with("\n\n") => {
+                b'\\' if self.is_markdown() && !self.rest()[1..].starts_with("\n\n") => {
                     let escaped = self.content[self.position + 1..].chars().next();
                     self.position += escaped.map_or(0, char::len_utf8);
                 }
-                b'`' => {
+                b'`' if self.is_markdown() => {
                     self.code_span();
                     continue;
                 }
@@ -191,7 +194,9 @@ impl<'a> Parser<'a> {
         while self.position < self.content.len() {
             let start = self.position;
             let line = self.line_at(start);
-            let text = line.trim_start_matches([' ', '\t']);
+            let text = line.trim_start_matches(|ch| {
+                matches!(ch, ' ' | '\t') || ch == '\u{c}' && !self.is_markdown()
+            });
             let column = columns(&line[..line.len() - text.len()]);
             self.position += line.len() - text.len();
             if let Some(length) = self.closing_fence(text, column) {
@@ -221,8 +226,11 @@ impl<'a> Parser<'a> {
     }
 
     /// Open the blocks that start on the line of `text`, which is indented to `column`, and return
-    /// whether the line is code.
+    /// whether the line is code, which only Markdown has.
     fn is_code(&mut self, mut text: &str, mut column: usize) -> bool {
+        if !self.is_markdown() {
+            return false;
+        }
         if matches!(self.block, OpenBlock::Fence { .. }) {
             return true;
         }
@@ -260,7 +268,7 @@ impl<'a> Parser<'a> {
     fn line_text(&mut self, text: &str, form: TagForm) {
         // An escape can also follow a list marker.
         let item = match block_marker(text) {
-            Some(Marker::Item(width)) => width,
+            Some(Marker::Item(width)) if self.is_markdown() => width,
             _ => 0,
         };
         if starts_with_escape(&text[item..]) {
@@ -368,6 +376,10 @@ impl<'a> Parser<'a> {
         self.position += 2;
     }
 
+    fn is_markdown(&self) -> bool {
+        self.kind == JavadocKind::Markdown
+    }
+
     fn rest(&self) -> &'a str {
         &self.content[self.position..]
     }
@@ -424,11 +436,6 @@ fn block_marker(text: &str) -> Option<Marker> {
     let item = text[marker..].trim_start_matches([' ', '\t']);
     (ends_marker(&text[marker..]) && !item.is_empty())
         .then(|| Marker::Item(text.len() - item.len()))
-}
-
-/// How many times `ch`, which is ASCII, starts `text`.
-fn run_len(text: &str, ch: char) -> usize {
-    text.len() - text.trim_start_matches(ch).len()
 }
 
 #[cfg(test)]
@@ -517,6 +524,14 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// The text of the tags and escapes in `content`, in order.
+    fn tags_and_escapes(content: &str, kind: JavadocKind) -> Vec<&str> {
+        let JavadocParts { tags, escapes, .. } = parse_javadoc(content, kind);
+        let mut found = tags.iter().map(Tag::range).chain(escapes).collect::<Vec<_>>();
+        found.sort_by_key(|range| range.start);
+        found.into_iter().map(|range| &content[range]).collect()
     }
 
     #[test]
@@ -609,10 +624,46 @@ mod tests {
                 &["{@return a\n\n    {@code b} {\n}", "@since"],
             ),
         ] {
-            let JavadocParts { tags, escapes, .. } = parse_javadoc(content);
-            let mut found = tags.iter().map(Tag::range).chain(escapes).collect::<Vec<_>>();
-            found.sort_by_key(|range| range.start);
-            let found = found.into_iter().map(|range| &content[range]).collect::<Vec<_>>();
+            let found = tags_and_escapes(content, JavadocKind::Markdown);
+            assert_eq!(found, expected, "{content}");
+        }
+    }
+
+    #[test]
+    fn traditional_tags_and_escapes_are_found_in_all_text() {
+        for (content, expected) in [
+            ("See {@link Object `}` the\n@since label} here.", &["{@link Object `}", "@since"][..]),
+            ("See {@code `}` the\n@since 1", &["{@code `}", "@since"]),
+            ("\\{@link Object the\n@since 1", &["{@link Object the\n@since 1"]),
+            ("a\\\n@since 1", &["@since"]),
+            ("> ```\n> int   x = {@link Object A};", &["{@link Object A}"]),
+            ("a\n\n```java {@code `}\nint x;\n```\n\n*b* c", &["{@code `}"]),
+            ("<table>\n<tr><td>\n\na\n@see Object\nbb cc\n==\n</td></tr>\n</table>", &["@see"]),
+            ("<pre>\na\n@see Object\n</pre>", &["@see"]),
+            ("a\n@*foo* bar", &["@*"]),
+            ("a\n@@since x", &["@@"]),
+            (
+                "See {@link Object the\n@@since label} here.",
+                &["{@link Object the\n@@since label}", "@@"],
+            ),
+            ("a `b {@link Object}` c", &["{@link Object}"]),
+            ("a\n\n    {@link Object}\n    @since 1", &["{@link Object}", "@since"]),
+            ("```\n@since 1\n{@link Object}\n```", &["@since", "{@link Object}"]),
+            ("See {@link Object a\n@since 1", &["{@link Object a\n@since 1"]),
+            ("{@code a\n```}\n\n```\n*code*   b\n```", &["{@code a\n```}"]),
+            ("See {@link Object a {@code b} c} d", &["{@link Object a {@code b} c}", "{@code b}"]),
+            (
+                "{@link List the\n@since label}\n@see Map",
+                &["{@link List the\n@since label}", "@see"],
+            ),
+            ("{@link List {a}\n@see Map", &["{@link List {a}\n@see Map"]),
+            ("<pre>{@code {</pre>\n@param a b", &["{@code {</pre>\n@param a b"]),
+            ("`a *@/ b`", &["@/"]),
+            ("- @@since x", &[]),
+            ("@return - a\n\n      {@code x}", &["@return", "{@code x}"]),
+            ("@param\n<T> {@code x}\n@@b", &["@param", "{@code x}", "@@"]),
+        ] {
+            let found = tags_and_escapes(content, JavadocKind::Traditional);
             assert_eq!(found, expected, "{content}");
         }
     }

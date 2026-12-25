@@ -46,6 +46,11 @@ fn strip_traditional_margin(line: &str, first: bool) -> &str {
     body.trim_end_matches([' ', '\t'])
 }
 
+/// How many times `ch`, which is ASCII, starts `text`.
+pub fn run_len(text: &str, ch: char) -> usize {
+    text.len() - text.trim_start_matches(ch).len()
+}
+
 /// Split a Markdown documentation-comment run into physical content lines.
 ///
 /// Each lexer comment contributes one `///` margin. The source slice spanning

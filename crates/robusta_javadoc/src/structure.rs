@@ -11,10 +11,8 @@ use crate::html::{
     starts_with_block_element,
 };
 use crate::markdown::{Replaced, Tree, children, is_delimiter_row, replace_tags, sections};
-use crate::parser::javadoc_tag::{
-    Tag, TagForm, enclosed_ranges, parse_block_tags, parse_inline_tags, type_parameter_tag_len,
-};
-use crate::parser::{JavadocParts, parse_javadoc};
+use crate::parser::javadoc_tag::{Tag, TagForm, type_parameter_tag_len};
+use crate::parser::{JavadocParts, parse_javadoc, run_len};
 use crate::{Javadoc, JavadocKind};
 
 /// Whether a flow contains leading prose or a block tag and its continuation.
@@ -246,12 +244,15 @@ impl Structure {
     }
 
     fn traditional(content: &str, has_interior_line: bool) -> Self {
+        let JavadocParts { tags, .. } = parse_javadoc(content, JavadocKind::Traditional);
         let mut content = Cow::Borrowed(content);
-        let ranges = verbatim_ranges(&mut content);
-        let mut tags = parse_inline_tags(&content, &ranges);
-        let enclosed = enclosed_ranges(&ranges, &tags);
-        tags.extend(parse_block_tags(&content, &enclosed));
-        tags.sort_by_key(|tag| tag.range().start);
+        let ranges = verbatim_ranges(&mut content, &tags);
+        let mut tag_starts = tags
+            .iter()
+            .filter(|tag| tag.form() == TagForm::Block)
+            .map(|tag| tag.range().start)
+            .filter(|start| !ranges.iter().any(|range| range.contains(start)))
+            .peekable();
         let multiline_ranges = ranges
             .iter()
             .filter(|range| content[(*range).clone()].contains('\n'))
@@ -269,8 +270,7 @@ impl Structure {
                     builder.blank();
                 } else {
                     let mut segments_start = line_start;
-                    if let Some(start) = block_tag_start(&content, line_start, line_end, &enclosed)
-                    {
+                    if let Some(start) = tag_starts.next_if(|start| *start < line_end) {
                         builder.begin_tag();
                         if let Some(len) = type_parameter_tag_len(&content[start..line_end]) {
                             builder.append_prose(&content[start..start + len]);
@@ -312,7 +312,8 @@ impl Structure {
     /// Parse the content of a Markdown comment, its lines joined after the
     /// `///` margins are removed.
     pub fn from_markdown(content: &str) -> Self {
-        let JavadocParts { tags, escapes, code, ends_in_fence } = parse_javadoc(content);
+        let JavadocParts { tags, escapes, code, ends_in_fence } =
+            parse_javadoc(content, JavadocKind::Markdown);
         let replaced = Replaced::all(&tags, escapes);
         let mut literals = Vec::new();
         let sections = sections(content, &tags)
@@ -352,9 +353,14 @@ impl Structure {
         self.blocks
     }
 
-    /// The tags outside literal regions and, in a Markdown comment, every tag outside code.
+    /// The tags that javadoc finds.
     pub fn tags(&self) -> &[Tag] {
         &self.tags
+    }
+
+    /// Whether the last tag is an inline tag that nothing closes, which holds everything after it.
+    pub fn ends_in_unclosed_tag(&self) -> bool {
+        self.tags.last().is_some_and(|tag| !tag.is_closed())
     }
 
     /// What javadoc replaces in `section` of a Markdown comment before it parses the Markdown,
@@ -400,12 +406,11 @@ impl Structure {
 
 pub fn literal_regions(document: Javadoc<'_>) -> Vec<String> {
     let (content, _) = normalized_content(document);
-    let mut content = Cow::Owned(content);
-    let ranges = match document.kind() {
-        JavadocKind::Traditional => verbatim_ranges(&mut content),
-        JavadocKind::Markdown => Structure::from_markdown(&content).literals,
+    let structure = match document.kind() {
+        JavadocKind::Traditional => Structure::from_traditional(&content),
+        JavadocKind::Markdown => Structure::from_markdown(&content),
     };
-    ranges.into_iter().map(|range| content[range].to_string()).collect()
+    structure.literals.into_iter().map(|range| content[range].to_string()).collect()
 }
 
 fn normalized_content(document: Javadoc<'_>) -> (String, bool) {
@@ -504,7 +509,7 @@ fn trim_trailing_whitespace(blocks: &mut [Block], index: Option<usize>) {
 /// Whether the last line of Markdown `content` is code, so that its trailing
 /// whitespace is code text.
 pub fn ends_in_code(content: &str) -> bool {
-    let JavadocParts { tags, escapes, .. } = parse_javadoc(content);
+    let JavadocParts { tags, escapes, .. } = parse_javadoc(content, JavadocKind::Markdown);
     let sections = sections(content, &tags);
     let section = sections.last().expect("a comment has a description");
     parse_section(content, section, &Replaced::all(&tags, escapes))
@@ -595,7 +600,7 @@ fn preformatted_elements(section: &str, code: &[Range<usize>]) -> Vec<Range<usiz
         let start = position + offset;
         position = if let Some(range) = code.iter().find(|range| range.contains(&start)) {
             range.end
-        } else if let Some(end) = preformatted_end(section, start) {
+        } else if let Some(end) = preformatted_end(section, start, start) {
             elements.push(start..end);
             end
         } else {
@@ -792,9 +797,10 @@ fn append_line_segments(
         let start = range.start.max(line_start);
         let end = range.end.min(line_end);
         if range.start < line_start {
-            // Keep a tag-like word after the literal on the same line.
+            // Keep a tag-like word or a fence after the literal on the same line.
             let rest = content[end..line_end].trim_start_matches(is_horizontal_whitespace_char);
-            let keep = if rest.starts_with('@') { line_end } else { end };
+            let keep =
+                if rest.starts_with('@') || opening_fence(rest).is_some() { line_end } else { end };
             builder.flush();
             builder.blocks.push(Block::PreservedLine(content[line_start..keep].to_string()));
             cursor = keep;
@@ -824,22 +830,6 @@ fn append_line_segments(
     }
 }
 
-pub fn block_tag_start(
-    content: &str,
-    line_start: usize,
-    line_end: usize,
-    ranges: &[Range<usize>],
-) -> Option<usize> {
-    let line = &content[line_start..line_end];
-    let leading = line.len() - line.trim_start_matches(is_horizontal_whitespace_char).len();
-    let start = line_start + leading;
-    (start < line_end
-        && content.as_bytes()[start] == b'@'
-        && !starts_with_escape(&content[start..])
-        && !ranges.iter().any(|range| range.contains(&start)))
-    .then_some(start)
-}
-
 /// Whether `text`, at the start of a line, starts with `@@` or `@*`, which stand for `@` and `*`.
 ///
 /// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#escape-sequences>.
@@ -853,21 +843,29 @@ fn intersects(left: &Range<usize>, right: Range<usize>) -> bool {
         && (right.start < left.end || (right.is_empty() && right.start == left.end))
 }
 
-/// Locate the code and literal regions of a traditional comment, whose bytes must remain
-/// indivisible.
-fn verbatim_ranges(content: &mut Cow<'_, str>) -> Vec<Range<usize>> {
+/// The regions of a traditional comment that are kept as written: `<pre>` and `<table>` elements,
+/// fences, and the literals among `tags`.
+fn verbatim_ranges(content: &mut Cow<'_, str>, tags: &[Tag]) -> Vec<Range<usize>> {
     let mut ranges = Vec::new();
+    let mut tags = tags.iter().peekable();
     let mut position = 0usize;
     while position < content.len() {
-        if line_start(content, position)
-            && let Some(len) = type_parameter_tag_len(&content[position..])
-        {
-            join_lines(content, position..position + len);
-            position += len;
+        if let Some(tag) = tags.next_if(|tag| tag.range().start <= position) {
+            let Range { start, end } = tag.range();
+            if tag.is_literal() {
+                ranges.push(start..end);
+                position = end;
+            } else if start == position
+                && let Some(len) = type_parameter_tag_len(&content[start..])
+            {
+                position += len;
+                join_lines(content, start..position);
+            }
             continue;
         }
+        let is_html = content.as_bytes()[position] == b'<';
         // Block HTML can expose a fence at the start of an output flow.
-        let fence_start = if content.as_bytes()[position] == b'<' {
+        let fence_start = if is_html {
             block_tag_at(content, position).map(|(_, end)| {
                 join_lines(content, position..end);
                 let rest = &content[end..];
@@ -876,23 +874,28 @@ fn verbatim_ranges(content: &mut Cow<'_, str>) -> Vec<Range<usize>> {
         } else {
             line_start(content, position).then_some(position)
         };
-        if let Some(range) = fence_start.and_then(|start| fenced_block_range(content, start)) {
+        let range = fence_start
+            .and_then(|start| fenced_block_range(content, start))
+            .or_else(|| Some(position..preformatted_end(content, position, position)?));
+        if let Some(mut range) = range {
+            // A literal hides a closing tag or fence in it.
+            while let Some(tag) = tags.next_if(|tag| tag.range().start < range.end) {
+                let end = tag.range().end;
+                if tag.is_literal() && end > range.end {
+                    range.end = preformatted_end(content, position, end).unwrap_or(end);
+                }
+            }
             position = range.end;
             ranges.push(range);
             continue;
         }
-        if let Some(end) = preformatted_end(content, position) {
-            ranges.push(position..end);
-            position = end;
-            continue;
-        }
-        if inline_literal_starts(content, position) {
-            let end = balanced_inline_end(content, position).unwrap_or(content.len());
-            ranges.push(position..end);
-            position = end;
-            continue;
-        }
-        position += content[position..].chars().next().expect("position is in bounds").len_utf8();
+        let from = position + usize::from(is_html);
+        let rest = &content.as_bytes()[from..];
+        let next = rest
+            .iter()
+            .position(|byte| matches!(byte, b'<' | b'\n'))
+            .map_or(content.len(), |offset| from + offset + usize::from(rest[offset] == b'\n'));
+        position = tags.peek().map_or(next, |tag| next.min(tag.range().start));
     }
     ranges
 }
@@ -912,26 +915,26 @@ fn join_lines(content: &mut Cow<'_, str>, range: Range<usize>) {
     }
 }
 
+/// The marker of the fence that starts `text`, and its length.
+fn opening_fence(text: &str) -> Option<(char, usize)> {
+    let marker = text.chars().next().filter(|ch| matches!(ch, '`' | '~'))?;
+    let length = run_len(text, marker);
+    (length >= 3).then_some((marker, length))
+}
+
 fn fenced_block_range(content: &str, line_start: usize) -> Option<Range<usize>> {
     let opening_end =
         content[line_start..].find('\n').map_or(content.len(), |offset| line_start + offset);
     let opening =
         content[line_start..opening_end].trim_start_matches(is_horizontal_whitespace_char);
-    let marker = *opening.as_bytes().first()?;
-    if !matches!(marker, b'`' | b'~') {
-        return None;
-    }
-    let marker_len = opening.bytes().take_while(|byte| *byte == marker).count();
-    if marker_len < 3 {
-        return None;
-    }
+    let (marker, marker_len) = opening_fence(opening)?;
 
     let mut next_start = opening_end.checked_add(1)?;
     while next_start <= content.len() {
         let next_end =
             content[next_start..].find('\n').map_or(content.len(), |offset| next_start + offset);
         let candidate = content[next_start..next_end].trim_matches(is_horizontal_whitespace_char);
-        let run = candidate.bytes().take_while(|byte| *byte == marker).count();
+        let run = run_len(candidate, marker);
         if run >= marker_len && candidate[run..].is_empty() {
             return Some(line_start..next_end);
         }
@@ -941,16 +944,6 @@ fn fenced_block_range(content: &str, line_start: usize) -> Option<Range<usize>> 
         next_start = next_end + 1;
     }
     Some(line_start..content.len())
-}
-
-fn inline_literal_starts(content: &str, position: usize) -> bool {
-    ["{@code", "{@literal", "{@snippet"].into_iter().any(|marker| {
-        ascii_starts_with_case_insensitive(&content[position..], marker)
-            && content
-                .as_bytes()
-                .get(position + marker.len())
-                .is_some_and(|byte| byte.is_ascii_whitespace() || *byte == b'}')
-    })
 }
 
 pub fn balanced_inline_end(content: &str, position: usize) -> Option<usize> {
@@ -968,12 +961,6 @@ pub fn balanced_inline_end(content: &str, position: usize) -> Option<usize> {
         }
     }
     None
-}
-
-fn ascii_starts_with_case_insensitive(text: &str, prefix: &str) -> bool {
-    text.as_bytes()
-        .get(..prefix.len())
-        .is_some_and(|candidate| candidate.eq_ignore_ascii_case(prefix.as_bytes()))
 }
 
 pub fn contains_name(haystack: &str, name: &str) -> bool {
@@ -1013,6 +1000,24 @@ mod tests {
         Javadoc::from_comment(source, &comment(source, CommentKind::Line))
             .expect("test source is Markdown Javadoc")
             .structure()
+    }
+
+    /// The verbatim ranges of a traditional comment, and its content with the joined lines.
+    fn verbatim(content: &str) -> (Cow<'_, str>, Vec<Range<usize>>) {
+        let JavadocParts { tags, .. } = parse_javadoc(content, JavadocKind::Traditional);
+        let mut content = Cow::Borrowed(content);
+        let ranges = verbatim_ranges(&mut content, &tags);
+        (content, ranges)
+    }
+
+    /// The names of the block tags that open a flow of a traditional comment.
+    fn flow_tags(content: &str) -> Vec<String> {
+        let structure = Structure::from_traditional(content);
+        let flows = structure.blocks().iter().filter_map(|block| match block {
+            Block::Flow(flow) => flow.tag_name(),
+            Block::Blank | Block::PreservedLine(_) => None,
+        });
+        flows.map(str::to_string).collect()
     }
 
     #[test]
@@ -1099,7 +1104,7 @@ mod tests {
     #[test]
     fn detects_nested_inline_literal_and_case_insensitive_pre() {
         let content = "before {@code Map<{A}, B>} after\n<PRE>  x { y }  </Pre> end";
-        let ranges = verbatim_ranges(&mut Cow::Borrowed(content));
+        let (_, ranges) = verbatim(content);
 
         assert_eq!(
             ranges.iter().map(|range| &content[range.clone()]).collect::<Vec<_>>(),
@@ -1110,7 +1115,7 @@ mod tests {
     #[test]
     fn keeps_a_fenced_block_together() {
         let content = "before\n```java\n  call(  x );\n```\nafter";
-        let ranges = verbatim_ranges(&mut Cow::Borrowed(content));
+        let (_, ranges) = verbatim(content);
 
         assert_eq!(
             ranges.iter().map(|range| &content[range.clone()]).collect::<Vec<_>>(),
@@ -1125,18 +1130,12 @@ mod tests {
                 for prefix in ["Before.\n", "Before. "] {
                     let literal = format!("{marker}other\n  @return literal\n{marker}");
                     let content = format!("{prefix}{tag}{literal}\n@param value data");
-                    let ranges = verbatim_ranges(&mut Cow::Borrowed(&content));
+                    let (_, ranges) = verbatim(&content);
                     assert_eq!(
                         ranges.iter().map(|range| &content[range.clone()]).collect::<Vec<_>>(),
                         [&literal]
                     );
-                    assert_eq!(
-                        parse_block_tags(&content, &ranges)
-                            .iter()
-                            .map(Tag::name)
-                            .collect::<Vec<_>>(),
-                        ["param"]
-                    );
+                    assert_eq!(flow_tags(&content), ["param"]);
                     let markdown = Structure::from_markdown(&content);
                     assert!(
                         markdown.literal_ranges().iter().all(|range| range.start > ranges[0].start)
@@ -1151,12 +1150,9 @@ mod tests {
         for marker in ["```", "~~~"] {
             for tag in ["<p", "<p class=\"note\"", "<blockquote"] {
                 let content = format!("Before. {tag}\nprose>{marker}other\n@return a tag");
-                let ranges = verbatim_ranges(&mut Cow::Borrowed(&content));
+                let (_, ranges) = verbatim(&content);
                 assert!(ranges.is_empty(), "{content}");
-                assert_eq!(
-                    parse_block_tags(&content, &ranges).iter().map(Tag::name).collect::<Vec<_>>(),
-                    ["return"]
-                );
+                assert_eq!(flow_tags(&content), ["return"]);
             }
         }
     }
@@ -1165,34 +1161,38 @@ mod tests {
     fn multiline_html_separators_leave_literal_bytes_unchanged() {
         let literal = "```other\n  @return literal\n<p class=\"literal\"\n>\n```";
         let original = format!("Before. <p class=\"note\"\n>{literal}\n@param value data");
-        let mut content = Cow::Borrowed(original.as_str());
-        let ranges = verbatim_ranges(&mut content);
+        let (content, ranges) = verbatim(&original);
         assert_eq!(content.len(), original.len());
         assert!(content.starts_with("Before. <p class=\"note\" >"));
         assert_eq!(&content[ranges[0].clone()], literal);
-        assert_eq!(
-            parse_block_tags(&content, &ranges).iter().map(Tag::name).collect::<Vec<_>>(),
-            ["param"]
-        );
+        assert_eq!(flow_tags(&original), ["param"]);
 
         for literal in [
             "{@code <p class=\"literal\"\n>}",
             "<pre><p class=\"literal\"\n></pre>",
             "<table><p class=\"literal\"\n></table>",
         ] {
-            let mut content = Cow::Borrowed(literal);
-            let ranges = verbatim_ranges(&mut content);
+            let (content, ranges) = verbatim(literal);
             assert!(matches!(content, Cow::Borrowed(_)));
             assert_eq!(&content[ranges[0].clone()], literal);
         }
     }
 
     #[test]
-    fn preserves_a_malformed_literal_to_the_comment_end() {
-        let content = "before {@literal unclosed\n  still literal";
-        let ranges = verbatim_ranges(&mut Cow::Borrowed(content));
+    fn preserves_an_unclosed_tag_to_the_comment_end() {
+        for (content, expected) in [
+            ("before {@literal unclosed\n  still literal", "{@literal unclosed\n  still literal"),
+            ("before {@link List\n  still\n@see Map", "{@link List\n  still\n@see Map"),
+            ("<pre>{@code {</pre>\n  still\n@see Map", "<pre>{@code {</pre>\n  still\n@see Map"),
+        ] {
+            let (_, ranges) = verbatim(content);
 
-        assert_eq!(&content[ranges[0].clone()], "{@literal unclosed\n  still literal");
+            assert_eq!(
+                ranges.into_iter().map(|range| &content[range]).collect::<Vec<_>>(),
+                [expected]
+            );
+            assert_eq!(flow_tags(content), [""; 0]);
+        }
     }
 
     #[test]
@@ -1240,22 +1240,6 @@ mod tests {
             structure.literal_ranges().iter().cloned().map(text).collect::<Vec<_>>(),
             ["{@code x}", "`{@link Map}`"]
         );
-    }
-
-    #[test]
-    fn closed_traditional_inline_tags_hold_no_block_tags() {
-        for (content, tags) in [
-            ("{@link List the\n@since label}\n@see Map", &["link", "see"][..]),
-            ("{@link List {a}\n@see Map", &["link", "see"]),
-            ("{@link List\n@see Map {@link Set the\n@since label}", &["link", "see", "link"]),
-        ] {
-            let structure = Structure::from_traditional(content);
-            assert_eq!(
-                structure.tags().iter().map(Tag::name).collect::<Vec<_>>(),
-                tags,
-                "{content}"
-            );
-        }
     }
 
     #[test]
