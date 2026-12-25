@@ -1,12 +1,13 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_diagnostics/src/reporter.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_diagnostics/src/reporter.rs
 
 //! [Reporters](DiagnosticReporter) for rendering diagnostics.
 
-use std::borrow::Cow;
+use robusta_span::LabeledSpan;
 
-use robusta_span::Span;
-
-use crate::{Error, FileReport, Severity, primary_label, source_impls::SpanScanner};
+use crate::{
+    Error, FileReport, Severity,
+    source_impls::{LineBreaks, floor_char_boundary},
+};
 
 /// Reporters render diagnostics to some format.
 ///
@@ -25,7 +26,7 @@ pub trait DiagnosticReporter {
 
 /// [`DiagnosticResult`] will be submitted to the reporter when the
 /// [`DiagnosticService`](crate::DiagnosticService) is finished receiving all files.
-#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Default, Debug)]
 pub struct DiagnosticResult {
     /// Total number of warnings received
     warnings_count: usize,
@@ -60,9 +61,8 @@ impl DiagnosticResult {
 
 /// What a report format prints for one diagnostic.
 ///
-/// Positions come from the primary label, or else the first. A diagnostic
-/// without a label, about a file rather than a place in it, keeps zero
-/// coordinates and its message.
+/// Positions come from the first label. A diagnostic without a label, or whose
+/// first label is outside the source, keeps zero coordinates and its message.
 #[derive(Debug)]
 pub struct Info {
     pub start: InfoPosition,
@@ -74,96 +74,109 @@ pub struct Info {
 }
 
 /// A one-based line and a one-based column counted in Unicode scalar values.
-#[derive(PartialEq, Eq, PartialOrd, Ord, Debug, Clone, Copy)]
+#[derive(PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct InfoPosition {
     pub line: usize,
     pub column: usize,
 }
 
-/// The scanner that indexes `data`: the one in `scanner`, which is replaced
-/// unless it already does.
-pub(crate) fn scanner_for<'s, 'a>(
-    scanner: &'s mut Option<SpanScanner<'a>>,
+/// A position in a source. Later positions are found from here instead of from the top of the file.
+#[derive(Clone, Copy)]
+struct LineCursor<'a> {
     data: &'a [u8],
-) -> &'s mut SpanScanner<'a> {
-    scanner.take_if(|scanner| !scanner.is_for(data));
-    scanner.get_or_insert_with(|| SpanScanner::new(data, 0, 0))
+    /// Never inside a character, or between the CR and the LF of a CRLF.
+    offset: usize,
+    line: usize,
+    line_start: usize,
 }
 
-/// The position of `offset` in the source `scanner` indexes, clamped to the
-/// source and then back to a character boundary. A line ends at each Java line
-/// terminator: `\n`, `\r`, or `\r\n`.
-pub(crate) fn line_column(scanner: &mut SpanScanner<'_>, offset: usize) -> InfoPosition {
-    let data = scanner.input();
-    let is_continuation = |byte: u8| byte & 0xC0 == 0x80;
-    let mut offset = offset.min(data.len());
-    while offset < data.len() && is_continuation(data[offset]) {
-        offset -= 1;
+impl<'a> LineCursor<'a> {
+    fn new(data: &'a [u8]) -> Self {
+        Self { data, offset: 0, line: 1, line_start: 0 }
     }
 
-    // An offset between `\r` and `\n` stays on the line they end.
-    let inside_break = offset > 0 && data[offset - 1] == b'\r' && data.get(offset) == Some(&b'\n');
-    let cut = offset - usize::from(inside_break);
-    let span = Span::empty(u32::try_from(cut).expect("a clamped offset is within a span's range"));
-    let contents = scanner.read_span(span).expect("an offset within the source has a position");
-    let line_start = cut - contents.column();
-    let column = bytecount::num_chars(&data[line_start..offset]);
-    InfoPosition { line: contents.line() + 1, column: column + 1 }
+    /// Move to `offset`, which must not be past the end of the source. Only an offset on an earlier
+    /// line reads the source from the top again.
+    fn seek(self, mut offset: usize) -> Self {
+        let data = self.data;
+        offset = floor_char_boundary(data, offset);
+        if offset > 0 && data[offset - 1] == b'\r' && data.get(offset) == Some(&b'\n') {
+            offset -= 1;
+        }
+
+        let mut cursor = if offset < self.line_start { Self::new(data) } else { self };
+        let unread = cursor.offset.min(offset);
+        for line_break in LineBreaks::new(&data[unread..offset]) {
+            cursor.line += 1;
+            cursor.line_start = unread + line_break.next_line_start();
+        }
+        cursor.offset = offset;
+        cursor
+    }
+
+    fn position(&self) -> InfoPosition {
+        let column = bytecount::num_chars(&self.data[self.line_start..self.offset]) + 1;
+        InfoPosition { line: self.line, column }
+    }
 }
 
 impl Info {
     pub fn new(diagnostic: &Error) -> Self {
-        Self::with_scanner(diagnostic, &mut None)
+        Self::with_cursor(diagnostic, &mut None)
     }
 
-    /// Resolve `diagnostic` with the scanner [`scanner_for`] its source.
-    pub(crate) fn with_scanner<'a>(
-        diagnostic: &'a Error,
-        scanner: &mut Option<SpanScanner<'a>>,
-    ) -> Self {
+    /// The [`Info`] of each diagnostic, in order. Prefer this over calling [`Info::new`] for each
+    /// one: consecutive diagnostics for the same source share one pass over its lines.
+    pub fn from_diagnostics(diagnostics: &[Error]) -> impl Iterator<Item = Self> {
+        let mut cursor = None;
+        diagnostics.iter().map(move |diagnostic| Self::with_cursor(diagnostic, &mut cursor))
+    }
+
+    fn with_cursor<'a>(diagnostic: &'a Error, cursor: &mut Option<LineCursor<'a>>) -> Self {
         let mut start = InfoPosition { line: 0, column: 0 };
         let mut end = InfoPosition { line: 0, column: 0 };
         let mut filename = String::new();
+        let message = diagnostic.to_string();
+        let severity = diagnostic.severity().unwrap_or_default();
+        let rule_id = diagnostic.code().map(|code| code.to_string());
 
         if let Some(source) = diagnostic.source_code() {
             if let Some(name) = source.name() {
                 filename = name.to_string();
             }
 
-            if let Some(label) = primary_label(diagnostic.labels()) {
-                let scanner = scanner_for(scanner, source.data());
-                let span = label.span();
-                start = line_column(scanner, span.start as usize);
-                end = line_column(scanner, span.end as usize);
+            if let Some(span) = diagnostic.labels().first().map(LabeledSpan::span)
+                && source.data().get(span.start as usize..span.end as usize).is_some()
+            {
+                let data = source.data();
+                // The cursor borrows its source, so an equal address is the same live source.
+                let start_cursor = cursor
+                    .filter(|cursor| std::ptr::eq(cursor.data, data))
+                    .unwrap_or_else(|| LineCursor::new(data))
+                    .seek(span.start as usize);
+                // Continue from the start: the next diagnostic may be inside this one.
+                *cursor = Some(start_cursor);
+                start = start_cursor.position();
+                end = start_cursor.seek(span.end as usize).position();
             }
         }
 
-        Self {
-            start,
-            end,
-            filename,
-            message: diagnostic.to_string(),
-            severity: diagnostic.severity().unwrap_or_default(),
-            rule_id: diagnostic.code().map(Cow::into_owned),
-        }
+        Self { start, end, filename, message, severity, rule_id }
     }
 }
 
 #[cfg(test)]
 mod test {
+    use std::sync::Arc;
+
     use robusta_span::Span;
 
-    use crate::{Error, NamedSource, RobustaDiagnostic, source_impls::SpanScanner};
+    use crate::{Error, NamedSource, RobustaDiagnostic, SourceCode};
 
     use super::{Info, InfoPosition};
 
     fn position(line: usize, column: usize) -> InfoPosition {
         InfoPosition { line, column }
-    }
-
-    /// The position of `offset`, resolved with a fresh scanner.
-    fn line_column(data: &[u8], offset: usize) -> InfoPosition {
-        super::line_column(&mut SpanScanner::new(data, 0, 0), offset)
     }
 
     #[test]
@@ -179,12 +192,12 @@ mod test {
     }
 
     #[test]
-    fn resolves_both_ends_of_the_primary_label() {
+    fn resolves_both_ends_of_the_first_label() {
         let source = "class A {\n    int b;\n}\n";
         let error: Error = RobustaDiagnostic::error("problem")
             .with_labels([
+                Span::new(14, 20).label("problem here"),
                 Span::new(0, 5).label("related"),
-                Span::new(14, 20).primary_label("problem here"),
             ])
             .with_error_code("demo")
             .with_source_code(NamedSource::new("A.java", source.to_owned()));
@@ -196,57 +209,91 @@ mod test {
     }
 
     #[test]
-    fn counts_java_line_terminators() {
-        let source = b"a\nb\r\nc\rd";
+    fn a_label_outside_the_source_has_no_position() {
+        for (start, end) in [(10, 11), (6, 50), (40, 50)] {
+            let error: Error = RobustaDiagnostic::error("problem")
+                .with_label(Span::new(start, end))
+                .with_source_code(NamedSource::new("A.java", "class A {}"));
 
-        assert_eq!(line_column(source, 0), position(1, 1));
-        assert_eq!(line_column(source, 2), position(2, 1));
-        assert_eq!(line_column(source, 5), position(3, 1));
-        assert_eq!(line_column(source, 7), position(4, 1));
-        // Between the `\r` and `\n` of a pair.
-        assert_eq!(line_column(source, 4), position(2, 3));
-    }
+            let info = Info::new(&error);
 
-    #[test]
-    fn separates_adjacent_terminators() {
-        // `\r\n`: one break. `\n\r` and `\n\r\n`: two breaks.
-        assert_eq!(line_column(b"a\r\n\r\nb", 5), position(3, 1));
-        assert_eq!(line_column(b"a\n\rb", 3), position(3, 1));
-        assert_eq!(line_column(b"a\n\r\nb", 4), position(3, 1));
-        assert_eq!(line_column(b"\n\n", 2), position(3, 1));
-    }
-
-    #[test]
-    fn counts_unicode_scalars_as_columns() {
-        assert_eq!(line_column("αβx".as_bytes(), 4), position(1, 3));
-    }
-
-    /// One scanner serves every offset, in either order, as a fresh one would.
-    #[test]
-    fn a_reused_scanner_resolves_offsets_in_any_order() {
-        for source in ["a\nb\r\nc\rd", "a\r\n\r\nb\n\r\n", "αβ\nγ\r\nδ", ""] {
-            let data = source.as_bytes();
-            let offsets: Vec<usize> = (0..=data.len() + 1).collect();
-            let middle = data.len() / 2;
-            let interleaved = offsets.iter().flat_map(|&offset| [offset, middle]).collect();
-            for order in [offsets.clone(), offsets.iter().rev().copied().collect(), interleaved] {
-                let mut scanner = SpanScanner::new(data, 0, 0);
-                for offset in order {
-                    assert_eq!(
-                        super::line_column(&mut scanner, offset),
-                        line_column(data, offset),
-                        "source={source:?}, offset={offset}"
-                    );
-                }
-            }
+            assert_eq!((info.start, info.end), (position(0, 0), position(0, 0)), "{start}..{end}");
+            assert_eq!(info.message, "problem");
         }
     }
 
-    #[test]
-    fn clamps_invalid_offsets() {
-        let source = "é".as_bytes();
+    /// Reads from the top for every offset. Returns the line and the column.
+    fn direct_scan(source: &str, offset: usize) -> (usize, usize) {
+        let is_crlf = |index: usize| source.as_bytes()[index..].starts_with(b"\r\n");
+        let offset = source.floor_char_boundary(offset);
+        let offset = if offset > 0 && is_crlf(offset - 1) { offset - 1 } else { offset };
+        let (mut line, mut column) = (1, 1);
+        for (index, character) in source[..offset].char_indices() {
+            if character == '\n' || (character == '\r' && !is_crlf(index)) {
+                (line, column) = (line + 1, 1);
+            } else {
+                column += 1;
+            }
+        }
+        (line, column)
+    }
 
-        assert_eq!(line_column(source, 1), position(1, 1));
-        assert_eq!(line_column(source, usize::MAX), position(1, 2));
+    #[test]
+    fn shared_line_lookup_matches_direct_scan() {
+        // Every source has the same name, and the last two also have the same length.
+        let sources = [
+            "",
+            "\n",
+            "\r\n",
+            "no line break",
+            "\n\na\nbc\n\n",
+            "a\r\nbc\r\n\r\nd",
+            "a\rbc\r\rd\r",
+            "a\n\r\nb\r\r\nc\n\rd\r\n",
+            "\u{feff}\u{e9}\r\n\u{1f980}\n\u{306d}\r\u{2028}x",
+            "one\ntwo\r\nthree\n",
+            "one two\r\rthree\n",
+        ]
+        .map(|text| Arc::new(NamedSource::new("File.java", text)));
+
+        // Every range in every source: by start, then by end, so later lines come first too.
+        let mut labels = vec![];
+        for (index, source) in sources.iter().enumerate() {
+            let len = source.data().len();
+            let ranges = (0..=len).flat_map(|a| (0..=len).map(move |b| (a, b)));
+            labels.extend(ranges.clone().filter(|(a, b)| a <= b).map(|(a, b)| (index, a, b)));
+            labels.extend(ranges.filter(|(a, b)| a >= b).map(|(a, b)| (index, b, a)));
+        }
+        let reversed = labels.iter().copied().rev().collect::<Vec<_>>();
+        // Jumps between sources and lines on every step.
+        let scattered =
+            (0..labels.len()).map(|i| labels[i * 7919 % labels.len()]).collect::<Vec<_>>();
+
+        for labels in [labels, reversed, scattered] {
+            let errors = labels
+                .iter()
+                .map(|&(index, start, end)| {
+                    let span =
+                        Span::new(u32::try_from(start).unwrap(), u32::try_from(end).unwrap());
+                    RobustaDiagnostic::error("Something went wrong")
+                        .with_label(span)
+                        .with_source_code(Arc::clone(&sources[index]))
+                })
+                .collect::<Vec<Error>>();
+
+            let mut infos = Info::from_diagnostics(&errors);
+            for ((index, start, end), error) in labels.into_iter().zip(&errors) {
+                let text = std::str::from_utf8(sources[index].data()).unwrap();
+                let expected = (direct_scan(text, start), direct_scan(text, end));
+                for info in [infos.next().unwrap(), Info::new(error)] {
+                    assert_eq!(
+                        ((info.start.line, info.start.column), (info.end.line, info.end.column)),
+                        expected,
+                        "source {text:?}, label {start}..{end}"
+                    );
+                }
+            }
+            assert!(infos.next().is_none());
+        }
     }
 }

@@ -151,6 +151,14 @@ impl Iterator for LineBreaks<'_> {
     }
 }
 
+/// `offset`, or the start of the character it is inside.
+pub fn floor_char_boundary(data: &[u8], mut offset: usize) -> usize {
+    while data.get(offset).is_some_and(|byte| byte & 0xC0 == 0x80) {
+        offset -= 1;
+    }
+    offset
+}
+
 /// The retained leading-context lines and the absolute line number of the
 /// first one. The size invariant lives here instead of being repeated by each
 /// scanner.
@@ -460,6 +468,7 @@ impl SpanContents<'_> {
         if rel > data.len() {
             return None;
         }
+        rel = floor_char_boundary(data, rel);
         // An offset landing on the `\n` of a `\r\n` pair sits inside an
         // unfinished break: `SpanReader` has not advanced the line at that
         // byte and reports the preceding `\r`. Normalize to that byte.
@@ -739,10 +748,6 @@ impl<'a> SpanScanner<'a> {
         std::ptr::eq(self.index.input, input)
     }
 
-    pub const fn input(&self) -> &'a [u8] {
-        self.index.input
-    }
-
     /// Read a span while scanning only source bytes no earlier query scanned.
     pub fn read_span(&mut self, span: Span) -> Option<SpanContents<'a>> {
         let request = SpanRequest::new(span);
@@ -1010,6 +1015,10 @@ mod line_column_tests {
         assert_eq!(position("a\n火🦀x"), Some((1, 2)));
         assert_eq!(position("éé\n  x"), Some((1, 2)));
         assert_eq!(position("éé\r\né x"), Some((1, 2)));
+
+        // Inside the second character.
+        let contents = SpanScanner::new("éé".as_bytes(), 1, 1).read_span(Span::new(3, 4)).unwrap();
+        assert_eq!(contents.line_column_at(3), Some((0, 1)));
     }
 
     /// Exhaustively check every char-boundary offset of many small randomized

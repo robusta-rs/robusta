@@ -242,7 +242,8 @@ impl RobustaDiagnostic {
     /// The location used by fixes, suppressions, positions, and report formats
     /// that support only one source range.
     pub fn primary_span(&self) -> Span {
-        primary_label(&self.labels).map_or_else(|| Span::empty(0), LabeledSpan::span)
+        let primary = self.labels.iter().find(|label| label.primary());
+        primary.or_else(|| self.labels.first()).map_or_else(|| Span::empty(0), LabeledSpan::span)
     }
 
     /// Remap every label through a source-coordinate translation.
@@ -300,11 +301,6 @@ impl<S: SourceCode> Diagnostic for DiagnosticWithSource<S> {
     fn source_code(&self) -> Option<&dyn SourceCode> {
         Some(&self.source_code)
     }
-}
-
-/// The primary label, or else the first.
-fn primary_label(labels: &[LabeledSpan]) -> Option<&LabeledSpan> {
-    labels.iter().find(|label| label.primary()).or_else(|| labels.first())
 }
 
 #[cfg(test)]

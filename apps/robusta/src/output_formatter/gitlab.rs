@@ -65,7 +65,7 @@ fn render(reports: &[FileReport]) -> String {
 fn render_from_repository_root(reports: &[FileReport], repository_prefix: Option<&Path>) -> String {
     let findings: Vec<_> = reports
         .iter()
-        .flat_map(FileReport::infos)
+        .flat_map(|report| Info::from_diagnostics(report.diagnostics()))
         .map(|info| gitlab_finding(info, repository_prefix))
         .collect();
     to_pretty_document(&findings)
