@@ -6,7 +6,7 @@ use robusta_semantic::{AstNode, NodeId, ReferenceKind, SymbolId, SymbolKind};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::BinaryOp;
 
-use crate::{LintContext, Rule, RuleFixMeta, utils::names_java_lang_type};
+use crate::{LintContext, Rule, utils::names_java_lang_type};
 
 fn broken_null_check_diagnostic(name: &str, op: BinaryOp, dereference: Span) -> RobustaDiagnostic {
     let help = if op == BinaryOp::And {
@@ -30,7 +30,10 @@ fn broken_null_check_diagnostic(name: &str, op: BinaryOp, dereference: Span) -> 
     .with_label(dereference)
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct BrokenNullCheck;
+
+declare_robusta_lint!(
     /// Reports `x == null && x.m()` and `x != null || x.m()` for a local
     /// variable or parameter `x` that the chain does not assign, where
     /// short-circuit evaluation reaches the dereference only when `x` is null.
@@ -46,13 +49,12 @@ declare_robusta_lint! {
     /// `i * 2`, or a local variable or parameter whose declaration shows it, so
     /// `x + y` with an unknown `y` may be string concatenation and is not
     /// reported.
-    BrokenNullCheck {
-        summary: "Reports a null comparison whose short-circuited operand dereferences the value just proved null.",
-        category: Correctness,
-        // Changing the comparison or the connective repairs the code, with different results.
-        fix: RuleFixMeta::None,
-    }
-}
+    BrokenNullCheck,
+    correctness,
+    // Changing the comparison or the connective repairs the code, with different results.
+    none,
+    short_description = "Reports a null comparison whose short-circuited operand dereferences the value just proved null.",
+);
 
 /// A dereference that runs only when `name` is null.
 struct BrokenGuard<'a> {

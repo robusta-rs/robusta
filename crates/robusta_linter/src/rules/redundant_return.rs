@@ -6,7 +6,7 @@ use robusta_span::{GetSpan, Span};
 
 use crate::fixer::{RuleFix, RuleFixer};
 use crate::utils::{removal_span, replace_delimiters};
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn redundant_return_diagnostic(span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::warn("the trailing return is redundant")
@@ -14,7 +14,10 @@ fn redundant_return_diagnostic(span: Span) -> RobustaDiagnostic {
         .with_label(span)
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct RedundantReturn;
+
+declare_robusta_lint!(
     /// Reports a `return;` that ends its method, constructor, or lambda body.
     ///
     /// Falling through from the return leaves every enclosing statement
@@ -34,12 +37,11 @@ declare_robusta_lint! {
     /// complete normally could prevent that, so in a lambda the walk also
     /// stops at a `try` statement whose `finally` block is not known to
     /// complete normally.
-    RedundantReturn {
-        summary: "Reports a no-value return that ends a void method, constructor, or void-compatible lambda block.",
-        category: Pedantic,
-        fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
-    }
-}
+    RedundantReturn,
+    pedantic,
+    fix,
+    short_description = "Reports a no-value return that ends a void method, constructor, or void-compatible lambda block.",
+);
 
 impl Rule for RedundantReturn {
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {

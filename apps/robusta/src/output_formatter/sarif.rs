@@ -340,9 +340,9 @@ fn rule_descriptor(rule: &RuleEnum) -> SarifReportingDescriptor {
     SarifReportingDescriptor {
         id,
         name: id,
-        short_description: sarif_message(rule.summary()),
+        short_description: sarif_message(rule.short_description()),
         full_description: sarif_message(rule.documentation().trim_end()),
-        help: sarif_message(rule.summary()),
+        help: sarif_message(rule.short_description()),
         help_uri: Some(format!("{WEBSITE_BASE_RULES_URL}/{id}")),
         properties: Some(SarifRuleProperties {
             category: rule.category().as_str(),

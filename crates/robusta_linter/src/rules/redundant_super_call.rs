@@ -5,7 +5,7 @@ use robusta_semantic::AstNode;
 use robusta_span::Span;
 
 use crate::utils::{follows_documentation, removal_span};
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn redundant_super_call_diagnostic(span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::warn("the explicit leading super call is redundant")
@@ -13,7 +13,10 @@ fn redundant_super_call_diagnostic(span: Span) -> RobustaDiagnostic {
         .with_label(span)
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct RedundantSuperCall;
+
+declare_robusta_lint!(
     /// Reports an explicit `super();` that Java would insert implicitly:
     /// `Example() { super(); initialize(); }` is
     /// `Example() { initialize(); }`.
@@ -32,12 +35,12 @@ declare_robusta_lint! {
     /// after a documentation comment is reported without a fix when a local
     /// type declaration could come next, since deleting it could attach the
     /// comment to that declaration.
-    RedundantSuperCall {
-        summary: "Reports an explicit leading `super()` equivalent to the implicit constructor invocation.",
-        category: Pedantic,
-        fix: RuleFixMeta::Fixable(FixKind::ALL),
-    }
-}
+    RedundantSuperCall,
+    pedantic,
+    safe_fix_or_unsafe_fix,
+    short_description =
+        "Reports an explicit leading `super()` equivalent to the implicit constructor invocation.",
+);
 
 impl Rule for RedundantSuperCall {
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {

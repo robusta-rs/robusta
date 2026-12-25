@@ -2,7 +2,7 @@ use robusta_ast::AstKind;
 use robusta_macros::declare_robusta_lint;
 use robusta_semantic::{AstNode, SymbolKind};
 
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 mod diagnostic;
 mod fixers;
@@ -16,31 +16,33 @@ use diagnostic::unused_local_variable_diagnostic;
 use options::UnusedLocalVariableConfig;
 use usage::Local;
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct UnusedLocalVariable(Box<UnusedLocalVariableConfig>);
+
+declare_robusta_lint!(
     /// Reports never-read locals and removes their declarations and writes.
     ///
     /// A deleted statement that directly follows a documentation comment
     /// leaves `;`, which keeps the comment off the next declaration, where a
     /// `@deprecated` tag would mark it deprecated.
-    UnusedLocalVariable {
-        summary: "Reports local variables whose value is never read.",
-        category: Correctness,
-        fix: RuleFixMeta::Fixable(FixKind::ALL),
-        settings: UnusedLocalVariableConfig,
-    }
-}
+    UnusedLocalVariable,
+    correctness,
+    safe_fix_or_unsafe_fix,
+    config = UnusedLocalVariableConfig,
+    short_description = "Reports local variables whose value is never read.",
+);
 
 impl Rule for UnusedLocalVariable {
     fn from_configuration(value: serde_json::Value) -> Result<Self, serde_json::Error> {
         if value.is_null() {
             return Ok(Self::default());
         }
-        Ok(Self { settings: serde_json::from_value(value)? })
+        Ok(Self(serde_json::from_value(value)?))
     }
 
     fn to_configuration(&self) -> Option<serde_json::Value> {
-        self.settings.ignore_pattern.as_ref()?;
-        Some(serde_json::to_value(&self.settings).expect("rule settings should serialize"))
+        self.0.ignore_pattern.as_ref()?;
+        Some(serde_json::to_value(&self.0).expect("rule settings should serialize"))
     }
 
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
@@ -52,11 +54,7 @@ impl Rule for UnusedLocalVariable {
         };
         let semantic = context.semantic();
         let symbol = semantic.scoping().symbol(symbol_id);
-        if self
-            .settings
-            .ignore_pattern
-            .as_ref()
-            .is_some_and(|pattern| pattern.is_match(symbol.name()))
+        if self.0.ignore_pattern.as_ref().is_some_and(|pattern| pattern.is_match(symbol.name()))
             || !matches!(symbol.kind(), SymbolKind::LocalVariable | SymbolKind::PatternVariable)
         {
             return;

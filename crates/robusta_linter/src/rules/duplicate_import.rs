@@ -6,7 +6,7 @@ use robusta_span::{ContentEq, Span};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use crate::utils::{delete_import, normalize_deletions};
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn duplicate_import_diagnostic(
     name: &str,
@@ -21,19 +21,21 @@ fn duplicate_import_diagnostic(
         .with_help("Remove the repeated imports.")
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct DuplicateImport;
+
+declare_robusta_lint!(
     /// Reports an import repeated later in the file, on its first copy, and
     /// offers a fix that deletes the repeats, unsafe where one holds a comment.
     ///
     /// JLS §7.5 ignores a repeated import whatever the class path, so on-demand
     /// and module imports are reported too. Two imports from one package are
     /// not repeats, because Java cannot combine them into one.
-    DuplicateImport {
-        summary: "Reports imports repeated later in the file.",
-        category: Correctness,
-        fix: RuleFixMeta::Fixable(FixKind::ALL),
-    }
-}
+    DuplicateImport,
+    correctness,
+    safe_fix_or_unsafe_fix,
+    short_description = "Reports imports repeated later in the file.",
+);
 
 const LINEAR_SEARCH_LIMIT: usize = 8;
 

@@ -92,7 +92,7 @@ impl fmt::Display for RuleCategory {
     }
 }
 
-/// The fixes a rule declares in its `declare_robusta_lint!` block.
+/// The fixes a rule declares in its `declare_robusta_lint!` declaration.
 ///
 /// Its [`FixKind`] is an inventory, not a ceiling: it names every kind the rule
 /// emits, and [`LintContext`] checks each emitted edit against it.
@@ -173,32 +173,41 @@ impl fmt::Display for RuleFixMeta {
     }
 }
 
-/// The metadata half of a rule, implemented by its `declare_robusta_lint!` block.
+/// The metadata half of a rule, implemented by its `declare_robusta_lint!` declaration.
 pub trait RuleMeta {
     /// The rule's name in config keys and diagnostics.
     const NAME: &'static str;
 
-    /// One-sentence, user-facing description of what the rule reports.
-    const SUMMARY: &'static str;
-
     const CATEGORY: RuleCategory;
 
     /// What fixes the rule can attach.
-    const FIX: RuleFixMeta;
+    const FIX: RuleFixMeta = RuleFixMeta::None;
 
     /// Whether the rule takes settings.
     const HAS_CONFIG: bool = false;
 
     fn documentation() -> &'static str;
 
-    fn settings_schema(
+    fn config_schema(
         _generator: &mut schemars::SchemaGenerator,
     ) -> Option<schemars::schema::Schema> {
         None
     }
+
+    /// Additional information about the rule.
+    ///
+    /// Set via `short_description = "..."` in `declare_robusta_lint!`.
+    const INFO: RuleInfo;
 }
 
-/// A file-local lint rule: a `declare_robusta_lint!` block for its
+/// Additional information describing a lint rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct RuleInfo {
+    /// One-sentence, user-facing description of what the rule reports.
+    pub short_description: &'static str,
+}
+
+/// A file-local lint rule: a `declare_robusta_lint!` declaration for its
 /// [`RuleMeta`], and an `impl Rule` with `run`.
 pub trait Rule: Sized + Default + fmt::Debug {
     /// Initialize from the rule's settings, or `Value::Null` for the defaults.

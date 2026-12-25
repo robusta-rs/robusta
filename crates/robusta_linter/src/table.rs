@@ -22,7 +22,7 @@ pub struct RuleTableRow {
     pub name: &'static str,
     pub category: RuleCategory,
     pub documentation: &'static str,
-    pub settings_schema: Option<schemars::schema::Schema>,
+    pub schema: Option<schemars::schema::Schema>,
     pub turned_on_by_default: bool,
     pub autofix: RuleFixMeta,
 }
@@ -41,7 +41,7 @@ impl RuleTable {
                 name: rule.name(),
                 category: rule.category(),
                 documentation: rule.documentation(),
-                settings_schema: generator.as_deref_mut().and_then(|g| rule.settings_schema(g)),
+                schema: generator.as_deref_mut().and_then(|g| rule.schema(g)),
                 turned_on_by_default: rule.category() == RuleCategory::Correctness,
                 autofix: rule.fix(),
             })

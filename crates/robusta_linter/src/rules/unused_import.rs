@@ -5,7 +5,7 @@ use robusta_semantic::{AstNode, ReferenceKind, Symbol};
 use robusta_span::{ContentEq, Span};
 
 use crate::utils::delete_import;
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn unused_import_diagnostic(name: &str, span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::warn(format!("imported name `{name}` is never used"))
@@ -13,7 +13,10 @@ fn unused_import_diagnostic(name: &str, span: Span) -> RobustaDiagnostic {
         .with_label(span)
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct UnusedImport;
+
+declare_robusta_lint!(
     /// Reports a single type or single static import whose imported simple name
     /// is referenced nowhere in the compilation unit and offers a deletion,
     /// unsafe where the import holds a comment.
@@ -23,12 +26,11 @@ declare_robusta_lint! {
     /// neither reported nor removed. On-demand and module imports need
     /// class-path or module-graph resolution to decide, so this file-local rule
     /// deliberately leaves them alone.
-    UnusedImport {
-        summary: "Reports single imports whose imported name is never referenced.",
-        category: Correctness,
-        fix: RuleFixMeta::Fixable(FixKind::ALL),
-    }
-}
+    UnusedImport,
+    correctness,
+    safe_fix_or_unsafe_fix,
+    short_description = "Reports single imports whose imported name is never referenced.",
+);
 
 impl Rule for UnusedImport {
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {

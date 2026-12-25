@@ -19,7 +19,7 @@ pub use crate::rules::unused_local_variable::UnusedLocalVariable;
 pub use crate::rules::uppercase_long_suffix::UppercaseLongSuffix;
 use crate::{
     context::LintContext,
-    rule::{Rule, RuleCategory, RuleFixMeta, RuleMeta, RuleRunner},
+    rule::{Rule, RuleCategory, RuleFixMeta, RuleInfo, RuleMeta, RuleRunner},
 };
 use robusta_semantic::{AstNode, AstTypesBitset};
 #[derive(Debug, Clone)]
@@ -80,24 +80,6 @@ impl RuleEnum {
     }
     pub fn name(&self) -> &'static str {
         RULE_NAMES[self.id()]
-    }
-    #[doc = r" One-sentence, user-facing description of what this rule reports."]
-    pub fn summary(&self) -> &'static str {
-        match self {
-            Self::BrokenNullCheck(_) => BrokenNullCheck::SUMMARY,
-            Self::DuplicateImport(_) => DuplicateImport::SUMMARY,
-            Self::ModifierOrder(_) => ModifierOrder::SUMMARY,
-            Self::PreferExpressionLambda(_) => PreferExpressionLambda::SUMMARY,
-            Self::RedundantLambdaParameterParentheses(_) => {
-                RedundantLambdaParameterParentheses::SUMMARY
-            }
-            Self::RedundantReturn(_) => RedundantReturn::SUMMARY,
-            Self::RedundantSemicolons(_) => RedundantSemicolons::SUMMARY,
-            Self::RedundantSuperCall(_) => RedundantSuperCall::SUMMARY,
-            Self::UnusedImport(_) => UnusedImport::SUMMARY,
-            Self::UnusedLocalVariable(_) => UnusedLocalVariable::SUMMARY,
-            Self::UppercaseLongSuffix(_) => UppercaseLongSuffix::SUMMARY,
-        }
     }
     pub fn category(&self) -> RuleCategory {
         match self {
@@ -169,25 +151,47 @@ impl RuleEnum {
             Self::UppercaseLongSuffix(_) => UppercaseLongSuffix::documentation(),
         }
     }
-    pub fn settings_schema(
+    pub fn schema(
         &self,
         generator: &mut schemars::SchemaGenerator,
     ) -> Option<schemars::schema::Schema> {
         match self {
-            Self::BrokenNullCheck(_) => BrokenNullCheck::settings_schema(generator),
-            Self::DuplicateImport(_) => DuplicateImport::settings_schema(generator),
-            Self::ModifierOrder(_) => ModifierOrder::settings_schema(generator),
-            Self::PreferExpressionLambda(_) => PreferExpressionLambda::settings_schema(generator),
+            Self::BrokenNullCheck(_) => BrokenNullCheck::config_schema(generator),
+            Self::DuplicateImport(_) => DuplicateImport::config_schema(generator),
+            Self::ModifierOrder(_) => ModifierOrder::config_schema(generator),
+            Self::PreferExpressionLambda(_) => PreferExpressionLambda::config_schema(generator),
             Self::RedundantLambdaParameterParentheses(_) => {
-                RedundantLambdaParameterParentheses::settings_schema(generator)
+                RedundantLambdaParameterParentheses::config_schema(generator)
             }
-            Self::RedundantReturn(_) => RedundantReturn::settings_schema(generator),
-            Self::RedundantSemicolons(_) => RedundantSemicolons::settings_schema(generator),
-            Self::RedundantSuperCall(_) => RedundantSuperCall::settings_schema(generator),
-            Self::UnusedImport(_) => UnusedImport::settings_schema(generator),
-            Self::UnusedLocalVariable(_) => UnusedLocalVariable::settings_schema(generator),
-            Self::UppercaseLongSuffix(_) => UppercaseLongSuffix::settings_schema(generator),
+            Self::RedundantReturn(_) => RedundantReturn::config_schema(generator),
+            Self::RedundantSemicolons(_) => RedundantSemicolons::config_schema(generator),
+            Self::RedundantSuperCall(_) => RedundantSuperCall::config_schema(generator),
+            Self::UnusedImport(_) => UnusedImport::config_schema(generator),
+            Self::UnusedLocalVariable(_) => UnusedLocalVariable::config_schema(generator),
+            Self::UppercaseLongSuffix(_) => UppercaseLongSuffix::config_schema(generator),
         }
+    }
+    #[doc = r" Additional information about this rule."]
+    pub fn info(&self) -> RuleInfo {
+        match self {
+            Self::BrokenNullCheck(_) => BrokenNullCheck::INFO,
+            Self::DuplicateImport(_) => DuplicateImport::INFO,
+            Self::ModifierOrder(_) => ModifierOrder::INFO,
+            Self::PreferExpressionLambda(_) => PreferExpressionLambda::INFO,
+            Self::RedundantLambdaParameterParentheses(_) => {
+                RedundantLambdaParameterParentheses::INFO
+            }
+            Self::RedundantReturn(_) => RedundantReturn::INFO,
+            Self::RedundantSemicolons(_) => RedundantSemicolons::INFO,
+            Self::RedundantSuperCall(_) => RedundantSuperCall::INFO,
+            Self::UnusedImport(_) => UnusedImport::INFO,
+            Self::UnusedLocalVariable(_) => UnusedLocalVariable::INFO,
+            Self::UppercaseLongSuffix(_) => UppercaseLongSuffix::INFO,
+        }
+    }
+    #[doc = r" One-sentence, user-facing description of what this rule reports."]
+    pub fn short_description(&self) -> &'static str {
+        self.info().short_description
     }
     pub fn from_configuration(&self, value: serde_json::Value) -> Result<Self, serde_json::Error> {
         match self {

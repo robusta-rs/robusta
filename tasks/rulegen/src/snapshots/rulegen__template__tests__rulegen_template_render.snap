@@ -7,7 +7,7 @@ use robusta_macros::declare_robusta_lint;
 use robusta_semantic::AstNode;
 use robusta_span::Span;
 
-use crate::{LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn my_rule_diagnostic(span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::warn("FIXME: Say what is wrong.")
@@ -15,18 +15,20 @@ fn my_rule_diagnostic(span: Span) -> RobustaDiagnostic {
         .with_label(span)
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct MyRule;
+
+declare_robusta_lint!(
     /// FIXME: Describe what the rule reports, with an example, and what it leaves alone.
-    MyRule {
-        summary: "FIXME: One-sentence description of the rule.",
-        // TODO: change category to the first of `Correctness`, `Suspicious`, `Pedantic`, and `Style`
-        // that fits every finding.
-        category: Style,
-        // TODO: describe fix capabilities, or keep `None` if no fix can be done.
-        // Options are `Fixable` and `Conditional`, which take a `FixKind`.
-        fix: RuleFixMeta::None,
-    }
-}
+    MyRule,
+    // TODO: change category to the first of `correctness`, `suspicious`, `pedantic`, and `style`
+    // that fits every finding.
+    style,
+    // TODO: describe fix capabilities, or keep `none` if no fix can be done.
+    // Options are `fix`, `unsafe_fix`, and `safe_fix_or_unsafe_fix`, each also after `conditional_`.
+    none,
+    short_description = "FIXME: One-sentence description of the rule.",
+);
 
 impl Rule for MyRule {
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
