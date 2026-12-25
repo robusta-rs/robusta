@@ -449,13 +449,8 @@ fn format_wrapped_continuation<'a>(
 ) {
     let id = f.state().group_id("indented_continuation");
     let indented_separator = wrapped_indent(double, &separator);
-    let separator = group(&indented_separator).with_group_id(Some(id)).with_mode(mode);
-    let suffix = indent_if_group_breaks(suffix, id);
-    if double {
-        write!(f, [separator, indent_if_group_breaks(&suffix, id)]);
-    } else {
-        write!(f, [separator, suffix]);
-    }
+    let separator = group(&indented_separator).with_mode(mode);
+    group_then_indent(separator, suffix, id).double(double).fmt(f);
 }
 
 /// Where a declared name moves to an indented line below its type.
