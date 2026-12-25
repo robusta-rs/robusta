@@ -6,7 +6,10 @@ use std::{
 use robusta_config::GlobSet;
 use rustc_hash::FxHashMap;
 
-use crate::{Linter, Rule, RuleConfiguration, rules};
+use crate::{
+    Linter, RuleConfiguration,
+    rules::{RULES, RuleEnum},
+};
 
 /// One `overrides` entry, with its rule values resolved.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -77,9 +80,9 @@ impl Config {
         }
         let Self { base_rules, overrides, overridden, .. } = self;
         let linter = overridden.entry(matching).or_insert_with_key(|matching| {
-            let mut values = rules::builtin_rules()
+            let mut values = RULES
                 .iter()
-                .map(|rule| (rule.name(), rule_entry(base_rules, *rule).cloned()))
+                .map(|rule| (rule.name(), rule_entry(base_rules, rule).cloned()))
                 .collect::<Vec<_>>();
             for &index in matching {
                 for (name, value) in &overrides[index].rules {
@@ -101,9 +104,9 @@ impl Config {
 /// The configured rule for `rule`, and whether it runs.
 pub(super) fn rule_entry<'a>(
     rules: &'a [(RuleConfiguration, bool)],
-    rule: &dyn Rule,
+    rule: &RuleEnum,
 ) -> Option<&'a (RuleConfiguration, bool)> {
-    rules.iter().find(|(configured, _)| configured.rule().name() == rule.name())
+    rules.iter().find(|(configured, _)| configured.rule() == rule)
 }
 
 #[cfg(test)]
@@ -150,11 +153,11 @@ mod tests {
         assert_eq!(
             enabled,
             [
-                ("redundant-semicolons", Severity::Warning),
-                ("uppercase-long-suffix", Severity::Error),
-                ("unused-local-variable", Severity::Warning),
                 ("broken-null-check", Severity::Warning),
                 ("duplicate-import", Severity::Warning),
+                ("redundant-semicolons", Severity::Warning),
+                ("unused-local-variable", Severity::Warning),
+                ("uppercase-long-suffix", Severity::Error),
             ]
         );
     }

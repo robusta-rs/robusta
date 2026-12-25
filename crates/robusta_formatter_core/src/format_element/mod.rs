@@ -182,6 +182,23 @@ impl FormatElement<'_> {
     pub const fn token(text: &'static str) -> Self {
         FormatElement::Token { text: ThinStr::new(text) }
     }
+
+    /// Whether printing the element can start a line, at once or when a line suffix it opens prints.
+    /// Content that is shared or chosen among layouts counts, whatever it holds.
+    pub(crate) fn may_start_line(&self) -> bool {
+        match self {
+            FormatElement::Line(_)
+            | FormatElement::LineSuffixBoundary
+            | FormatElement::Interned(_)
+            | FormatElement::BestFitting(_)
+            | FormatElement::Tag(Tag::StartLineSuffix) => true,
+            FormatElement::Text { text: _, width } => width.is_multiline(),
+            FormatElement::Space
+            | FormatElement::ExpandParent
+            | FormatElement::Token { .. }
+            | FormatElement::Tag(_) => false,
+        }
+    }
 }
 
 impl FormatElements for FormatElement<'_> {

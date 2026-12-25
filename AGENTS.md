@@ -10,11 +10,13 @@ Robusta is a high-performance Java formatter and linter written in Rust containi
 
 **IMPORTANT**: If you are an AI assistant helping a human contributor:
 
-- **Disclose AI usage** - Contributors must disclose in issues and PRs when AI tools were used, to reduce maintainer fatigue
+- **Disclose AI usage** - Contributors must disclose when AI tools were used and include the model name, version, and reasoning effort level in issues and PRs to reduce maintainer fatigue. If the exact model or reasoning effort level is unavailable, state that rather than guessing.
 - **Full responsibility** - The human contributor is responsible for all AI-generated issues or PRs they submit
 - **Quality standards** - Low-quality or unreviewed AI content will be closed immediately
 
 All AI-generated code must be thoroughly reviewed, tested, and understood by the contributor before submission. Code should meet Robusta's performance and quality standards.
+
+- **Ban policy** - Contributors who submit repeated low-quality ("slop") PRs will be banned without prior warning. Bans may be lifted if you commit to contributing to Robusta in accordance with the policy above.
 
 ## Repository Structure
 
@@ -66,6 +68,7 @@ just fmt             # Format code (run after modifications)
 just test            # Run unit/integration tests
 just conformance     # Run coverage tests (alias: cargo coverage)
 just ready           # Optional broad checkpoint (see below)
+cargo lintgen        # Update the lint rule registry and node filters (robusta_linter rule changes)
 just ast             # Update generated files (robusta_ast changes)
 just config-schema   # Update robusta.schema.json (config or rule changes)
 just jvmgen          # Update the JVM policy (robusta_config traversal or CLI option changes)
@@ -170,6 +173,7 @@ just maven-test    # Maven plugin unit and functional suites
 ```
 
 - Production sources compile with `--release 8`; tests compile against JDK 17
+- The Gradle plugin is tested on Java 8, 11, 17, 21, and 25; CI runs this on Ubuntu 24.04, the newest image that has Java 8
 - Unit tests are in `src/test`, Gradle TestKit and Maven Wrapper builds in `src/functionalTest`
 - The human diagnostic format is asserted by both the CLI integration snapshots and the Gradle functional suite
 

@@ -3,18 +3,19 @@ use robusta_diagnostics::{Error, Severity, reporter::Info};
 use robusta_semantic::SemanticBuilder;
 
 use crate::{
-    FixKind, LintDiagnostic, Linter, Rule, RuleConfiguration, apply_fixes, apply_safe_fixes,
+    FixKind, LintDiagnostic, Linter, RuleConfiguration, apply_fixes, apply_safe_fixes,
+    rules::{RuleEnum, find_builtin_rule},
 };
 
 /// Runs one rule at `Warning` severity against standalone Java sources.
 pub struct Tester {
-    rule: &'static dyn Rule,
+    rule_name: &'static str,
     configuration: serde_json::Value,
 }
 
 impl Tester {
-    pub(crate) fn new(rule: &'static dyn Rule) -> Self {
-        Self { rule, configuration: serde_json::Value::Null }
+    pub(crate) fn new(rule_name: &'static str) -> Self {
+        Self { rule_name, configuration: serde_json::Value::Null }
     }
 
     /// Change the rule configuration.
@@ -23,12 +24,12 @@ impl Tester {
     }
 
     fn lint(&self, source: &str) -> Vec<LintDiagnostic> {
-        let configured =
-            RuleConfiguration::configured(self.rule, self.configuration.clone(), Severity::Warning)
-                .expect("the tested configuration is valid");
-        let diagnostics = lint_source([configured], source);
+        let rule = find_rule(self.rule_name)
+            .from_configuration(self.configuration.clone())
+            .expect("the tested configuration is valid");
+        let diagnostics = lint_source([rule], source);
         for diagnostic in &diagnostics {
-            assert_eq!(diagnostic.diagnostic().code.as_deref(), Some(self.rule.name()));
+            assert_eq!(diagnostic.diagnostic().code.as_deref(), Some(self.rule_name));
             assert_eq!(diagnostic.diagnostic().severity, Severity::Warning);
         }
         diagnostics
@@ -143,21 +144,23 @@ impl Tester {
 }
 
 /// Lint `source` with `rules` at `Warning` severity, for fixes that meet in one pass.
-pub fn lint_together(rules: &[&'static dyn Rule], source: &str) -> Vec<LintDiagnostic> {
-    lint_source(rules.iter().map(|rule| RuleConfiguration::new(*rule, Severity::Warning)), source)
+pub fn lint_together(rule_names: &[&str], source: &str) -> Vec<LintDiagnostic> {
+    lint_source(rule_names.iter().map(|name| find_rule(name).clone()), source)
 }
 
-/// Lint `source`, which must parse and analyze without errors.
-fn lint_source(
-    rules: impl IntoIterator<Item = RuleConfiguration>,
-    source: &str,
-) -> Vec<LintDiagnostic> {
+fn find_rule(name: &str) -> &'static RuleEnum {
+    find_builtin_rule(name).unwrap_or_else(|| panic!("no rule is named `{name}`"))
+}
+
+/// Lint `source`, which must parse and analyze without errors, at `Warning` severity.
+fn lint_source(rules: impl IntoIterator<Item = RuleEnum>, source: &str) -> Vec<LintDiagnostic> {
     let allocator = Allocator::new();
     let parsed = robusta_parser::parse(&allocator, source);
     assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
     let ret = SemanticBuilder::new().build(&parsed.unit);
     assert!(ret.diagnostics.is_empty(), "{:?}", ret.diagnostics);
-    Linter::new(rules).lint(&ret.semantic)
+    Linter::new(rules.into_iter().map(|rule| RuleConfiguration::new(rule, Severity::Warning)))
+        .lint(&ret.semantic)
 }
 
 /// Render each diagnostic on one line with its flagged source text.

@@ -42,7 +42,7 @@ fn render(reports: &[FileReport]) -> String {
     let mut total_warnings = 0usize;
 
     for report in reports {
-        let infos: Vec<Info> = report.infos().collect();
+        let infos: Vec<Info> = Info::from_diagnostics(report.diagnostics()).collect();
         let Some(first) = infos.first() else { continue };
         let mut cases = String::new();
         let mut errors = 0usize;

@@ -1075,6 +1075,62 @@ impl<C> std::fmt::Debug for IndentIfGroupBreaks<'_, '_, C> {
 }
 
 // ---------------------------------------------------------------------------
+// GroupThenIndent
+// ---------------------------------------------------------------------------
+
+/// Writes `group` with the id `group_id`, then `content` in [`indent_if_group_breaks`] of it.
+/// Nothing else may read `group_id`, so `group` must not [try layouts](Group::tries_layouts).
+///
+/// Where nothing in `content` can start a line, there is no line to indent: the content is written
+/// without the indent, and the group without the id. A fits measurement skips a group by its
+/// summary only where no group inside it has an id.
+#[inline]
+pub fn group_then_indent<'a, 'ast, C>(
+    group: Group<'a, 'ast, C>,
+    content: &'a impl Format<'ast, C>,
+    group_id: GroupId,
+) -> GroupThenIndent<'a, 'ast, C> {
+    let group = group.with_group_id(Some(group_id));
+    GroupThenIndent { group, content: Argument::new(content), group_id, levels: 1 }
+}
+
+pub struct GroupThenIndent<'a, 'ast, C> {
+    group: Group<'a, 'ast, C>,
+    content: Argument<'a, 'ast, C>,
+    group_id: GroupId,
+    levels: usize,
+}
+
+impl<C> GroupThenIndent<'_, '_, C> {
+    /// Indents the content by two levels where `double` is set.
+    #[must_use]
+    pub fn double(mut self, double: bool) -> Self {
+        self.levels = if double { 2 } else { 1 };
+        self
+    }
+}
+
+impl<'ast, C> Format<'ast, C> for GroupThenIndent<'_, 'ast, C> {
+    fn fmt(&self, f: &mut Formatter<'_, 'ast, C>) {
+        let group_start = f.elements().len();
+        self.group.fmt(f);
+        let indent_start = f.elements().len();
+        for _ in 0..self.levels {
+            f.write_element(FormatElement::Tag(StartIndentIfGroupBreaks(self.group_id)));
+        }
+        let content_start = f.elements().len();
+        Arguments::from(&self.content).fmt(f);
+        if f.elements()[content_start..].iter().any(FormatElement::may_start_line) {
+            for _ in 0..self.levels {
+                f.write_element(FormatElement::Tag(EndIndentIfGroupBreaks(self.group_id)));
+            }
+        } else {
+            f.remove_indent_if_group_breaks(group_start, &(indent_start..content_start));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // BestFitting
 // ---------------------------------------------------------------------------
 

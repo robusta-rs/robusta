@@ -1,7 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_linter/src/rule.rs
 
 use std::fmt;
-use std::sync::Arc;
 
 use robusta_diagnostics::{RobustaDiagnostic, Severity};
 use robusta_semantic::{AstNode, AstTypesBitset};
@@ -9,6 +8,7 @@ use robusta_span::Span;
 
 use crate::context::LintContext;
 use crate::fixer::{Fix, FixKind};
+use crate::rules::RuleEnum;
 
 /// One diagnostic and its optional source edit.
 #[derive(Debug, Clone)]
@@ -173,62 +173,40 @@ impl fmt::Display for RuleFixMeta {
     }
 }
 
-/// Declaration-time metadata for one lint rule.
-#[derive(Debug, Clone, Copy)]
-pub struct RuleMeta {
-    /// The rule's name in config keys and diagnostics.
-    pub name: &'static str,
-    /// One-sentence, user-facing description of what the rule reports.
-    pub summary: &'static str,
-    pub category: RuleCategory,
-    /// What fixes the rule can attach.
-    pub fix: RuleFixMeta,
-}
-
 /// The metadata half of a rule, implemented by its `declare_robusta_lint!` block.
-pub trait DeclaredRule {
-    fn meta(&self) -> &'static RuleMeta;
+pub trait RuleMeta {
+    /// The rule's name in config keys and diagnostics.
+    const NAME: &'static str;
 
-    fn documentation(&self) -> &'static str;
+    /// One-sentence, user-facing description of what the rule reports.
+    const SUMMARY: &'static str;
 
-    /// The node kinds `run` acts on, or `None` to run on every node.
-    ///
-    /// The [`Linter`](crate::Linter) never hands the rule a kind missing from
-    /// the set, so the rule's tests must cover each kind it matches.
-    fn node_types(&self) -> Option<&'static AstTypesBitset>;
+    const CATEGORY: RuleCategory;
+
+    /// What fixes the rule can attach.
+    const FIX: RuleFixMeta;
 
     /// Whether the rule takes settings.
-    fn has_config(&self) -> bool;
+    const HAS_CONFIG: bool = false;
+
+    fn documentation() -> &'static str;
 
     fn settings_schema(
-        &self,
         _generator: &mut schemars::SchemaGenerator,
     ) -> Option<schemars::schema::Schema> {
         None
     }
-
-    /// A new instance of the rule, initialized by [`Rule::from_configuration`].
-    ///
-    /// # Errors
-    ///
-    /// When `value` is not a valid configuration for the rule.
-    fn configure(&self, value: serde_json::Value) -> Result<Arc<dyn Rule>, serde_json::Error>;
 }
 
 /// A file-local lint rule: a `declare_robusta_lint!` block for its
-/// [`DeclaredRule`] metadata, and an `impl Rule` with `run`.
-///
-/// `Send + Sync` lets one registry serve files linted in parallel.
-pub trait Rule: DeclaredRule + fmt::Debug + Send + Sync {
+/// [`RuleMeta`], and an `impl Rule` with `run`.
+pub trait Rule: Sized + Default + fmt::Debug {
     /// Initialize from the rule's settings, or `Value::Null` for the defaults.
     ///
     /// # Errors
     ///
     /// When `value` is not a valid configuration for the rule.
-    fn from_configuration(_value: serde_json::Value) -> Result<Self, serde_json::Error>
-    where
-        Self: Sized + Default,
-    {
+    fn from_configuration(_value: serde_json::Value) -> Result<Self, serde_json::Error> {
         Ok(Self::default())
     }
 
@@ -238,46 +216,33 @@ pub trait Rule: DeclaredRule + fmt::Debug + Send + Sync {
     }
 
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>);
+}
 
-    /// The declared rule name. Do not override.
-    fn name(&self) -> &'static str {
-        self.meta().name
+/// The part of a rule that `cargo lintgen` generates from its `run`.
+pub trait RuleRunner: Rule {
+    /// `AstType`s that this rule acts on, or `None` if the codegen
+    /// can't figure it out and the linter should call `run` on every node.
+    const NODE_TYPES: Option<&AstTypesBitset>;
+
+    fn types_info(&self) -> Option<&'static AstTypesBitset> {
+        Self::NODE_TYPES
     }
 }
 
 /// One enabled rule, configured, and its severity.
 #[derive(Clone)]
 pub struct RuleConfiguration {
-    rule: Arc<dyn Rule>,
+    rule: RuleEnum,
     severity: Severity,
 }
 
 impl RuleConfiguration {
-    /// `rule` with its default settings.
-    ///
-    /// # Panics
-    ///
-    /// When the rule rejects `Value::Null`, which every rule accepts.
-    pub fn new(rule: &dyn Rule, severity: Severity) -> Self {
-        let rule = rule.configure(serde_json::Value::Null).expect("every rule has defaults");
+    pub const fn new(rule: RuleEnum, severity: Severity) -> Self {
         Self { rule, severity }
     }
 
-    /// `rule` configured by `value`.
-    ///
-    /// # Errors
-    ///
-    /// When `value` is not a valid configuration for the rule.
-    pub fn configured(
-        rule: &dyn Rule,
-        value: serde_json::Value,
-        severity: Severity,
-    ) -> Result<Self, serde_json::Error> {
-        Ok(Self { rule: rule.configure(value)?, severity })
-    }
-
-    pub fn rule(&self) -> &dyn Rule {
-        &*self.rule
+    pub const fn rule(&self) -> &RuleEnum {
+        &self.rule
     }
 
     pub const fn severity(&self) -> Severity {
@@ -287,7 +252,7 @@ impl RuleConfiguration {
     /// The same configured rule at `severity`.
     #[must_use]
     pub fn with_severity(&self, severity: Severity) -> Self {
-        Self { rule: Arc::clone(&self.rule), severity }
+        Self { rule: self.rule.clone(), severity }
     }
 }
 
@@ -303,7 +268,7 @@ impl fmt::Debug for RuleConfiguration {
 
 impl PartialEq for RuleConfiguration {
     fn eq(&self, other: &Self) -> bool {
-        self.rule.name() == other.rule.name()
+        self.rule == other.rule
             && self.severity == other.severity
             && self.rule.to_configuration() == other.rule.to_configuration()
     }
@@ -314,11 +279,15 @@ impl Eq for RuleConfiguration {}
 #[cfg(test)]
 mod tests {
     use markdown::{Options, to_html_with_options};
+    use robusta_ast::AstType::{self, *};
+
+    use super::{RuleMeta, RuleRunner};
+    use crate::rules::{ModifierOrder, UnusedImport, UnusedLocalVariable};
 
     #[test]
     fn every_registered_rule_has_documentation() {
         let options = Options::gfm();
-        for rule in crate::rules::builtin_rules() {
+        for rule in crate::rules::RULES.iter() {
             assert!(
                 !rule.documentation().trim().is_empty(),
                 "Rule '{}' is missing documentation.",
@@ -332,5 +301,39 @@ mod tests {
                 rule.name()
             );
         }
+    }
+
+    #[test]
+    fn rules_run_on_the_node_kinds_their_code_matches() {
+        assert_rule_runs_on_node_types(&UnusedImport, &[ImportDeclaration]);
+        assert_rule_runs_on_node_types(&UnusedLocalVariable::default(), &[VariableDeclarator]);
+        assert_rule_runs_on_node_types(
+            &ModifierOrder,
+            &[
+                ClassDeclaration,
+                InterfaceDeclaration,
+                EnumDeclaration,
+                EnumConstant,
+                RecordDeclaration,
+                RecordComponent,
+                AnnotationInterfaceDeclaration,
+                AnnotationInterfaceElementDeclaration,
+                FieldDeclaration,
+                MethodDeclaration,
+                ConstructorDeclaration,
+                CompactConstructorDeclaration,
+                FormalParameter,
+                CatchParameter,
+                LocalVariableDeclaration,
+            ],
+        );
+    }
+
+    fn assert_rule_runs_on_node_types<R: RuleMeta + RuleRunner>(rule: &R, node_types: &[AstType]) {
+        let types = rule.types_info().unwrap_or_else(|| panic!("{}: NODE_TYPES is None", R::NAME));
+        let actual = AstType::ALL.into_iter().filter(|ty| types.has(*ty)).collect::<Vec<_>>();
+        let mut expected = node_types.to_vec();
+        expected.sort_unstable_by_key(|ty| *ty as u8);
+        assert_eq!(actual, expected, "{}", R::NAME);
     }
 }

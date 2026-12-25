@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_str/src/ident.rs
-
 //! Identifier string type with precomputed hash.
 
 use std::{

@@ -18,6 +18,8 @@ test = false
 doctest = false
 
 [dependencies]
+robusta_tasks_common = { workspace = true }
+
 convert_case = { workspace = true }
 cow-utils = { workspace = true }
 indexmap = { workspace = true }

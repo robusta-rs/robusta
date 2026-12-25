@@ -14,9 +14,9 @@ use crate::formatter::prelude::*;
 use robusta_span::{GetSpan, Span};
 
 /// Where a keyword the AST keeps no span for ends, including Unicode escapes
-/// in its spelling.
-pub fn keyword_end(f: &JavaFormatter<'_, '_>, keyword_start: u32, keyword: &str) -> u32 {
-    f.source_text().characters_end(keyword_start, keyword.len())
+/// and ignorable characters in its spelling.
+pub fn keyword_end(f: &JavaFormatter<'_, '_>, keyword_start: u32) -> u32 {
+    f.source_text().word_end(keyword_start)
 }
 
 /// Whether the expression at `span` is what the parentheses of an `if`,

@@ -247,12 +247,12 @@ fn EXL(lexer: &mut Lexer<'_>) -> TokenKind {
 
 // "
 fn QOD(lexer: &mut Lexer<'_>) -> TokenKind {
-    lexer.scan_string()
+    lexer.read_string_literal()
 }
 
 // '
 fn QOS(lexer: &mut Lexer<'_>) -> TokenKind {
-    lexer.scan_char()
+    lexer.read_char_literal()
 }
 
 // `A..=Z`, `h`, `j`, `k`, `q`, `x`, `z`, `$`: no keyword starts with these bytes.
@@ -339,7 +339,7 @@ fn ZER(lexer: &mut Lexer<'_>) -> TokenKind {
 
 // 1 to 9
 fn DIG(lexer: &mut Lexer<'_>) -> TokenKind {
-    lexer.scan_decimal_or_octal_number()
+    lexer.decimal_literal()
 }
 
 // :

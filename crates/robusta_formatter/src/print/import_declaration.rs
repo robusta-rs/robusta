@@ -3,13 +3,14 @@ use crate::formatter::prelude::*;
 use crate::ir_transform::sort_imports::{
     FormattedImports, SortableImport, import_sort_key, sort_imports_chunk,
 };
+use crate::print::names::format_dotted_name;
 use crate::print::semicolon::FormatContentWithSemicolon;
-use crate::print::{FormatWrite, nodeless_operand_start, write_dot_before_nodeless_operand};
-use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
+use crate::print::{FormatWrite, nodeless_operand_start};
 use robusta_allocator::Vec;
 use robusta_ast::{ImportDeclaration, ImportKind};
 use robusta_formatter_core::{LabelId, write};
-use robusta_span::GetSpan;
+use robusta_span::{GetSpan, Span};
+use std::iter::once;
 
 use crate::JavaLabels;
 
@@ -66,9 +67,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ImportDeclaration<'a>> {
                 }
                 space().fmt(f);
                 if on_demand {
-                    format_content_without_comments_after(&self.name(), name.end, f);
-                    let start = nodeless_operand_start(name, f);
-                    write_dot_before_nodeless_operand(name, start, &"*", f);
+                    let star = Span::empty(nodeless_operand_start(name, f));
+                    format_dotted_name(&self.name(), once((star, "*")), false, f, Format::fmt);
                 } else {
                     self.name().fmt(f);
                 }

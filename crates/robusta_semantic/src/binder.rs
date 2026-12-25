@@ -153,13 +153,16 @@ fn bind_pattern_variable<'a>(
     pattern_id: NodeId,
     builder: &mut SemanticBuilder<'a>,
 ) {
-    let PatternScope { scope_id, parts, unmatched, redeclares } =
+    let PatternScope { scope_id, parts, unmatched, javac_differs, redeclares } =
         pattern_scope(&builder.nodes, pattern_id, name.name, builder.current_scope_id);
     let symbol_id =
         builder.declare_symbol_in_parts(name, SymbolKind::PatternVariable, scope_id, &parts);
     let Some(symbol_id) = symbol_id else { return };
     if let Some(unmatched) = unmatched {
         builder.pending_patterns.push((symbol_id, unmatched));
+    }
+    if javac_differs {
+        builder.possible_patterns.push(symbol_id);
     }
     if let Some(declared) = redeclares {
         builder.pattern_redeclarations.push((symbol_id, declared));

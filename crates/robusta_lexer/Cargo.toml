@@ -26,3 +26,4 @@ robusta_syntax = { workspace = true }
 
 memchr = { workspace = true }
 rustc-hash = { workspace = true }
+seq-macro = { workspace = true }

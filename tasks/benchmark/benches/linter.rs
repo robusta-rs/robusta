@@ -15,9 +15,10 @@ fn bench_linter(criterion: &mut Criterion) {
         let unit = &parsed.unit;
         let semantic = SemanticBuilder::new().build(unit).semantic;
         let linter = Linter::new(
-            rules::builtin_rules()
+            rules::RULES
                 .iter()
-                .map(|rule| RuleConfiguration::new(*rule, Severity::Warning)),
+                .cloned()
+                .map(|rule| RuleConfiguration::new(rule, Severity::Warning)),
         );
         group.bench_function(BenchmarkId::from_parameter(file.file_name), |b| {
             b.iter(|| linter.lint(&semantic));

@@ -53,23 +53,25 @@ impl<'a> MemberChain<'_, 'a> {
                 write!(f, [call]);
             }
         });
+        let head_and_line = format_with(|f| write!(f, [format_head, line]));
         // The group breaks where the line through the call's first line break
         // does not fit, and only once every break outside it has been tried.
         // It holds a head that is a name, so the head breaks only once the
         // call is on its own line. Brackets in the head break first, and the
         // call stays after them where it fits.
         let chain = format_with(|f| {
-            if holds_head {
-                let head_and_line = format_with(|f| write!(f, [format_head, line]));
-                write!(f, [group(&head_and_line).with_group_id(Some(id)).last_resort()]);
+            let line = if holds_head {
+                group(&head_and_line)
             } else {
                 write_moved_in(&format_head, moved_in, f);
-                write!(f, [group(&line).with_group_id(Some(id)).last_resort()]);
+                group(&line)
             }
+            .last_resort();
             if moved_in.is_some() {
                 write!(
                     f,
                     [
+                        line.with_group_id(Some(id)),
                         if_group_breaks(&own_line).with_group_id(Some(id)),
                         if_group_fits_on_line(&format_with(|f| write_moved_in(
                             &format_call,
@@ -80,7 +82,7 @@ impl<'a> MemberChain<'_, 'a> {
                     ]
                 );
             } else {
-                write!(f, [own_line]);
+                group_then_indent(line, &format_call, id).double(self.dart()).fmt(f);
             }
         });
         let chain = format_with(|f| write_closing_brackets_group(&chain, self.brackets, f));

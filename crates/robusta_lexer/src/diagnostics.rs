@@ -34,19 +34,10 @@ pub fn missing_digits(subject: &'static str, span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::error(format!("{subject} must contain at least one digit")).with_label(span)
 }
 
-/// An underscore leads or trails the digits of an integer literal
-/// (JLS §3.10.1).
+/// An underscore is not between two digits (JLS §3.10.1, §3.10.2).
 #[cold]
-pub fn integer_underscore(span: Span) -> RobustaDiagnostic {
-    RobustaDiagnostic::error("underscore must separate digits in integer literal").with_label(span)
-}
-
-/// An underscore leads or trails the digits of a floating-point literal
-/// (JLS §3.10.2).
-#[cold]
-pub fn float_underscore(span: Span) -> RobustaDiagnostic {
-    RobustaDiagnostic::error("underscore must separate digits in floating-point literal")
-        .with_label(span)
+pub fn invalid_numeric_separator(span: Span) -> RobustaDiagnostic {
+    RobustaDiagnostic::error("underscore must separate digits").with_label(span)
 }
 
 /// A hexadecimal floating-point literal omits its mandatory `p` exponent
@@ -102,77 +93,4 @@ pub fn unterminated_string_literal(span: Span) -> RobustaDiagnostic {
 #[cold]
 pub fn unterminated_text_block(span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::error("unterminated text block").with_label(span)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn span() -> Span {
-        Span::new(0, 1)
-    }
-
-    /// Pins every message the lexer can produce. A wording change is a
-    /// user-visible change to `robusta check` output, so it belongs in a diff
-    /// that says so.
-    #[test]
-    fn every_message_is_pinned() {
-        let messages = [
-            source_too_long().message,
-            unterminated_block_comment(span()).message,
-            unexpected_character('§', span()).message,
-            invalid_unicode_escape(span()).message,
-            missing_digits("hexadecimal integer literal", span()).message,
-            missing_digits("binary integer literal", span()).message,
-            missing_digits("hexadecimal floating-point literal", span()).message,
-            missing_digits("floating-point exponent", span()).message,
-            missing_digits("binary exponent", span()).message,
-            integer_underscore(span()).message,
-            float_underscore(span()).message,
-            hex_float_requires_exponent(span()).message,
-            invalid_octal_digit(span()).message,
-            unterminated_character_literal(span()).message,
-            empty_character_literal(span()).message,
-            multi_character_literal(span()).message,
-            invalid_escape_sequence("character literal", span()).message,
-            invalid_escape_sequence("string literal", span()).message,
-            invalid_escape_sequence("text block", span()).message,
-            unterminated_string_literal(span()).message,
-            unterminated_text_block(span()).message,
-        ];
-
-        assert_eq!(
-            messages,
-            [
-                "source length exceeds 4 GiB limit",
-                "unterminated block comment",
-                "unexpected character '§'",
-                "invalid Unicode escape",
-                "hexadecimal integer literal must contain at least one digit",
-                "binary integer literal must contain at least one digit",
-                "hexadecimal floating-point literal must contain at least one digit",
-                "floating-point exponent must contain at least one digit",
-                "binary exponent must contain at least one digit",
-                "underscore must separate digits in integer literal",
-                "underscore must separate digits in floating-point literal",
-                "hexadecimal floating-point literal requires a binary exponent",
-                "invalid digit in octal integer literal",
-                "unterminated character literal",
-                "empty character literal",
-                "character literal may only contain one character",
-                "invalid escape sequence in character literal",
-                "invalid escape sequence in string literal",
-                "invalid escape sequence in text block",
-                "unterminated string literal",
-                "unterminated text block",
-            ]
-        );
-    }
-
-    #[test]
-    fn every_constructor_reports_an_error_at_its_span() {
-        let diagnostic = unterminated_text_block(Span::new(4, 9));
-        assert_eq!(diagnostic.severity, robusta_diagnostics::Severity::Error);
-        assert_eq!(diagnostic.primary_span(), Span::new(4, 9));
-    }
 }

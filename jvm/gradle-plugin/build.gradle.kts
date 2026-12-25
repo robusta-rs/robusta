@@ -8,9 +8,7 @@ plugins {
     id("robusta.plugin-setup")
 }
 
-// The published artifact name. Pinned rather than derived from the project
-// name: this module became `:gradle-plugin` inside a multi-project build, and
-// the coordinate a consumer already depends on must not follow it.
+// Differs from the project name.
 val publishedArtifactId = "robusta-gradle-plugin"
 val minimumGradleVersion = "7.3"
 val latestGradle8Version = "8.14.5"
@@ -20,7 +18,7 @@ val compatibilityGradleVersions = listOf(
     latestGradle8Version,
     gradle.gradleVersion,
 ).distinct()
-val consumerJvmVersions = listOf(PLUGIN_JAVA_VERSION, 11, BUILD_JAVA_VERSION)
+val consumerJvmVersions = listOf(PLUGIN_JAVA_VERSION, 11, BUILD_JAVA_VERSION, 21, 25)
 
 base {
     archivesName = publishedArtifactId
@@ -64,9 +62,7 @@ gradlePlugin {
     testSourceSets(sourceSets["functionalTest"])
 }
 
-// TestKit injects the built jar rather than the class directories, so the plugin
-// under test reads its version from the manifest, as a published one does, and
-// carries the classes `jar` packages from `common`.
+// The jar holds the manifest version and `common`'s classes.
 tasks.pluginUnderTestMetadata {
     pluginClasspath.setFrom(tasks.jar)
 }
@@ -117,7 +113,7 @@ tasks.named("prepareMavenCentralPublishing") {
     )
 }
 
-// The plugin runs only once the release's binary jars resolve beside it.
+// The published plugin needs the binary jars.
 tasks.named("publishPlugins") {
     dependsOn(
         ":verifyReleaseVersion",
@@ -132,11 +128,9 @@ tasks.withType<PublishToMavenRepository>().configureEach {
 }
 
 tasks.withType<Test>().configureEach {
-    // TestKit daemons outlive individual JUnit tests. Keep their working state in the
-    // task-owned temporary directory so each test project can be deleted on Windows.
+    // Outside the test projects, since Windows cannot delete files a live TestKit daemon holds.
     systemProperty("robusta.testkit.root", temporaryDir)
-    // TestKit captures build output in the test JVM's default charset, which
-    // Java 17 takes from the Windows ANSI code page.
+    // TestKit captures output in the default charset.
     jvmArgs("-Dfile.encoding=UTF-8")
 }
 
@@ -163,13 +157,11 @@ val compatibilityTest = tasks.register<Test>("compatibilityTest") {
     shouldRunAfter(functionalTest)
 }
 
-// Gradle 9 requires a Java 17 daemon, so an older consumer JVM is paired with the last
-// Gradle 8 release. The Gradle axis itself is covered by compatibilityTest.
+// Gradle 9 daemons require Java 17.
 fun consumerGradleVersion(javaVersion: Int): String =
     if (javaVersion >= 17) gradle.gradleVersion else latestGradle8Version
 
-// A machine without an old JDK verifies fewer JVMs; CI sets requireAllConsumerJvms so a
-// missing installation fails the gate instead of quietly shrinking it.
+// CI sets this, so a missing JDK fails.
 val requireAllConsumerJvms = providers.gradleProperty("requireAllConsumerJvms")
 
 fun consumerJvmTargets(toolchains: JavaToolchainService): String =

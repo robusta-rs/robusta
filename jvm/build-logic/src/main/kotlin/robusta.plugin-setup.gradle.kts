@@ -18,7 +18,7 @@ dependencies {
     "functionalTestImplementation"(sourceSets.main.get().output)
 }
 
-// `common` is not published, so the jar holds its classes.
+// `common` is not published.
 tasks.jar {
     from(common.sourceSets.main.map { it.output })
 }
@@ -37,10 +37,9 @@ tasks.register<Test>("functionalTest") {
     shouldRunAfter(tasks.test)
     useFakeRobusta()
 
-    // `:binary` publishes the real binary from -ProbustaDebugExecutable or
-    // -ProbustaBinariesDirectory. Without one, the tests that need it are skipped.
+    // Without a real binary, the tests that need it are skipped.
     dependsOn(":binary:publishAllPublicationsToFunctionalTestRepository")
-    // The published files change without the classpath, as Maven's plugin descriptor does.
+    // The published files can change without the classpath.
     val repository = localRepository("functionalTest")
     inputs.dir(repository)
         .withPropertyName("repository")

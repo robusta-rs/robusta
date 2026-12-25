@@ -2,12 +2,7 @@
 
 use std::fmt::{self, Write};
 
-use crate::{
-    Severity,
-    protocol::Diagnostic,
-    reporter::{line_column, scanner_for},
-    source_impls::SpanScanner,
-};
+use crate::{Severity, protocol::Diagnostic, source_impls::SpanScanner};
 
 /// Renders diagnostics as machine-readable JSON.
 #[derive(Debug, Clone, Default)]
@@ -83,6 +78,9 @@ impl JSONReportHandler {
         let source = diagnostic.source_code();
         if let Some(source) = source {
             write!(f, r#""filename": "{}","#, escape(source.name().unwrap_or_default()))?;
+            if !scanner.as_ref().is_some_and(|scanner| scanner.is_for(source.data())) {
+                *scanner = Some(SpanScanner::new(source.data(), 1, 1));
+            }
         }
         f.write_str(r#""labels": ["#)?;
         for (index, label) in diagnostic.labels().iter().enumerate() {
@@ -97,11 +95,14 @@ impl JSONReportHandler {
             write!(f, r#""offset": {},"#, label.offset())?;
             write!(f, r#""length": {},"#, label.len())?;
 
-            if let Some(source) = source {
-                let scanner = scanner_for(scanner, source.data());
-                let position = line_column(scanner, label.offset() as usize);
-                write!(f, r#""line": {},"#, position.line)?;
-                write!(f, r#""column": {}"#, position.column)?;
+            let span = label.span();
+            if let Some(source) = source
+                && source.data().get(span.start as usize..span.end as usize).is_some()
+                && let Some(contents) = scanner.as_mut().and_then(|scanner| scanner.read_span(span))
+                && let Some((line, column)) = contents.line_column_at(span.start as usize)
+            {
+                write!(f, r#""line": {},"#, line + 1)?;
+                write!(f, r#""column": {}"#, column + 1)?;
             } else {
                 f.write_str(r#""line": null,"column": null"#)?;
             }
@@ -156,5 +157,19 @@ mod tests {
         {"message": "no label","severity": "error","filename": "A.java","labels": []}
         {"message": "no source","severity": "error","labels": [{"span": {"offset": 1,"length": 2,"line": null,"column": null}}]}
         "#);
+    }
+
+    #[test]
+    fn a_label_outside_the_source_has_no_position() {
+        let diagnostic = RobustaDiagnostic::error("problem")
+            .with_labels([(10, 10), (10, 11), (6, 50), (40, 50)].map(|(a, b)| Span::new(a, b)))
+            .with_source_code("class A {}");
+
+        let mut output = String::new();
+        JSONReportHandler::new()
+            .render_report(&mut output, diagnostic.as_ref(), &mut None)
+            .unwrap();
+
+        insta::assert_snapshot!(output, @r#"{"message": "problem","severity": "error","filename": "","labels": [{"span": {"offset": 10,"length": 0,"line": 1,"column": 11}},{"span": {"offset": 10,"length": 1,"line": null,"column": null}},{"span": {"offset": 6,"length": 44,"line": null,"column": null}},{"span": {"offset": 40,"length": 10,"line": null,"column": null}}]}"#);
     }
 }

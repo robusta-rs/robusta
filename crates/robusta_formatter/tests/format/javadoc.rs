@@ -1553,6 +1553,372 @@ fn markdown_javadoc_keeps_the_lines_of_quoted_text_after_a_link_definition() {
     assert_eq!(fmt_with_options(source, &options), source);
 }
 
+/// A blank line starts a Markdown paragraph even inside an inline tag or `<pre>`, whose spacing is
+/// text.
+#[test]
+fn markdown_javadoc_keeps_literal_text_after_a_blank_line() {
+    let options = Options {
+        javadoc: Some(JavadocOptions {
+            capitalize_descriptions: true,
+            description_with_dot: DescriptionWithDot::Always,
+            ..JavadocOptions::default()
+        }),
+        ..Options::default()
+    };
+    for (open, close) in [
+        ("{@snippet lang=properties :", "}"),
+        ("{@code", "}"),
+        ("{@link Object", "}"),
+        ("See <pre>", "</pre>"),
+        ("<table>\n<tr><td>\n\n{@code", "}\n\n</td></tr>\n</table>"),
+    ] {
+        let literal =
+            format!("{open}\n  first = 1\n\n  second   = 2\n  third = 3\n\n  last = 4\n{close}");
+        let source = markdown_comment(&format!(
+            "{literal}\n\nwords   after\nit\n\n@param <T> as in\n{literal}\n\nmore   words\nafter it"
+        ));
+        let expected = markdown_comment(&format!(
+            "{literal}\n\nWords after it.\n\n@param <T> as in\n{literal}\n\nmore words after it"
+        ));
+        assert_eq!(
+            fmt_with_options(&format!("{source}class A<T> {{}}\n"), &options),
+            format!("{expected}class A<T> {{}}\n")
+        );
+    }
+}
+
+/// Unlike the text of a `<pre>`, the text of a `<table>` is Markdown after a blank line.
+#[test]
+fn markdown_javadoc_wraps_paragraphs_inside_a_table_element() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "/// <table>\n/// <tr><td>\n///\n/// some   words\n/// in a cell\n///\n/// </td></tr>\n/// </table>\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// <table>
+    /// <tr><td>
+    ///
+    /// some words in a cell
+    ///
+    /// </td></tr>
+    /// </table>
+    class A {}
+    ");
+}
+
+#[test]
+fn markdown_javadoc_wraps_paragraphs_around_a_snippet() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "\
+/// Copies the
+/// names, as in:
+/// {@snippet lang=text :
+/// copy   names
+/// }
+/// The copy is
+/// sorted.
+///
+/// A line with
+/// more
+/// text   {@snippet file=\"A.java\"}
+class A {}
+";
+    let expected = "\
+/// Copies the names, as in:
+/// {@snippet lang=text :
+/// copy   names
+/// }
+/// The copy is sorted.
+///
+/// A line with more
+/// text   {@snippet file=\"A.java\"}
+class A {}
+";
+    assert_eq!(format_stable_with_options(source, &options), expected);
+}
+
+#[test]
+fn markdown_javadoc_keeps_code_with_an_inline_tag() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    for comment in [
+        // The line of the tag is a fence once the tag is replaced.
+        "a\n\n```java {@literal `\n==\n}\nint   x;\n```",
+        // A snippet ends the quote and the HTML block it is in.
+        "> <p>\n> {@snippet :\n> }\n> ```\n> int   x = {@code a};",
+    ] {
+        let source = format!("{}class A {{}}\n", markdown_comment(comment));
+        assert_eq!(format_stable_with_options(&source, &options), source);
+    }
+}
+
+/// The Markdown rules apply inside a `<table>` or `<pre>` after a blank line, but not to the text of
+/// an inline tag there.
+#[test]
+fn markdown_javadoc_keeps_inline_tags_inside_literal_elements() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    for (open, close) in [("<table>\n<tr><td>", "</td></tr>\n</table>"), ("See <pre>", "</pre>")] {
+        for tag in
+            ["{@code *a*   b}", "{@link Object *a*}", "{@snippet lang=text :\n* one\n* two\n}"]
+        {
+            let comment = |emphasis: &str| {
+                markdown_comment(&format!("{open}\n\n{emphasis} and\n{tag}\n\n{close}"))
+            };
+            assert_eq!(
+                format_stable_with_options(
+                    &format!("{}class A {{}}\n", comment("*text*")),
+                    &options
+                ),
+                format!("{}class A {{}}\n", comment("_text_"))
+            );
+        }
+    }
+}
+
+/// A line that starts with `@` inside an inline tag is the tag's text.
+#[test]
+fn javadoc_keeps_at_lines_inside_an_inline_tag() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let text = "See {@link Object the\n@since label} here.\n@see Object {@link Object\n@param one}\n@since   1";
+    let traditional = format!("/**\n * {}\n */\nclass A {{}}\n", text.cow_replace('\n', "\n * "));
+    assert_snapshot!(format_stable_with_options(&traditional, &options), @"
+    /**
+     * See {@link Object the @since label} here.
+     *
+     * @see Object {@link Object @param one}
+     * @since 1
+     */
+    class A {}
+    ");
+    let markdown = format!("{}class A {{}}\n", markdown_comment(text));
+    assert_snapshot!(format_stable_with_options(&markdown, &options), @"
+    /// See {@link Object the
+    /// @since label} here.
+    ///
+    /// @see Object {@link Object
+    /// @param one}
+    /// @since 1
+    class A {}
+    ");
+}
+
+/// `@@` and `@*` are escapes only at the start of a line, and start neither a paragraph nor a tag.
+#[test]
+fn javadoc_keeps_escapes_at_the_start_of_their_line() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let text = "word   word\n@* y\n   @@since   x\nand @@ more\n\n  @@   a\n@see Object x\n@@since y\n\n@* z";
+    let traditional = format!("/**\n * {}\n */\nclass A {{}}\n", text.cow_replace('\n', "\n * "));
+    assert_snapshot!(format_stable_with_options(&traditional, &options), @"
+    /**
+     * word word
+     * @* y
+     * @@since x and @@ more
+     *
+     * @@ a
+     *
+     * @see Object x
+     *     @@since y
+     *
+     *     @* z
+     */
+    class A {}
+    ");
+    let markdown = format!("{}class A {{}}\n", markdown_comment(text));
+    assert_snapshot!(format_stable_with_options(&markdown, &options), @"
+    /// word word
+    /// @* y
+    /// @@since x and @@ more
+    ///
+    /// @@ a
+    ///
+    /// @see Object x
+    ///   @@since y
+    ///
+    /// @* z
+    class A {}
+    ");
+}
+
+#[test]
+fn traditional_javadoc_keeps_escapes_after_a_tag_at_the_start_of_their_line() {
+    let options = |paragraph_html_tags, line_wrapping_style| Options {
+        javadoc: Some(JavadocOptions {
+            paragraph_html_tags,
+            line_wrapping_style,
+            ..JavadocOptions::default()
+        }),
+        ..Options::default()
+    };
+    let source = "/**
+ * See {@link Object the
+ * @@since   label
+ * @* a} and {@summary
+ * @@b}.
+ * <p>
+ * @@c   d
+ *
+ * @* e
+ * f
+ * <ul>
+ * <li>
+ * @@g
+ * </ul>
+ * <pre>h</pre>
+ * @@i
+ * <h2>J</h2> @@k
+ * {@link Object l
+ *
+ * @since m}
+ */
+class A {}
+";
+    assert_snapshot!(format_stable_with_options(source, &options(false, LineWrappingStyle::Greedy)), @"
+    /**
+     * See {@link Object the
+     * @@since label
+     * @* a} and {@summary
+     * @@b}.
+     *
+     * <p>
+     * @@c d
+     *
+     * @* e f
+     *
+     * <ul>
+     *   <li>
+     *       @@g
+     * </ul>
+     *
+     * <pre>h</pre>
+     *
+     * @@i
+     *
+     * <h2>J</h2> @@k {@link Object l
+     *
+     * @since m}
+     */
+    class A {}
+    ");
+    assert_snapshot!(format_stable_with_options(source, &options(true, LineWrappingStyle::Keep)), @"
+    /**
+     * See {@link Object the
+     * @@since label
+     * @* a} and {@summary
+     * @@b}.
+     *
+     * <p>
+     * @@c d
+     *
+     * <p>
+     * @* e
+     * f
+     *
+     * <ul>
+     *   <li>
+     *       @@g
+     * </ul>
+     *
+     * <pre>h</pre>
+     *
+     * @@i
+     *
+     * <h2>J</h2> @@k
+     * {@link Object l
+     *
+     * <p>@since m}
+     */
+    class A {}
+    ");
+}
+
+/// An inline tag without its `}` runs to the end of the comment, past any `@` line.
+#[test]
+fn markdown_javadoc_keeps_the_text_after_an_unclosed_inline_tag() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "/// See {@link Object\n///\n/// kept   words\n///\n/// @see Object   the\n/// class\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// See {@link Object
+    ///
+    /// kept   words
+    ///
+    /// @see Object   the
+    /// class
+    class A {}
+    ");
+    let source = "/// See {@link Object\n/// @since 2 {\n/// @author me }\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// See {@link Object
+    /// @since 2 {
+    /// @author me }
+    class A {}
+    ");
+}
+
+/// javadoc reads a list item in the paragraph, which hides that the line after it is code.
+#[test]
+fn markdown_javadoc_joins_a_number_that_javadoc_reads_as_a_list_marker() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "/// a\n/// 10. b\n///\n///     value   {@code x}\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// a 10. b
+    ///
+    ///     value   {@code x}
+    class A {}
+    ---------- Not idempotent (second pass) ----------
+    /// a 10. b
+    ///
+    /// ```
+    /// value   {@code x}
+    /// ```
+    class A {}
+    ");
+}
+
+/// javadoc finds the tags before it reads the Markdown, so code spans and backslashes in a tag,
+/// and the HTML and quotes around one, do not change where a tag is.
+#[test]
+fn markdown_javadoc_finds_tags_before_it_reads_the_markdown() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    for (comment, expected) in [
+        // The code span holds the first `}`.
+        (
+            "See {@link Object `}` the\n@since label} here.",
+            "See {@link Object `}` the\n@since label} here.",
+        ),
+        // An escaped `{` starts no tag, and an escaped line break starts no line.
+        ("\\{@link Object the\n@since 1 a }", "\\{@link Object the\n\n@since 1 a }"),
+        ("a\\\n@since 1", "a\\\n@since 1"),
+        // A quote holds no fence.
+        ("> ```\n> int   x = {@link Object A};", "> ```\n> int   x = {@link Object A};"),
+        // A backtick fence has no backtick after it, so the first one starts a code span.
+        (
+            "```java {@code `}\nint   x;\n```\n\n*b*   c",
+            "```java {@code `}\nint   x;\n```\n\n*b*   c",
+        ),
+        // HTML elements hold block tags, but code in them does not.
+        (
+            "<table>\n<tr><td>\n\n*a\n@since 1 b*\n</td></tr>\n</table>",
+            "<table>\n<tr><td>\n\n*a\n\n@since 1 b*\n</td></tr>\n</table>",
+        ),
+        ("<div>\n```\n@see Object  l\n</div>", "<div>\n```\n@see Object  l\n</div>"),
+        ("<pre>\na\n\n    @Override   b\n</pre>", "<pre>\na\n\n    @Override   b\n</pre>"),
+        // A block tag ends the list before it, so the code after it is not in the item.
+        (
+            "- a\n@return b\n\n    value   {@code x}",
+            "- a\n\n@return b\n\n```\nvalue   {@code x}\n```",
+        ),
+        // A closing fence that only the Markdown needs would hide a tag that is sorted after it.
+        (
+            "@since 1\n</div>\n~~~\nif (a) {\n\n    b   c\n}\n~~~\n@param a   b",
+            "@param a b\n@since 1\n</div>\n~~~\nif (a) {\n\n    b   c\n}\n~~~",
+        ),
+        // The `*` of an escape is no emphasis.
+        ("a\n@*foo* bar", "a\n@*foo* bar"),
+        ("a *b\n@* c* *d*", "a _b\n@* c_ _d_"),
+    ] {
+        let source = format!("{}class A {{}}\n", markdown_comment(comment));
+        let expected = format!("{}class A {{}}\n", markdown_comment(expected));
+        assert_eq!(format_stable_with_options(&source, &options), expected, "{comment}");
+    }
+}
+
 #[test]
 fn javadoc_keeps_indivisible_hazard_runs_even_when_they_exceed_the_width() {
     let options = Options {
@@ -2658,6 +3024,69 @@ fn markdown_block_tag_indentation_does_not_indent_its_markdown() {
     ");
 }
 
+/// javadoc reads the text after a block tag's name, and after what the tag names, as Markdown of
+/// its own.
+#[test]
+fn markdown_block_tag_descriptions_are_separate_markdown() {
+    let options = settings(JavadocOptions::default());
+    for (comment, expected) in [
+        // An indented first line is code, as after a blank line.
+        ("@since\n    1  2", "@since\n```\n1  2\n```"),
+        ("@since\n    1  2\ntext", "@since\n```\n1  2\n```\n\ntext"),
+        ("@throws A\n    if {@code b}  c\n@see A", "@throws A\n```\nif {@code b}  c\n```\n@see A"),
+        ("@since\n   1  2", "@since 1 2"),
+        ("@since     1  2", "@since 1 2"),
+        ("@throws\n    A if  b", "@throws A if b"),
+        // javadoc skips all whitespace before the description of a parameter.
+        ("@param x\n    the  value", "@param x the value"),
+        ("@param\n    <T>\n    the  value", "@param <T> the value"),
+        ("@param x\n    - a\n    - b", "@param x\n    - a\n    - b"),
+        ("@param x\n    @since  1", "@param x\n@since 1"),
+        // A block can start on the line of the tag.
+        ("@return - a\n- b", "@return - a\n- b"),
+        ("@return 1) a\n1) b", "@return 1. a\n2. b"),
+        ("@return # Title\ntext  x", "@return # Title\ntext x"),
+        ("@return Title\n===\n@@a", "@return # Title\n@@a"),
+        ("@return ```java\nint   x;\n```", "@return ```java\nint x;\n```"),
+        ("@return |a|b|\n|-|-|", "@return | a   | b   |\n| --- | --- |"),
+        ("@param\n  x * a\n* b", "@param x - a\n- b"),
+        // The tag's name is no paragraph, so the list after it needs no blank line.
+        ("@return\n* a\n* b", "@return\n- a\n- b"),
+    ] {
+        let source = format!("{}class A {{}}\n", markdown_comment(comment));
+        let expected = format!("{}class A {{}}\n", markdown_comment(expected));
+        assert_eq!(format_stable_with_options(&source, &options), expected, "{comment}");
+    }
+}
+
+/// javadoc reads the indented fence in the paragraph as an open one, which hides the tag that is
+/// sorted after it.
+#[test]
+fn markdown_javadoc_sorts_a_tag_after_a_fence_that_only_javadoc_reads() {
+    let options = settings(JavadocOptions::default());
+    let source = "/// @since\n///     1\n/// @see A b\n///     ```\n///     c\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// @see A b
+    ///     ```
+    ///     c
+    /// @since
+    /// ```
+    /// 1
+    /// ```
+    class A {}
+    ---------- Not idempotent (second pass) ----------
+    /// @see A b
+    ///     ```
+    ///     c
+    /// @since
+    ///
+    /// ```
+    /// 1
+    /// ```
+    class A {}
+    ");
+}
+
 #[test]
 fn markdown_javadoc_normalizes_its_markup() {
     let source = concat!(
@@ -2980,8 +3409,7 @@ fn param_tags_name_type_parameters_on_the_next_line() {
        */
       abstract <TABLE, PRE> int n();
 
-      /// @param
-      /// <PRE> the prefix type
+      /// @param <PRE> the prefix type
       /// @return the _count_
       abstract <PRE> int m();
     }

@@ -7,10 +7,10 @@ impl Lexer<'_> {
             self.pos += 3;
             return TokenKind::Ellipsis;
         }
-        if self.peek2().is_some_and(|b| b.is_ascii_digit()) {
-            self.scan_dot_decimal_float()
+        self.pos += 1;
+        if self.peek().is_some_and(|b| b.is_ascii_digit()) {
+            self.decimal_literal_after_decimal_point()
         } else {
-            self.pos += 1;
             TokenKind::Dot
         }
     }

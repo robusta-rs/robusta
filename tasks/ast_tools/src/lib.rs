@@ -225,7 +225,7 @@ mod tests {
             );
         }
         for name in &kinds {
-            assert!(ast_kind.contains(&format!("    {name},\n")), "{name} has no AstType variant");
+            assert!(ast_kind.contains(&format!("    {name} = ")), "{name} has no AstType variant");
         }
     }
 

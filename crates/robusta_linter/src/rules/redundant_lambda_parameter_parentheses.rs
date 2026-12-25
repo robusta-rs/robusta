@@ -22,11 +22,9 @@ declare_robusta_lint! {
     /// multi-parameter lists stay parenthesized because they use different
     /// grammar productions.
     RedundantLambdaParameterParentheses {
-        rule: REDUNDANT_LAMBDA_PARAMETER_PARENTHESES,
         summary: "Reports parentheses around one concise lambda parameter.",
         category: Style,
         fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
-        node_types: [LambdaExpression],
     }
 }
 
@@ -62,7 +60,7 @@ mod tests {
     use crate::tester::Tester;
 
     fn tester() -> Tester {
-        Tester::new(&REDUNDANT_LAMBDA_PARAMETER_PARENTHESES)
+        Tester::new(RedundantLambdaParameterParentheses::NAME)
     }
 
     #[test]

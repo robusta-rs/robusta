@@ -985,6 +985,11 @@ fn an_unparsable_file_prevents_every_baseline_update() {
     assert_eq!(stderr(&prune), not_updated);
     assert_eq!(read(&baseline_path(&temp)), TWO_ALLOWED.cow_replace('2', "5"));
 
+    // A run that only enforces the baseline had nothing to update.
+    let enforce = robusta_in_dir(&["lint"], &temp.dir);
+    assert_eq!(enforce.status.code(), Some(1), "{}", stdout(&enforce));
+    assert_eq!(stderr(&enforce), "");
+
     for command in ["lint", "check"] {
         for flags in [&["--fix"][..], &["--fix", "--suppress-all"][..]] {
             if command == "check" && flags.contains(&"--suppress-all") {

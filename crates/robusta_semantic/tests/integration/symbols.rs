@@ -381,6 +381,22 @@ fn receiver_parameters_declare_no_symbol() {
 }
 
 #[test]
+fn an_underscore_declares_no_symbol() {
+    let allocator = Allocator::new();
+    let source = "class _ { int _; int _(int _) { int _ = 1; _ = 2; return _; } }";
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+
+    assert_eq!(scoping.symbols_enumerated().count(), 0);
+    let references = scoping
+        .references()
+        .iter()
+        .map(|reference| (reference.name(), reference.kind(), reference.symbol_id()))
+        .collect::<Vec<_>>();
+    assert_eq!(references, [("_", ReferenceKind::Write, None), ("_", ReferenceKind::Read, None)]);
+}
+
+#[test]
 fn qualified_super_qualifiers_name_types() {
     let allocator = Allocator::new();
     let source = "interface I { default void m() {} } class A implements I { \
@@ -502,6 +518,38 @@ fn a_local_or_parameter_redeclared_in_its_scope_is_an_error() {
             &[],
         ),
         ("void m(Object o) { while (!(o instanceof String s)) { break; } String s = \"\"; }", &[]),
+        (
+            "void m(Object o) { while (!(o instanceof String s)) { for (;;) break; } String s = \"\"; }",
+            &["s"],
+        ),
+        // javac 17 alone accepts these: it takes the `break` for one out of the loop.
+        (
+            "void m(Object o, boolean c) { l: { while (!(o instanceof String s)) { \
+             if (c) break l; } String s = \"\"; } }",
+            &[],
+        ),
+        (
+            "void m(Object o, int n) { while (!(o instanceof String s)) { \
+             switch (n) { case 1: break; } } String s = \"\"; }",
+            &[],
+        ),
+        (
+            "void m(Object o, int n) { while (!(o instanceof String s)) { \
+             switch (n) { case 1 -> n++; default -> n--; } } String s = \"\"; }",
+            &[],
+        ),
+        // javac alone rejects these, the second only in 17: it keeps the pattern
+        // variable in scope.
+        (
+            "void m(Object o, int n) { do if (!(o instanceof String s)) return; \
+             while (n++ < 3); String s = \"\"; }",
+            &[],
+        ),
+        (
+            "void m(Object o, boolean c) { l: if (!(o instanceof String s)) { \
+             if (c) break l; return; } String s = \"\"; }",
+            &[],
+        ),
         // Whether these `switch` and `while` statements can complete normally
         // depends on declarations outside the file.
         (

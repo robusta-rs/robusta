@@ -47,12 +47,10 @@ declare_robusta_lint! {
     /// `x + y` with an unknown `y` may be string concatenation and is not
     /// reported.
     BrokenNullCheck {
-        rule: BROKEN_NULL_CHECK,
         summary: "Reports a null comparison whose short-circuited operand dereferences the value just proved null.",
         category: Correctness,
         // Changing the comparison or the connective repairs the code, with different results.
         fix: RuleFixMeta::None,
-        node_types: [BinaryExpression],
     }
 }
 
@@ -388,7 +386,7 @@ mod tests {
     use crate::tester::Tester;
 
     fn tester() -> Tester {
-        Tester::new(&BROKEN_NULL_CHECK)
+        Tester::new(BrokenNullCheck::NAME)
     }
 
     #[test]

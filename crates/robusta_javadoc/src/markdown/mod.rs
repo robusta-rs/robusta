@@ -1,4 +1,4 @@
-use std::{iter, ops::Range, sync::LazyLock};
+use std::{borrow::Cow, iter, ops::Range, sync::LazyLock};
 
 use robusta_commonmark_java::{
     Arena,
@@ -7,7 +7,7 @@ use robusta_commonmark_java::{
     parser::{IncludeSourceSpans, Parser},
 };
 
-use crate::{Tag, TagForm};
+use crate::{Tag, TagForm, parser::javadoc_tag::description_start};
 
 /// The parser javadoc reads Markdown comments with.
 static PARSER: LazyLock<Parser> = LazyLock::new(|| {
@@ -16,6 +16,70 @@ static PARSER: LazyLock<Parser> = LazyLock::new(|| {
         .include_source_spans(IncludeSourceSpans::BlocksAndInlines)
         .build()
 });
+
+/// An inline tag or an escape, whose text is not Markdown.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Replaced {
+    pub range: Range<usize>,
+    /// Whether javadoc renders it as a block.
+    pub is_block: bool,
+}
+
+impl Replaced {
+    /// The inline tags in `tags` and the `escapes`, in order.
+    pub(crate) fn all(tags: &[Tag], escapes: Vec<Range<usize>>) -> Vec<Self> {
+        let mut replaced = tags
+            .iter()
+            .filter(|tag| tag.form() == TagForm::Inline)
+            .map(|tag| Self { range: tag.range(), is_block: tag.is_block() })
+            .chain(escapes.into_iter().map(|range| Self { range, is_block: false }))
+            .collect::<Vec<_>>();
+        replaced.sort_by_key(|item| item.range.start);
+        replaced
+    }
+
+    /// The items in `section`, relative to it.
+    pub(crate) fn within(items: &[Self], section: &Range<usize>) -> Vec<Self> {
+        items
+            .iter()
+            .filter(|item| section.contains(&item.range.start))
+            .map(|Self { range, is_block }| Self {
+                // An unclosed tag holds the empty lines after the section.
+                range: range.start - section.start..range.end.min(section.end) - section.start,
+                is_block: *is_block,
+            })
+            .collect()
+    }
+}
+
+/// `content` with each of `items`, which are in order, as one word or HTML comment of its length.
+///
+/// javadoc replaces the tags before it reads the Markdown, so the text of a tag starts, ends, or
+/// joins nothing around it. It puts a tag that is a block on a line of its own.
+pub fn replace_tags<'a>(content: &'a str, items: &[Replaced]) -> Cow<'a, str> {
+    let mut replaced = String::new();
+    let mut cursor = 0;
+    for Replaced { range, is_block } in items {
+        // A tag can hold others.
+        if range.start < cursor {
+            continue;
+        }
+        replaced.push_str(&content[cursor..range.start]);
+        let newline = if replaced.is_empty() || replaced.ends_with('\n') { "" } else { "\n" };
+        match range.len().checked_sub(newline.len() + "<!---->".len()) {
+            Some(width) if *is_block => {
+                replaced.extend([newline, "<!--", &"$".repeat(width), "-->"]);
+            }
+            _ => replaced.extend(iter::repeat_n('$', range.len())),
+        }
+        cursor = range.end;
+    }
+    if cursor == 0 {
+        return Cow::Borrowed(content);
+    }
+    replaced.push_str(&content[cursor..]);
+    Cow::Owned(replaced)
+}
 
 /// The nodes javadoc reads from the Markdown `content`, with their positions in it.
 pub struct Tree<'a> {
@@ -121,18 +185,17 @@ pub fn children<'a>(node: &Node<'a>) -> impl Iterator<Item = &'a Node<'a>> + use
     iter::successors(node.get_first_child(), |child| child.get_next())
 }
 
-/// The description and each block tag in `tags`, a block tag from its `@`.
+/// The description of the comment and of each block tag in `tags`.
 ///
 /// javadoc reads each as separate Markdown, to the end of its last non-empty line, so a block
-/// open there ends with that line, whitespace included. The spaces before a block tag do not
-/// indent its Markdown.
+/// open there ends with that line, whitespace included.
 pub fn sections(content: &str, tags: &[Tag]) -> Vec<Range<usize>> {
     let mut sections = Vec::new();
     let mut start = 0;
     for tag in tags.iter().filter(|tag| tag.form() == TagForm::Block) {
         let line_start = content[..tag.range().start].rfind('\n').map_or(0, |newline| newline + 1);
-        sections.push(start..line_start);
-        start = tag.range().start;
+        sections.push(start.min(line_start)..line_start);
+        start = description_start(content, tag);
     }
     sections.push(start..content.len());
     for section in &mut sections {

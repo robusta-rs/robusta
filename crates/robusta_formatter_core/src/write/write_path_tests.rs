@@ -3,10 +3,11 @@ use robusta_allocator::Allocator;
 use robusta_allocator::Vec as ArenaVec;
 
 use crate::{
-    BestFittingElement, Document, Format, FormatElement, FormatState, Formatted, Formatter,
-    LineMode, SimpleFormatContext, Tag,
+    BestFittingElement, Document, Format, FormatElement, FormatState, Formatted, Formatter, Group,
+    LineMode, MemoizeFormat, SimpleFormatContext, Tag, best_fitting,
     builders::{
-        best_fitting_variant, group, hard_line_break, indent, soft_line_break_or_space, space, text,
+        best_fitting_variant, group, group_then_indent, hard_line_break, if_group_breaks, indent,
+        line_suffix, line_suffix_boundary, soft_line_break_or_space, space, text,
     },
     format_args,
 };
@@ -276,4 +277,74 @@ fn replace_end_swaps_the_written_tail() {
         f.into_vec().as_slice(),
         [FormatElement::token("keep"), FormatElement::token("tail")]
     );
+}
+
+#[test]
+fn group_then_indent_marks_only_content_that_can_start_a_line() {
+    fn elements<'ast>(
+        content: &impl Format<'ast, Context>,
+        allocator: &'ast Allocator,
+    ) -> ArenaVec<'ast, FormatElement<'ast>> {
+        let mut state = state(allocator);
+        let mut f = Formatter::new(&mut state);
+        let id = f.state().group_id("continuation");
+        let line = soft_line_break_or_space();
+        crate::write!(f, [token("before")]);
+        crate::write!(f, [group_then_indent(group(&line), content, id).double(true)]);
+        crate::write!(f, [token("after")]);
+        f.into_vec()
+    }
+
+    let allocator = &Allocator::new();
+    assert_eq!(
+        elements(&format_args!(token("name"), group(&token("()"))), allocator).as_slice(),
+        [
+            FormatElement::token("before"),
+            FormatElement::Tag(Tag::StartGroup(Group::new())),
+            FormatElement::Line(LineMode::SoftOrSpace),
+            FormatElement::Tag(Tag::EndGroup),
+            FormatElement::token("name"),
+            FormatElement::Tag(Tag::StartGroup(Group::new())),
+            FormatElement::token("()"),
+            FormatElement::Tag(Tag::EndGroup),
+            FormatElement::token("after"),
+        ]
+    );
+
+    for content in [
+        &soft_line_break_or_space() as &dyn Format<'_, Context>,
+        &line_suffix(&token("// comment")),
+        &line_suffix_boundary(),
+        &text("a\nb"),
+        &format_args!(token("a"), token("b")).memoized(),
+        &best_fitting!(token("a"), token("b")),
+    ] {
+        let elements = elements(&format_args!(token("name"), content), allocator);
+        let FormatElement::Tag(Tag::StartGroup(group)) = &elements[1] else {
+            panic!("no group in {elements:?}");
+        };
+        let id = group.id().unwrap();
+        let start = FormatElement::Tag(Tag::StartIndentIfGroupBreaks(id));
+        let end = FormatElement::Tag(Tag::EndIndentIfGroupBreaks(id));
+        assert_eq!(elements[4..7], [start.clone(), start, FormatElement::token("name")]);
+        assert_eq!(
+            elements[elements.len() - 3..],
+            [end.clone(), end, FormatElement::token("after")]
+        );
+    }
+}
+
+#[test]
+fn group_then_indent_writes_nothing_where_its_content_is_dropped() {
+    let allocator = &Allocator::new();
+    let mut state = state(allocator);
+    let mut f = Formatter::new(&mut state);
+    let id = f.state().group_id("continuation");
+    let line = soft_line_break_or_space();
+    let name = token("name");
+    let continuation = group_then_indent(group(&line), &name, id);
+
+    f.remove_soft_lines(|f| crate::write!(f, [if_group_breaks(&continuation)]));
+
+    assert_eq!(f.elements(), []);
 }

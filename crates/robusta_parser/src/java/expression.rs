@@ -1,16 +1,20 @@
 use super::{
     grammar::CoverGrammar,
-    operator::{assign_op, binary_op, update_op},
+    operator::{assign_op, binary_op, unary_op, update_op},
 };
 use crate::*;
 
 impl<'a> Parser<'a> {
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn identifier_name(&mut self, what: &'static str) -> Result<IdentifierName<'a>> {
         let token = self.expect_identifier(what)?;
         let name = self.identifier_text(token);
         Ok(IdentifierName::new(token.span, name, self))
     }
 
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn identifier_reference(
         &mut self,
         what: &'static str,
@@ -46,20 +50,9 @@ impl<'a> Parser<'a> {
         BindingIdentifier::new(span, name, self)
     }
 
-    /// Parse a variable name, allowing `_` for unnamed binders.
-    pub(super) fn variable_declarator_id(
-        &mut self,
-        what: &'static str,
-    ) -> Result<BindingIdentifier<'a>> {
-        if let Some(underscore) = self.eat(TokenKind::Underscore) {
-            return Ok(self.binding(underscore.span, "_"));
-        }
-        self.binding_identifier(what)
-    }
-
     pub(crate) fn expression(&mut self) -> Result<Expression<'a>> {
         // `when test(x -> x > 0) ->` permits nested lambdas.
-        self.with_case_label(false, Self::assignment_expression)
+        self.context_remove(Context::CaseLabel, Self::assignment_expression)
     }
 
     pub(crate) fn assignment_expression(&mut self) -> Result<Expression<'a>> {
@@ -101,14 +94,25 @@ impl<'a> Parser<'a> {
         Ok(Expression::new_assignment_expression(self.end_span(start), target, op, value, self))
     }
 
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn conditional_expression(&mut self) -> Result<Expression<'a>> {
         let condition = self.binary_expression(Precedence::Conditional)?;
         let Some(question) = self.eat(TokenKind::Question) else {
             return Ok(condition);
         };
+        self.conditional_expression_after_question(condition, question.span)
+    }
+
+    /// Parse the rest of a conditional expression whose `?` has been consumed.
+    fn conditional_expression_after_question(
+        &mut self,
+        condition: Expression<'a>,
+        question_span: Span,
+    ) -> Result<Expression<'a>> {
         let start = condition.span().start;
         let when_true = self.expression()?;
-        self.expect_conditional_alternative(question.span)?;
+        self.expect_conditional_alternative(question_span)?;
         // The false branch allows lambdas, excluding assignments (JLS §15.25).
         let when_false = if self.at_lambda() {
             self.lambda_expression()?
@@ -124,11 +128,24 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
+    fn binary_expression(&mut self, min_precedence: Precedence) -> Result<Expression<'a>> {
+        let lhs = self.unary_expression()?;
+        if !self.kind().is_binary_operator() {
+            return Ok(lhs);
+        }
+        self.binary_expression_rest(lhs, min_precedence)
+    }
+
     /// Climb operators that bind tighter than `min_precedence`, associating equal
     /// operators left. `instanceof` takes a type or pattern instead of an
     /// expression (JLS §15.20).
-    fn binary_expression(&mut self, min_precedence: Precedence) -> Result<Expression<'a>> {
-        let mut lhs = self.unary_expression()?;
+    fn binary_expression_rest(
+        &mut self,
+        mut lhs: Expression<'a>,
+        min_precedence: Precedence,
+    ) -> Result<Expression<'a>> {
         loop {
             if self.kind() == TokenKind::Instanceof {
                 if Precedence::Compare <= min_precedence {
@@ -173,64 +190,6 @@ impl<'a> Parser<'a> {
         Ok(InstanceofRhs::from(self.ty()?))
     }
 
-    pub(crate) fn at_pattern(&self) -> bool {
-        self.at_record_pattern() || self.at_type_pattern()
-    }
-
-    pub(crate) fn pattern(&mut self) -> Result<Pattern<'a>> {
-        if self.at_record_pattern() {
-            return Ok(Pattern::RecordPattern(self.record_pattern()?));
-        }
-        if self.at_type_pattern() {
-            return Ok(Pattern::TypePattern(self.type_pattern()?));
-        }
-        Err(diagnostics::expected_pattern(self.cur().span))
-    }
-
-    fn at_record_pattern(&self) -> bool {
-        self.type_end_from(0)
-            .is_some_and(|after_type| self.nth_kind(after_type) == TokenKind::LParen)
-    }
-
-    fn record_pattern(&mut self) -> Result<Box<'a, RecordPattern<'a>>> {
-        let start = self.cur_start();
-        let ty = self.ty()?;
-        let open = self.expect(TokenKind::LParen, "`(` to open the record pattern")?.span;
-        let components = self.delimited_list(
-            TokenKind::RParen,
-            "`)` to close the record pattern",
-            open,
-            Self::component_pattern,
-        )?;
-        Ok(RecordPattern::boxed(self.end_span(start), ty, components, self))
-    }
-
-    fn component_pattern(&mut self) -> Result<ComponentPattern<'a>> {
-        if let Some(underscore) = self.eat(TokenKind::Underscore) {
-            return Ok(ComponentPattern::new_match_all_pattern(underscore.span, self));
-        }
-        Ok(ComponentPattern::from(self.pattern()?))
-    }
-
-    /// Require a binder after the type and any pattern modifiers.
-    pub(crate) fn at_type_pattern(&self) -> bool {
-        let after_modifiers = self.modifier_list_end_from(0);
-        self.variable_type_end_from(after_modifiers).is_some_and(|after_type| {
-            self.nth_kind(after_type).is_identifier()
-                || self.nth_kind(after_type) == TokenKind::Underscore
-        })
-    }
-
-    pub(crate) fn type_pattern(&mut self) -> Result<Box<'a, TypePattern<'a>>> {
-        let start = self.cur_start();
-        let modifiers = self.modifiers()?;
-        let ty = self.variable_type()?;
-        let name = self.variable_declarator_id("a pattern variable name")?;
-        let declarator = VariableDeclarator::new(name.span, name, Vec::new_in(self), None, self);
-        let declaration = self.single_variable_declaration(start, modifiers, ty, declarator);
-        Ok(TypePattern::boxed(declaration.span, declaration, self))
-    }
-
     /// Read a binary operator and its token count. Reconstruct right shifts
     /// from adjacent `>` tokens, leaving shift assignments to [`Self::peek_assign_op`].
     fn peek_binary_op(&self) -> Option<(BinaryOp, usize)> {
@@ -264,16 +223,20 @@ impl<'a> Parser<'a> {
         assign_op(self.kind()).map(|op| (op, 1))
     }
 
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     fn unary_expression(&mut self) -> Result<Expression<'a>> {
-        let op = match self.kind() {
-            TokenKind::Plus => UnaryOp::Plus,
-            TokenKind::Minus => UnaryOp::Minus,
-            TokenKind::Bang => UnaryOp::Not,
-            TokenKind::Tilde => UnaryOp::BitNot,
-            TokenKind::LParen if self.at_cast() => return self.cast_expression(),
-            TokenKind::Switch => return self.switch_expression(),
-            _ => return self.update_expression(),
-        };
+        if let Some(op) = unary_op(self.kind()) {
+            return self.prefix_unary_expression(op);
+        }
+        match self.kind() {
+            TokenKind::LParen if self.at_cast() => self.cast_expression(),
+            TokenKind::Switch => self.switch_expression(),
+            _ => self.update_expression(),
+        }
+    }
+
+    fn prefix_unary_expression(&mut self, op: UnaryOp) -> Result<Expression<'a>> {
         let start = self.cur_start();
         self.bump();
         let operand = self.unary_expression()?;
@@ -307,6 +270,7 @@ impl<'a> Parser<'a> {
             return true;
         }
         let next = self.nth_kind(close + 1);
+        // `(a) x` and `(a) _ -> x`.
         next.is_identifier()
             || next.is_literal()
             // `(a) int.class` and `(a) int[]::new`.
@@ -354,25 +318,18 @@ impl<'a> Parser<'a> {
     fn switch_expression(&mut self) -> Result<Expression<'a>> {
         let start = self.cur_start();
         self.expect(TokenKind::Switch, "`switch`")?;
-        let (selector, cases) = self.switch_rest()?;
+        let (selector, cases) = self.context_add(Context::Yield, Self::switch_rest)?;
         Ok(Expression::new_switch_expression(self.end_span(start), selector, cases, self))
     }
 
     /// Parse `++`/`--` before a unary expression (JLS §15.15.1–2), or a primary
     /// chain and the `++`/`--` after it (JLS §15.14). `.<T>name` requires a call.
     /// No chain link may follow `++`/`--`.
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     fn update_expression(&mut self) -> Result<Expression<'a>> {
         if let Some(op) = update_op(self.kind()) {
-            let start = self.cur_start();
-            self.bump();
-            let target = AssignmentTarget::cover(self.unary_expression()?)?;
-            return Ok(Expression::new_update_expression(
-                self.end_span(start),
-                op,
-                true,
-                target,
-                self,
-            ));
+            return self.prefix_update_expression(op);
         }
         let mut expr = self.primary_chain()?;
         // `x++++` is `(x++)++`, which the cover grammar rejects.
@@ -383,6 +340,13 @@ impl<'a> Parser<'a> {
             expr = Expression::new_update_expression(self.end_span(start), op, false, target, self);
         }
         Ok(expr)
+    }
+
+    fn prefix_update_expression(&mut self, op: UpdateOp) -> Result<Expression<'a>> {
+        let start = self.cur_start();
+        self.bump();
+        let target = AssignmentTarget::cover(self.unary_expression()?)?;
+        Ok(Expression::new_update_expression(self.end_span(start), op, true, target, self))
     }
 
     fn primary_chain(&mut self) -> Result<Expression<'a>> {
@@ -653,19 +617,18 @@ impl<'a> Parser<'a> {
         let start = self.cur_start();
         self.expect(TokenKind::New, "`new`")?;
         let constructor_type_args = self.type_arguments(false)?;
-        let after_annotations = self.annotations_end_from(0);
-        if self.nth_kind(after_annotations).is_primitive_type() {
+        if self.kind_after_annotations().is_primitive_type() {
             if constructor_type_args.is_some() {
                 return Err(diagnostics::array_creation_type_arguments(self.cur().span));
             }
             let ty = self.primitive_type()?;
-            if self.nth_kind(self.annotations_end_from(0)) != TokenKind::LBracket {
+            if self.kind_after_annotations() != TokenKind::LBracket {
                 return Err(diagnostics::primitive_creation_without_dimension(self.cur().span));
             }
             return self.array_creation_rest(start, ty);
         }
         let ty = self.class_type_allowing_diamond(true)?;
-        if self.nth_kind(self.annotations_end_from(0)) == TokenKind::LBracket {
+        if self.kind_after_annotations() == TokenKind::LBracket {
             if ty.type_arguments().is_some_and(TypeArguments::is_diamond) {
                 return Err(diagnostics::array_creation_diamond(self.cur().span));
             }
@@ -694,13 +657,13 @@ impl<'a> Parser<'a> {
     ) -> Result<Expression<'a>> {
         self.expect(TokenKind::New, "`new`")?;
         let constructor_type_args = self.type_arguments(false)?;
-        if self.nth_kind(self.annotations_end_from(0)).is_primitive_type() {
+        if self.kind_after_annotations().is_primitive_type() {
             return Err(diagnostics::qualified_array_creation(self.cur().span));
         }
         let annotations = self.annotations()?;
         let name = self.identifier_name("a name")?;
         let type_args = self.type_arguments(true)?;
-        if self.nth_kind(self.annotations_end_from(0)) == TokenKind::LBracket {
+        if self.kind_after_annotations() == TokenKind::LBracket {
             return Err(diagnostics::qualified_array_creation(self.cur().span));
         }
         let (args, body) = self.creation_rest()?;
@@ -730,7 +693,7 @@ impl<'a> Parser<'a> {
     fn array_creation_rest(&mut self, start: u32, element: Type<'a>) -> Result<Expression<'a>> {
         let mut dims = Vec::new_in(self);
         let mut seen_empty = false;
-        while self.nth_kind(self.annotations_end_from(0)) == TokenKind::LBracket {
+        while self.kind_after_annotations() == TokenKind::LBracket {
             let dim_start = self.cur_start();
             let annotations = self.annotations()?;
             self.bump();

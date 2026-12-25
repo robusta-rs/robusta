@@ -137,8 +137,7 @@ fn format_label<'a>(
         ),
         _ => unreachable!("a switch label belongs to a rule or case"),
     };
-    let end =
-        label.map_or_else(|| keyword_end(f, item.span().start, "default"), |it| it.span().end);
+    let end = label.map_or_else(|| keyword_end(f, item.span().start), |it| it.span().end);
     match (label, block_separator) {
         (Some(label), None) => label.fmt(f),
         (Some(label), Some(_)) => format_content_without_comments_after(&label, end, f),

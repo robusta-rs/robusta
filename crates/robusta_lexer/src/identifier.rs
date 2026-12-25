@@ -25,7 +25,7 @@ impl Lexer<'_> {
         // Unicode characters and ignorable ASCII controls take the uncommon path.
         let next_byte = self.byte_search(&NOT_ASCII_ID_CONTINUE_TABLE);
         if next_byte.is_some_and(|byte| !byte.is_ascii() || is_ascii_ident_ignorable(byte)) {
-            self.scan_ident_uncommon(start);
+            return self.identifier_name_uncommon(start);
         }
         self.identifier_kind::<CHECK_KEYWORD>(start)
     }
@@ -61,16 +61,15 @@ impl Lexer<'_> {
     #[cold]
     #[inline(never)]
     fn identifier_token_uncommon(&mut self, start: usize) {
-        self.scan_ident_uncommon(start);
-        // A character no identifier may contain can end a keyword, as in `class☃`
-        let kind = match_keyword(&self.src[start..self.pos]);
+        let kind = self.identifier_name_uncommon(start);
         self.finish_fresh_token(kind, start);
     }
 
-    /// Consume the rest of an identifier from its first Unicode or ignorable character.
+    /// Consume the rest of an identifier from its first Unicode or ignorable character,
+    /// and return its kind.
     #[cold]
     #[inline(never)]
-    fn scan_ident_uncommon(&mut self, start: usize) {
+    fn identifier_name_uncommon(&mut self, start: usize) -> TokenKind {
         let mut first_ignorable = None;
         while let Some(&byte) = self.src.get(self.pos) {
             if byte.is_ascii() {
@@ -93,10 +92,23 @@ impl Lexer<'_> {
                 self.pos += ch.len_utf8();
             }
         }
-        if let Some(first) = first_ignorable {
-            let name = remove_ignorable_characters(&self.text[start..self.pos], first - start);
+        let Some(first) = first_ignorable else {
+            // A character no identifier may contain can end a keyword, as in `class☃`
+            return match_keyword(&self.src[start..self.pos]);
+        };
+        let word = &self.text[start..self.pos];
+        let name = remove_ignorable_characters(word, first - start);
+        // javac reads `cl\u200cass` as `class`, but looks a word up with its supplementary
+        // ignorable characters, such as U+E0001, so none with one is a keyword
+        let kind = if word.contains(|ch| ch > '\u{ffff}') {
+            TokenKind::Identifier
+        } else {
+            match_keyword(name.as_bytes())
+        };
+        if kind.is_identifier() {
             self.identifier_names.insert(offset32(start), name);
         }
+        kind
     }
 }
 

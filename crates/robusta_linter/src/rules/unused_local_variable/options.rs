@@ -2,23 +2,13 @@ use lazy_regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+#[derive(Debug, Default, Clone, Deserialize, Serialize, JsonSchema)]
 #[serde(default, deny_unknown_fields, rename_all = "kebab-case")]
 pub(super) struct UnusedLocalVariableConfig {
     /// Regular expression matching names the rule should ignore.
     #[serde(with = "ignore_pattern", skip_serializing_if = "Option::is_none")]
     #[schemars(schema_with = "ignore_pattern::schema")]
     pub ignore_pattern: Option<Regex>,
-}
-
-impl UnusedLocalVariableConfig {
-    pub const DEFAULT: Self = Self { ignore_pattern: None };
-}
-
-impl Default for UnusedLocalVariableConfig {
-    fn default() -> Self {
-        Self::DEFAULT
-    }
 }
 
 mod ignore_pattern {

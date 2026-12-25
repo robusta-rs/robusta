@@ -3,8 +3,8 @@ InventoryLedger.java:
   sys allocs: 12
   sys reallocs: 51
   sys deallocs: 12
-  sys alloc bytes: 168704 # 168.70 kB
-  sys peak growth: 165704 # 165.70 kB
+  sys alloc bytes: 138872 # 138.87 kB
+  sys peak growth: 136968 # 136.97 kB
   arena allocs: 0
   arena reallocs: 0
   arena size: 118864 # 118.86 kB
@@ -14,8 +14,8 @@ RetryPolicy.java:
   sys allocs: 10
   sys reallocs: 37
   sys deallocs: 10
-  sys alloc bytes: 42568 # 42.57 kB
-  sys peak growth: 41656 # 41.66 kB
+  sys alloc bytes: 34904 # 34.90 kB
+  sys peak growth: 34424 # 34.42 kB
   arena allocs: 0
   arena reallocs: 0
   arena size: 34808 # 34.81 kB

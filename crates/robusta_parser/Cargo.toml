@@ -25,6 +25,7 @@ robusta_lexer = { workspace = true }
 robusta_span = { workspace = true }
 robusta_syntax = { workspace = true }
 
+bitflags = { workspace = true }
 rustc-hash = { workspace = true }
 
 [dev-dependencies]

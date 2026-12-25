@@ -2,158 +2,6 @@ use super::VariableDeclarationParent;
 use crate::*;
 
 impl<'a> Parser<'a> {
-    pub(crate) fn constructor_body(&mut self) -> Result<Block<'a>> {
-        let start = self.cur_start();
-        let mut seen_invocation = false;
-        let statements = self.braced_list(
-            "`{` to open a constructor body",
-            "`}` to close the constructor body",
-            |parser| {
-                // JLS §8.8.7 allows constructor invocations after a prologue.
-                if !parser.at_constructor_invocation() {
-                    return parser.statement(StatementContext::StatementList);
-                }
-                if seen_invocation {
-                    return Err(diagnostics::second_constructor_invocation(parser.cur().span));
-                }
-                let invocation = parser.constructor_invocation()?;
-                seen_invocation = true;
-                Ok(Statement::ConstructorInvocation(invocation))
-            },
-        )?;
-        Ok(Block::new(self.end_span(start), statements, self))
-    }
-
-    fn at_constructor_invocation(&self) -> bool {
-        if matches!(self.kind(), TokenKind::This | TokenKind::Super) {
-            return self.nth_kind(1) == TokenKind::LParen;
-        }
-        if self.kind() == TokenKind::Lt
-            && self.type_arguments_end_from(1).is_some_and(|end| {
-                matches!(self.nth_kind(end), TokenKind::This | TokenKind::Super)
-                    && self.nth_kind(end + 1) == TokenKind::LParen
-            })
-        {
-            return true;
-        }
-        self.at_qualified_constructor_invocation()
-    }
-
-    /// Look ahead for a primary chain ending in `.[TypeArguments]super(...)`.
-    /// Stop at top-level operators that cannot belong to the qualifier.
-    fn at_qualified_constructor_invocation(&self) -> bool {
-        if !self.kind().is_identifier()
-            && !self.kind().is_literal()
-            && !matches!(
-                self.kind(),
-                TokenKind::This | TokenKind::Super | TokenKind::New | TokenKind::LParen
-            )
-        {
-            return false;
-        }
-
-        let mut n = 0usize;
-        let mut paren_depth = 0usize;
-        let mut bracket_depth = 0usize;
-        let mut brace_depth = 0usize;
-        loop {
-            let at_top = paren_depth == 0 && bracket_depth == 0 && brace_depth == 0;
-            match self.nth_kind(n) {
-                TokenKind::Eof => return false,
-                TokenKind::Dot if at_top => {
-                    if self
-                        .constructor_super_after_dot_from(n + 1)
-                        .is_some_and(|super_at| self.nth_kind(super_at + 1) == TokenKind::LParen)
-                    {
-                        return n > 0;
-                    }
-                }
-                TokenKind::Semicolon | TokenKind::RBrace if at_top => return false,
-                kind if at_top && is_constructor_invocation_lookahead_boundary(kind) => {
-                    return false;
-                }
-                TokenKind::LParen => paren_depth += 1,
-                TokenKind::RParen => {
-                    if paren_depth == 0 {
-                        return false;
-                    }
-                    paren_depth -= 1;
-                }
-                TokenKind::LBracket => bracket_depth += 1,
-                TokenKind::RBracket => {
-                    if bracket_depth == 0 {
-                        return false;
-                    }
-                    bracket_depth -= 1;
-                }
-                TokenKind::LBrace => brace_depth += 1,
-                TokenKind::RBrace => {
-                    if brace_depth == 0 {
-                        return false;
-                    }
-                    brace_depth -= 1;
-                }
-                _ => {}
-            }
-            n += 1;
-        }
-    }
-
-    /// Find `super` in `.super(...)` or `.<T>super(...)` after the dot.
-    fn constructor_super_after_dot_from(&self, mut n: usize) -> Option<usize> {
-        if self.nth_kind(n) == TokenKind::Lt {
-            n = self.type_arguments_end_from(n + 1)?;
-        }
-        (self.nth_kind(n) == TokenKind::Super).then_some(n)
-    }
-
-    pub(crate) fn at_qualified_constructor_super_tail(&self) -> bool {
-        self.kind() == TokenKind::Dot
-            && self
-                .constructor_super_after_dot_from(1)
-                .is_some_and(|super_at| self.nth_kind(super_at + 1) == TokenKind::LParen)
-    }
-
-    fn constructor_invocation(&mut self) -> Result<Box<'a, ConstructorInvocation<'a>>> {
-        let start = self.cur_start();
-        let type_args;
-        let (qualifier, kind) = if self.at_qualified_constructor_invocation() {
-            let qualifier = self.constructor_invocation_qualifier()?;
-            self.expect(TokenKind::Dot, "`.` before qualified `super`")?;
-            type_args = self.type_arguments(false)?;
-            self.expect(TokenKind::Super, "`super` after the qualifier")?;
-            (Some(qualifier), ConstructorInvocationKind::Super)
-        } else {
-            type_args = self.type_arguments(false)?;
-            let token = self.bump();
-            let kind = match token.kind {
-                TokenKind::This => ConstructorInvocationKind::This,
-                TokenKind::Super => ConstructorInvocationKind::Super,
-                _ => unreachable!("constructor invocation starts with this or super"),
-            };
-            (None, kind)
-        };
-        let args = self.argument_list()?;
-        self.expect(TokenKind::Semicolon, "`;` after the constructor invocation")?;
-        Ok(ConstructorInvocation::boxed(
-            self.end_span(start),
-            qualifier,
-            type_args,
-            kind,
-            args,
-            self,
-        ))
-    }
-
-    fn constructor_invocation_qualifier(&mut self) -> Result<Expression<'a>> {
-        let expr = self.primary_chain_stopping_before_constructor_super()?;
-        if self.at_qualified_constructor_super_tail() {
-            Ok(expr)
-        } else {
-            Err(diagnostics::expected_qualified_super(self.cur().span))
-        }
-    }
-
     pub(crate) fn block(&mut self) -> Result<Block<'a>> {
         let start = self.cur_start();
         let statements =
@@ -165,7 +13,7 @@ impl<'a> Parser<'a> {
 
     /// Parse a statement, or in a [`StatementContext::StatementList`] also a local type or variable
     /// declaration (JLS §14.2, §14.5).
-    fn statement(&mut self, context: StatementContext) -> Result<Statement<'a>> {
+    pub(crate) fn statement(&mut self, context: StatementContext) -> Result<Statement<'a>> {
         let in_list = context == StatementContext::StatementList;
         match self.kind() {
             TokenKind::Semicolon => {
@@ -187,7 +35,7 @@ impl<'a> Parser<'a> {
             TokenKind::Assert => self.assert_statement(),
             TokenKind::Try => self.try_statement(),
             TokenKind::Return => self.return_statement(),
-            TokenKind::Yield if !self.yield_starts_statement_expression() => self.yield_statement(),
+            TokenKind::Yield if self.at_yield_statement() => self.yield_statement(),
             TokenKind::At
             | TokenKind::Class
             | TokenKind::Interface
@@ -213,7 +61,7 @@ impl<'a> Parser<'a> {
                 let modifiers = self.modifiers()?;
                 Ok(Statement::from(self.local_type_declaration_rest(start, modifiers)?))
             }
-            _ if in_list && self.at_local_variable_declaration() => Ok(Statement::LocalVariable(
+            _ if in_list && self.at_variable_declaration() => Ok(Statement::LocalVariable(
                 self.local_variable_declaration(VariableDeclarationParent::Statement)?,
             )),
             // After the declarations, since `synchronized` is also a modifier.
@@ -366,7 +214,7 @@ impl<'a> Parser<'a> {
     fn switch_label(&mut self) -> Result<Option<SwitchLabel<'a>>> {
         match self.kind() {
             // `case (int) X -> 1` casts `X`.
-            TokenKind::Case => self.with_case_label(true, Self::case_label).map(Some),
+            TokenKind::Case => self.context_add(Context::CaseLabel, Self::case_label).map(Some),
             TokenKind::Default => {
                 self.bump();
                 Ok(None)
@@ -455,9 +303,9 @@ impl<'a> Parser<'a> {
             let declaration_start = self.cur_start();
             let modifiers = self.modifiers()?;
             let ty = self.variable_type()?;
-            let name = self.variable_declarator_id("the loop variable name")?;
-            let dims = self.variable_declarator_dims(&name)?;
-            Self::reject_var_dims(&ty, &dims)?;
+            let name = self.binding_identifier("the loop variable name")?;
+            let dims = self.array_type_dimensions()?;
+            let ty = self.resolve_var(ty, dims.is_empty());
             let span = self.end_span(name.span.start);
             let declarator = VariableDeclarator::new(span, name, dims, None, self);
             let declaration =
@@ -476,7 +324,7 @@ impl<'a> Parser<'a> {
         }
         let init = if self.kind() == TokenKind::Semicolon {
             None
-        } else if self.at_local_variable_declaration() {
+        } else if self.at_variable_declaration() {
             Some(ForInit::Declaration(
                 self.local_variable_declaration(VariableDeclarationParent::For)?,
             ))
@@ -485,12 +333,6 @@ impl<'a> Parser<'a> {
             Some(ForInit::Expressions(self.alloc(expressions)))
         };
         self.expect(TokenKind::Semicolon, "`;` after the `for` initializer")?;
-        if let Some(ForInit::Declaration(declaration)) = &init {
-            Self::validate_local_variable_type_inference(
-                &declaration.ty,
-                &declaration.declarators,
-            )?;
-        }
         let condition =
             if self.kind() == TokenKind::Semicolon { None } else { Some(self.expression()?) };
         self.expect(TokenKind::Semicolon, "`;` after the `for` condition")?;
@@ -506,11 +348,8 @@ impl<'a> Parser<'a> {
 
     /// Check for an enhanced `for` header.
     fn at_enhanced_for(&self) -> bool {
-        let n = self.modifier_list_end_from(0);
-        self.variable_type_end_from(n).is_some_and(|after_type| {
-            (self.nth_kind(after_type).is_identifier()
-                || self.nth_kind(after_type) == TokenKind::Underscore)
-                && self.nth_kind(self.dimensions_end_from(after_type + 1)) == TokenKind::Colon
+        self.declared_variable_name().is_some_and(|name| {
+            self.nth_kind(self.dimensions_end_from(name + 1)) == TokenKind::Colon
         })
     }
 
@@ -626,11 +465,11 @@ impl<'a> Parser<'a> {
 
     /// Parse a resource declaration, name, or field access (JLS §14.20.3).
     fn resource(&mut self) -> Result<Resource<'a>> {
-        if self.at_local_variable_declaration() {
+        if self.at_variable_declaration() {
             let start = self.cur_start();
             let modifiers = self.modifiers()?;
             let ty = self.variable_type()?;
-            let name = self.variable_declarator_id("the resource name")?;
+            let name = self.binding_identifier("the resource name")?;
             self.expect(TokenKind::Assign, "`=` in the resource declaration")?;
             let init = self.expression()?;
             let span = self.end_span(name.span.start);
@@ -675,7 +514,7 @@ impl<'a> Parser<'a> {
         } else {
             CatchType::from(first)
         };
-        let name = self.variable_declarator_id("the catch parameter name")?;
+        let name = self.binding_identifier("the catch parameter name")?;
         Ok(CatchParameter::new(self.end_span(start), modifiers, ty, name, self))
     }
 
@@ -706,18 +545,20 @@ impl<'a> Parser<'a> {
         Ok(Statement::new_yield_statement(self.end_span(start), value, self))
     }
 
-    // A variable named `yield` can start a statement expression.
-    fn yield_starts_statement_expression(&self) -> bool {
+    /// Check whether `yield` starts a yield statement instead of being a name.
+    ///
+    /// Before Java 14 it is an ordinary name, so outside a switch expression
+    /// `yield x;` declares a variable and `yield(x);` calls a method.
+    fn at_yield_statement(&self) -> bool {
         match self.nth_kind(1) {
-            TokenKind::Dot | TokenKind::LBracket => true,
-            kind if kind.is_assignment_operator() || kind.is_update_operator() => true,
-            TokenKind::Gt if self.adjacent(1) => {
-                self.nth_kind(2) == TokenKind::GtEq
-                    || (self.nth_kind(2) == TokenKind::Gt
-                        && self.adjacent(2)
-                        && self.nth_kind(3) == TokenKind::GtEq)
-            }
-            _ => false,
+            // `>` begins `>>=` and `>>>=`, which the lexer splits.
+            TokenKind::Dot | TokenKind::LBracket | TokenKind::Colon | TokenKind::Gt => false,
+            kind if kind.is_assignment_operator() => false,
+            // `yield++;` updates a variable, while `yield ++x;` yields a value.
+            kind if kind.is_update_operator() => self.nth_kind(2) != TokenKind::Semicolon,
+            _ if self.ctx.has_yield() => true,
+            TokenKind::LParen => false,
+            _ => !self.at_variable_declaration(),
         }
     }
 
@@ -732,13 +573,4 @@ impl<'a> Parser<'a> {
             self,
         ))
     }
-}
-
-/// Stop qualifier lookahead at top-level operators.
-/// Keep `<`, `>`, `?`, and `,` for explicit method type arguments.
-fn is_constructor_invocation_lookahead_boundary(kind: TokenKind) -> bool {
-    kind.is_assignment_operator()
-        || kind.is_update_operator()
-        || (kind.is_binary_operator() && !matches!(kind, TokenKind::Lt | TokenKind::Gt))
-        || matches!(kind, TokenKind::Arrow | TokenKind::Colon | TokenKind::ColonColon)
 }

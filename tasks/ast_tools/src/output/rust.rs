@@ -1,12 +1,8 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/566b11b2db6b664e787e67e2199d4ffcaa31c30a/tasks/ast_tools/src/output/rust.rs
-
-use std::{
-    io::{self, Write},
-    process::{Command, Stdio},
-};
+use std::io;
 
 use lazy_regex::{Captures, Lazy, Regex, lazy_regex, regex::Replacer};
 use proc_macro2::TokenStream;
+use robusta_tasks_common::rust_fmt;
 
 use crate::invalid;
 
@@ -24,31 +20,6 @@ pub fn print_rust(tokens: &TokenStream, generator_path: &str) -> io::Result<Stri
     let code = prettyplease::unparse(&file);
     let code = COMMENT_REGEX.replace_all(&code, CommentReplacer).to_string();
     rust_fmt(&add_header(&code, generator_path, "//"))
-}
-
-/// Format Rust code with the workspace's pinned `rustfmt` and settings.
-///
-/// Does not format on disk - interfaces with `rustfmt` via stdin/stdout.
-pub fn rust_fmt(source_text: &str) -> io::Result<String> {
-    // `cargo +<toolchain>` sets `RUSTUP_TOOLCHAIN`, which would override the toolchain file.
-    let mut rustfmt = Command::new("rustfmt")
-        .args(["--edition", "2024"])
-        .env_remove("RUSTUP_TOOLCHAIN")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| io::Error::new(error.kind(), format!("failed to run rustfmt: {error}")))?;
-
-    // Report rustfmt's own error before a write it cut short.
-    let written = rustfmt.stdin.take().expect("stdin is piped").write_all(source_text.as_bytes());
-    let output = rustfmt.wait_with_output()?;
-    if !output.status.success() {
-        let error = String::from_utf8_lossy(&output.stderr);
-        return Err(io::Error::other(format!("rustfmt failed: {error}")));
-    }
-    written?;
-    String::from_utf8(output.stdout).map_err(|error| invalid(error.to_string()))
 }
 
 /// Replace doc comments which start with `@` with plain comments or line breaks.

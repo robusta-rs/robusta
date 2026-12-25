@@ -1378,8 +1378,7 @@ fn line_comments_in_type_headers_break_before_the_clauses() {
         extends Y implements A, B {}
 
     class K<T> // b
-        extends Y
-        implements A, B {
+        extends Y implements A, B {
       int x;
     }
 
@@ -1404,6 +1403,28 @@ fn line_comments_in_type_headers_break_before_the_clauses() {
     }
     ");
     check_contract_at_widths_and_modes(source);
+}
+
+#[test]
+fn a_line_comment_after_split_type_parameters_leaves_the_clauses_in_place() {
+    let source = "class Shelf<LongParameterNameOne, LongParameterNameTwo>\n\
+                  extends Base implements Marker, Closeable permits Bookcase, Cupboard {}\n\
+                  class Shelf<LongParameterNameOne, LongParameterNameTwo> // why\n\
+                  extends Base implements Marker, Closeable permits Bookcase, Cupboard {}";
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class Shelf<
+            LongParameterNameOne,
+            LongParameterNameTwo>
+        extends Base implements Marker, Closeable
+        permits Bookcase, Cupboard {}
+
+    class Shelf<
+            LongParameterNameOne,
+            LongParameterNameTwo> // why
+        extends Base implements Marker, Closeable
+        permits Bookcase, Cupboard {}
+    ");
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use cow_utils::CowUtils;
-use robusta_linter::{RuleCategory, rules::builtin_rules};
+use robusta_linter::{RuleCategory, rules::RULES};
 
 use crate::support::*;
 
@@ -181,7 +181,7 @@ fn assert_preview_and_write_remove_lambda_parentheses(source: &str, expected: &s
         &temp.file,
     );
     assert_eq!(preview.status.code(), Some(1), "{}", stderr(&preview));
-    assert_eq!(stderr_without_summary(&preview), "");
+    assert!(stderr(&preview).contains("redundant-lambda-parameter-parentheses:"));
     assert_eq!(candidate_from_diff(&stdout(&preview)), expected);
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
     for _ in 0..2 {
@@ -328,17 +328,17 @@ fn lint_rules_lists_sorted_metadata_as_json() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-    let mut rules: Vec<_> = builtin_rules().iter().map(|rule| rule.meta()).collect();
-    rules.sort_unstable_by_key(|rule| rule.name);
+    let mut rules: Vec<_> = RULES.iter().collect();
+    rules.sort_unstable_by_key(|rule| rule.name());
     assert_eq!(rows.len(), rules.len());
     for (row, rule) in rows.iter().zip(rules) {
         assert_eq!(
             *row,
             serde_json::json!({
-                "value": rule.name,
-                "category": rule.category.as_str(),
-                "fix": rule.fix.as_str(),
-                "default": rule.category == RuleCategory::Correctness,
+                "value": rule.name(),
+                "category": rule.category().as_str(),
+                "fix": rule.fix().as_str(),
+                "default": rule.category() == RuleCategory::Correctness,
             }),
         );
     }
@@ -505,7 +505,7 @@ fn lint_rules_lists_with_accepted_fix_and_source_flags_without_touching_files() 
         assert_eq!(output.status.code(), Some(0), "{args:?}: {}", stderr(&output));
         assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
         let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(rows.len(), builtin_rules().len(), "{args:?}");
+        assert_eq!(rows.len(), RULES.len(), "{args:?}");
     }
     assert_eq!(std::fs::read_to_string(temp.dir.join("Example.java")).unwrap(), source);
     assert!(!temp.dir.join("robusta-suppressions.json").exists());
@@ -1141,7 +1141,7 @@ fn lint_preview_and_write_use_the_same_safe_fix_candidate() {
 
     let diff = robusta_with_path(&["lint", "--diff"], &temp.file);
     assert_eq!(diff.status.code(), Some(0), "{}", stderr(&diff));
-    assert_eq!(stderr_without_summary(&diff), "");
+    assert!(stderr(&diff).contains("uppercase-long-suffix:"), "{}", stderr(&diff));
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
     let candidate = candidate_from_diff(&stdout(&diff));
 

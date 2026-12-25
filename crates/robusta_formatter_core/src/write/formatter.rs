@@ -1,11 +1,13 @@
 #![allow(clippy::module_inception)]
 
+use std::ops::Range;
+
 use robusta_allocator::{Allocator, GetAllocator, Vec as ArenaVec};
 
 use crate::{
     Arguments, Format, FormatContext, FormatElement, FormatState,
     builders::{FillBuilder, JoinBuilder},
-    format_element::Interned,
+    format_element::{Interned, tag::Tag},
     write::buffer::SoftLines,
 };
 
@@ -229,6 +231,23 @@ impl<'buf, 'ast, C> Formatter<'buf, 'ast, C> {
         assert!(start <= elements.len(), "replace_end start out of bounds");
         elements.truncate(start);
         elements.extend(replacement.iter().cloned());
+    }
+
+    /// Removes the tags at `indent`, and the id of the group that starts at `group`
+    /// (both of [`Formatter::elements`]), where nothing else reads it.
+    pub(crate) fn remove_indent_if_group_breaks(&mut self, group: usize, indent: &Range<usize>) {
+        let elements = self.state.elements_mut();
+        let written = &mut elements[self.start..];
+        // [`Formatter::remove_soft_lines`] drops the group inside expanded conditional content
+        if let Some(FormatElement::Tag(Tag::StartGroup(group))) = written.get_mut(group) {
+            *group = std::mem::take(group).with_id(None);
+        }
+        // What moves is usually an element or two, for which `rotate_left` is slower
+        for index in indent.end..written.len() {
+            written.swap(index - indent.len(), index);
+        }
+        let len = elements.len() - indent.len();
+        elements.truncate(len);
     }
 }
 

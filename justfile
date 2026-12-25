@@ -28,6 +28,7 @@ install-hook:
 # When ready, run the same CI commands
 ready:
   git diff --exit-code --quiet
+  cargo lintgen
   just fmt
   just check
   just test
@@ -139,6 +140,12 @@ robusta:
 # watch robusta, e.g. `just watch-robusta lint Test.java`
 watch-robusta *args='':
   just watch 'cargo run -p robusta_cli -- {{args}}'
+
+# Create a new lint rule
+new-rule name:
+  cargo run -p rulegen {{name}}
+  just config-schema
+  just fmt
 
 # ==================== UTILITIES & ADVANCED ====================
 

@@ -29,11 +29,9 @@ declare_robusta_lint! {
     /// and module imports are reported too. Two imports from one package are
     /// not repeats, because Java cannot combine them into one.
     DuplicateImport {
-        rule: DUPLICATE_IMPORT,
         summary: "Reports imports repeated later in the file.",
         category: Correctness,
         fix: RuleFixMeta::Fixable(FixKind::ALL),
-        node_types: [CompilationUnit],
     }
 }
 
@@ -105,13 +103,13 @@ fn display_name(import: &ImportDeclaration<'_>) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::rules::UNUSED_IMPORT;
+    use crate::rules::UnusedImport;
     use crate::tester::{Tester, lint_together};
     use crate::{LintDiagnostic, apply_safe_fixes};
 
     #[test]
     fn deletes_repeats_on_the_first_copy() {
-        let report = Tester::new(&DUPLICATE_IMPORT).fixes(
+        let report = Tester::new(DuplicateImport::NAME).fixes(
             "import java.util.List;\nimport java.util.List;\nimport java.util.function.*;\n\
              import java.util.function.*;\n\n\
              class Names {\n    List<String> all;\n    Predicate<String> filter;\n}\n",
@@ -134,15 +132,15 @@ mod tests {
             "import java.util.*;",
         ] {
             let source = format!("{import}\n{import}\n{import}\nclass A {{}}\n");
-            let report =
-                Tester::new(&DUPLICATE_IMPORT).fixes(&source, &format!("{import}\nclass A {{}}\n"));
+            let report = Tester::new(DuplicateImport::NAME)
+                .fixes(&source, &format!("{import}\nclass A {{}}\n"));
             assert_eq!(report.lines().count(), 1, "{report}");
         }
     }
 
     #[test]
     fn treats_escaped_spellings_as_the_same_import() {
-        Tester::new(&DUPLICATE_IMPORT).fixes(
+        Tester::new(DuplicateImport::NAME).fixes(
             "import java.util.List;\nimport java.util.L\\u0069st;\nclass A {}\n",
             "import java.util.List;\nclass A {}\n",
         );
@@ -150,7 +148,7 @@ mod tests {
 
     #[test]
     fn accepts_different_imports() {
-        Tester::new(&DUPLICATE_IMPORT).passes(
+        Tester::new(DuplicateImport::NAME).passes(
             "import java.util.List;\nimport java.util.Map;\nimport java.util.*;\n\
              import static java.util.List.of;\nimport module java.base;\nclass A {}\n",
         );
@@ -158,7 +156,7 @@ mod tests {
 
     #[test]
     fn reports_one_simple_name_from_each_package_apart() {
-        let report = Tester::new(&DUPLICATE_IMPORT).fixes(
+        let report = Tester::new(DuplicateImport::NAME).fixes(
             "import static b.B.max;\nimport static a.A.min;\nimport static b.B.min;\n\
              import static b.B.max;\nimport static b.B.min;\nimport static a.A.min;\nclass C {}\n",
             "import static b.B.max;\nimport static a.A.min;\nimport static b.B.min;\nclass C {}\n",
@@ -172,7 +170,7 @@ mod tests {
 
     #[test]
     fn finds_repeats_in_short_and_long_import_lists() {
-        let tester = Tester::new(&DUPLICATE_IMPORT);
+        let tester = Tester::new(DuplicateImport::NAME);
         // Eight imports, then nine.
         for others in ["", "import java.util.Set;\n"] {
             let unit = |repeats| {
@@ -204,13 +202,13 @@ mod tests {
             "import java.base;\nimport module java.base;\nclass A {}\n",
             "import java.util.Map;\nimport java.util.Map.*;\nclass A {}\n",
         ] {
-            Tester::new(&DUPLICATE_IMPORT).passes(source);
+            Tester::new(DuplicateImport::NAME).passes(source);
         }
     }
 
     #[test]
     fn deletes_only_a_repeat_that_shares_its_line() {
-        let tester = Tester::new(&DUPLICATE_IMPORT);
+        let tester = Tester::new(DuplicateImport::NAME);
         tester.fixes(
             "import java.util.List;\nimport java.util.List; // keep\nclass A {}\n",
             "import java.util.List;\n// keep\nclass A {}\n",
@@ -223,7 +221,7 @@ mod tests {
 
     #[test]
     fn deleting_a_repeat_that_holds_a_comment_is_an_unsafe_fix() {
-        Tester::new(&DUPLICATE_IMPORT).fixes_only_unsafely(
+        Tester::new(DuplicateImport::NAME).fixes_only_unsafely(
             "import java.util.List;\nimport /* again */ java.util.List;\nclass A { List<String> all; }\n",
             "import java.util.List;\nclass A { List<String> all; }\n",
         );
@@ -233,7 +231,7 @@ mod tests {
     fn reports_without_a_fix_when_a_repeat_follows_a_documentation_comment() {
         // Deleting the repeats would give the comment to the class.
         for repeats in ["", "import java.util.List;\n"] {
-            Tester::new(&DUPLICATE_IMPORT).reports_without_fix(&format!(
+            Tester::new(DuplicateImport::NAME).reports_without_fix(&format!(
                 "import java.util.List;\n/** @deprecated Old */\nimport java.util.List;\n\
                  {repeats}class A {{ List<String> all; }}\n"
             ));
@@ -242,7 +240,7 @@ mod tests {
 
     /// Lint `source` with this rule and `unused-import`.
     fn lint_with_unused_import(source: &str) -> Vec<LintDiagnostic> {
-        lint_together(&[&DUPLICATE_IMPORT, &UNUSED_IMPORT], source)
+        lint_together(&[DuplicateImport::NAME, UnusedImport::NAME], source)
     }
 
     #[test]

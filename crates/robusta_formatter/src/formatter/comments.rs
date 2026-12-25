@@ -285,7 +285,8 @@ impl<'c> Comments<'_, 'c> {
         &comments[..count]
     }
 
-    fn trailing_comment_count(
+    /// How many of `comments` [`Comments::get_trailing_comments`] gives the preceding node.
+    pub(crate) fn trailing_comment_count(
         &self,
         comments: &[Comment],
         enclosing_span: Span,
