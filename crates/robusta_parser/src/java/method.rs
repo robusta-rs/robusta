@@ -85,7 +85,8 @@ impl<'a> Parser<'a> {
                     receiver = Some(self.receiver_parameter(start, modifiers, ty)?);
                     false
                 } else {
-                    let param = self.formal_parameter(start, modifiers, ty)?;
+                    let param =
+                        self.formal_parameter(start, modifiers, ty.into(), "a parameter name")?;
                     let varargs = param.varargs;
                     params.push(param);
                     varargs
@@ -132,19 +133,24 @@ impl<'a> Parser<'a> {
         Ok(ReceiverParameter::boxed(self.end_span(start), modifiers, ty, qualifier, self))
     }
 
-    fn formal_parameter(
+    /// Parse a parameter after its type.
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
+    pub(crate) fn formal_parameter(
         &mut self,
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
-        ty: Type<'a>,
+        ty: VariableType<'a>,
+        what: &'static str,
     ) -> Result<FormalParameter<'a>> {
         let (varargs_annotations, varargs) = self.varargs_marker()?;
-        let name = self.variable_declarator_id("a parameter name")?;
+        let name = self.variable_declarator_id(what)?;
         let dims = self.parameter_dims(varargs, &name)?;
+        Self::reject_var_dims(&ty, &dims)?;
         Ok(FormalParameter::new(
             self.end_span(start),
             modifiers,
-            Some(ty.into()),
+            Some(ty),
             varargs,
             varargs_annotations,
             name,
@@ -155,7 +161,7 @@ impl<'a> Parser<'a> {
 
     /// Consume annotations only when followed by `...`.
     pub(crate) fn varargs_marker(&mut self) -> Result<(Vec<'a, Annotation<'a>>, bool)> {
-        if self.nth_kind(self.annotations_end_from(0)) == TokenKind::Ellipsis {
+        if self.kind_after_annotations() == TokenKind::Ellipsis {
             let annotations = self.annotations()?;
             self.bump();
             Ok((annotations, true))

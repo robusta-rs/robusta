@@ -2,13 +2,15 @@ use super::VariableDeclarationParent;
 use crate::*;
 
 impl<'a> Parser<'a> {
-    /// Check for a type followed by a variable name.
-    pub(crate) fn at_local_variable_declaration(&self) -> bool {
-        let n = self.modifier_list_end_from(0);
-        self.variable_type_end_from(n).is_some_and(|after_type| {
-            self.nth_kind(after_type).is_identifier()
-                || self.nth_kind(after_type) == TokenKind::Underscore
-        })
+    /// Check for a type followed by a variable name, after any modifiers.
+    pub(crate) fn at_variable_declaration(&self) -> bool {
+        self.declared_variable_name().is_some()
+    }
+
+    /// Find the variable name after any modifiers and the type.
+    pub(crate) fn declared_variable_name(&self) -> Option<usize> {
+        self.variable_type_end_from(self.modifier_list_end_from(0))
+            .filter(|&name| self.nth_kind(name).is_binding_identifier())
     }
 
     /// Parse a local variable declaration. A `for` header's declaration ends

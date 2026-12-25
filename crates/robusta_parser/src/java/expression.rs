@@ -174,14 +174,14 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn at_pattern(&self) -> bool {
-        self.at_record_pattern() || self.at_type_pattern()
+        self.at_record_pattern() || self.at_variable_declaration()
     }
 
     pub(crate) fn pattern(&mut self) -> Result<Pattern<'a>> {
         if self.at_record_pattern() {
             return Ok(Pattern::RecordPattern(self.record_pattern()?));
         }
-        if self.at_type_pattern() {
+        if self.at_variable_declaration() {
             return Ok(Pattern::TypePattern(self.type_pattern()?));
         }
         Err(diagnostics::expected_pattern(self.cur().span))
@@ -210,15 +210,6 @@ impl<'a> Parser<'a> {
             return Ok(ComponentPattern::new_match_all_pattern(underscore.span, self));
         }
         Ok(ComponentPattern::from(self.pattern()?))
-    }
-
-    /// Require a binder after the type and any pattern modifiers.
-    pub(crate) fn at_type_pattern(&self) -> bool {
-        let after_modifiers = self.modifier_list_end_from(0);
-        self.variable_type_end_from(after_modifiers).is_some_and(|after_type| {
-            self.nth_kind(after_type).is_identifier()
-                || self.nth_kind(after_type) == TokenKind::Underscore
-        })
     }
 
     pub(crate) fn type_pattern(&mut self) -> Result<Box<'a, TypePattern<'a>>> {
@@ -653,19 +644,18 @@ impl<'a> Parser<'a> {
         let start = self.cur_start();
         self.expect(TokenKind::New, "`new`")?;
         let constructor_type_args = self.type_arguments(false)?;
-        let after_annotations = self.annotations_end_from(0);
-        if self.nth_kind(after_annotations).is_primitive_type() {
+        if self.kind_after_annotations().is_primitive_type() {
             if constructor_type_args.is_some() {
                 return Err(diagnostics::array_creation_type_arguments(self.cur().span));
             }
             let ty = self.primitive_type()?;
-            if self.nth_kind(self.annotations_end_from(0)) != TokenKind::LBracket {
+            if self.kind_after_annotations() != TokenKind::LBracket {
                 return Err(diagnostics::primitive_creation_without_dimension(self.cur().span));
             }
             return self.array_creation_rest(start, ty);
         }
         let ty = self.class_type_allowing_diamond(true)?;
-        if self.nth_kind(self.annotations_end_from(0)) == TokenKind::LBracket {
+        if self.kind_after_annotations() == TokenKind::LBracket {
             if ty.type_arguments().is_some_and(TypeArguments::is_diamond) {
                 return Err(diagnostics::array_creation_diamond(self.cur().span));
             }
@@ -694,13 +684,13 @@ impl<'a> Parser<'a> {
     ) -> Result<Expression<'a>> {
         self.expect(TokenKind::New, "`new`")?;
         let constructor_type_args = self.type_arguments(false)?;
-        if self.nth_kind(self.annotations_end_from(0)).is_primitive_type() {
+        if self.kind_after_annotations().is_primitive_type() {
             return Err(diagnostics::qualified_array_creation(self.cur().span));
         }
         let annotations = self.annotations()?;
         let name = self.identifier_name("a name")?;
         let type_args = self.type_arguments(true)?;
-        if self.nth_kind(self.annotations_end_from(0)) == TokenKind::LBracket {
+        if self.kind_after_annotations() == TokenKind::LBracket {
             return Err(diagnostics::qualified_array_creation(self.cur().span));
         }
         let (args, body) = self.creation_rest()?;
@@ -730,7 +720,7 @@ impl<'a> Parser<'a> {
     fn array_creation_rest(&mut self, start: u32, element: Type<'a>) -> Result<Expression<'a>> {
         let mut dims = Vec::new_in(self);
         let mut seen_empty = false;
-        while self.nth_kind(self.annotations_end_from(0)) == TokenKind::LBracket {
+        while self.kind_after_annotations() == TokenKind::LBracket {
             let dim_start = self.cur_start();
             let annotations = self.annotations()?;
             self.bump();

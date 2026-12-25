@@ -7,8 +7,7 @@ impl<'a> Parser<'a> {
             return false;
         }
         match self.kind() {
-            kind if kind.is_identifier() => self.nth_kind(1) == TokenKind::Arrow,
-            TokenKind::Underscore => self.nth_kind(1) == TokenKind::Arrow,
+            kind if kind.is_binding_identifier() => self.nth_kind(1) == TokenKind::Arrow,
             TokenKind::LParen => self.arrow_after_parens(),
             _ => false,
         }
@@ -32,9 +31,8 @@ impl<'a> Parser<'a> {
                 // Annotation arguments allow arbitrary element values.
                 _ if depth > 1 => {}
                 // Contextual keywords can name parameters or types.
-                kind if kind.is_identifier() => {}
-                TokenKind::Underscore
-                | TokenKind::Boolean
+                kind if kind.is_binding_identifier() => {}
+                TokenKind::Boolean
                 | TokenKind::Byte
                 | TokenKind::Char
                 | TokenKind::Double
@@ -63,37 +61,12 @@ impl<'a> Parser<'a> {
     /// Parse `params -> body` after [`Self::at_lambda`] (JLS §15.27).
     pub(crate) fn lambda_expression(&mut self) -> Result<Expression<'a>> {
         let start = self.cur_start();
-        let mut params = Vec::new_in(self);
-        let params_span = if self.kind().is_identifier() || self.kind() == TokenKind::Underscore {
-            let name = self.variable_declarator_id("a lambda parameter")?;
-            let span = name.span;
-            params.push(FormalParameter::new(span, [], None, false, [], name, [], self));
-            span
+        let params = if self.kind().is_binding_identifier() {
+            let param = self.concise_lambda_parameter()?;
+            FormalParameters::new(param.span, None, [param], self)
         } else {
-            let open = self.expect(TokenKind::LParen, "`(` to open the lambda parameters")?;
-            let mut varargs = false;
-            params = self.delimited_list(
-                TokenKind::RParen,
-                "`)` to close the lambda parameters",
-                open.span,
-                |parser| {
-                    if varargs {
-                        return Err(diagnostics::lambda_varargs_parameter_last(parser.cur().span));
-                    }
-                    let param = parser.lambda_parameter()?;
-                    varargs = param.varargs;
-                    Ok(param)
-                },
-            )?;
-            self.end_span(open.span.start)
+            self.lambda_parameters()?
         };
-        // JLS §15.27.1 forbids mixing typed and concise parameters.
-        if let Some(first) = params.first() {
-            let first_is_typed = first.ty.is_some();
-            if let Some(mixed) = params.iter().find(|p| p.ty.is_some() != first_is_typed) {
-                return Err(diagnostics::mixed_lambda_parameters(mixed.span));
-            }
-        }
         self.expect(TokenKind::Arrow, "`->` after the lambda parameters")?;
         let body = if self.kind() == TokenKind::LBrace {
             let block = self.block()?;
@@ -101,40 +74,59 @@ impl<'a> Parser<'a> {
         } else {
             LambdaBody::from(self.expression()?)
         };
-        let params = FormalParameters::new(params_span, None, params, self);
         Ok(Expression::new_lambda_expression(self.end_span(start), params, body, self))
+    }
+
+    /// Parse parenthesized lambda parameters separately from the body, so nested lambdas
+    /// do not keep this stack space.
+    #[inline(never)]
+    fn lambda_parameters(&mut self) -> Result<FormalParameters<'a>> {
+        let open = self.expect(TokenKind::LParen, "`(` to open the lambda parameters")?.span;
+        let mut varargs = false;
+        let params = self.delimited_list(
+            TokenKind::RParen,
+            "`)` to close the lambda parameters",
+            open,
+            |parser| {
+                if varargs {
+                    return Err(diagnostics::lambda_varargs_parameter_last(parser.cur().span));
+                }
+                let param = parser.lambda_parameter()?;
+                varargs = param.varargs;
+                Ok(param)
+            },
+        )?;
+        // JLS §15.27.1 forbids mixing typed and concise parameters.
+        if let Some(first) = params.first() {
+            let first_is_typed = first.ty.is_some();
+            if let Some(mixed) = params.iter().find(|p| p.ty.is_some() != first_is_typed) {
+                return Err(diagnostics::mixed_lambda_parameters(mixed.span));
+            }
+        }
+        Ok(FormalParameters::new(self.end_span(open.start), None, params, self))
     }
 
     /// Parse a concise name or a typed parameter.
     fn lambda_parameter(&mut self) -> Result<FormalParameter<'a>> {
-        let start = self.cur_start();
-        let modifiers = self.modifiers()?;
-        if modifiers.is_empty()
-            && (self.kind().is_identifier() || self.kind() == TokenKind::Underscore)
+        if self.kind().is_binding_identifier()
             && matches!(self.nth_kind(1), TokenKind::Comma | TokenKind::RParen)
         {
-            let name = self.variable_declarator_id("the lambda parameter name")?;
-            return Ok(FormalParameter::new(name.span, modifiers, None, false, [], name, [], self));
+            return self.concise_lambda_parameter();
         }
+        let start = self.cur_start();
+        let modifiers = self.modifiers()?;
         let ty = self.variable_type()?;
         if matches!(ty, VariableType::Var(_))
-            && self.nth_kind(self.annotations_end_from(0)) == TokenKind::Ellipsis
+            && self.kind_after_annotations() == TokenKind::Ellipsis
         {
             return Err(diagnostics::var_varargs_parameter(ty.span()));
         }
-        let (varargs_annotations, varargs) = self.varargs_marker()?;
-        let name = self.variable_declarator_id("the lambda parameter name")?;
-        let dims = self.parameter_dims(varargs, &name)?;
-        Self::reject_var_dims(&ty, &dims)?;
-        Ok(FormalParameter::new(
-            self.end_span(start),
-            modifiers,
-            Some(ty),
-            varargs,
-            varargs_annotations,
-            name,
-            dims,
-            self,
-        ))
+        self.formal_parameter(start, modifiers, ty, "the lambda parameter name")
+    }
+
+    /// Parse a lambda parameter without a type.
+    fn concise_lambda_parameter(&mut self) -> Result<FormalParameter<'a>> {
+        let name = self.variable_declarator_id("a lambda parameter")?;
+        Ok(FormalParameter::new(name.span, [], None, false, [], name, [], self))
     }
 }
