@@ -47,10 +47,10 @@ pub struct PatternScope<'a> {
     /// branch cannot complete normally. That can depend on any declaration in
     /// the file, so it is decided later.
     pub unmatched: Option<&'a Statement<'a>>,
-    /// Whether the last part follows the body of a `do` statement that
-    /// introduces the variable. javac keeps the variable in scope there, but
-    /// JLS 6.3.2.4 does not.
-    pub follows_do_body: bool,
+    /// Whether only javac keeps the variable in scope in the last part. It
+    /// follows the body of a `do` statement that introduces the variable (JLS
+    /// 6.3.2.4), or a labeled `if` that a `break` exits (JLS 6.3.2.7).
+    pub only_in_javac: bool,
     /// The name of an earlier pattern variable that the variable may not share
     /// its name with, though neither is in scope at the other (JLS 6.3.1,
     /// 14.30.1).
@@ -71,7 +71,7 @@ pub fn pattern_scope<'a>(
     // The part after the statement that introduces the variable.
     let mut rest: Option<Span> = None;
     let mut unmatched = None;
-    let mut follows_do_body = false;
+    let mut only_in_javac = false;
     let mut redeclares = None;
     let mut introduced = Introduced::WhenTrue;
     let mut child = nodes.kind(pattern_id);
@@ -203,9 +203,13 @@ pub fn pattern_scope<'a>(
                 scope_id = node.scope_id();
             }
             AstKind::LabeledStatement(statement) if introduced == Introduced::ByStatement => {
-                // javac does not look for a `break` out of the `do` statement.
-                if !follows_do_body && has_break(&statement.statement, Some(statement.label.name)) {
-                    break;
+                // javac ignores a `break` out of a `do` statement whose body
+                // introduces the variable, and javac 17 also one out of an `if`.
+                if !only_in_javac && has_break(&statement.statement, Some(statement.label.name)) {
+                    if unmatched.is_none() {
+                        break;
+                    }
+                    only_in_javac = true;
                 }
             }
             kind @ (AstKind::DoStatement(_) | AstKind::Block(_) | AstKind::SwitchCase(_))
@@ -216,16 +220,17 @@ pub fn pattern_scope<'a>(
                 if !matches!(kind, AstKind::DoStatement(_)) {
                     break;
                 }
-                follows_do_body = true;
+                only_in_javac = true;
             }
             _ => break,
         }
         child = node.kind();
     }
-    // Only a part after the `if` waits on its unmatched branch.
+    // Both say when the part after the statement holds, so neither applies without one.
     let unmatched = unmatched.filter(|_| rest.is_some());
+    let only_in_javac = only_in_javac && rest.is_some();
     parts.extend(rest);
-    PatternScope { scope_id, parts, unmatched, follows_do_body, redeclares }
+    PatternScope { scope_id, parts, unmatched, only_in_javac, redeclares }
 }
 
 /// The name of the variable `name` that `expression` introduces when true or

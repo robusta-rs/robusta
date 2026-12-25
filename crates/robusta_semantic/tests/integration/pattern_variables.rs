@@ -60,6 +60,10 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
             &["field or pattern 0"],
         ),
         (
+            "l: do while (!(o instanceof String s)) { break l; } while (c); use(s);",
+            &["field or pattern 0"],
+        ),
+        (
             "if (c) do if (!(o instanceof String s)) return; while (use(s)); use(s);",
             &["field or pattern 0", "field"],
         ),
@@ -86,6 +90,34 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         (
             "do if (!(o instanceof String s)) return; while (c); String s = \"\"; use(s);",
             &["local"],
+        ),
+        // JLS 6.3.2.7 does not let a variable past a label that a `break`
+        // exits to, but javac 17 does where an `if` introduces it.
+        (
+            "l: if (!(o instanceof String s)) { if (c) break l; return; } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "l: if (o instanceof String s) { use(s); if (c) break l; } else return; use(s);",
+            &["pattern 0", "field or pattern 0"],
+        ),
+        (
+            "l: m: if (!(o instanceof String s)) { if (c) break m; break l; } use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "do l: if (!(o instanceof String s)) { if (c) break l; return; } while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "if (c) l: if (o instanceof String s) { use(s); if (c) break l; } else return; use(s);",
+            &["pattern 0", "field"],
+        ),
+        ("l: if (!(o instanceof String s)) { if (c) break l; run(); } use(s);", &["field"]),
+        (
+            "l: if (!(o instanceof String s)) { if (c) break l; return; } \
+             if (!(p instanceof String s)) return; use(s);",
+            &["pattern 1"],
         ),
         ("l: while (!(o instanceof String s)) { break l; } use(s);", &["field"]),
         ("l: while (!(o instanceof String s)) { for (;;) break; } use(s);", &["pattern 0"]),
