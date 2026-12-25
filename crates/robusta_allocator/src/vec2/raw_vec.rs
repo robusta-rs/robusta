@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/d8abaa1fdbfa3cfbab83f80ee6b9cccbd9fc02ef/crates/oxc_allocator/src/vec2/raw_vec.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_allocator/src/vec2/raw_vec.rs
 
 // Copyright 2015 The Rust Project Developers. See the COPYRIGHT
 // file at the top-level directory of this distribution and at
@@ -10,190 +10,317 @@
 // option. This file may not be copied, modified, or distributed
 // except according to those terms.
 
+#![expect(clippy::needless_pass_by_value, clippy::inline_always)]
+
 use std::{alloc::Layout, cmp, ptr::NonNull};
 
-use allocator_api2::alloc::{Allocator, handle_alloc_error};
+use crate::alloc::Alloc;
 
-use crate::arena::Arena;
+/// Error type for growing a [`RawVec`].
+enum AllocError {
+    CapacityOverflow,
+}
 
-/// The buffer behind an arena vector: a pointer, a 32-bit length, a 32-bit
-/// capacity, and the arena they came from.
+/// A low-level utility for more ergonomically allocating and reallocating a buffer of memory
+/// in an arena without having to worry about all the corner cases involved.
 ///
-/// Storing the two counters as `u32` is what keeps the whole header at 24
-/// bytes on a 64-bit target instead of 32. Nothing reachable is lost by it: a
-/// lexed source is capped at `u32::MAX` bytes, and no list produced from that
-/// source can hold more elements than the source has bytes.
+/// The buffer is never freed. It belongs to the arena, and is released with it.
 ///
-/// The buffer is never freed. It belongs to the arena and is released with it,
-/// which is also why growth abandons the old allocation rather than returning
-/// it.
+/// Note that a `RawVec` always forces its capacity to be `u32::MAX` for zero-sized types.
 #[repr(C)]
-pub struct RawVec<'alloc, T> {
+pub struct RawVec<'a, T, A: Alloc> {
     ptr: NonNull<T>,
     len: u32,
     cap: u32,
-    arena: &'alloc Arena,
+    alloc: &'a A,
 }
 
-impl<'alloc, T> RawVec<'alloc, T> {
-    /// An empty buffer that has not allocated. A capacity of zero means
-    /// "unallocated", so the dangling pointer is never read through.
-    #[inline]
-    pub fn new_in(arena: &'alloc Arena) -> Self {
-        Self { ptr: NonNull::dangling(), len: 0, cap: 0, arena }
+impl<'a, T, A: Alloc> RawVec<'a, T, A> {
+    /// Create an empty `RawVec`, which does not allocate.
+    #[inline(always)]
+    pub fn new_in(alloc: &'a A) -> Self {
+        // `cap: 0` means "unallocated". zero-sized types are ignored.
+        RawVec { ptr: NonNull::dangling(), alloc, cap: 0, len: 0 }
     }
 
-    /// An empty buffer with room for `capacity` elements already allocated.
+    /// Create an empty `RawVec` with space for exactly `cap` elements.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `cap` is too large.
     #[inline]
-    pub fn with_capacity_in(capacity: usize, arena: &'alloc Arena) -> Self {
-        let mut raw = Self::new_in(arena);
-        if capacity > 0 {
-            raw.allocate_exactly(capacity);
-        }
-        raw
+    pub fn with_capacity_in(cap: usize, alloc: &'a A) -> Self {
+        let elem_size = size_of::<T>();
+
+        let alloc_size = cap.checked_mul(elem_size).unwrap_or_else(|| capacity_overflow());
+        alloc_guard(alloc_size).unwrap_or_else(|_| capacity_overflow());
+
+        // handles ZSTs and `cap = 0` alike
+        let ptr = if alloc_size == 0 {
+            NonNull::<T>::dangling()
+        } else {
+            let align = align_of::<T>();
+            let layout = Layout::from_size_align(alloc_size, align).unwrap();
+            alloc.alloc(layout).cast::<T>()
+        };
+
+        // `cap as u32` is safe because `alloc_guard` ensures that `cap`
+        // cannot exceed `u32::MAX`.
+        #[expect(clippy::cast_possible_truncation)]
+        let cap = cap as u32;
+        RawVec { ptr, alloc, cap, len: 0 }
     }
 
-    /// The start of the buffer. Dangling, but aligned and non-null, while the
-    /// capacity is zero or the element type is zero-sized.
-    #[inline]
-    pub fn as_ptr(&self) -> *mut T {
+    /// Gets a raw pointer to the start of the allocation.
+    /// Note that this is `NonNull::dangling()` if `cap = 0` or T is zero-sized.
+    /// In the former case, you must be careful.
+    #[inline(always)]
+    pub fn ptr(&self) -> *mut T {
         self.ptr.as_ptr()
     }
 
-    #[inline]
-    pub fn len(&self) -> usize {
-        self.len as usize
-    }
-
-    /// The length in the width it is stored in, so the push path neither
-    /// widens nor narrows it.
-    #[inline]
+    /// Gets the number of elements as `u32`.
+    #[inline(always)]
     pub fn len_u32(&self) -> u32 {
         self.len
     }
 
-    /// Record that the buffer now holds `len` elements.
-    ///
-    /// # Safety
-    ///
-    /// `len` must not exceed the capacity, and every element below it must be
-    /// initialized.
-    #[inline]
-    pub unsafe fn set_len(&mut self, len: u32) {
-        debug_assert!(len <= self.capacity());
-        self.len = len;
+    /// Gets the number of elements as `usize`.
+    #[inline(always)]
+    pub fn len_usize(&self) -> usize {
+        self.len as usize
     }
 
-    /// The number of elements the buffer can hold.
-    ///
-    /// A zero-sized element type needs no storage, so its capacity is reported
-    /// as the largest length the counter can express. That makes growth the
-    /// single place a length overflow is caught, for sized and zero-sized
-    /// elements alike.
-    #[inline]
-    pub fn capacity(&self) -> u32 {
-        if size_of::<T>() == 0 { u32::MAX } else { self.cap }
+    /// Set the number of elements.
+    #[inline(always)]
+    pub fn set_len(&mut self, new_len: u32) {
+        self.len = new_len;
     }
 
-    /// Make room for `additional` elements beyond the current length.
+    /// Increase the number of elements by `increment`.
+    #[inline(always)]
+    pub fn increase_len(&mut self, increment: u32) {
+        self.len += increment;
+    }
+
+    /// Decrease the number of elements by `decrement`.
+    #[inline(always)]
+    pub fn decrease_len(&mut self, decrement: u32) {
+        self.len -= decrement;
+    }
+
+    /// Gets the capacity of the allocation as `u32`.
+    ///
+    /// This will always be `u32::MAX` if `T` is zero-sized.
+    #[inline(always)]
+    pub fn capacity_u32(&self) -> u32 {
+        if size_of::<T>() == 0 { !0 } else { self.cap }
+    }
+
     #[inline]
-    pub fn reserve(&mut self, additional: usize) {
-        if additional > (self.capacity() - self.len) as usize {
-            self.grow_amortized(additional);
+    fn current_layout(&self) -> Option<Layout> {
+        if self.cap == 0 {
+            None
+        } else {
+            // SAFETY: We have an allocated chunk of memory, so we can bypass runtime
+            // checks to get our current layout.
+            unsafe {
+                let align = align_of::<T>();
+                // `self.cap as usize` is safe because it's is `u32`
+                // so it must be less than `usize::MAX`.
+                let size = size_of::<T>() * self.cap as usize;
+                Some(Layout::from_size_align_unchecked(size, align))
+            }
         }
     }
 
-    /// Make room for one more element, given that the buffer is exactly full.
+    /// Ensures that the buffer contains at least enough space to hold
+    /// `len + additional` elements. If it doesn't already have
+    /// enough capacity, will reallocate enough space plus comfortable slack
+    /// space to get amortized `O(1)` behavior.
     ///
-    /// Kept apart from [`RawVec::reserve`] so that pushing inlines to a
-    /// comparison and a cold call rather than a growth calculation.
+    /// # Panics
+    ///
+    /// * Panics if the requested capacity exceeds `u32::MAX` bytes.
+    /// * Panics on 32-bit platforms if the requested capacity exceeds
+    ///   `isize::MAX` bytes.
+    #[inline]
+    pub fn reserve(&mut self, len: u32, additional: usize) {
+        // Callers expect this function to be very cheap when there is already sufficient capacity.
+        // Therefore, we move all the resizing and error-handling logic from grow_amortized and
+        // handle_reserve behind a call, while making sure that this function is likely to be
+        // inlined as just a comparison and a call if the comparison fails.
+        #[cold]
+        fn do_reserve_and_handle<T, A: Alloc>(slf: &mut RawVec<T, A>, len: u32, additional: usize) {
+            if let Err(err) = slf.grow_amortized(len, additional) {
+                handle_error(err);
+            }
+        }
+
+        if self.needs_to_grow(len, additional) {
+            do_reserve_and_handle(self, len, additional);
+        }
+    }
+
+    /// A specialized version of `self.reserve(len, 1)` which requires the
+    /// caller to ensure `len == self.capacity()`.
+    //
+    // Unlike standard library implementation marked as `#[inline(never)]`, we need to
+    // mark as `#[inline]` because this function is common case in the parser.
     #[inline]
     pub fn grow_one(&mut self) {
-        self.grow_amortized(1);
-    }
-
-    /// Double the capacity, or jump straight to the requested size when that is
-    /// larger. Doubling is what makes repeated pushing amortized `O(1)`.
-    ///
-    /// Growth goes through the arena's reallocation rather than a fresh
-    /// allocation and a copy. When the buffer happens to be the arena's most
-    /// recent allocation, the arena extends it where it lies, which costs no
-    /// copy and abandons no bytes. That case is common in the formatter, which
-    /// fills a document buffer without allocating anything else in between.
-    #[cold]
-    #[inline(never)]
-    fn grow_amortized(&mut self, additional: usize) {
-        let required = self.len().checked_add(additional).unwrap_or_else(|| capacity_overflow());
-        let capacity = cmp::max(self.capacity() as usize * 2, required);
-
-        // A zero-sized element type reports the counter's full range as its
-        // capacity, so it can only arrive here by overflowing that range, and
-        // it never reaches the allocation below.
-        if capacity > u32::MAX as usize {
-            capacity_overflow();
+        if let Err(err) = self.grow_amortized(self.cap, 1) {
+            handle_error(err);
         }
-        debug_assert!(size_of::<T>() > 0);
-
-        let new_layout = Layout::array::<T>(capacity).unwrap_or_else(|_| capacity_overflow());
-        self.ptr = match self.allocated_layout() {
-            // SAFETY: the buffer was allocated from this arena with exactly
-            // `old_layout`, and `new_layout` is larger because the capacity
-            // strictly grew. Both layouts share `T`'s alignment.
-            Some(old_layout) => unsafe {
-                match Allocator::grow(&self.arena, self.ptr.cast(), old_layout, new_layout) {
-                    Ok(buffer) => buffer.cast::<T>(),
-                    Err(_) => handle_alloc_error(new_layout),
-                }
-            },
-            None => self.arena.alloc_layout(new_layout).cast::<T>(),
-        };
-
-        #[expect(clippy::cast_possible_truncation, reason = "bounded by `u32::MAX` above")]
-        {
-            self.cap = capacity as u32;
-        }
-    }
-
-    /// Allocate room for exactly `capacity` elements, for a buffer that has
-    /// none yet.
-    fn allocate_exactly(&mut self, capacity: usize) {
-        // A zero-sized element type never allocates, but its length still has
-        // to fit the counter, so this check precedes the size branch.
-        if capacity > u32::MAX as usize {
-            capacity_overflow();
-        }
-
-        if size_of::<T>() == 0 {
-            return;
-        }
-
-        let layout = Layout::array::<T>(capacity).unwrap_or_else(|_| capacity_overflow());
-        self.ptr = self.arena.alloc_layout(layout).cast::<T>();
-        #[expect(clippy::cast_possible_truncation, reason = "bounded by `u32::MAX` above")]
-        {
-            self.cap = capacity as u32;
-        }
-    }
-
-    /// The layout the current buffer was allocated with, or `None` when nothing
-    /// has been allocated for it yet.
-    fn allocated_layout(&self) -> Option<Layout> {
-        if self.cap == 0 || size_of::<T>() == 0 {
-            return None;
-        }
-
-        // SAFETY: this size and alignment pair already passed `Layout::array`
-        // when the buffer was allocated, so it is still a valid layout.
-        Some(unsafe {
-            Layout::from_size_align_unchecked(size_of::<T>() * self.cap as usize, align_of::<T>())
-        })
     }
 }
 
-/// One place to report a capacity that the counters cannot represent, so the
-/// growth path carries a single panic site instead of one per check.
+impl<T, A: Alloc> RawVec<'_, T, A> {
+    #[inline]
+    fn needs_to_grow(&self, len: u32, additional: usize) -> bool {
+        // `self.cap().wrapping_sub(len) as usize` is safe because
+        // `self.cap()` is `u32` and `len` is `u32`, so the result
+        // is guaranteed to be less than `usize::MAX`.
+        additional > self.capacity_u32().wrapping_sub(len) as usize
+    }
+
+    /// Helper method to reserve additional space, reallocating the backing memory.
+    /// The caller is responsible for confirming that there is not already enough space available.
+    fn grow_amortized(&mut self, len: u32, additional: usize) -> Result<(), AllocError> {
+        // Nothing we can really do about these checks, sadly.
+        // `len as usize` is safe because `len` is `u32`, so it must be
+        // less than `usize::MAX`.
+        let required_cap =
+            (len as usize).checked_add(additional).ok_or(AllocError::CapacityOverflow)?;
+
+        // This guarantees exponential growth. The doubling cannot overflow
+        // because `cap <= isize::MAX` and the type of `cap` is `u32`.
+        let cap = cmp::max((self.capacity_u32() as usize) * 2, required_cap);
+
+        let new_layout = Layout::array::<T>(cap).map_err(|_| AllocError::CapacityOverflow)?;
+
+        self.ptr = self.finish_grow(new_layout)?.cast();
+
+        // `cap as u32` is safe because `finish_grow` called `alloc_guard`, and
+        // `alloc_guard` ensures that `cap` cannot exceed `u32::MAX`.
+        #[expect(clippy::cast_possible_truncation)]
+        let cap = cap as u32;
+        self.cap = cap;
+
+        Ok(())
+    }
+
+    // Given a new layout, completes the grow operation.
+    #[inline]
+    fn finish_grow(&self, new_layout: Layout) -> Result<NonNull<u8>, AllocError> {
+        alloc_guard(new_layout.size())?;
+
+        let new_ptr = match self.current_layout() {
+            // SAFETY: `ptr` was allocated from `alloc` with `layout`, and the capacity only ever
+            // grows, so `new_layout` is no smaller than `layout`.
+            Some(layout) => unsafe {
+                // Marking this function as `#[cold]` and `#[inline(never)]` because grow method is
+                // relatively expensive and we want to avoid inlining it into the caller.
+                // Type-erased (no `T` parameter) to avoid monomorphization bloat - the type is
+                // immediately cast to `u8` anyway.
+                #[cold]
+                #[inline(never)]
+                unsafe fn grow<A: Alloc>(
+                    alloc: &A,
+                    ptr: NonNull<u8>,
+                    old_layout: Layout,
+                    new_layout: Layout,
+                ) -> NonNull<u8> {
+                    // SAFETY: Safety requirements of `Alloc::grow` are the same as for this function
+                    unsafe { alloc.grow(ptr, old_layout, new_layout) }
+                }
+                debug_assert_eq!(new_layout.align(), layout.align());
+                grow(self.alloc, self.ptr.cast(), layout, new_layout)
+            },
+            None => self.alloc.alloc(new_layout),
+        };
+
+        Ok(new_ptr)
+    }
+}
+
+// We need to guarantee the following:
+// * We don't ever allocate `> isize::MAX` byte-size objects
+// * We don't overflow `u32::MAX` and actually allocate too little
+//
+// On 64-bit we need to check for overflow since trying to allocate `> u32::MAX`
+// bytes is overflow because `cap` and `len` are both `u32`s.
+// On 32-bit and 16-bit we need to add an extra guard for this in case we're
+// running on a platform which can use all 4GB in user-space. e.g. PAE or x32
+
+#[inline]
+fn alloc_guard(alloc_size: usize) -> Result<(), AllocError> {
+    if size_of::<usize>() < 8 {
+        if alloc_size > isize::MAX as usize {
+            return Err(AllocError::CapacityOverflow);
+        }
+    } else if alloc_size > u32::MAX as usize {
+        return Err(AllocError::CapacityOverflow);
+    }
+    Ok(())
+}
+
+// One central function responsible for reporting capacity overflows. This'll
+// ensure that the code generation related to these panics is minimal as there's
+// only one location which panics rather than a bunch throughout the module.
 #[cold]
 #[inline(never)]
 fn capacity_overflow() -> ! {
-    panic!("arena vector capacity overflow")
+    panic!("capacity overflow")
+}
+
+/// Handle collection allocation errors
+///
+// Causing a collection alloc error is rare case, so marked as `#[cold]` and `#[inline(never)]`
+// to make the call site function as small as possible, so it can be inlined.
+#[inline(never)]
+#[cold]
+fn handle_error(error: AllocError) -> ! {
+    match error {
+        AllocError::CapacityOverflow => capacity_overflow(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::arena::Arena;
+
+    use super::*;
+
+    #[test]
+    fn reserve_does_not_overallocate() {
+        let arena = Arena::new();
+        {
+            let mut v: RawVec<u32, _> = RawVec::new_in(&arena);
+            // First `reserve` allocates exactly
+            v.reserve(0, 9);
+            assert_eq!(9, v.capacity_u32());
+        }
+
+        {
+            let mut v: RawVec<u32, _> = RawVec::new_in(&arena);
+            v.reserve(0, 7);
+            assert_eq!(7, v.capacity_u32());
+            // 97 if more than double of 7, so `reserve` should allocate exactly.
+            v.reserve(7, 90);
+            assert_eq!(97, v.capacity_u32());
+        }
+
+        {
+            let mut v: RawVec<u32, _> = RawVec::new_in(&arena);
+            v.reserve(0, 12);
+            assert_eq!(12, v.capacity_u32());
+            v.reserve(12, 3);
+            // 3 is less than half of 12, so `reserve` must grow
+            // exponentially. At the time of writing this test grow
+            // factor is 2, so new capacity is 24, however, grow factor
+            // of 1.5 is OK too. Hence `>= 18` in assert.
+            assert!(v.capacity_u32() >= 12 + 12 / 2);
+        }
+    }
 }

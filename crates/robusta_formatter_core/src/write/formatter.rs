@@ -178,7 +178,7 @@ impl<'buf, 'ast, C> Formatter<'buf, 'ast, C> {
     #[inline]
     pub fn write_element(&mut self, element: FormatElement<'ast>) {
         match &mut self.soft_lines {
-            None => self.state.elements_mut().push(element),
+            None => self.state.elements_mut().push_fast(element),
             Some(soft_lines) => soft_lines.write(element, self.state),
         }
     }
