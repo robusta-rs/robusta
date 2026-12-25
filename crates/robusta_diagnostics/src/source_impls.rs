@@ -440,15 +440,17 @@ impl<'a> SpanReader<'a> {
 }
 
 impl SpanContents<'_> {
-    /// The 0-indexed line and column of an absolute source `offset` that lies
-    /// within this payload, derived without re-reading the source.
+    /// The 0-indexed line and column, in characters, of an absolute source
+    /// `offset` that lies within this payload, derived without re-reading the
+    /// source. The payload must start at a line start, as one read with a line
+    /// of leading context does.
     ///
-    /// Equivalent to the `line()`/`column()` a fresh zero-context span read
-    /// would report, but obtained by scanning only this payload's prefix up to
-    /// `offset`. Returns `None` when `offset` is past this payload. Newline
-    /// handling mirrors [`SpanReader`] (a `\r\n` pair
-    /// and a lone `\r`/`\n` each count once), scanned with the same `memchr2`
-    /// primitive so a long (e.g. generated) line stays cheap.
+    /// Equivalent to the position a fresh zero-context span read would report,
+    /// but obtained by scanning only this payload's prefix up to `offset`.
+    /// Returns `None` when `offset` is past this payload. Newline handling
+    /// mirrors [`SpanReader`] (a `\r\n` pair and a lone `\r`/`\n` each count
+    /// once), scanned with the same `memchr2` primitive so a long (e.g.
+    /// generated) line stays cheap.
     pub(crate) fn line_column_at(&self, offset: usize) -> Option<(usize, usize)> {
         let data = self.data();
         let base = self.span().start as usize;
@@ -464,21 +466,16 @@ impl SpanContents<'_> {
         if rel > 0 && rel < data.len() && data[rel - 1] == b'\r' && data[rel] == b'\n' {
             rel -= 1;
         }
+        debug_assert_eq!(self.column(), 0, "the payload starts at a line start");
         let mut line = self.line();
-        // Byte index just past the most recent line break — the start of the
-        // line `offset` falls on. `None` until the first break is seen, meaning
-        // `offset` is still on this payload's first line.
-        let mut line_start: Option<usize> = None;
+        // Byte index just past the most recent line break, the start of the
+        // line `offset` falls on.
+        let mut line_start = 0;
         for line_break in LineBreaks::new(&data[..rel]) {
             line += 1;
-            line_start = Some(line_break.next_line_start());
+            line_start = line_break.next_line_start();
         }
-        Some(match line_start {
-            // A later line, which by definition starts at column 0.
-            Some(start) => (line, rel - start),
-            // Still on the first line: offset from this payload's start column.
-            None => (line, self.column() + rel),
-        })
+        Some((line, bytecount::num_chars(&data[line_start..rel])))
     }
 }
 
@@ -967,9 +964,9 @@ mod line_column_tests {
     }
 
     /// Assert `SpanContents::line_column_at` matches a real
-    /// `read_span(&(off, 0), 0, 0)` for an offset inside a
-    /// `read_span(&(off, len), ctx, ctx)` payload — exactly how the graphical
-    /// renderer consumes it. Full equivalence, including failure:
+    /// `read_span(&(off, 0), 0, 0)`, whose column counts bytes, for an offset
+    /// inside a `read_span(&(off, len), ctx, ctx)` payload — exactly how the
+    /// graphical renderer consumes it. Full equivalence, including failure:
     /// `line_column_at` must return `None` iff the direct read returns `None`
     /// (a label past the snippet, e.g. `off == src.len() + 1`). Returns whether
     /// a case was actually checked (the context read succeeded).
@@ -983,17 +980,36 @@ mod line_column_tests {
         let got = contents.line_column_at(off);
 
         match SpanReader::from_span(src.as_bytes(), Span::empty(off as u32), 0, 0).read() {
-            Some(expected) => assert_eq!(
-                got,
-                Some((expected.line(), expected.column())),
-                "mismatch for src={src:?} off={off} len={len} ctx={ctx}"
-            ),
+            Some(expected) => {
+                let inside_break = src[..off].ends_with('\r') && src[off..].starts_with('\n');
+                let end = off - usize::from(inside_break);
+                let column = src[end - expected.column()..end].chars().count();
+                assert_eq!(
+                    got,
+                    Some((expected.line(), column)),
+                    "mismatch for src={src:?} off={off} len={len} ctx={ctx}"
+                );
+            }
             None => assert_eq!(
                 got, None,
                 "accepted an out-of-bounds label for src={src:?} off={off} len={len} ctx={ctx}"
             ),
         }
         true
+    }
+
+    #[test]
+    fn counts_characters() {
+        let position = |source: &str| {
+            let offset = source.find('x').unwrap();
+            let span = Span::sized(offset as u32, 1);
+            let contents = SpanScanner::new(source.as_bytes(), 1, 1).read_span(span).unwrap();
+            contents.line_column_at(offset)
+        };
+        assert_eq!(position("éé x"), Some((0, 3)));
+        assert_eq!(position("a\n火🦀x"), Some((1, 2)));
+        assert_eq!(position("éé\n  x"), Some((1, 2)));
+        assert_eq!(position("éé\r\né x"), Some((1, 2)));
     }
 
     /// Exhaustively check every char-boundary offset of many small randomized
@@ -1029,7 +1045,7 @@ mod line_column_tests {
                     if off <= s.len() && !s.is_char_boundary(off) {
                         continue;
                     }
-                    for ctx in 0..=2 {
+                    for ctx in 1..=2 {
                         for &len in &[0usize, 1, 4] {
                             if check(&s, off, len, ctx) {
                                 checked += 1;
