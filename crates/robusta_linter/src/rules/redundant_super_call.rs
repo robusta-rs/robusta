@@ -33,11 +33,9 @@ declare_robusta_lint! {
     /// type declaration could come next, since deleting it could attach the
     /// comment to that declaration.
     RedundantSuperCall {
-        rule: REDUNDANT_SUPER_CALL,
         summary: "Reports an explicit leading `super()` equivalent to the implicit constructor invocation.",
         category: Pedantic,
         fix: RuleFixMeta::Fixable(FixKind::ALL),
-        node_types: [ConstructorDeclaration],
     }
 }
 
@@ -90,11 +88,11 @@ fn could_reach_local_type(statements: &[Statement<'_>]) -> bool {
 mod tests {
     use super::*;
     use crate::apply_safe_fixes;
-    use crate::rules::{REDUNDANT_SEMICOLONS, UNUSED_LOCAL_VARIABLE};
+    use crate::rules::{RedundantSemicolons, UnusedLocalVariable};
     use crate::tester::{Tester, lint_together};
 
     fn tester() -> Tester {
-        Tester::new(&REDUNDANT_SUPER_CALL)
+        Tester::new(RedundantSuperCall::NAME)
     }
 
     #[test]
@@ -233,7 +231,7 @@ mod tests {
     /// delete statements after it.
     fn fix_with_statement_deleting_rules(source: &str) -> String {
         let diagnostics = lint_together(
-            &[&REDUNDANT_SUPER_CALL, &REDUNDANT_SEMICOLONS, &UNUSED_LOCAL_VARIABLE],
+            &[RedundantSuperCall::NAME, RedundantSemicolons::NAME, UnusedLocalVariable::NAME],
             source,
         );
         apply_safe_fixes(source, &diagnostics).unwrap().code.into_owned()

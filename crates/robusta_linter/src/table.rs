@@ -3,7 +3,7 @@ use std::fmt::Write;
 
 use rustc_hash::{FxHashMap, FxHashSet};
 
-use crate::{RuleCategory, RuleFixMeta, rules::builtin_rules};
+use crate::{RuleCategory, RuleFixMeta, rules::RULES};
 
 pub struct RuleTable {
     pub sections: Vec<RuleTableSection>,
@@ -35,18 +35,15 @@ impl Default for RuleTable {
 
 impl RuleTable {
     pub fn new(mut generator: Option<&mut schemars::SchemaGenerator>) -> Self {
-        let mut rows = builtin_rules()
+        let mut rows = RULES
             .iter()
-            .map(|rule| {
-                let meta = rule.meta();
-                RuleTableRow {
-                    name: meta.name,
-                    category: meta.category,
-                    documentation: rule.documentation(),
-                    settings_schema: generator.as_deref_mut().and_then(|g| rule.settings_schema(g)),
-                    turned_on_by_default: meta.category == RuleCategory::Correctness,
-                    autofix: meta.fix,
-                }
+            .map(|rule| RuleTableRow {
+                name: rule.name(),
+                category: rule.category(),
+                documentation: rule.documentation(),
+                settings_schema: generator.as_deref_mut().and_then(|g| rule.settings_schema(g)),
+                turned_on_by_default: rule.category() == RuleCategory::Correctness,
+                autofix: rule.fix(),
             })
             .collect::<Vec<_>>();
         rows.sort_unstable_by_key(|row| row.name);
@@ -174,7 +171,7 @@ mod tests {
                 assert_eq!(row.category, section.category);
             }
         }
-        assert_eq!(names.len(), builtin_rules().len());
+        assert_eq!(names.len(), RULES.len());
         assert_eq!(table.total, names.len());
     }
 }

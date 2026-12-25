@@ -1154,6 +1154,7 @@ dependencies = [
  "prettyplease",
  "proc-macro2",
  "quote",
+ "robusta_tasks_common",
  "rustc-hash",
  "serde_json",
  "syn 3.0.10",
@@ -1387,6 +1388,18 @@ dependencies = [
  "rustc-hash",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "robusta_linter_codegen"
+version = "0.0.0"
+dependencies = [
+ "convert_case",
+ "proc-macro2",
+ "quote",
+ "robusta_tasks_common",
+ "rustc-hash",
+ "syn 3.0.10",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 use cow_utils::CowUtils;
-use robusta_linter::{RuleCategory, rules::builtin_rules};
+use robusta_linter::{RuleCategory, rules::RULES};
 
 use crate::support::*;
 
@@ -328,17 +328,17 @@ fn lint_rules_lists_sorted_metadata_as_json() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
     let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-    let mut rules: Vec<_> = builtin_rules().iter().map(|rule| rule.meta()).collect();
-    rules.sort_unstable_by_key(|rule| rule.name);
+    let mut rules: Vec<_> = RULES.iter().collect();
+    rules.sort_unstable_by_key(|rule| rule.name());
     assert_eq!(rows.len(), rules.len());
     for (row, rule) in rows.iter().zip(rules) {
         assert_eq!(
             *row,
             serde_json::json!({
-                "value": rule.name,
-                "category": rule.category.as_str(),
-                "fix": rule.fix.as_str(),
-                "default": rule.category == RuleCategory::Correctness,
+                "value": rule.name(),
+                "category": rule.category().as_str(),
+                "fix": rule.fix().as_str(),
+                "default": rule.category() == RuleCategory::Correctness,
             }),
         );
     }
@@ -505,7 +505,7 @@ fn lint_rules_lists_with_accepted_fix_and_source_flags_without_touching_files() 
         assert_eq!(output.status.code(), Some(0), "{args:?}: {}", stderr(&output));
         assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
         let rows: Vec<serde_json::Value> = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(rows.len(), builtin_rules().len(), "{args:?}");
+        assert_eq!(rows.len(), RULES.len(), "{args:?}");
     }
     assert_eq!(std::fs::read_to_string(temp.dir.join("Example.java")).unwrap(), source);
     assert!(!temp.dir.join("robusta-suppressions.json").exists());

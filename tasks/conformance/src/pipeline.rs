@@ -33,7 +33,7 @@ pub fn lint(source: &str) -> Result<Vec<LintDiagnostic>, String> {
         ));
     }
     let linter = Linter::new(
-        rules::builtin_rules().iter().map(|rule| RuleConfiguration::new(*rule, Severity::Warning)),
+        rules::RULES.iter().cloned().map(|rule| RuleConfiguration::new(rule, Severity::Warning)),
     );
     Ok(linter.lint(&ret.semantic))
 }

@@ -23,23 +23,19 @@ declare_robusta_lint! {
     /// leaves `;`, which keeps the comment off the next declaration, where a
     /// `@deprecated` tag would mark it deprecated.
     UnusedLocalVariable {
-        rule: UNUSED_LOCAL_VARIABLE,
         summary: "Reports local variables whose value is never read.",
         category: Correctness,
         fix: RuleFixMeta::Fixable(FixKind::ALL),
-        node_types: [VariableDeclarator],
-        settings: UnusedLocalVariableConfig = UnusedLocalVariableConfig::DEFAULT,
+        settings: UnusedLocalVariableConfig,
     }
 }
 
 impl Rule for UnusedLocalVariable {
     fn from_configuration(value: serde_json::Value) -> Result<Self, serde_json::Error> {
-        let settings = if value.is_null() {
-            UnusedLocalVariableConfig::DEFAULT
-        } else {
-            serde_json::from_value(value)?
-        };
-        Ok(Self { settings })
+        if value.is_null() {
+            return Ok(Self::default());
+        }
+        Ok(Self { settings: serde_json::from_value(value)? })
     }
 
     fn to_configuration(&self) -> Option<serde_json::Value> {

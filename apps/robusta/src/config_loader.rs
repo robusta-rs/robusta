@@ -182,7 +182,8 @@ mod tests {
         ImportOrder, JavadocOptions, LineWrappingStyle, Options, SeparateTagGroups,
     };
     use robusta_linter::{
-        ConfigStoreBuilder, LintFilter, LintFilterKind, Linter, RuleCategory, RunOptions, rules,
+        ConfigStoreBuilder, LintFilter, LintFilterKind, Linter, RuleCategory, RunOptions,
+        rules::{RULES, RuleEnum},
     };
     use robusta_semantic::SemanticBuilder;
 
@@ -483,11 +484,11 @@ lint:
         let configured = lint.rules();
 
         assert_eq!(configured.len(), 3);
-        assert_eq!(configured[0].rule().name(), "redundant-semicolons");
-        assert_eq!(configured[0].severity(), Severity::Error);
-        assert_eq!(configured[1].rule().name(), "uppercase-long-suffix");
-        assert_eq!(configured[1].severity(), Severity::Warning);
-        assert_eq!(configured[2].rule().name(), "modifier-order");
+        assert_eq!(configured[0].rule().name(), "modifier-order");
+        assert_eq!(configured[0].severity(), Severity::Warning);
+        assert_eq!(configured[1].rule().name(), "redundant-semicolons");
+        assert_eq!(configured[1].severity(), Severity::Error);
+        assert_eq!(configured[2].rule().name(), "uppercase-long-suffix");
         assert_eq!(configured[2].severity(), Severity::Warning);
 
         let source = "class A { ;; static public long value = 10l; }";
@@ -599,10 +600,10 @@ lint:
 
     #[test]
     fn parse_config_defaults_to_correctness_warnings_and_allow_disables_them() {
-        let correctness = rules::builtin_rules()
+        let correctness = RULES
             .iter()
-            .filter(|rule| rule.meta().category == RuleCategory::Correctness)
-            .map(|rule| rule.name())
+            .filter(|rule| rule.category() == RuleCategory::Correctness)
+            .map(RuleEnum::name)
             .collect::<Vec<_>>();
         let omitted = parse_config("").expect("empty config should parse");
         let disabled = correctness.iter().fold("lint:\n  rules:\n".to_owned(), |config, rule| {
@@ -629,7 +630,7 @@ lint:
         let lint = config.lint.build(Path::new(""));
         let mut categories = Vec::new();
         for configured in lint.rules() {
-            let category = configured.rule().meta().category;
+            let category = configured.rule().category();
             let expected = match category {
                 RuleCategory::Correctness => Severity::Error,
                 RuleCategory::Pedantic | RuleCategory::Style => Severity::Warning,
@@ -732,12 +733,12 @@ lint:
         assert_eq!(
             enabled(&config.lint),
             [
-                ("redundant-semicolons", Severity::Warning),
-                ("modifier-order", Severity::Warning),
-                ("unused-import", Severity::Error),
-                ("unused-local-variable", Severity::Warning),
                 ("broken-null-check", Severity::Warning),
                 ("duplicate-import", Severity::Warning),
+                ("modifier-order", Severity::Warning),
+                ("redundant-semicolons", Severity::Warning),
+                ("unused-import", Severity::Error),
+                ("unused-local-variable", Severity::Warning),
             ]
         );
         assert_eq!(reported(&config.lint), [SPARE]);

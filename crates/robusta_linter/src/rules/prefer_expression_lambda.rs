@@ -27,11 +27,9 @@ declare_robusta_lint! {
     /// an overloaded call ambiguous or select another overload. Any other
     /// expression keeps the same targets, so its fix is safe.
     PreferExpressionLambda {
-        rule: PREFER_EXPRESSION_LAMBDA,
         summary: "Reports lambda blocks that only return a value.",
         category: Style,
         fix: RuleFixMeta::Fixable(FixKind::ALL),
-        node_types: [LambdaExpression],
     }
 }
 
@@ -122,7 +120,7 @@ mod tests {
     use crate::tester::Tester;
 
     fn tester() -> Tester {
-        Tester::new(&PREFER_EXPRESSION_LAMBDA)
+        Tester::new(PreferExpressionLambda::NAME)
     }
 
     #[test]

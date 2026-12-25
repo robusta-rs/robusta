@@ -35,11 +35,9 @@ declare_robusta_lint! {
     /// stops at a `try` statement whose `finally` block is not known to
     /// complete normally.
     RedundantReturn {
-        rule: REDUNDANT_RETURN,
         summary: "Reports a no-value return that ends a void method, constructor, or void-compatible lambda block.",
         category: Pedantic,
         fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
-        node_types: [ReturnStatement],
     }
 }
 
@@ -148,7 +146,7 @@ mod tests {
     use crate::tester::Tester;
 
     fn tester() -> Tester {
-        Tester::new(&REDUNDANT_RETURN)
+        Tester::new(RedundantReturn::NAME)
     }
 
     #[test]
