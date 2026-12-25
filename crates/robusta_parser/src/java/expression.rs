@@ -1,16 +1,20 @@
 use super::{
     grammar::CoverGrammar,
-    operator::{assign_op, binary_op, update_op},
+    operator::{assign_op, binary_op, unary_op, update_op},
 };
 use crate::*;
 
 impl<'a> Parser<'a> {
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn identifier_name(&mut self, what: &'static str) -> Result<IdentifierName<'a>> {
         let token = self.expect_identifier(what)?;
         let name = self.identifier_text(token);
         Ok(IdentifierName::new(token.span, name, self))
     }
 
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn identifier_reference(
         &mut self,
         what: &'static str,
@@ -101,14 +105,25 @@ impl<'a> Parser<'a> {
         Ok(Expression::new_assignment_expression(self.end_span(start), target, op, value, self))
     }
 
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     pub(crate) fn conditional_expression(&mut self) -> Result<Expression<'a>> {
         let condition = self.binary_expression(Precedence::Conditional)?;
         let Some(question) = self.eat(TokenKind::Question) else {
             return Ok(condition);
         };
+        self.conditional_expression_after_question(condition, question.span)
+    }
+
+    /// Parse the rest of a conditional expression whose `?` has been consumed.
+    fn conditional_expression_after_question(
+        &mut self,
+        condition: Expression<'a>,
+        question_span: Span,
+    ) -> Result<Expression<'a>> {
         let start = condition.span().start;
         let when_true = self.expression()?;
-        self.expect_conditional_alternative(question.span)?;
+        self.expect_conditional_alternative(question_span)?;
         // The false branch allows lambdas, excluding assignments (JLS §15.25).
         let when_false = if self.at_lambda() {
             self.lambda_expression()?
@@ -124,11 +139,24 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
+    fn binary_expression(&mut self, min_precedence: Precedence) -> Result<Expression<'a>> {
+        let lhs = self.unary_expression()?;
+        if !self.kind().is_binary_operator() {
+            return Ok(lhs);
+        }
+        self.binary_expression_rest(lhs, min_precedence)
+    }
+
     /// Climb operators that bind tighter than `min_precedence`, associating equal
     /// operators left. `instanceof` takes a type or pattern instead of an
     /// expression (JLS §15.20).
-    fn binary_expression(&mut self, min_precedence: Precedence) -> Result<Expression<'a>> {
-        let mut lhs = self.unary_expression()?;
+    fn binary_expression_rest(
+        &mut self,
+        mut lhs: Expression<'a>,
+        min_precedence: Precedence,
+    ) -> Result<Expression<'a>> {
         loop {
             if self.kind() == TokenKind::Instanceof {
                 if Precedence::Compare <= min_precedence {
@@ -206,16 +234,20 @@ impl<'a> Parser<'a> {
         assign_op(self.kind()).map(|op| (op, 1))
     }
 
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     fn unary_expression(&mut self) -> Result<Expression<'a>> {
-        let op = match self.kind() {
-            TokenKind::Plus => UnaryOp::Plus,
-            TokenKind::Minus => UnaryOp::Minus,
-            TokenKind::Bang => UnaryOp::Not,
-            TokenKind::Tilde => UnaryOp::BitNot,
-            TokenKind::LParen if self.at_cast() => return self.cast_expression(),
-            TokenKind::Switch => return self.switch_expression(),
-            _ => return self.update_expression(),
-        };
+        if let Some(op) = unary_op(self.kind()) {
+            return self.prefix_unary_expression(op);
+        }
+        match self.kind() {
+            TokenKind::LParen if self.at_cast() => self.cast_expression(),
+            TokenKind::Switch => self.switch_expression(),
+            _ => self.update_expression(),
+        }
+    }
+
+    fn prefix_unary_expression(&mut self, op: UnaryOp) -> Result<Expression<'a>> {
         let start = self.cur_start();
         self.bump();
         let operand = self.unary_expression()?;
@@ -303,18 +335,11 @@ impl<'a> Parser<'a> {
     /// Parse `++`/`--` before a unary expression (JLS §15.15.1–2), or a primary
     /// chain and the `++`/`--` after it (JLS §15.14). `.<T>name` requires a call.
     /// No chain link may follow `++`/`--`.
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
     fn update_expression(&mut self) -> Result<Expression<'a>> {
         if let Some(op) = update_op(self.kind()) {
-            let start = self.cur_start();
-            self.bump();
-            let target = AssignmentTarget::cover(self.unary_expression()?)?;
-            return Ok(Expression::new_update_expression(
-                self.end_span(start),
-                op,
-                true,
-                target,
-                self,
-            ));
+            return self.prefix_update_expression(op);
         }
         let mut expr = self.primary_chain()?;
         // `x++++` is `(x++)++`, which the cover grammar rejects.
@@ -325,6 +350,13 @@ impl<'a> Parser<'a> {
             expr = Expression::new_update_expression(self.end_span(start), op, false, target, self);
         }
         Ok(expr)
+    }
+
+    fn prefix_update_expression(&mut self, op: UpdateOp) -> Result<Expression<'a>> {
+        let start = self.cur_start();
+        self.bump();
+        let target = AssignmentTarget::cover(self.unary_expression()?)?;
+        Ok(Expression::new_update_expression(self.end_span(start), op, true, target, self))
     }
 
     fn primary_chain(&mut self) -> Result<Expression<'a>> {
