@@ -12,10 +12,11 @@ fn parses_package_imports_and_class_with_fields() {
     let package = unit.package().unwrap();
     assert_eq!(name_parts(&package.name), ["a", "b"]);
 
-    assert_eq!(unit.imports().len(), 3);
-    assert_eq!(unit.imports()[0].kind, ImportKind::SingleType);
-    assert_eq!(unit.imports()[1].kind, ImportKind::SingleStatic);
-    assert_eq!(unit.imports()[2].kind, ImportKind::TypeOnDemand);
+    let imports = unit.imports().collect::<std::vec::Vec<_>>();
+    assert_eq!(imports.len(), 3);
+    assert_eq!(imports[0].kind, ImportKind::SingleType);
+    assert_eq!(imports[1].kind, ImportKind::SingleStatic);
+    assert_eq!(imports[2].kind, ImportKind::TypeOnDemand);
 
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -45,14 +46,15 @@ fn parses_module_import_declarations() {
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     let unit = result.unit;
 
-    assert_eq!(unit.imports().len(), 4);
-    assert_eq!(unit.imports()[0].kind, ImportKind::SingleModule);
-    assert_eq!(name_parts(&unit.imports()[0].name), ["java", "base"]);
-    assert_eq!(unit.imports()[1].kind, ImportKind::SingleModule);
+    let imports = unit.imports().collect::<std::vec::Vec<_>>();
+    assert_eq!(imports.len(), 4);
+    assert_eq!(imports[0].kind, ImportKind::SingleModule);
+    assert_eq!(name_parts(&imports[0].name), ["java", "base"]);
+    assert_eq!(imports[1].kind, ImportKind::SingleModule);
 
-    assert_eq!(unit.imports()[2].kind, ImportKind::SingleType);
-    assert_eq!(name_parts(&unit.imports()[2].name), ["module", "foo", "Bar"]);
-    assert_eq!(unit.imports()[3].kind, ImportKind::SingleStatic);
+    assert_eq!(imports[2].kind, ImportKind::SingleType);
+    assert_eq!(name_parts(&imports[2].name), ["module", "foo", "Bar"]);
+    assert_eq!(imports[3].kind, ImportKind::SingleStatic);
 }
 
 #[test]
@@ -69,7 +71,7 @@ fn parses_compact_source_files() {
     assert!(unit.package().is_none());
     assert!(unit.module().is_none());
     assert!(unit.types().is_empty());
-    assert_eq!(unit.imports().len(), 1);
+    assert_eq!(unit.imports().count(), 1);
 
     let compact = unit.compact().expect("expected a compact unit");
     assert_eq!(compact.members.len(), 3);
@@ -184,7 +186,7 @@ fn parses_module_declaration_directives() {
     assert!(result.errors.is_empty(), "{:?}", result.errors);
     let unit = result.unit;
     assert!(unit.package().is_none());
-    assert_eq!(unit.imports().len(), 1);
+    assert_eq!(unit.imports().count(), 1);
     assert!(unit.types().is_empty());
 
     let module = unit.module().unwrap();

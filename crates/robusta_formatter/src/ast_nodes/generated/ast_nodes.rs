@@ -960,7 +960,7 @@ impl<'a> AstNode<'_, 'a, OrdinaryCompilationUnit<'a>> {
                 .unwrap_or(self.following_span_start),
         })
     }
-    pub fn imports(&self) -> AstNode<'_, 'a, Vec<'a, ImportDeclaration<'a>>> {
+    pub fn imports(&self) -> AstNode<'_, 'a, Vec<'a, ImportItem<'a>>> {
         AstNode {
             inner: &self.inner.imports,
             parent: self.as_ast_nodes(),
@@ -983,7 +983,7 @@ impl<'a> AstNode<'_, 'a, ModularCompilationUnit<'a>> {
     pub fn as_ast_nodes(&self) -> AstNodes<'_, 'a> {
         AstNodes::ModularCompilationUnit(self)
     }
-    pub fn imports(&self) -> AstNode<'_, 'a, Vec<'a, ImportDeclaration<'a>>> {
+    pub fn imports(&self) -> AstNode<'_, 'a, Vec<'a, ImportItem<'a>>> {
         AstNode {
             inner: &self.inner.imports,
             parent: self.as_ast_nodes(),
@@ -1017,6 +1017,42 @@ impl<'a> AstNode<'_, 'a, PackageDeclaration<'a>> {
         }
     }
 }
+impl<'parent, 'a> AstNode<'parent, 'a, ImportItem<'a>> {
+    pub fn as_kind(&self) -> AstNodeKind<'parent, 'a> {
+        match self.inner {
+            ImportItem::Import(field_0) => AstNodeKind::ImportDeclaration(AstNode {
+                inner: field_0,
+                parent: self.parent,
+                following_span_start: self.following_span_start,
+            }),
+            ImportItem::Empty(field_0) => AstNodeKind::EmptyStatement(AstNode {
+                inner: field_0,
+                parent: self.parent,
+                following_span_start: self.following_span_start,
+            }),
+        }
+    }
+    pub fn as_import(&self) -> Option<AstNode<'parent, 'a, ImportDeclaration<'a>>> {
+        match self.inner {
+            ImportItem::Import(field_0) => Some(AstNode {
+                inner: field_0,
+                parent: self.parent,
+                following_span_start: self.following_span_start,
+            }),
+            ImportItem::Empty(..) => None,
+        }
+    }
+    pub fn as_empty(&self) -> Option<AstNode<'parent, 'a, EmptyStatement>> {
+        match self.inner {
+            ImportItem::Empty(field_0) => Some(AstNode {
+                inner: field_0,
+                parent: self.parent,
+                following_span_start: self.following_span_start,
+            }),
+            ImportItem::Import(..) => None,
+        }
+    }
+}
 impl<'a> AstNode<'_, 'a, ImportDeclaration<'a>> {
     pub fn as_ast_nodes(&self) -> AstNodes<'_, 'a> {
         AstNodes::ImportDeclaration(self)
@@ -1044,7 +1080,7 @@ impl<'a> AstNode<'_, 'a, CompactCompilationUnit<'a>> {
     pub fn as_ast_nodes(&self) -> AstNodes<'_, 'a> {
         AstNodes::CompactCompilationUnit(self)
     }
-    pub fn imports(&self) -> AstNode<'_, 'a, Vec<'a, ImportDeclaration<'a>>> {
+    pub fn imports(&self) -> AstNode<'_, 'a, Vec<'a, ImportItem<'a>>> {
         AstNode {
             inner: &self.inner.imports,
             parent: self.as_ast_nodes(),

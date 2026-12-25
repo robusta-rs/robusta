@@ -82,7 +82,7 @@ fn the_root_accessor_hands_back_the_units_own_declarations() {
     let unit = semantic.nodes().compilation_unit();
     assert!(std::ptr::eq(unit, parsed));
     assert!(unit.package().is_some_and(|package| package.name.dotted() == "p"));
-    assert_eq!(unit.imports().len(), 1);
+    assert_eq!(unit.imports().count(), 1);
     assert_eq!(unit.types().len(), 2);
 }
 
@@ -99,6 +99,6 @@ fn the_unusual_unit_shapes_still_carry_their_imports_on_the_root() {
 
         let unit = nodes.compilation_unit();
         assert!(unit.package().is_none());
-        assert_eq!(unit.imports().len(), 1);
+        assert_eq!(unit.imports().count(), 1);
     }
 }

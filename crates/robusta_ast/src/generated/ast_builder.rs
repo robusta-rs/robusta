@@ -64,7 +64,7 @@ impl<'a> CompilationUnitContent<'a> {
     pub fn new_ordinary_compilation_unit(
         span: Span,
         package: Option<PackageDeclaration<'a>>,
-        imports: impl IntoIn<'a, Vec<'a, ImportDeclaration<'a>>>,
+        imports: impl IntoIn<'a, Vec<'a, ImportItem<'a>>>,
         types: impl IntoIn<'a, Vec<'a, TypeDeclaration<'a>>>,
         builder: &impl GetAstBuilder<'a>,
     ) -> Self {
@@ -86,7 +86,7 @@ impl<'a> CompilationUnitContent<'a> {
     #[inline]
     pub fn new_compact_compilation_unit(
         span: Span,
-        imports: impl IntoIn<'a, Vec<'a, ImportDeclaration<'a>>>,
+        imports: impl IntoIn<'a, Vec<'a, ImportItem<'a>>>,
         members: impl IntoIn<'a, Vec<'a, ClassMember<'a>>>,
         builder: &impl GetAstBuilder<'a>,
     ) -> Self {
@@ -102,7 +102,7 @@ impl<'a> CompilationUnitContent<'a> {
     #[inline]
     pub fn new_modular_compilation_unit(
         span: Span,
-        imports: impl IntoIn<'a, Vec<'a, ImportDeclaration<'a>>>,
+        imports: impl IntoIn<'a, Vec<'a, ImportItem<'a>>>,
         module: ModuleDeclaration<'a>,
         builder: &impl GetAstBuilder<'a>,
     ) -> Self {
@@ -122,7 +122,7 @@ impl<'a> OrdinaryCompilationUnit<'a> {
     pub fn new(
         span: Span,
         package: Option<PackageDeclaration<'a>>,
-        imports: impl IntoIn<'a, Vec<'a, ImportDeclaration<'a>>>,
+        imports: impl IntoIn<'a, Vec<'a, ImportItem<'a>>>,
         types: impl IntoIn<'a, Vec<'a, TypeDeclaration<'a>>>,
         builder: &impl GetAstBuilder<'a>,
     ) -> Self {
@@ -147,7 +147,7 @@ impl<'a> ModularCompilationUnit<'a> {
     #[inline]
     pub fn new(
         span: Span,
-        imports: impl IntoIn<'a, Vec<'a, ImportDeclaration<'a>>>,
+        imports: impl IntoIn<'a, Vec<'a, ImportItem<'a>>>,
         module: ModuleDeclaration<'a>,
         builder: &impl GetAstBuilder<'a>,
     ) -> Self {
@@ -185,6 +185,35 @@ impl<'a> PackageDeclaration<'a> {
     }
 }
 
+impl<'a> ImportItem<'a> {
+    /// Build an [`ImportItem::Import`].
+    ///
+    /// ## Parameters
+    /// * `span`: The [`Span`] covering this node
+    /// * `kind`
+    /// * `name`
+    /// * `local`: The last name, which a single-type or single-static import also binds.
+    #[inline]
+    pub fn new_import_declaration(
+        span: Span,
+        kind: ImportKind,
+        name: Name<'a>,
+        local: Option<BindingIdentifier<'a>>,
+        builder: &impl GetAstBuilder<'a>,
+    ) -> Self {
+        Self::Import(ImportDeclaration::new(span, kind, name, local, builder.builder()))
+    }
+
+    /// Build an [`ImportItem::Empty`].
+    ///
+    /// ## Parameters
+    /// * `span`: The [`Span`] covering this node
+    #[inline]
+    pub fn new_empty_statement(span: Span, builder: &impl GetAstBuilder<'a>) -> Self {
+        Self::Empty(EmptyStatement::new(span, builder.builder()))
+    }
+}
+
 impl<'a> ImportDeclaration<'a> {
     /// Build an [`ImportDeclaration`].
     ///
@@ -216,7 +245,7 @@ impl<'a> CompactCompilationUnit<'a> {
     #[inline]
     pub fn new(
         span: Span,
-        imports: impl IntoIn<'a, Vec<'a, ImportDeclaration<'a>>>,
+        imports: impl IntoIn<'a, Vec<'a, ImportItem<'a>>>,
         members: impl IntoIn<'a, Vec<'a, ClassMember<'a>>>,
         builder: &impl GetAstBuilder<'a>,
     ) -> Self {

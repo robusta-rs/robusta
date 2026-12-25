@@ -50,6 +50,16 @@ impl ContentEq for PackageDeclaration<'_> {
     }
 }
 
+impl ContentEq for ImportItem<'_> {
+    fn content_eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Import(a), Self::Import(b)) => a.content_eq(b),
+            (Self::Empty(a), Self::Empty(b)) => a.content_eq(b),
+            _ => false,
+        }
+    }
+}
+
 impl ContentEq for ImportDeclaration<'_> {
     fn content_eq(&self, other: &Self) -> bool {
         ContentEq::content_eq(&self.kind, &other.kind)

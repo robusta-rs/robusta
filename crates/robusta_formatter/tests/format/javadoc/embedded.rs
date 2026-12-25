@@ -276,6 +276,16 @@ fn embedded_documentation_and_import_order_are_preserved() {
 }
 
 #[test]
+fn a_semicolon_between_embedded_imports_keeps_its_place() {
+    let source =
+        "/// ```java\n/// import z.Z;;\n/// import a.A;\n/// class B{}\n/// ```\nclass A {}\n";
+    assert_eq!(
+        format_stable_with_options(source, &options()),
+        "/// ```java\n/// import z.Z;\n/// ;\n/// import a.A;\n///\n/// class B {}\n/// ```\nclass A {}\n"
+    );
+}
+
+#[test]
 fn embedded_documentation_does_not_recurse() {
     let source = "/// ```java\n/// /** <pre>{@code int   y=1;}</pre> */\n/// class B{}\n/// ```\nclass A {}\n";
     let actual = format_stable_with_options(source, &options());

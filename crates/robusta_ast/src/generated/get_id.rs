@@ -2029,6 +2029,28 @@ impl CompilationUnitContent<'_> {
     }
 }
 
+impl ImportItem<'_> {
+    /// Get [`NodeId`] of [`ImportItem`].
+    // `#[inline(always)]` because this should boil down to a single instruction.
+    #[inline(always)]
+    pub fn node_id(&self) -> NodeId {
+        match self {
+            Self::Import(it) => it.node_id(),
+            Self::Empty(it) => it.node_id(),
+        }
+    }
+
+    /// Set [`NodeId`] of [`ImportItem`].
+    // `#[inline(always)]` because this should boil down to a single instruction.
+    #[inline(always)]
+    pub fn set_node_id(&self, node_id: NodeId) {
+        match self {
+            Self::Import(it) => it.set_node_id(node_id),
+            Self::Empty(it) => it.set_node_id(node_id),
+        }
+    }
+}
+
 impl ModuleDirective<'_> {
     /// Get [`NodeId`] of [`ModuleDirective`].
     // `#[inline(always)]` because this should boil down to a single instruction.

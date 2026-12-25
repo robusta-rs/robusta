@@ -699,6 +699,49 @@ fn a_semicolon_after_an_own_line_comment_takes_no_blank_line() {
 }
 
 #[test]
+fn a_semicolon_before_an_import_follows_the_last_import() {
+    let cases = [
+        (
+            "import java.util.Map;;\nimport java.util.List;\nclass X {}\n",
+            "import java.util.List;\nimport java.util.Map;\n\n;\nclass X {}\n",
+        ),
+        (
+            "package p;; import a.B;;; import static c.D.e;\n",
+            "package p;\n\nimport a.B;\n\nimport static c.D.e;\n\n;\n;\n;\n",
+        ),
+        // A blank line stands between the members of a compact file.
+        (";; import a.B;\nvoid main() {}\n", "import a.B;\n\n;\n\n;\n\nvoid main() {}\n"),
+        ("import b.B;; import a.A; module m {}\n", "import a.A;\nimport b.B;\n\n;\nmodule m {}\n"),
+        ("import a.B;;; module m {}\n", "import a.B;\n\n;\n;\nmodule m {}\n"),
+        (";\nmodule m {}\n", ";\nmodule m {}\n"),
+    ];
+    assert_formats_with_each_newline(&cases);
+}
+
+#[test]
+fn comments_beside_a_semicolon_before_an_import() {
+    let cases = [
+        // Beside the `;`, a comment moves with it.
+        ("// a\n; // b\nimport a.B;\nclass X {}\n", "import a.B;\n\n// a\n; // b\nclass X {}\n"),
+        // Before a blank line, it stays after the same number of imports.
+        (
+            "// header\n\n;\nimport a.B;\nclass X {}\n",
+            "// header\n\nimport a.B;\n\n;\nclass X {}\n",
+        ),
+        (
+            "import b.B;\n// c\n\n;\n// d\n\nimport a.A;\nclass X {}\n",
+            "import a.A;\n// c\n\n// d\n\nimport b.B;\n\n;\nclass X {}\n",
+        ),
+        ("import a.A;\n// c\n\n;\nmodule m {}\n", "import a.A;\n\n// c\n\n;\nmodule m {}\n"),
+        (
+            "/** d */ ;\nimport a.B;; /** e */\nimport a.A;\nclass X {}\n",
+            "/** e */\nimport a.A;\nimport a.B;\n\n/** d */ ;\n;\nclass X {}\n",
+        ),
+    ];
+    assert_formats_with_each_newline(&cases);
+}
+
+#[test]
 fn own_line_import_terminator_comments_move_with_their_import() {
     let imports = "import z.Z\n/* c */;\nimport b.C;\n";
     let sorted = "import b.C;\nimport z.Z\n/* c */;\n";

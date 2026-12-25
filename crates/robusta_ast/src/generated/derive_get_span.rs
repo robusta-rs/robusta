@@ -49,6 +49,15 @@ impl GetSpan for PackageDeclaration<'_> {
     }
 }
 
+impl GetSpan for ImportItem<'_> {
+    fn span(&self) -> Span {
+        match self {
+            Self::Import(it) => GetSpan::span(it),
+            Self::Empty(it) => GetSpan::span(it),
+        }
+    }
+}
+
 impl GetSpan for ImportDeclaration<'_> {
     #[inline]
     fn span(&self) -> Span {

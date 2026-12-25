@@ -39,6 +39,7 @@ impl Rule for RedundantSemicolons {
                 | AstKind::SwitchCase(_)
                 | AstKind::OrdinaryCompilationUnit(_)
                 | AstKind::CompactCompilationUnit(_)
+                | AstKind::ModularCompilationUnit(_)
                 | AstKind::ClassBody(_)
                 | AstKind::InterfaceBody(_)
                 | AstKind::EnumBody(_)
@@ -90,6 +91,16 @@ mod tests {
             "interface I { } enum E { A; } @interface N { } record R() { }",
         );
         tester.fixes("void main() {} ;", "void main() {}");
+    }
+
+    #[test]
+    fn removes_semicolons_before_an_import_or_a_module() {
+        let tester = Tester::new(RedundantSemicolons::NAME);
+        tester.fixes(
+            "package p;;\n;\nimport a.A;;\nimport b.B;;\nclass X {}\n",
+            "package p;\nimport a.A;\nimport b.B;\nclass X {}\n",
+        );
+        tester.fixes("; import a.A;; module m {}", "import a.A;module m {}");
     }
 
     #[test]

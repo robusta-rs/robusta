@@ -55,6 +55,9 @@ const _: () = {
     assert!(offset_of!(PackageDeclaration, annotations) == 16);
     assert!(offset_of!(PackageDeclaration, name) == 40);
 
+    assert!(size_of::<ImportItem>() == 72);
+    assert!(align_of::<ImportItem>() == 8);
+
     // Padding: 3 bytes
     assert!(size_of::<ImportDeclaration>() == 64);
     assert!(align_of::<ImportDeclaration>() == 8);
@@ -1227,6 +1230,9 @@ const _: () = {
     assert!(offset_of!(PackageDeclaration, node_id) == 8);
     assert!(offset_of!(PackageDeclaration, annotations) == 12);
     assert!(offset_of!(PackageDeclaration, name) == 28);
+
+    assert!(size_of::<ImportItem>() == 52);
+    assert!(align_of::<ImportItem>() == 4);
 
     // Padding: 3 bytes
     assert!(size_of::<ImportDeclaration>() == 48);
