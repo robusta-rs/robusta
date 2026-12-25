@@ -99,7 +99,7 @@ fn path_preview_omits_unfixable_findings_that_make_no_source_change() {
 }
 
 #[test]
-fn aggregate_preview_matches_fix_and_reports_remaining_findings_at_transformed_positions() {
+fn aggregate_preview_matches_fix_and_reports_the_findings_of_the_original() {
     let source = "class Example { void f() { long value=10l; use(value); int stale=1+2; } }\n";
     let temp = TempJava::new(source);
     std::fs::write(
@@ -116,9 +116,22 @@ fn aggregate_preview_matches_fix_and_reports_remaining_findings_at_transformed_p
     let preview = robusta_with_path(&["check", "--diff"], &temp.file);
     assert_eq!(preview.status.code(), Some(1), "{}", stderr(&preview));
     assert!(!stdout(&preview).contains("unused-local-variable"));
-    assert!(stderr(&preview).contains(":5:9]"));
-    assert!(stderr(&preview).contains("unused-local-variable:"));
-    assert!(!stderr(&preview).contains("uppercase-long-suffix"));
+    insta::assert_snapshot!(redact_dir(&stderr_without_summary(&preview), &temp.dir), @"
+
+     ! uppercase-long-suffix: use uppercase `L` for the long literal suffix
+      ,-[<temp>/Example.java:1:41]
+    1 | class Example { void f() { long value=10l; use(value); int stale=1+2; } }
+      :                                         ^
+      `----
+     help: Replace the lowercase suffix with `L`.
+
+     ! unused-local-variable: local variable `stale` is never read
+      ,-[<temp>/Example.java:1:60]
+    1 | class Example { void f() { long value=10l; use(value); int stale=1+2; } }
+      :                                                            ^^^^^
+      `----
+     help: Remove the unused binding and its writes.
+    ");
     assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
     let candidate = candidate_from_diff(&stdout(&preview));
 
@@ -225,7 +238,20 @@ fn check_list_different_lists_only_unformatted_paths() {
     let output = robusta_in_dir(&["check", "--list-different", "src"], &temp.dir);
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert_eq!(stderr_without_summary(&output), "");
+    insta::assert_snapshot!(stderr_without_summary(&output), @"
+
+     ! modifier-order: modifiers are not in the canonical order
+      ,-[src/Clean.java:2:3]
+    1 | class Clean {
+    2 |   static public int value;
+      :   ^^^^^^|^^^^^^||
+      :         |      |`-- `public` should appear earlier
+      :         |      `-- `static` currently appears first
+      :         `-- reorder this modifier run
+    3 | }
+      `----
+     help: Reorder the modifiers into Java's customary sequence.
+    ");
     insta::assert_snapshot!(stdout(&output), @"
     src/Clean.java
     src/Dirty.java
@@ -301,7 +327,7 @@ fn unsafe_fix_previews_remain_read_only_and_include_safe_fixes() {
                 );
                 assert_eq!(output.status.code(), Some(1), "{command} {flags:?}");
                 assert!(!output.stdout.is_empty(), "{command} {flags:?}");
-                assert!(!stderr(&output).contains("uppercase-long-suffix:"));
+                assert!(stderr(&output).contains("uppercase-long-suffix:"));
                 assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
             }
         }
