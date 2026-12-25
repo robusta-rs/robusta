@@ -63,6 +63,32 @@ fn a_choice_reads_the_id_of_the_node_it_holds() {
     assert_eq!(statement.node_id(), NodeId::new(0));
 }
 
+// Adapted from https://github.com/oxc-project/oxc/blob/7d2275e795c0353e3c5e7084155f17b2e4da067b/crates/oxc_semantic/tests/integration/node_ids.rs
+#[test]
+fn a_stored_node_keeps_its_identity() {
+    let source = "class C { void m() { return; } }";
+    let allocator = Allocator::new();
+    let semantic = build(&allocator, source);
+    let nodes = semantic.nodes();
+
+    let TypeDeclaration::Class(class) = &nodes.compilation_unit().types()[0] else {
+        panic!("expected a class");
+    };
+    let ClassMember::Method(method) = &class.body.members[0] else {
+        panic!("expected a method");
+    };
+    let body = method.body.as_ref().unwrap();
+    let id = body.node_id();
+
+    let node = nodes.get_node(id);
+    assert_eq!(node.id(), id);
+    assert_eq!(node.kind().span(), body.span);
+    assert_eq!(node.scope_id(), method.scope_id());
+    assert_eq!(nodes.parent_id(id), method.node_id());
+    let AstKind::Block(stored) = node.kind() else { panic!("expected a block") };
+    assert!(std::ptr::eq(stored, body));
+}
+
 #[test]
 fn long_binary_chains_keep_preorder_and_parent_links() {
     let source = format!("class A {{ int n = 0{}; }}", " + 1".repeat(20_000));
