@@ -315,14 +315,17 @@ pub fn parse(out: &mut Output) -> Result<Command, CliRunResult> {
             out.stderr_line(&help.monochrome(full));
             CliRunResult::InvalidArguments
         }
-        failure => {
-            let is_help_or_version = failure.clone().exit_code() == 0;
-            failure.print_message(100);
-            if is_help_or_version {
-                CliRunResult::HelpPrinted
-            } else {
-                CliRunResult::InvalidArguments
-            }
+        bpaf::ParseFailure::Stdout(message, full) => {
+            out.stdout_line(&message.monochrome(full));
+            CliRunResult::HelpPrinted
+        }
+        bpaf::ParseFailure::Completion(completion) => {
+            out.stdout(&completion);
+            CliRunResult::HelpPrinted
+        }
+        bpaf::ParseFailure::Stderr(message) => {
+            out.stderr_line(&format!("Error: {}", message.monochrome(true)));
+            CliRunResult::InvalidArguments
         }
     })
 }
