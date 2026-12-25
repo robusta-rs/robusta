@@ -221,8 +221,8 @@ jobs:
         uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
 
       - parallel:
-          # The published plugin runs on Java 8, 11, and 17 consumer daemons, so all three
-          # must be present. The last entry becomes JAVA_HOME and builds the plugin itself.
+          # Test on Java 8 and every later LTS release.
+          # The last entry becomes JAVA_HOME and builds the plugin itself.
           - name: Provision consumer JVMs
             uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
             with:
@@ -230,6 +230,8 @@ jobs:
               java-version: |
                 8
                 11
+                21
+                25
                 17
 
           - name: Build plugin test fake
@@ -243,15 +245,14 @@ jobs:
           cache-provider: basic
           cache-read-only: true
 
-      # Gradle does not scan the runner tool cache, so each provisioned JDK is named
-      # explicitly; a missing one is skipped rather than silently unverified.
+      # Gradle does not scan the runner tool cache, so each provisioned JDK is named.
       - name: Test supported Gradle versions, consumer JVMs, and published metadata
         working-directory: jvm
         run: |
           ./gradlew :gradle-plugin:compatibilityTest :gradle-plugin:jvmCompatibilityTest \
             :gradle-plugin:verifyPluginMetadata :gradle-plugin:validatePlugins \
             "-ProbustaFakeExecutable=$GITHUB_WORKSPACE/target/debug/robusta_plugin_fake" \
-            "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_11_X64,JAVA_HOME_17_X64" \
+            "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_11_X64,JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64" \
             -PrequireAllConsumerJvms=true
 
   test-big-endian:
