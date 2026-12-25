@@ -1952,6 +1952,77 @@ fn a_literal_hides_the_end_of_the_region_around_it() {
     ");
 }
 
+#[test]
+fn traditional_javadoc_keeps_html_comments() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "/**\n * Text.\n *\n * <!--\n * @author   me\n * @since 1\n * -->\n * More   text.\n *\n * @see Object\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * Text.
+     *
+     * <!--
+     * @author   me
+     * @since 1
+     * -->
+     * More text.
+     *
+     * @see Object
+     */
+    class A {}
+    ");
+    // javadoc finds the tag after a comment with a line break.
+    let source = "/**\n * Text   <!-- a   b --> here.\n * <!--\n * --> @since   1\n * @see Object\n * @author me\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * Text <!-- a   b --> here.
+     * <!--
+     * --> @since   1
+     *
+     * @author me
+     * @see Object
+     */
+    class A {}
+    ");
+    // A comment hides a closing tag, and can hide a line break in the text around it.
+    let source = "/**\n * a<sub>1</sub><!--\n * --><i>b</i><!--\n * --><i>c</i>,   d\n * e\n * <pre>\n * <!-- </pre> -->\n * f   g\n * </pre>\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * a<sub>1</sub><!--
+     * --><i>b</i><!--
+     * --><i>c</i>,   d
+     * e
+     *
+     * <pre>
+     * <!-- </pre> -->
+     * f   g
+     * </pre>
+     */
+    class A {}
+    ");
+}
+
+#[test]
+fn block_tags_with_an_unclosed_html_comment_stay_in_order() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "/**\n * @see Object <!-- a -->\n * @return   b <!-- c\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * @see Object <!-- a -->
+     * @return b <!-- c
+     */
+    class A {}
+    ");
+    // Without a `-->`, nothing can close it.
+    let source = "/**\n * @see Object\n * @return   b <!-- c\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * @return b <!-- c
+     * @see Object
+     */
+    class A {}
+    ");
+}
+
 /// javadoc reads a list item in the paragraph, which hides that the line after it is code.
 #[test]
 fn markdown_javadoc_joins_a_number_that_javadoc_reads_as_a_list_marker() {

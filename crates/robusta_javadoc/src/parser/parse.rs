@@ -8,6 +8,7 @@ use robusta_syntax::{
 };
 
 use crate::{
+    html::starts_html_comment,
     markdown::columns,
     structure::{balanced_inline_end, starts_with_escape},
 };
@@ -82,13 +83,18 @@ pub struct JavadocParts {
     pub escapes: Vec<Range<usize>>,
     /// The code spans, and the lines of the code blocks, of a Markdown comment.
     pub code: Vec<Range<usize>>,
+    /// The HTML comments of a traditional comment.
+    pub html_comments: Vec<Range<usize>>,
+    /// Whether a `<!--` in a traditional comment is text because every `-->` is before it.
+    pub has_unclosed_html_comment: bool,
     /// Whether the last code block has no closing fence.
     pub ends_in_fence: bool,
 }
 
 /// Find the tags and escapes in the `content` of a comment, stepping over the code in Markdown.
 ///
-/// As in javadoc, this comes before the Markdown is parsed, and HTML and tables are text here.
+/// As in javadoc, this comes before the Markdown is parsed, and HTML and tables are text here,
+/// apart from the HTML comments of a traditional comment, which hold no tags.
 ///
 /// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#inline-tags-and-block-tags>.
 pub fn parse_javadoc(content: &str, kind: JavadocKind) -> JavadocParts {
@@ -164,6 +170,11 @@ impl<'a> Parser<'a> {
                 b'`' if self.is_markdown() => {
                     self.code_span();
                     continue;
+                }
+                b'<' if !self.is_markdown() && starts_html_comment(self.rest()) => {
+                    if self.html_comment(form) {
+                        continue;
+                    }
                 }
                 b'{' if self.tag_name_len() > 0 => {
                     if !self.inline_tag() {
@@ -341,6 +352,23 @@ impl<'a> Parser<'a> {
                 return;
             }
         }
+    }
+
+    /// Step over an HTML comment, and return whether it is closed.
+    fn html_comment(&mut self, form: TagForm) -> bool {
+        let start = self.position;
+        let text = &self.rest()["<!--".len()..];
+        let Some(length) = text.find("-->") else {
+            self.parts.has_unclosed_html_comment |= self.content[..start].contains("-->");
+            return false;
+        };
+        self.position += "<!---->".len() + length;
+        self.parts.html_comments.push(start..self.position);
+        // javadoc reads the text after a comment with a line break as the start of a line.
+        if text[..length].contains('\n') {
+            self.line(form);
+        }
+        true
     }
 
     /// Read an inline tag, and return whether it is closed. One that is not runs to the end.
@@ -662,6 +690,15 @@ mod tests {
             ("- @@since x", &[]),
             ("@return - a\n\n      {@code x}", &["@return", "{@code x}"]),
             ("@param\n<T> {@code x}\n@@b", &["@param", "{@code x}", "@@"]),
+            // An HTML comment holds no tag, and a line break in it starts a line after it.
+            ("a <!-- {@link A} --> {@link B}", &["{@link B}"]),
+            ("a\n<!--\n@since 1\n--> @see A\n@see B", &["@see", "@see"]),
+            ("a <!-- b --> @since 1", &[]),
+            ("a <!-- b\n--> @@c", &["@@"]),
+            ("a <!-- b\n@since 1", &["@since"]),
+            ("a <!-->\n@since 1\n-->\n@see A", &["@see"]),
+            ("{@link A <!-- } --> b} c", &["{@link A <!-- } --> b}"]),
+            ("{@code <!--}\n@since 1\n-->", &["{@code <!--}", "@since"]),
         ] {
             let found = tags_and_escapes(content, JavadocKind::Traditional);
             assert_eq!(found, expected, "{content}");

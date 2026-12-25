@@ -166,6 +166,11 @@ fn multiline_tag_end(mut rest: &str) -> Option<usize> {
     }
 }
 
+/// Whether `text` starts with `<!--`, which opens an HTML comment.
+pub fn starts_html_comment(text: &str) -> bool {
+    text.starts_with("<!--")
+}
+
 /// Whether `text` opens a `<pre>` or `<table>` element.
 pub fn starts_preformatted(text: &str) -> bool {
     ["pre", "table"].into_iter().any(|name| opens_element(text, name))
