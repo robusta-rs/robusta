@@ -1641,7 +1641,6 @@ fn markdown_javadoc_keeps_code_with_an_inline_tag() {
     for comment in [
         // The line of the tag is a fence once the tag is replaced.
         "a\n\n```java {@literal `\n==\n}\nint   x;\n```",
-        "a\n\n```java {@code `}\nint   x = {@code a};\n```",
         // A snippet ends the quote and the HTML block it is in.
         "> <p>\n> {@snippet :\n> }\n> ```\n> int   x = {@code a};",
     ] {
@@ -1829,9 +1828,9 @@ class A {}
     ");
 }
 
-/// An inline tag without its `}` ends with the description.
+/// An inline tag without its `}` runs to the end of the comment, past any `@` line.
 #[test]
-fn markdown_javadoc_wraps_block_tags_after_an_unclosed_inline_tag() {
+fn markdown_javadoc_keeps_the_text_after_an_unclosed_inline_tag() {
     let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
     let source = "/// See {@link Object\n///\n/// kept   words\n///\n/// @see Object   the\n/// class\nclass A {}\n";
     assert_snapshot!(fmt_with_options(source, &options), @"
@@ -1839,30 +1838,85 @@ fn markdown_javadoc_wraps_block_tags_after_an_unclosed_inline_tag() {
     ///
     /// kept   words
     ///
-    /// @see Object the class
+    /// @see Object   the
+    /// class
+    class A {}
+    ");
+    let source = "/// See {@link Object\n/// @since 2 {\n/// @author me }\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// See {@link Object
+    /// @since 2 {
+    /// @author me }
     class A {}
     ");
 }
 
-/// Sorting the block tags after an unclosed inline tag can move a `}` that closes it.
+/// javadoc reads a list item in the paragraph, which hides that the line after it is code.
 #[test]
-fn markdown_javadoc_sorts_block_tags_after_an_unclosed_inline_tag() {
+fn markdown_javadoc_joins_a_number_that_javadoc_reads_as_a_list_marker() {
     let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
-    let source = "/// See {@link Object\n/// @since 2 {\n/// @author me }\nclass A {}\n";
+    let source = "/// a\n/// 10. b\n///\n///     value   {@code x}\nclass A {}\n";
     assert_snapshot!(fmt_with_options(source, &options), @"
-    /// See {@link Object
+    /// a 10. b
     ///
-    /// @author me }
-    /// @since 2 {
+    ///     value   {@code x}
     class A {}
     ---------- Not idempotent (second pass) ----------
-    /// See {@link Object
+    /// a 10. b
     ///
-    /// @author me }
-    ///
-    /// @since 2 {
+    /// ```
+    /// value   {@code x}
+    /// ```
     class A {}
     ");
+}
+
+/// javadoc finds the tags before it reads the Markdown, so code spans and backslashes in a tag,
+/// and the HTML and quotes around one, do not change where a tag is.
+#[test]
+fn markdown_javadoc_finds_tags_before_it_reads_the_markdown() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    for (comment, expected) in [
+        // The code span holds the first `}`.
+        (
+            "See {@link Object `}` the\n@since label} here.",
+            "See {@link Object `}` the\n@since label} here.",
+        ),
+        // An escaped `{` starts no tag, and an escaped line break starts no line.
+        ("\\{@link Object the\n@since 1 a }", "\\{@link Object the\n\n@since 1 a }"),
+        ("a\\\n@since 1", "a\\\n@since 1"),
+        // A quote holds no fence.
+        ("> ```\n> int   x = {@link Object A};", "> ```\n> int   x = {@link Object A};"),
+        // A backtick fence has no backtick after it, so the first one starts a code span.
+        (
+            "```java {@code `}\nint   x;\n```\n\n*b*   c",
+            "```java {@code `}\nint   x;\n```\n\n*b*   c",
+        ),
+        // HTML elements hold block tags, but code in them does not.
+        (
+            "<table>\n<tr><td>\n\n*a\n@since 1 b*\n</td></tr>\n</table>",
+            "<table>\n<tr><td>\n\n*a\n\n@since 1 b*\n</td></tr>\n</table>",
+        ),
+        ("<div>\n```\n@see Object  l\n</div>", "<div>\n```\n@see Object  l\n</div>"),
+        ("<pre>\na\n\n    @Override   b\n</pre>", "<pre>\na\n\n    @Override   b\n</pre>"),
+        // A block tag ends the list before it, so the code after it is not in the item.
+        (
+            "- a\n@return b\n\n    value   {@code x}",
+            "- a\n\n@return b\n\n```\nvalue   {@code x}\n```",
+        ),
+        // A closing fence that only the Markdown needs would hide a tag that is sorted after it.
+        (
+            "@since 1\n</div>\n~~~\nif (a) {\n\n    b   c\n}\n~~~\n@param a   b",
+            "@param a b\n@since 1\n</div>\n~~~\nif (a) {\n\n    b   c\n}\n~~~",
+        ),
+        // The `*` of an escape is no emphasis.
+        ("a\n@*foo* bar", "a\n@*foo* bar"),
+        ("a *b\n@* c* *d*", "a _b\n@* c_ _d_"),
+    ] {
+        let source = format!("{}class A {{}}\n", markdown_comment(comment));
+        let expected = format!("{}class A {{}}\n", markdown_comment(expected));
+        assert_eq!(format_stable_with_options(&source, &options), expected, "{comment}");
+    }
 }
 
 #[test]

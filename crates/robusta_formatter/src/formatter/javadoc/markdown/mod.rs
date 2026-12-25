@@ -1,6 +1,7 @@
 use std::any::Any;
 use std::borrow::Cow;
 use std::fmt::Write as _;
+use std::iter;
 use std::ops::Range;
 
 use robusta_commonmark_java::{
@@ -11,9 +12,10 @@ use robusta_commonmark_java::{
 
 use robusta_formatter_core::IndentWidth;
 use robusta_javadoc::markdown::{
-    Tree, children, columns, is_delimiter_row, quote_content, remove_margin, replace_tags, sections,
+    Replaced, Tree, children, columns, is_delimiter_row, quote_content, remove_margin,
+    replace_tags, sections,
 };
-use robusta_javadoc::{Structure, Tag, markdown_reflow_start};
+use robusta_javadoc::{Structure, markdown_reflow_start};
 
 use super::normalize::capitalize_first;
 
@@ -24,21 +26,25 @@ mod lists;
 pub fn normalized_structure(content: &str, capitalize: bool) -> Structure {
     let structure = Structure::from_markdown(content);
     match normalize(content, &structure, capitalize) {
-        Some(normalized) => Structure::from_markdown(&normalized),
+        Some((_, normalized)) => normalized,
         None => structure,
     }
 }
 
 /// Normalize headings, emphasis, lists, tables, and code blocks, or return
-/// `None` when nothing changes.
-fn normalize(content: &str, structure: &Structure, capitalize: bool) -> Option<String> {
+/// `None` when nothing changes or the edits would change where javadoc finds a tag.
+fn normalize(
+    content: &str,
+    structure: &Structure,
+    capitalize: bool,
+) -> Option<(String, Structure)> {
     if !has_markup(content) {
         return None;
     }
     let sections = sections(content, structure.tags());
     let mut edits = Vec::new();
     for (index, section) in sections.iter().enumerate() {
-        let tags = tags_in(structure.tags(), section);
+        let tags = structure.replaced_in(section);
         // Block tag descriptions keep their case.
         let capitalize = capitalize && index == 0;
         let found = section_edits(&content[section.clone()], tags, capitalize);
@@ -51,15 +57,11 @@ fn normalize(content: &str, structure: &Structure, capitalize: bool) -> Option<S
     apply(content, &mut edits)
         .map(|normalized| remove_margin(&normalized))
         .filter(|normalized| normalized != content)
-}
-
-/// The ranges of the `tags` in `section`, relative to it.
-pub(super) fn tags_in(tags: &[Tag], section: &Range<usize>) -> Vec<Range<usize>> {
-    tags.iter()
-        .map(Tag::range)
-        .filter(|range| section.contains(&range.start))
-        .map(|range| range.start - section.start..range.end - section.start)
-        .collect()
+        .map(|normalized| {
+            let structure = Structure::from_markdown(&normalized);
+            (normalized, structure)
+        })
+        .filter(|(_, normalized)| normalized.has_tags_of(structure))
 }
 
 /// Whether any rule could apply. Plain prose skips the Markdown parser.
@@ -81,8 +83,8 @@ fn has_markup(content: &str) -> bool {
     })
 }
 
-/// The edits for one Markdown `section` with the `tags`.
-fn section_edits(section: &str, mut tags: Vec<Range<usize>>, capitalize: bool) -> Vec<Edit> {
+/// The edits for one Markdown `section` with the `tags` and escapes.
+fn section_edits(section: &str, mut tags: Vec<Replaced>, capitalize: bool) -> Vec<Edit> {
     let mut content = Cow::Borrowed(section);
     loop {
         match pass_edits(&content, &tags, capitalize) {
@@ -107,9 +109,9 @@ enum Pass {
     Done(Vec<Edit>),
 }
 
-fn pass_edits(source: &str, tags: &[Range<usize>], capitalize: bool) -> Pass {
+fn pass_edits(source: &str, tags: &[Replaced], capitalize: bool) -> Pass {
     let arena = Arena::new();
-    let replaced = replace_tags(source, tags.iter().cloned());
+    let replaced = replace_tags(source, tags);
     let content = &*replaced;
     let tree = Tree::parse(&arena, content);
     let mut normalizer = Normalizer {
@@ -152,8 +154,8 @@ fn pass_edits(source: &str, tags: &[Range<usize>], capitalize: bool) -> Pass {
 }
 
 /// Move the `tags` past the text that `edits` replace before them.
-fn shift(tags: &mut [Range<usize>], edits: &[Edit]) {
-    for tag in tags {
+fn shift(tags: &mut [Replaced], edits: &[Edit]) {
+    for Replaced { range: tag, .. } in tags {
         let (mut added, mut removed) = (0, 0);
         for edit in edits.iter().filter(|edit| edit.range.end <= tag.start) {
             added += edit.text.len();
@@ -314,7 +316,7 @@ struct Scope {
 
 struct Normalizer<'t, 'a> {
     tree: &'t Tree<'a>,
-    /// The text with its inline tags replaced.
+    /// The text with its inline tags and escapes replaced.
     content: &'t str,
     /// The text as written.
     source: &'t str,
@@ -395,11 +397,13 @@ impl<'a> Normalizer<'_, 'a> {
             return;
         };
         let text = self.content[first.start..last.end].trim_end_matches([' ', '\t']);
-        // A trailing `#` would become a closing sequence. An `@` that starts its line, as of a
-        // block tag or an escape, and a snippet on the line of the underline have to stay there.
-        if text.ends_with('#')
-            || self.source[first.start..].starts_with('@')
-            || text.split('\n').any(starts_with_at)
+        // A trailing `#` would become a closing sequence, and javadoc would read a trailing `\` as
+        // an escaped line break. An `@` that starts its line, as of a block tag or an escape, and
+        // a snippet on the line of the underline have to stay there.
+        if text.ends_with(['#', '\\'])
+            || iter::once(first.start)
+                .chain(text.match_indices('\n').map(|(offset, _)| first.start + offset + 1))
+                .any(|line| starts_with_at(&self.source[line..]))
             || self.source[range.end..].starts_with('{')
             || children(node).any(|child| child.as_hard_line_break().is_some())
         {
