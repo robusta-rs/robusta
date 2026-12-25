@@ -34,6 +34,13 @@ impl Tag {
         self.range.clone()
     }
 
+    /// The tag of a section that starts at `start`, with its range in the whole content.
+    #[must_use]
+    pub fn in_section_at(mut self, start: usize) -> Self {
+        self.range = self.range.start + start..self.range.end + start;
+        self
+    }
+
     pub fn name(&self) -> &str {
         &self.name
     }
@@ -44,6 +51,13 @@ impl Tag {
 }
 
 pub fn parse_tags(content: &str, verbatim_ranges: &[Range<usize>]) -> Vec<Tag> {
+    let mut tags = parse_block_tags(content, verbatim_ranges);
+    tags.extend(parse_inline_tags(content, verbatim_ranges));
+    tags.sort_by_key(|tag| tag.range.start);
+    tags
+}
+
+pub fn parse_block_tags(content: &str, verbatim_ranges: &[Range<usize>]) -> Vec<Tag> {
     let mut tags = Vec::new();
     let mut line_start = 0usize;
     for line in content.split('\n') {
@@ -51,11 +65,15 @@ pub fn parse_tags(content: &str, verbatim_ranges: &[Range<usize>]) -> Vec<Tag> {
         if let Some(start) = block_tag_start(content, line_start, line_end, verbatim_ranges)
             && let Some(tag) = parse_tag(&content[start + 1..line_end], TagForm::Block)
         {
-            tags.push((start..start + 1 + tag.name.len(), tag));
+            tags.push(Tag { range: start..start + 1 + tag.name.len(), ..tag });
         }
         line_start = line_end.saturating_add(1);
     }
+    tags
+}
 
+pub fn parse_inline_tags(content: &str, verbatim_ranges: &[Range<usize>]) -> Vec<Tag> {
+    let mut tags = Vec::new();
     let mut position = 0usize;
     while position + 2 <= content.len() {
         let Some(offset) = content[position..].find("{@") else {
@@ -70,13 +88,11 @@ pub fn parse_tags(content: &str, verbatim_ranges: &[Range<usize>]) -> Vec<Tag> {
         let end = closed_end.unwrap_or(content.len());
         let body_end = closed_end.map_or(end, |closed| closed - 1);
         if let Some(tag) = parse_tag(&content[start + 2..body_end], TagForm::Inline) {
-            tags.push((start..end, tag));
+            tags.push(Tag { range: start..end, ..tag });
         }
         position = end.max(start + 2);
     }
-
-    tags.sort_by_key(|(range, _)| range.start);
-    tags.into_iter().map(|(range, tag)| Tag { range, ..tag }).collect()
+    tags
 }
 
 fn parse_tag(text: &str, form: TagForm) -> Option<Tag> {
