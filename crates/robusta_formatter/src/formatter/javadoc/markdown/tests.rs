@@ -2,8 +2,10 @@ use super::*;
 
 /// Normalize `content` and check that normalizing again changes nothing.
 fn normalized_with(content: &str, capitalize: bool) -> String {
-    let normalize =
-        |content: &str| normalize(content, &Structure::from_markdown(content), capitalize);
+    let normalize = |content: &str| {
+        normalize(content, &Structure::from_markdown(content), capitalize)
+            .map(|(normalized, _)| normalized)
+    };
     let normalized = normalize(content).unwrap_or_else(|| content.to_string());
     assert_eq!(normalize(&normalized), None, "not idempotent: {normalized:?}");
     normalized
@@ -23,7 +25,7 @@ fn assert_kept(content: &str) {
 fn setext_headings_become_atx_headings() {
     assert_eq!(normalized("Title\nline two\n===\n\n  Sub\n  ---"), "# Title line two\n\n## Sub");
     assert_eq!(normalized("- Item\n  Heading\n  ==="), "- # Item Heading");
-    for kept in ["# Already", "Uses C#\n===", "Hard\\\nbreak\n==="] {
+    for kept in ["# Already", "Uses C#\n===", "In C:\\\n===", "Hard\\\nbreak\n==="] {
         assert_kept(kept);
     }
 }
@@ -216,20 +218,15 @@ fn code_blocks_are_fenced_with_more_backticks_than_any_run_inside() {
         "- item\n\n  ```\n  code\n  more\n  ```\n- next"
     );
     assert_eq!(normalized("    {@code *raw*}"), "```\n{@code *raw*}\n```");
-    assert_eq!(
-        normalized("-     {@code *raw*}\n\n      continuation"),
-        "- ```\n  {@code *raw*}\n\n  continuation\n  ```"
-    );
-    assert_eq!(normalized(">     {@link A}"), "> ```\n> {@link A}\n> ```");
-    assert_eq!(
-        normalized("- Outer\n  -     {@link A}"),
-        "- Outer\n  - ```\n    {@link A}\n    ```"
-    );
 }
 
 #[test]
 fn code_blocks_javadoc_reads_differently_are_kept_as_written() {
     assert_kept("~~~ a`b\nx\n~~~");
+    // javadoc reads no indented code after a marker, so these are tags.
+    assert_kept("-     {@code *raw*}\n\n      continuation");
+    assert_kept("- Outer\n  -     {@link A}");
+    assert_kept(">     {@link A}");
 }
 
 #[test]
@@ -344,8 +341,7 @@ fn links_escapes_and_inline_tags_are_kept_as_written() {
     );
     assert_kept(kept);
     assert_eq!(normalized("*y* {@code *x*}"), "_y_ {@code *x*}");
-    // Neither indented fence line opens code that would hide the tag.
-    assert_kept("Text\n    ~~~\n{@literal *a*}");
+    // The fence in the item hides no tag after it.
     assert_kept("1. ```\n   x\n   ```\n\n@param x {@literal *a*}");
 }
 

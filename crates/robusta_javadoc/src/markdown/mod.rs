@@ -7,8 +7,7 @@ use robusta_commonmark_java::{
     parser::{IncludeSourceSpans, Parser},
 };
 
-use crate::parser::javadoc_tag::tag_name_character;
-use crate::{Tag, TagForm, balanced_inline_end};
+use crate::{Tag, TagForm};
 
 /// The parser javadoc reads Markdown comments with.
 static PARSER: LazyLock<Parser> = LazyLock::new(|| {
@@ -18,39 +17,68 @@ static PARSER: LazyLock<Parser> = LazyLock::new(|| {
         .build()
 });
 
-/// `content` with each of `tags`, which are in order, as one word or HTML comment of its length.
+/// An inline tag or an escape, whose text is not Markdown.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Replaced {
+    pub range: Range<usize>,
+    /// Whether javadoc renders it as a block.
+    pub is_block: bool,
+}
+
+impl Replaced {
+    /// The inline tags in `tags` and the `escapes`, in order.
+    pub(crate) fn all(tags: &[Tag], escapes: Vec<Range<usize>>) -> Vec<Self> {
+        let mut replaced = tags
+            .iter()
+            .filter(|tag| tag.form() == TagForm::Inline)
+            .map(|tag| Self { range: tag.range(), is_block: tag.is_block() })
+            .chain(escapes.into_iter().map(|range| Self { range, is_block: false }))
+            .collect::<Vec<_>>();
+        replaced.sort_by_key(|item| item.range.start);
+        replaced
+    }
+
+    /// The items in `section`, relative to it.
+    pub(crate) fn within(items: &[Self], section: &Range<usize>) -> Vec<Self> {
+        items
+            .iter()
+            .filter(|item| section.contains(&item.range.start))
+            .map(|Self { range, is_block }| Self {
+                // An unclosed tag holds the empty lines after the section.
+                range: range.start - section.start..range.end.min(section.end) - section.start,
+                is_block: *is_block,
+            })
+            .collect()
+    }
+}
+
+/// `content` with each of `items`, which are in order, as one word or HTML comment of its length.
 ///
 /// javadoc replaces the tags before it reads the Markdown, so the text of a tag starts, ends, or
 /// joins nothing around it. It puts a tag that is a block on a line of its own.
-pub fn replace_tags(content: &str, tags: impl IntoIterator<Item = Range<usize>>) -> Cow<'_, str> {
+pub fn replace_tags<'a>(content: &'a str, items: &[Replaced]) -> Cow<'a, str> {
     let mut replaced = String::new();
     let mut cursor = 0;
-    for tag in tags {
-        // An unclosed tag can hold others.
-        if tag.start < cursor {
+    for Replaced { range, is_block } in items {
+        // A tag can hold others.
+        if range.start < cursor {
             continue;
         }
-        replaced.push_str(&content[cursor..tag.start]);
+        replaced.push_str(&content[cursor..range.start]);
         let newline = if replaced.is_empty() || replaced.ends_with('\n') { "" } else { "\n" };
-        match tag.len().checked_sub(newline.len() + "<!---->".len()) {
-            Some(width) if is_block(&content[tag.clone()]) => {
+        match range.len().checked_sub(newline.len() + "<!---->".len()) {
+            Some(width) if *is_block => {
                 replaced.extend([newline, "<!--", &"$".repeat(width), "-->"]);
             }
-            _ => replaced.extend(iter::repeat_n('$', tag.len())),
+            _ => replaced.extend(iter::repeat_n('$', range.len())),
         }
-        cursor = tag.end;
+        cursor = range.end;
     }
     if cursor == 0 {
         return Cow::Borrowed(content);
     }
     replaced.push_str(&content[cursor..]);
     Cow::Owned(replaced)
-}
-
-/// Whether javadoc renders `tag` as a block: a snippet, or an unclosed tag, which is an error.
-pub fn is_block(tag: &str) -> bool {
-    tag.strip_prefix("{@snippet").is_some_and(|rest| !rest.starts_with(tag_name_character))
-        || tag.starts_with('{') && balanced_inline_end(tag, 0).is_none()
 }
 
 /// The nodes javadoc reads from the Markdown `content`, with their positions in it.

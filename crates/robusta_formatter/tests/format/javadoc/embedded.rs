@@ -224,12 +224,16 @@ fn markdown_java_fences_after_an_indented_quote_marker_keep_the_comment_margin()
 }
 
 #[test]
-fn markdown_fence_text_continuing_a_paragraph_after_a_closed_list_stays_text() {
+fn markdown_fence_text_continuing_a_paragraph_after_a_closed_list_stays_as_written() {
     let source = "/// - m\n///\n/// a\n/// 10. ```java\n///     int  x;\n///\n/// c\nclass A {}\n";
-    assert_eq!(
-        format_stable_with_options(source, &options()),
-        "/// - m\n///\n/// a 10. ```java int x;\n///\n/// c\nclass A {}\n"
-    );
+    assert_eq!(format_stable_with_options(source, &options()), source);
+}
+
+/// The Markdown reads the last `~~~` as an open fence, whose closing one would hide the `@param`.
+#[test]
+fn markdown_java_fences_that_would_hide_a_block_tag_stay_as_written() {
+    let source = "/// <div>\n///\n/// @Test\n/// </div>\n/// ~~~text\n/// if (a) {\n///\n///     b   c\n/// }\n/// ~~~\n/// @param a b\n/// ```java\n/// int   x;\n/// ```\nclass A {}\n";
+    assert_eq!(format_stable_with_options(source, &options()), source);
 }
 
 /// javadoc has no footnotes, so a fence after a footnote label is a link destination.
@@ -242,7 +246,7 @@ fn markdown_footnote_labels_start_link_reference_definitions() {
         ),
         (
             "/// [^1]: ```java\n///     int  x;\n///     ```\nclass A {}\n",
-            "/// [^1]: ```java\n/// int x; ```\nclass A {}\n",
+            "/// [^1]: ```java\n///     int  x;\n///     ```\nclass A {}\n",
         ),
     ] {
         assert_eq!(format_stable_with_options(source, &options()), expected);

@@ -18,7 +18,6 @@ use crate::formatter::{
 use crate::{LineEnding, LineWidth, Options};
 
 use super::html::{Break, Unit, UnitContent};
-use super::markdown::tags_in;
 use super::{write_markdown, write_units};
 
 /// What formatting the snippets of one comment shares.
@@ -150,7 +149,8 @@ fn indented(comment: &str, indent: &str, options: &Options) -> String {
     comment.split(newline).collect::<Vec<_>>().join(&format!("{newline}{indent}"))
 }
 
-/// Format parsed Java regions, keeping everything outside them intact.
+/// Format parsed Java regions, keeping everything outside them intact, or return `None` when
+/// nothing changes or the edits would change where javadoc finds a tag.
 fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind) -> Option<String> {
     let structure = match kind {
         JavadocKind::Traditional => Structure::from_traditional(content),
@@ -182,7 +182,7 @@ fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind)
         for section in sections(content, structure.tags()) {
             let text = &content[section.clone()];
             let arena = Arena::new();
-            let replaced = replace_tags(text, tags_in(structure.tags(), &section));
+            let replaced = replace_tags(text, &structure.replaced_in(&section));
             let tree = Tree::parse(&arena, &replaced);
             let mut blocks = Vec::new();
             code_blocks(context, &tree, tree.root(), &mut blocks);
@@ -206,8 +206,12 @@ fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind)
         cursor = range.end;
     }
     result.push_str(&content[cursor..]);
+    if kind == JavadocKind::Traditional {
+        return Some(result);
+    }
     // A code line rewritten under its fence's prefix can indent the least-indented line.
-    Some(if kind == JavadocKind::Markdown { remove_margin(&result) } else { result })
+    let result = remove_margin(&result);
+    Structure::from_markdown(&result).has_tags_of(&structure).then_some(result)
 }
 
 /// The body of a standalone snippet or a `<pre>{@code ...}</pre>`.
