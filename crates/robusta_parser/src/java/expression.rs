@@ -281,7 +281,8 @@ impl<'a> Parser<'a> {
             return true;
         }
         let next = self.nth_kind(close + 1);
-        next.is_identifier()
+        // `(a) x` and `(a) _ -> x`.
+        next.is_binding_identifier()
             || next.is_literal()
             // `(a) int.class` and `(a) int[]::new`.
             || next.is_primitive_type()
