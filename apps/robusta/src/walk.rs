@@ -53,7 +53,7 @@ pub struct Selection {
 
 /// Input roots and resolved exclusions, retained for deleted baseline paths.
 pub struct SelectionScope {
-    roots: Vec<PathBuf>,
+    roots: Vec<robusta_config::WalkRoot>,
     ignore_matcher: robusta_config::IgnoreMatcher,
     resolver: ConfigResolver,
 }
@@ -64,7 +64,7 @@ impl SelectionScope {
     /// so a baseline entry for a deleted file can be pruned whatever it was called.
     pub fn lints(&mut self, out: &mut Output, path: &Path) -> Result<bool, ()> {
         if !self.roots.iter().any(|root| {
-            path.starts_with(root) && !self.ignore_matcher.is_ignored_by_walk(path, root)
+            path.starts_with(root.path()) && !self.ignore_matcher.is_ignored_by_walk(path, root)
         }) {
             return Ok(false);
         }
@@ -478,7 +478,11 @@ pub fn selected_files(
         Ok(Selection {
             files,
             run_options: resolver.run_options,
-            scope: SelectionScope { roots, ignore_matcher: ignore_matcher.clone(), resolver },
+            scope: SelectionScope {
+                roots: roots.into_iter().map(robusta_config::WalkRoot::new).collect(),
+                ignore_matcher: ignore_matcher.clone(),
+                resolver,
+            },
         })
     }
 }
@@ -504,7 +508,7 @@ pub fn stdin_file(
         files,
         run_options: resolver.run_options,
         scope: SelectionScope {
-            roots: vec![absolute],
+            roots: vec![robusta_config::WalkRoot::new(absolute)],
             ignore_matcher: robusta_config::IgnoreMatcher::default(),
             resolver,
         },

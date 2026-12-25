@@ -1,5 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/d1dbd7187a33c743ba7ec7d6210fc4c09ad1e960/crates/oxc_config/src/walk.rs
 
+use std::cell::OnceCell;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -11,6 +12,25 @@ use crate::{IgnoreMatcher, repository_rules::RepositoryRules};
 /// Version-control metadata directories pruned below explicit roots.
 pub const PRUNED_TRAVERSAL_DIRS: &[&str] = &[".git", ".hg", ".jj", ".sl", ".svn"];
 
+/// A path a walk starts from, with the Git ignore rules the walk applies.
+///
+/// The rules are read for the first path checked against the root, and kept
+/// for the rest.
+pub struct WalkRoot {
+    path: PathBuf,
+    rules: OnceCell<Option<RepositoryRules>>,
+}
+
+impl WalkRoot {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, rules: OnceCell::new() }
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
 impl IgnoreMatcher {
     /// Whether traversal from `root` would exclude the file at `path`,
     /// including a missing one.
@@ -19,12 +39,12 @@ impl IgnoreMatcher {
     /// repository, then each entry below the root against the rules of the
     /// directories above it, so a nested repository inside an ignored folder
     /// is never reached.
-    pub fn is_ignored_by_walk(&self, path: &Path, root: &Path) -> bool {
-        if self.is_ignored(path, false, true) || is_gitignored(root) {
+    pub fn is_ignored_by_walk(&self, path: &Path, root: &WalkRoot) -> bool {
+        if self.is_ignored(path, false, true) {
             return true;
         }
-        let below_root = |entry: &&Path| entry.starts_with(root) && *entry != root;
-        let rules = RepositoryRules::new(root);
+        let Some(rules) = root.rules.get_or_init(|| walk_rules(&root.path)) else { return true };
+        let below_root = |entry: &&Path| entry.starts_with(&root.path) && *entry != root.path;
         (below_root(&path) && rules.is_ignored(path, false))
             || path.ancestors().skip(1).take_while(below_root).any(|parent| {
                 is_pruned_path(parent)
@@ -48,12 +68,12 @@ pub fn collect_java_files(
     ignore_matcher: &IgnoreMatcher,
     threads: usize,
 ) -> io::Result<Vec<PathBuf>> {
-    if ignore_matcher.is_ignored(root, true, true) || is_gitignored(root) {
+    if ignore_matcher.is_ignored(root, true, true) {
         return Ok(Vec::new());
     }
+    let Some(rules) = walk_rules(root) else { return Ok(Vec::new()) };
 
     let ignore_matcher = ignore_matcher.clone();
-    let rules = RepositoryRules::new(root);
     let walker = WalkBuilder::new(root)
         // The walker's own ignore filters read a different pattern grammar.
         .standard_filters(false)
@@ -95,6 +115,12 @@ pub fn collect_java_files(
         }
     }
     Ok(files)
+}
+
+/// The Git ignore rules for a walk from `root`, or `None` when they exclude the
+/// root itself.
+fn walk_rules(root: &Path) -> Option<RepositoryRules> {
+    (!is_gitignored(root)).then(|| RepositoryRules::new(root))
 }
 
 /// Whether Git ignore rules exclude a path or its ancestors below the repository boundary.
@@ -162,7 +188,7 @@ pub fn is_java_path(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{IgnoreMatcher, collect_java_files};
+    use super::{IgnoreMatcher, WalkRoot, collect_java_files};
 
     #[test]
     fn collects_only_java_files() {
@@ -423,8 +449,9 @@ mod tests {
             let files = walk_sorted(&temp.path().join(root), &matcher);
             assert!(files.is_empty(), "{root}: {files:?}");
         }
-        assert!(matcher.is_ignored_by_walk(&excluded, temp.path()));
-        assert!(!matcher.is_ignored_by_walk(&kept, temp.path()));
+        let root = WalkRoot::new(temp.path().to_path_buf());
+        assert!(matcher.is_ignored_by_walk(&excluded, &root));
+        assert!(!matcher.is_ignored_by_walk(&kept, &root));
     }
 
     #[test]
@@ -457,8 +484,9 @@ mod tests {
         let files = walk_sorted(&link, &matcher);
 
         assert_eq!(files, vec![link.join("a.java")]);
-        assert!(matcher.is_ignored_by_walk(&link.join("{a}.java"), &link));
-        assert!(!matcher.is_ignored_by_walk(&link.join("a.java"), &link));
+        let root = WalkRoot::new(link.clone());
+        assert!(matcher.is_ignored_by_walk(&link.join("{a}.java"), &root));
+        assert!(!matcher.is_ignored_by_walk(&link.join("a.java"), &root));
     }
 
     #[test]
@@ -475,10 +503,11 @@ mod tests {
         }
         let matcher = IgnoreMatcher::default();
         let hidden = repository.join("Hidden.java");
+        let root = WalkRoot::new(temp.path().to_path_buf());
 
-        assert!(!matcher.is_ignored_by_walk(&hidden, temp.path()));
-        assert!(matcher.is_ignored_by_walk(&repository.join("Ignored.java"), temp.path()));
-        assert!(matcher.is_ignored_by_walk(&temp.path().join("Hidden.java"), temp.path()));
+        assert!(!matcher.is_ignored_by_walk(&hidden, &root));
+        assert!(matcher.is_ignored_by_walk(&repository.join("Ignored.java"), &root));
+        assert!(matcher.is_ignored_by_walk(&temp.path().join("Hidden.java"), &root));
         assert_eq!(walk_sorted(&repository, &matcher), vec![hidden.clone()]);
         assert_eq!(
             walk_sorted(temp.path(), &matcher),
@@ -500,11 +529,13 @@ mod tests {
 
         let files = walk_sorted(temp.path(), &matcher);
         assert!(files.is_empty(), "{files:?}");
-        assert!(matcher.is_ignored_by_walk(&live, temp.path()));
-        assert!(matcher.is_ignored_by_walk(&deleted, temp.path()));
+        let root = WalkRoot::new(temp.path().to_path_buf());
+        assert!(matcher.is_ignored_by_walk(&live, &root));
+        assert!(matcher.is_ignored_by_walk(&deleted, &root));
         assert_eq!(walk_sorted(&repository, &matcher), vec![live.clone()]);
-        assert!(!matcher.is_ignored_by_walk(&live, &repository));
-        assert!(!matcher.is_ignored_by_walk(&deleted, &repository));
+        let root = WalkRoot::new(repository);
+        assert!(!matcher.is_ignored_by_walk(&live, &root));
+        assert!(!matcher.is_ignored_by_walk(&deleted, &root));
     }
 
     #[test]
