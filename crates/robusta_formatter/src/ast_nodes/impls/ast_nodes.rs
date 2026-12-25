@@ -154,7 +154,8 @@ fn format_import_trailing_comments(
     format_trailing_comments(enclosing_span, span, following_start).fmt(f);
 }
 
-/// Whether the child of `parent` at `span` is an import.
+/// Whether the child of `parent` at `span` is an import, or a `;` sorted with
+/// the imports.
 fn is_import(parent: &AstNodes<'_, '_>, span: Span) -> bool {
     let imports = match parent {
         AstNodes::OrdinaryCompilationUnit(unit) => &unit.imports,
@@ -162,7 +163,7 @@ fn is_import(parent: &AstNodes<'_, '_>, span: Span) -> bool {
         AstNodes::ModularCompilationUnit(unit) => &unit.imports,
         _ => return false,
     };
-    imports.binary_search_by_key(&span.start, |import| import.span.start).is_ok()
+    imports.binary_search_by_key(&span.start, |import| import.span().start).is_ok()
 }
 
 /// The separator before the child of `parent` starting at `following_start`

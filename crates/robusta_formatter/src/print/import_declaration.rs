@@ -7,33 +7,44 @@ use crate::print::names::format_dotted_name;
 use crate::print::semicolon::FormatContentWithSemicolon;
 use crate::print::{FormatWrite, nodeless_operand_start};
 use robusta_allocator::Vec;
-use robusta_ast::{ImportDeclaration, ImportKind};
-use robusta_formatter_core::{LabelId, write};
+use robusta_ast::{ImportDeclaration, ImportItem, ImportKind};
+use robusta_formatter_core::{FormatElement, LabelId, LineMode, write};
 use robusta_span::{GetSpan, Span};
 use std::iter::once;
 
 use crate::JavaLabels;
 
-impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, ImportDeclaration<'a>>> {
+impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, ImportItem<'a>>> {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         if self.is_empty() {
             return;
         }
+        // A `;` prints as one after the last import does.
+        let semicolon_line = match self.parent() {
+            AstNodes::CompactCompilationUnit(_) => LineMode::Empty,
+            _ => LineMode::Hard,
+        };
         let mut imports = FormattedImports {
             start: f.elements().len(),
             items: std::vec::Vec::with_capacity(self.len()),
+            semicolon_line,
         };
         let preserve_order = f.context().is_snippet;
-        for (index, import) in self.iter().enumerate() {
+        let mut ends_with_semicolon = false;
+        for (index, item) in self.iter().enumerate() {
             if preserve_order && index > 0 {
                 hard_line_break().fmt(f);
             }
             let start = f.elements().len();
-            import.fmt(f);
-            imports.items.push(SortableImport {
-                key: import_sort_key(f.options().import_order(), f.source_text(), &import),
-                elements: start..f.elements().len(),
-            });
+            item.fmt(f);
+            let key = match item.inner() {
+                ImportItem::Import(import) => {
+                    Some(import_sort_key(f.options().import_order(), f.source_text(), import))
+                }
+                ImportItem::Empty(_) => None,
+            };
+            ends_with_semicolon = key.is_none() || (ends_with_semicolon && !preserve_order);
+            imports.items.push(SortableImport { key, elements: start..f.elements().len() });
         }
         if !preserve_order {
             sort_imports_chunk(f, imports);
@@ -44,7 +55,8 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, Vec<'a, ImportDec
             _ => false,
         };
         if declarations_follow {
-            empty_line().fmt(f);
+            let line = if ends_with_semicolon { semicolon_line } else { LineMode::Empty };
+            f.write_element(FormatElement::Line(line));
         }
     }
 }

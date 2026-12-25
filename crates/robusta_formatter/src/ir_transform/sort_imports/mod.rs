@@ -16,10 +16,13 @@ use crate::JavaLabels;
 /// Sorts a run of formatted imports in place.
 ///
 /// A comment directly above an import, or on its line, moves with it. One
-/// followed by a blank line stays after the same number of imports.
+/// followed by a blank line stays after the same number of imports. A `;` that
+/// stands alone goes after them all.
 pub fn sort_imports_chunk(f: &mut JavaFormatter<'_, '_>, imports: FormattedImports<'_>) {
-    let FormattedImports { start: chunk_start, mut items } = imports;
-    let mut detached = Vec::with_capacity(items.len());
+    let FormattedImports { start: chunk_start, mut items, semicolon_line } = imports;
+    // Each run of detached comments, after the number of imports before it.
+    let mut detached = Vec::new();
+    let mut import_count = 0;
     let mut tail = 0..0;
     let import_label = LabelId::of(JavaLabels::ImportDeclaration);
     for item in &mut items {
@@ -53,26 +56,36 @@ pub fn sort_imports_chunk(f: &mut JavaFormatter<'_, '_>, imports: FormattedImpor
                 _ => {}
             }
         }
-        detached.push(start..detached_end);
+        if start < detached_end {
+            detached.push((import_count, start..detached_end));
+        }
+        import_count += usize::from(item.key.is_some());
         item.elements = detached_end..tail_start;
         if tail_start < end {
             tail = tail_start..end;
         }
     }
-    items.sort_by(|left, right| left.key.cmp(&right.key));
+    items.sort_by(|left, right| {
+        left.key.is_none().cmp(&right.key.is_none()).then_with(|| left.key.cmp(&right.key))
+    });
+    let mut detached = detached.into_iter().peekable();
     let mut sorted =
         ArenaVec::with_capacity_in(f.elements().len() - chunk_start + items.len(), &f.allocator());
     let mut previous_group = None;
-    for (item, detached) in items.iter().zip(detached) {
-        let group = (item.key.section, item.key.group);
+    for (index, item) in items.iter().enumerate() {
+        let group = item.key.as_ref().map(|key| (key.section, key.group));
         if let Some(previous) = previous_group {
-            sorted.push(FormatElement::Line(if previous == group {
-                LineMode::Hard
-            } else {
+            sorted.push(FormatElement::Line(if previous != group {
                 LineMode::Empty
+            } else if group.is_none() {
+                semicolon_line
+            } else {
+                LineMode::Hard
             }));
         }
-        sorted.extend(f.elements()[detached].iter().cloned());
+        while let Some((_, comments)) = detached.next_if(|(slot, _)| *slot <= index) {
+            sorted.extend(f.elements()[comments].iter().cloned());
+        }
         sorted.extend(f.elements()[item.elements.clone()].iter().cloned());
         previous_group = Some(group);
     }

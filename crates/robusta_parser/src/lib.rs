@@ -29,7 +29,7 @@ use robusta_ast::{
     ConstructorInvocationKind, ElementValue, ElementValueArrayInitializer, ElementValuePair,
     EnumBody, EnumConstant, EnumDeclaration, Expression, FieldDeclaration, ForInit,
     FormalParameter, FormalParameters, IdentifierName, IdentifierReference, ImportDeclaration,
-    ImportKind, InitializerBlock, InstanceofRhs, InterfaceBody, InterfaceDeclaration,
+    ImportItem, ImportKind, InitializerBlock, InstanceofRhs, InterfaceBody, InterfaceDeclaration,
     InterfaceMember, KeywordModifier, LabelIdentifier, LambdaBody, LocalTypeDeclaration,
     LocalVariableDeclaration, MethodDeclaration, MethodReferenceTarget, MethodResult, Modifier,
     ModifierKind, ModuleDeclaration, ModuleDirective, Name, PackageDeclaration,
@@ -220,10 +220,18 @@ impl<'a> Parser<'a> {
         };
 
         let mut imports = Vec::new_in(self);
-        while self.kind() == TokenKind::Import {
-            match self.import_declaration() {
-                Ok(import) => imports.push(import),
-                Err(error) => self.recover_body_item(error, false)?,
+        loop {
+            if self.kind() == TokenKind::Import {
+                match self.import_declaration() {
+                    Ok(import) => imports.push(ImportItem::Import(import)),
+                    Err(error) => self.recover_body_item(error, false)?,
+                }
+            } else if self.at_semicolons_before_import_or_module(package.is_none()) {
+                while let Some(semi) = self.eat(TokenKind::Semicolon) {
+                    imports.push(ImportItem::new_empty_statement(semi.span, self));
+                }
+            } else {
+                break;
             }
         }
 
@@ -233,7 +241,8 @@ impl<'a> Parser<'a> {
             if self.kind() != TokenKind::Eof {
                 return Err(diagnostics::expected_end_after_module(self.cur().span));
             }
-            let span = imports.first().map_or(module.span, |import| import.span.cover(module.span));
+            let span =
+                imports.first().map_or(module.span, |import| import.span().cover(module.span));
             CompilationUnitContent::new_modular_compilation_unit(span, imports, module, self)
         } else if package.is_none() {
             let unit = self.ordinary_or_compact_compilation_unit()?;
@@ -241,7 +250,7 @@ impl<'a> Parser<'a> {
                 Some(mut compact) => {
                     compact.span = imports
                         .first()
-                        .map_or(compact.span, |import| import.span.cover(compact.span));
+                        .map_or(compact.span, |import| import.span().cover(compact.span));
                     compact.imports = imports;
                     CompilationUnitContent::Compact(compact)
                 }
@@ -271,13 +280,13 @@ impl<'a> Parser<'a> {
     fn ordinary_content(
         &self,
         package: Option<PackageDeclaration<'a>>,
-        imports: Vec<'a, ImportDeclaration<'a>>,
+        imports: Vec<'a, ImportItem<'a>>,
         types: Vec<'a, TypeDeclaration<'a>>,
     ) -> CompilationUnitContent<'a> {
         let start = package
             .as_ref()
             .map(|package| package.span)
-            .or_else(|| imports.first().map(|import| import.span))
+            .or_else(|| imports.first().map(GetSpan::span))
             .or_else(|| types.first().map(GetSpan::span));
         let span = start.map_or_else(
             || Span::empty(0),
@@ -285,7 +294,7 @@ impl<'a> Parser<'a> {
                 let end = types
                     .last()
                     .map(GetSpan::span)
-                    .or_else(|| imports.last().map(|import| import.span))
+                    .or_else(|| imports.last().map(GetSpan::span))
                     .or_else(|| package.as_ref().map(|package| package.span))
                     .unwrap_or(start);
                 start.cover(end)

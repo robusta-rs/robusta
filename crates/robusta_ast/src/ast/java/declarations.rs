@@ -37,7 +37,7 @@ pub struct OrdinaryCompilationUnit<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
     pub package: Option<PackageDeclaration<'a>>,
-    pub imports: Vec<'a, ImportDeclaration<'a>>,
+    pub imports: Vec<'a, ImportItem<'a>>,
     pub types: Vec<'a, TypeDeclaration<'a>>,
 }
 
@@ -50,7 +50,7 @@ pub struct OrdinaryCompilationUnit<'a> {
 pub struct ModularCompilationUnit<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
-    pub imports: Vec<'a, ImportDeclaration<'a>>,
+    pub imports: Vec<'a, ImportItem<'a>>,
     pub module: ModuleDeclaration<'a>,
 }
 
@@ -63,6 +63,17 @@ pub struct PackageDeclaration<'a> {
     /// Package annotations (JLS §7.4.1), e.g. `@NullMarked package com.example;`.
     pub annotations: Vec<'a, Annotation<'a>>,
     pub name: Name<'a>,
+}
+
+/// An import, or a `;` before an import or a module declaration.
+///
+/// The JLS has no such `;`, but javac compiles it up to `--release 20`.
+#[ast(visit)]
+#[derive(Debug)]
+#[generate_derive(ContentEq, GetSpan)]
+pub enum ImportItem<'a> {
+    Import(ImportDeclaration<'a>) = 0,
+    Empty(EmptyStatement) = 1,
 }
 
 #[ast(visit)]
@@ -101,7 +112,7 @@ pub enum ImportKind {
 pub struct CompactCompilationUnit<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
-    pub imports: Vec<'a, ImportDeclaration<'a>>,
+    pub imports: Vec<'a, ImportItem<'a>>,
     #[scope(enter_before)]
     pub members: Vec<'a, ClassMember<'a>>,
     pub scope_id: Cell<Option<ScopeId>>,

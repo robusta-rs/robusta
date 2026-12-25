@@ -32,32 +32,39 @@ fn normalize_trailing_separators(tokens: &[TokenFingerprint]) -> Vec<TokenFinger
     normalized
 }
 
-/// Sort each run of `import` statements.
+/// Sort each run of `import` statements, moving the `;`s that stand alone
+/// before or between them after the last.
 fn normalize_import_regions(tokens: &[TokenFingerprint]) -> Vec<TokenFingerprint> {
     let mut normalized = Vec::with_capacity(tokens.len());
     let mut idx = 0usize;
     while idx < tokens.len() {
-        if tokens[idx].kind != TokenKind::Import {
+        if !matches!(tokens[idx].kind, TokenKind::Import | TokenKind::Semicolon) {
             normalized.push(tokens[idx].clone());
             idx += 1;
             continue;
         }
 
         let mut imports: Vec<Range<usize>> = Vec::new();
-        while idx < tokens.len() && tokens[idx].kind == TokenKind::Import {
+        let mut semicolons: Vec<Range<usize>> = Vec::new();
+        while idx < tokens.len() {
             let start = idx;
+            let statements = match tokens[idx].kind {
+                TokenKind::Import => &mut imports,
+                TokenKind::Semicolon => &mut semicolons,
+                _ => break,
+            };
             while idx < tokens.len() && tokens[idx].kind != TokenKind::Semicolon {
                 idx += 1;
             }
             if idx < tokens.len() {
                 idx += 1;
             }
-            imports.push(start..idx);
+            statements.push(start..idx);
         }
         imports.sort_by_key(|import| import_token_key(&tokens[import.clone()]));
 
-        for import in imports {
-            normalized.extend_from_slice(&tokens[import]);
+        for statement in imports.into_iter().chain(semicolons) {
+            normalized.extend_from_slice(&tokens[statement]);
         }
     }
     normalized

@@ -65,6 +65,28 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, PackageDeclaratio
         self.format_trailing_comments(f);
     }
 }
+impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, ImportItem<'a>> {
+    fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
+        match self.inner {
+            ImportItem::Import(field_0) => {
+                AstNode::<ImportDeclaration<'a>> {
+                    inner: field_0,
+                    parent: self.parent,
+                    following_span_start: self.following_span_start,
+                }
+                .fmt(f);
+            }
+            ImportItem::Empty(field_0) => {
+                AstNode::<EmptyStatement> {
+                    inner: field_0,
+                    parent: self.parent,
+                    following_span_start: self.following_span_start,
+                }
+                .fmt(f);
+            }
+        }
+    }
+}
 impl<'a> Format<'a, JavaFormatContext<'a>> for AstNode<'_, 'a, ImportDeclaration<'a>> {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         if f.comments().is_quiet(self.span(), || self.enclosing_span(), self.following_span_start) {

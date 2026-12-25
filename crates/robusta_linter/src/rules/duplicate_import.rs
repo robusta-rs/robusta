@@ -44,7 +44,7 @@ impl Rule for DuplicateImport {
         let AstKind::CompilationUnit(unit) = node.kind() else {
             return;
         };
-        let imports = unit.imports();
+        let imports = unit.imports().collect::<Vec<_>>();
         if imports.len() <= 1 {
             return;
         }
@@ -56,14 +56,14 @@ impl Rule for DuplicateImport {
         );
         // Each repeat, after its first copy.
         let mut repeated = Vec::new();
-        for (index, import) in imports.iter().enumerate() {
+        for (index, &import) in imports.iter().enumerate() {
             let last_name = import.name.last().name;
             let start = if imports.len() <= LINEAR_SEARCH_LIMIT {
                 0
             } else {
                 *first_by_last_name.entry(last_name).or_insert(index)
             };
-            if let Some(first) = imports[start..index]
+            if let Some(&first) = imports[start..index]
                 .iter()
                 .find(|first| first.name.last().name == last_name && first.content_eq(import))
             {

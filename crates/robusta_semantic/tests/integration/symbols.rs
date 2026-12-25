@@ -382,7 +382,7 @@ fn escaped_imports_and_type_references_share_the_cooked_qualified_name() {
         let allocator = Allocator::new();
         let semantic = build(&allocator, source);
         let unit = semantic.nodes().compilation_unit();
-        assert_eq!(unit.imports()[0].name.dotted(), "java.util.List");
+        assert_eq!(unit.imports().next().unwrap().name.dotted(), "java.util.List");
         let scoping = semantic.scoping();
         let (import, _) = symbol(scoping, SymbolKind::TypeImport, "List");
         assert!(scoping.symbol_is_referenced(import));

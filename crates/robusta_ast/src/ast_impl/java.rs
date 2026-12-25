@@ -4,12 +4,16 @@ use crate::{ast::*, match_element_value};
 
 impl<'a> CompilationUnit<'a> {
     /// Import declarations from any compilation-unit form.
-    pub fn imports(&self) -> &[ImportDeclaration<'a>] {
-        match &self.content {
+    pub fn imports(&self) -> impl Iterator<Item = &ImportDeclaration<'a>> + '_ {
+        let items = match &self.content {
             CompilationUnitContent::Ordinary(unit) => &unit.imports,
             CompilationUnitContent::Compact(unit) => &unit.imports,
             CompilationUnitContent::Modular(unit) => &unit.imports,
-        }
+        };
+        items.iter().filter_map(|item| match item {
+            ImportItem::Import(import) => Some(import),
+            ImportItem::Empty(_) => None,
+        })
     }
 
     /// Top-level types, empty for compact and modular units.
@@ -513,7 +517,7 @@ mod tests {
             let content = CompilationUnitContent::new_ordinary_compilation_unit(
                 span,
                 None,
-                [import],
+                [ImportItem::Import(import)],
                 [],
                 builder,
             );

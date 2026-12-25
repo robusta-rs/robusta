@@ -61,6 +61,11 @@ pub trait Visit<'a>: Sized {
     }
 
     #[inline]
+    fn visit_import_item(&mut self, it: &'a ImportItem<'a>) {
+        walk_import_item(self, it);
+    }
+
+    #[inline]
     fn visit_import_declaration(&mut self, it: &'a ImportDeclaration<'a>) {
         walk_import_declaration(self, it);
     }
@@ -800,8 +805,8 @@ pub trait Visit<'a>: Sized {
     }
 
     #[inline]
-    fn visit_import_declarations(&mut self, it: &'a Vec<'a, ImportDeclaration<'a>>) {
-        walk_import_declarations(self, it);
+    fn visit_import_items(&mut self, it: &'a Vec<'a, ImportItem<'a>>) {
+        walk_import_items(self, it);
     }
 
     #[inline]
@@ -993,7 +998,7 @@ pub mod walk {
         if let Some(package) = &it.package {
             visitor.visit_package_declaration(package);
         }
-        visitor.visit_import_declarations(&it.imports);
+        visitor.visit_import_items(&it.imports);
         visitor.visit_type_declarations(&it.types);
         visitor.leave_node(kind);
     }
@@ -1005,7 +1010,7 @@ pub mod walk {
     ) {
         let kind = AstKind::ModularCompilationUnit(it);
         visitor.enter_node(kind);
-        visitor.visit_import_declarations(&it.imports);
+        visitor.visit_import_items(&it.imports);
         visitor.visit_module_declaration(&it.module);
         visitor.leave_node(kind);
     }
@@ -1020,6 +1025,14 @@ pub mod walk {
         visitor.visit_annotations(&it.annotations);
         visitor.visit_name(&it.name);
         visitor.leave_node(kind);
+    }
+
+    #[inline]
+    pub fn walk_import_item<'a, V: Visit<'a>>(visitor: &mut V, it: &'a ImportItem<'a>) {
+        match it {
+            ImportItem::Import(it) => visitor.visit_import_declaration(it),
+            ImportItem::Empty(it) => visitor.visit_empty_statement(it),
+        }
     }
 
     #[inline]
@@ -1043,7 +1056,7 @@ pub mod walk {
     ) {
         let kind = AstKind::CompactCompilationUnit(it);
         visitor.enter_node(kind);
-        visitor.visit_import_declarations(&it.imports);
+        visitor.visit_import_items(&it.imports);
         visitor.enter_scope(&it.scope_id);
         visitor.visit_class_members(&it.members);
         visitor.leave_scope();
@@ -2633,12 +2646,9 @@ pub mod walk {
     }
 
     #[inline]
-    pub fn walk_import_declarations<'a, V: Visit<'a>>(
-        visitor: &mut V,
-        it: &'a Vec<'a, ImportDeclaration<'a>>,
-    ) {
+    pub fn walk_import_items<'a, V: Visit<'a>>(visitor: &mut V, it: &'a Vec<'a, ImportItem<'a>>) {
         for el in it {
-            visitor.visit_import_declaration(el);
+            visitor.visit_import_item(el);
         }
     }
 

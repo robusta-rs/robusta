@@ -79,7 +79,7 @@ struct Param<'d> {
     is_default: bool,
     /// `true` if is `NodeId` field
     is_node_id: bool,
-    /// `true` if the param is generic, e.g. `imports: impl IntoIn<'a, Vec<'a, ImportDeclaration<'a>>>`.
+    /// `true` if the param is generic, e.g. `imports: impl IntoIn<'a, Vec<'a, ImportItem<'a>>>`.
     is_into_in: bool,
 }
 

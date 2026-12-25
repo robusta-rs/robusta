@@ -48,9 +48,25 @@ impl<'a> Parser<'a> {
         Ok(ImportDeclaration::new(self.end_span(start), kind, name, local, self))
     }
 
+    /// Whether an import, or a module declaration where the unit can hold one,
+    /// follows the `;`s here. javac takes them up to `--release 20`.
+    pub(crate) fn at_semicolons_before_import_or_module(&self, can_hold_module: bool) -> bool {
+        let mut n = 0;
+        while self.nth_kind(n) == TokenKind::Semicolon {
+            n += 1;
+        }
+        n > 0
+            && (self.nth_kind(n) == TokenKind::Import
+                || (can_hold_module && self.at_module_declaration_from(n)))
+    }
+
     /// Look ahead for `{Annotation} [open] module ModuleName {`.
     pub(crate) fn at_module_declaration(&self) -> bool {
-        let mut n = self.annotations_end_from(0);
+        self.at_module_declaration_from(0)
+    }
+
+    fn at_module_declaration_from(&self, n: usize) -> bool {
+        let mut n = self.annotations_end_from(n);
         if self.nth_kind(n) == TokenKind::Open {
             n += 1;
         }
