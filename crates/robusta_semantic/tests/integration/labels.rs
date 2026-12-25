@@ -60,6 +60,32 @@ fn a_break_or_continue_needs_a_target_in_its_body() {
             "int m(int x) { while (true) { return switch (x) { default -> { break; } }; } }",
             "Illegal break statement",
         ),
+        ("int f = switch (1) { default -> { break; } };", "Illegal break statement"),
+        ("} @B(switch (1) { default -> { break; } }) class C {", "Illegal break statement"),
+        (
+            "void m(int x) { switch (switch (x) { default -> { break; } }) {} }",
+            "Illegal break statement",
+        ),
+        (
+            "void m(int x) { switch (x) { default: while (true) { x = switch (x) { default -> { break; } }; } } }",
+            "Illegal break statement",
+        ),
+        (
+            "void m(int x) { switch (x) { default: for (;; x = switch (x) { default -> { break; } }) {} } }",
+            "Illegal break statement",
+        ),
+        (
+            "void m(int x) { switch (x) { default: Runnable r = () -> { int y = switch (1) { default -> { break; } }; }; } }",
+            "Illegal break statement",
+        ),
+        (
+            "void m(int x) { switch (x) { default: new Object() { int y = switch (1) { default -> { break; } }; }; } }",
+            "Illegal break statement",
+        ),
+        (
+            "void m(int x) { a: switch (x) { default: x = switch (x) { default -> { break a; } }; } }",
+            "Jump target cannot cross a lambda body or switch expression",
+        ),
         (
             "void m() { continue; }",
             "Illegal continue statement: no surrounding iteration statement",
@@ -95,6 +121,16 @@ fn a_break_or_continue_with_a_target_is_not_an_error() {
         "void m(int x) { switch (x) { default -> { break; } } }",
         "void m(int x) { while (true) { switch (x) { default: continue; } } }",
         "int m(int x) { return switch (x) { default -> { switch (x) { default: break; } yield 1; } }; }",
+        "void m(int x) { switch (x) { default: x = switch (x) { case 1: break; default: yield 1; }; } }",
+        "void m(int x) { switch (x) { default -> { x = switch (x) { case 1: break; default: yield 1; }; } } }",
+        "void m(int x) { switch (x) { default -> throw switch (x) { case 1: break; default: yield new Error(); }; } }",
+        "void m(Object o) { switch (o) { case String s when switch (1) { case 1: break; default: yield true; } -> {} default -> {} } }",
+        "void m(int x) { switch (x) { default: switch (switch (x) { case 1: break; default: yield 1; }) {} } }",
+        "void m(int x) { switch (x) { default: while (switch (x) { case 1: break; default: yield true; }) {} } }",
+        "void m(int x) { switch (x) { default: do {} while (switch (x) { case 1: break; default: yield true; }); } }",
+        "void m(int x) { switch (x) { default: for (; switch (x) { case 1: break; default: yield true; }; ) {} } }",
+        "void m(int x) { switch (x) { default: for (int i : switch (x) { case 1: break; default: yield new int[1]; }) {} } }",
+        "void m(int x) { while (true) { switch (x) { default: x = switch (x) { case 1: break; default: yield 1; }; } } }",
         "void m() { while (true) { Runnable r = () -> { while (true) { break; } }; } }",
         "void m() { a: while (true) { new Object() { void n() { b: while (true) { break b; } } }; } }",
     ] {
