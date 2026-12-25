@@ -62,7 +62,8 @@ pub fn identifier_part(ch: char) -> Option<IdentifierPart> {
     }
     let category = get_general_category(ch);
     if category == GeneralCategory::Format {
-        Some(IdentifierPart::Ignorable)
+        // javac keeps those above U+FFFF, so it reads `a` and `a\uDB40\uDC01` as two names
+        Some(if ch > '\u{ffff}' { IdentifierPart::Significant } else { IdentifierPart::Ignorable })
     } else if is_ident_start_category(category)
         || matches!(
             category,

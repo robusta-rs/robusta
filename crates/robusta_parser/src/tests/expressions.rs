@@ -1493,7 +1493,7 @@ fn parses_switch_expressions_with_arrow_rules() {
 }
 
 #[test]
-fn identifier_nodes_hold_names_without_ignorable_characters() {
+fn identifier_nodes_hold_names_without_ignorable_characters_up_to_u_ffff() {
     #[derive(Default)]
     struct Names<'a>(std::vec::Vec<(&'static str, &'a str, Span)>);
 
@@ -1515,12 +1515,13 @@ fn identifier_nodes_hold_names_without_ignorable_characters() {
         }
     }
 
-    for spelling in [
-        "coun\u{1d173}t",
-        r"coun\uD834\uDD73t",
-        "coun\u{e0001}t",
-        r"coun\uDB40\uDC01t",
-        "coun\u{200c}t",
+    for (spelling, name) in [
+        ("coun\u{200c}t", "count"),
+        (r"coun\u200Ct", "count"),
+        ("coun\u{1d173}t", "coun\u{1d173}t"),
+        (r"coun\uD834\uDD73t", "coun\u{1d173}t"),
+        ("coun\u{e0001}t", "coun\u{e0001}t"),
+        (r"coun\uDB40\uDC01t", "coun\u{e0001}t"),
     ] {
         let source = format!(
             "class A {{ void f() {{ {spelling}: for (int {spelling} : xs) {{ \
@@ -1540,11 +1541,11 @@ fn identifier_nodes_hold_names_without_ignorable_characters() {
         assert_eq!(
             spelled,
             [
-                ("label", "count"),
-                ("binding", "count"),
-                ("name", "count"),
-                ("reference", "count"),
-                ("label", "count"),
+                ("label", name),
+                ("binding", name),
+                ("name", name),
+                ("reference", name),
+                ("label", name),
             ],
             "{source:?}"
         );

@@ -35,7 +35,7 @@ fn decoded_identifier_table_is_sparse_and_uses_original_offsets() {
         (r"\uD835\uDC82", "𝒂"),
         ("co\u{200c}unt", "count"),
         (r"co\u200Cunt", "count"),
-        (r"co\uDB40\uDC01unt", "count"),
+        (r"co\uDB40\uDC01unt", "co\u{e0001}unt"),
     ] {
         let token = result
             .tokens

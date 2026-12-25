@@ -338,12 +338,30 @@ class Names {
 
     #[test]
     fn javadoc_preserves_written_and_cooked_ignorable_import_names() {
-        for spelling in ["Li\u{200c}st", r"Li\u200Cst", "Li\u{e0001}st", r"Li\uDB40\uDC01st"] {
-            for reference in [spelling, "List", "Li\u{200c}st", "Lis\u{200c}t", "Lis\u{1d173}t"] {
+        for spelling in ["Li\u{200c}st", r"Li\u200Cst"] {
+            for reference in [spelling, "List", "Li\u{200c}st", "Lis\u{200c}t"] {
                 let source = format!(
                     "import java.util.{spelling};\n/** {{@link {reference}}} */\nclass A {{}}"
                 );
                 Tester::new(UnusedImport::NAME).passes(&source);
+            }
+        }
+    }
+
+    #[test]
+    fn javadoc_reads_a_supplementary_ignorable_character_as_part_of_the_name() {
+        for spelling in ["Li\u{e0001}st", r"Li\uDB40\uDC01st"] {
+            for reference in ["Li\u{e0001}st", r"Li\uDB40\uDC01st", "Li\u{200c}\u{e0001}st"] {
+                Tester::new(UnusedImport::NAME).passes(&format!(
+                    "import java.util.{spelling};\n/** {{@link {reference}}} */\nclass A {{}}"
+                ));
+            }
+            for reference in ["List", "Li\u{1d173}st"] {
+                let documentation = format!("/** {{@link {reference}}} */\nclass A {{}}\n");
+                Tester::new(UnusedImport::NAME).fixes(
+                    &format!("import java.util.{spelling};\n{documentation}"),
+                    &documentation,
+                );
             }
         }
     }
