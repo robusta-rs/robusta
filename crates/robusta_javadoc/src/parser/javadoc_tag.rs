@@ -50,19 +50,26 @@ impl Tag {
     }
 }
 
-pub fn parse_tags(content: &str, verbatim_ranges: &[Range<usize>]) -> Vec<Tag> {
-    let mut tags = parse_block_tags(content, verbatim_ranges);
-    tags.extend(parse_inline_tags(content, verbatim_ranges));
-    tags.sort_by_key(|tag| tag.range.start);
-    tags
+/// The `verbatim_ranges` and the closed tags among `inline_tags`, in which no block tag starts.
+///
+/// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#inline-tags>.
+pub fn enclosed_ranges(
+    content: &str,
+    verbatim_ranges: &[Range<usize>],
+    inline_tags: &[Tag],
+) -> Vec<Range<usize>> {
+    let closed = |range: &Range<usize>| balanced_inline_end(content, range.start).is_some();
+    let mut ranges = verbatim_ranges.to_vec();
+    ranges.extend(inline_tags.iter().map(Tag::range).filter(closed));
+    ranges
 }
 
-pub fn parse_block_tags(content: &str, verbatim_ranges: &[Range<usize>]) -> Vec<Tag> {
+pub fn parse_block_tags(content: &str, enclosed_ranges: &[Range<usize>]) -> Vec<Tag> {
     let mut tags = Vec::new();
     let mut line_start = 0usize;
     for line in content.split('\n') {
         let line_end = line_start + line.len();
-        if let Some(start) = block_tag_start(content, line_start, line_end, verbatim_ranges)
+        if let Some(start) = block_tag_start(content, line_start, line_end, enclosed_ranges)
             && let Some(tag) = parse_tag(&content[start + 1..line_end], TagForm::Block)
         {
             tags.push(Tag { range: start..start + 1 + tag.name.len(), ..tag });
@@ -90,7 +97,8 @@ pub fn parse_inline_tags(content: &str, verbatim_ranges: &[Range<usize>]) -> Vec
         if let Some(tag) = parse_tag(&content[start + 2..body_end], TagForm::Inline) {
             tags.push(Tag { range: start..end, ..tag });
         }
-        position = end.max(start + 2);
+        // An unclosed tag can hold closed ones.
+        position = closed_end.unwrap_or(start + 2);
     }
     tags
 }

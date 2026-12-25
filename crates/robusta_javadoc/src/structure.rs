@@ -12,7 +12,7 @@ use crate::html::{
 };
 use crate::markdown::{Tree, children, is_delimiter_row, sections};
 use crate::parser::javadoc_tag::{
-    Tag, TagForm, parse_block_tags, parse_inline_tags, parse_tags, type_parameter_tag_len,
+    Tag, TagForm, enclosed_ranges, parse_block_tags, parse_inline_tags, type_parameter_tag_len,
 };
 use crate::{Javadoc, JavadocKind};
 
@@ -242,7 +242,10 @@ impl Structure {
     fn traditional(content: &str, has_interior_line: bool) -> Self {
         let mut content = Cow::Borrowed(content);
         let ranges = verbatim_ranges(&mut content, JavadocKind::Traditional, &[]);
-        let tags = parse_tags(&content, &ranges);
+        let mut tags = parse_inline_tags(&content, &ranges);
+        let enclosed = enclosed_ranges(&content, &ranges, &tags);
+        tags.extend(parse_block_tags(&content, &enclosed));
+        tags.sort_by_key(|tag| tag.range().start);
         let multiline_ranges = ranges
             .iter()
             .filter(|range| content[(*range).clone()].contains('\n'))
@@ -260,7 +263,11 @@ impl Structure {
                     builder.blank();
                 } else {
                     let mut segments_start = line_start;
-                    if let Some(start) = block_tag_start(&content, line_start, line_end, &ranges) {
+                    // `@@` and `@*` are escapes only at the start of a line, so they keep theirs.
+                    let text = line.trim_start_matches(is_horizontal_whitespace_char);
+                    let escape = text.starts_with("@@") || text.starts_with("@*");
+                    let hidden = if escape { &ranges } else { &enclosed };
+                    if let Some(start) = block_tag_start(&content, line_start, line_end, hidden) {
                         builder.begin_tag();
                         if let Some(len) = type_parameter_tag_len(&content[start..line_end]) {
                             builder.append_prose(&content[start..start + len]);
@@ -296,7 +303,8 @@ impl Structure {
     /// `///` margins are removed.
     pub fn from_markdown(content: &str) -> Self {
         let (markdown, ranges) = parse_markdown_ranges(content);
-        let mut tags = parse_block_tags(content, &ranges);
+        let inline = parse_inline_tags(content, &markdown.literal_ranges);
+        let mut tags = parse_block_tags(content, &enclosed_ranges(content, &ranges, &inline));
         let sections = parse_sections(content, markdown, &tags);
         // The literal regions hide the tags in a `<table>`, whose own text is Markdown.
         for (section, markdown) in &sections {
@@ -1093,7 +1101,10 @@ mod tests {
                         [&literal]
                     );
                     assert_eq!(
-                        parse_tags(&content, &ranges).iter().map(Tag::name).collect::<Vec<_>>(),
+                        parse_block_tags(&content, &ranges)
+                            .iter()
+                            .map(Tag::name)
+                            .collect::<Vec<_>>(),
                         ["param"]
                     );
                     let (_, markdown_ranges) = parse_markdown_ranges(&content);
@@ -1112,7 +1123,7 @@ mod tests {
                     verbatim_ranges(&mut Cow::Borrowed(&content), JavadocKind::Traditional, &[]);
                 assert!(ranges.is_empty(), "{content}");
                 assert_eq!(
-                    parse_tags(&content, &ranges).iter().map(Tag::name).collect::<Vec<_>>(),
+                    parse_block_tags(&content, &ranges).iter().map(Tag::name).collect::<Vec<_>>(),
                     ["return"]
                 );
             }
@@ -1129,7 +1140,7 @@ mod tests {
         assert!(content.starts_with("Before. <p class=\"note\" >"));
         assert_eq!(&content[ranges[0].clone()], literal);
         assert_eq!(
-            parse_tags(&content, &ranges).iter().map(Tag::name).collect::<Vec<_>>(),
+            parse_block_tags(&content, &ranges).iter().map(Tag::name).collect::<Vec<_>>(),
             ["param"]
         );
 
@@ -1202,6 +1213,25 @@ mod tests {
             structure.literal_ranges().iter().cloned().map(text).collect::<Vec<_>>(),
             ["{@code x}", "`{@link Map}`"]
         );
+    }
+
+    #[test]
+    fn closed_inline_tags_hold_no_block_tags() {
+        for (content, tags) in [
+            ("{@link List the\n@since label}\n@see Map", &["link", "see"][..]),
+            ("{@link List {a}\n@see Map", &["link", "see"]),
+            ("{@link List\n@see Map {@link Set the\n@since label}", &["link", "see", "link"]),
+        ] {
+            for structure in
+                [Structure::from_traditional(content), Structure::from_markdown(content)]
+            {
+                assert_eq!(
+                    structure.tags().iter().map(Tag::name).collect::<Vec<_>>(),
+                    tags,
+                    "{content}"
+                );
+            }
+        }
     }
 
     #[test]
