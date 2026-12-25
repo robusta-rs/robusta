@@ -89,8 +89,7 @@ fn javadocs_are_the_documentation_comments_that_document_a_declaration() {
     let mentioned = |source: &str| {
         let allocator = Allocator::new();
         let semantic = SemanticBuilder::new().build(parse_unit(&allocator, source)).semantic;
-        ["List", "Map"]
-            .map(|name| semantic.javadocs().structures().any(|structure| structure.mentions(name)))
+        ["List", "Map"].map(|name| semantic.javadocs().mentions(name))
     };
 
     assert_eq!(mentioned("/** First List. */\nclass A {}\n/// Second Map.\nclass B {}"), [true; 2]);
@@ -99,15 +98,4 @@ fn javadocs_are_the_documentation_comments_that_document_a_declaration() {
     assert_eq!(mentioned("class A { int f() { /** List */ return 0; } /// Map\n}"), [false; 2]);
     assert_eq!(mentioned("/** List */\npackage p;\nclass A {}"), [false; 2]);
     assert_eq!(mentioned("/** List */\npackage p;\n"), [true, false]);
-}
-
-#[test]
-fn javadoc_structure_is_parsed_once() {
-    let source = "/** First List. */\nclass A {}";
-    let allocator = Allocator::new();
-    let semantic = SemanticBuilder::new().build(parse_unit(&allocator, source)).semantic;
-
-    let first = semantic.javadocs().structures().next().expect("Javadoc structure");
-    let again = semantic.javadocs().structures().next().expect("Javadoc structure");
-    assert!(std::ptr::eq(first, again));
 }

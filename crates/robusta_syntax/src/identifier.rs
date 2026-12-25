@@ -95,7 +95,7 @@ fn is_identifier_ignorable(ch: char) -> bool {
 
 /// Remove identifier-ignorable characters from a cooked binding spelling.
 pub fn identifier_name(name: &str) -> Cow<'_, str> {
-    if name.bytes().all(|byte| (b' '..b'\x7f').contains(&byte)) {
+    if name.bytes().all(|byte| byte.is_ascii() && !is_ascii_ident_ignorable(byte)) {
         return Cow::Borrowed(name);
     }
     let Some(first) = name.find(is_identifier_ignorable) else {
