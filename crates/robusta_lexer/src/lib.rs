@@ -113,12 +113,8 @@ pub fn tokenize(source: &str) -> LexResult {
             error.map_spans(|span| translated.map_span(span));
         }
     }
-    // Translation errors already carry original spans. Merge and re-sort so the
-    // combined list stays in source order.
-    if !translated.errors.is_empty() {
-        result.errors.extend(translated.errors);
-        result.errors.sort_by_key(|error| error.primary_span().start);
-    }
+    // Translation errors already carry original spans. The parser sorts the combined list.
+    result.errors.extend(translated.errors);
     result
 }
 

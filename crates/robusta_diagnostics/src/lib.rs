@@ -2,16 +2,13 @@
 
 //! Error data types and utilities for handling/reporting them.
 //!
-//! All Robusta tools report problems as a [`RobustaDiagnostic`], which the
-//! included graphical and JSON report handlers can render.
+//! The main type in this module is [`RobustaDiagnostic`], which is used by all other Robusta tools
+//! to report problems. It implements this crate's [`Diagnostic`] trait and can be rendered by the
+//! included graphical and JSON report handlers.
+//!
+//! ## Reporting
 //! [`DiagnosticService`] counts a run's diagnostics and renders them through a
 //! [`DiagnosticReporter`](reporter::DiagnosticReporter). The CLI has one per report format.
-
-use std::borrow::Cow;
-use std::fmt;
-
-pub use robusta_span::LabeledSpan;
-use robusta_span::Span;
 
 mod file_report;
 mod handlers;
@@ -20,22 +17,27 @@ mod protocol;
 mod service;
 mod source_impls;
 
+use std::{
+    borrow::Cow,
+    fmt::{self, Display},
+    ops::{Deref, DerefMut},
+};
+
+use robusta_span::Span;
+
 pub mod reporter;
 
-pub use file_report::FileReport;
-pub use handlers::{GraphicalReportHandler, GraphicalTheme, JSONReportHandler};
-pub use named_source::NamedSource;
-pub use protocol::{Diagnostic, Severity, SourceCode};
-pub use service::DiagnosticService;
+pub use crate::service::DiagnosticService;
+pub use crate::{
+    file_report::FileReport,
+    handlers::{GraphicalReportHandler, GraphicalTheme, JSONReportHandler},
+    named_source::NamedSource,
+    protocol::{Diagnostic, Severity, SourceCode},
+};
+pub use robusta_span::LabeledSpan;
 
-/// A source-backed diagnostic, ready to render.
 pub type Error = Box<dyn Diagnostic + Send + Sync>;
 
-/// The owned labels attached to a diagnostic. The common one- and two-label
-/// cases are stored inline.
-pub type Labels = smallvec::SmallVec<[LabeledSpan; 2]>;
-
-/// The result type used across robusta: a value, or a fatal diagnostic.
 pub type Result<T> = std::result::Result<T, RobustaDiagnostic>;
 
 fn render(diagnostic: &dyn Diagnostic) -> String {
@@ -47,129 +49,48 @@ fn render(diagnostic: &dyn Diagnostic) -> String {
     output
 }
 
-/// Describes one problem robusta found: what is wrong, how severe it is, and
-/// where in the source it is.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Owned labels attached to a [`RobustaDiagnostic`].
+///
+/// The common one- and two-label cases are stored inline.
+pub type Labels = smallvec::SmallVec<[LabeledSpan; 2]>;
+
+/// Describes an error or warning that occurred.
+///
+/// Used by all Robusta tools.
+#[derive(Debug, Clone, Eq, PartialEq)]
 #[must_use]
 pub struct RobustaDiagnostic {
-    pub severity: Severity,
-    pub message: String,
+    inner: Box<RobustaDiagnosticInner>,
+}
+
+impl Deref for RobustaDiagnostic {
+    type Target = RobustaDiagnosticInner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.inner
+    }
+}
+
+impl DerefMut for RobustaDiagnostic {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.inner
+    }
+}
+
+#[derive(Debug, Clone, Eq, PartialEq)]
+pub struct RobustaDiagnosticInner {
+    pub message: Cow<'static, str>,
     pub labels: Labels,
-    pub help: Option<String>,
-    pub note: Option<String>,
+    pub help: Option<Cow<'static, str>>,
+    pub note: Option<Cow<'static, str>>,
+    pub severity: Severity,
     pub code: Option<Cow<'static, str>>,
-    pub url: Option<String>,
+    pub url: Option<Cow<'static, str>>,
 }
 
-impl RobustaDiagnostic {
-    pub fn error(message: impl Into<String>) -> Self {
-        Self::new(Severity::Error, message)
-    }
-
-    pub fn warn(message: impl Into<String>) -> Self {
-        Self::new(Severity::Warning, message)
-    }
-
-    fn new(severity: Severity, message: impl Into<String>) -> Self {
-        Self {
-            severity,
-            message: message.into(),
-            labels: Labels::new(),
-            help: None,
-            note: None,
-            code: None,
-            url: None,
-        }
-    }
-
-    pub fn with_severity(mut self, severity: Severity) -> Self {
-        self.severity = severity;
-        self
-    }
-
-    pub fn with_help(mut self, help: impl Into<String>) -> Self {
-        self.help = Some(help.into());
-        self
-    }
-
-    pub fn with_note(mut self, note: impl Into<String>) -> Self {
-        self.note = Some(note.into());
-        self
-    }
-
-    /// Add an error code to this diagnostic.
-    pub fn with_error_code(mut self, code: impl Into<Cow<'static, str>>) -> Self {
-        self.code = Some(code.into());
-        self
-    }
-
-    /// Add a URL that provides more information about this diagnostic.
-    pub fn with_url(mut self, url: impl Into<String>) -> Self {
-        self.url = Some(url.into());
-        self
-    }
-
-    /// Replace the diagnostic's labels with one label.
-    pub fn with_label(mut self, label: impl Into<LabeledSpan>) -> Self {
-        self.labels = std::iter::once(label.into()).collect();
-        self
-    }
-
-    /// Replace the diagnostic's labels with `labels`.
-    pub fn with_labels<L: Into<LabeledSpan>>(
-        mut self,
-        labels: impl IntoIterator<Item = L>,
-    ) -> Self {
-        self.labels = labels.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// Append one label without replacing existing labels.
-    pub fn and_label(mut self, label: impl Into<LabeledSpan>) -> Self {
-        self.labels.push(label.into());
-        self
-    }
-
-    /// Append labels without replacing existing labels.
-    pub fn and_labels<L: Into<LabeledSpan>>(mut self, labels: impl IntoIterator<Item = L>) -> Self {
-        self.labels.extend(labels.into_iter().map(Into::into));
-        self
-    }
-
-    /// The location used by fixes, suppressions, positions, and report formats
-    /// that support only one source range.
-    pub fn primary_span(&self) -> Span {
-        primary_label(&self.labels).map_or_else(|| Span::empty(0), LabeledSpan::span)
-    }
-
-    /// Remap every label through a source-coordinate translation.
-    pub fn map_spans(&mut self, mut map: impl FnMut(Span) -> Span) {
-        for label in &mut self.labels {
-            label.set_span(map(label.span()));
-        }
-    }
-
-    /// Add source code to this diagnostic so a renderer can quote it. Use
-    /// [`NamedSource`] when a presentation path is available.
-    ///
-    /// The box can't outlive `source_code`. If `source_code` is `'static`,
-    /// the box is an [`Error`].
-    pub fn with_source_code<'s, T: SourceCode + 's>(
-        self,
-        source_code: T,
-    ) -> Box<dyn Diagnostic + Send + Sync + 's> {
-        Box::new(DiagnosticWithSource { diagnostic: self, source_code })
-    }
-
-    /// Attach source code and render without color, wrapped at 80 columns.
-    pub fn render_with_source_code<T: SourceCode>(self, source_code: T) -> String {
-        render(&DiagnosticWithSource { diagnostic: self, source_code })
-    }
-}
-
-impl fmt::Display for RobustaDiagnostic {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        self.message.fmt(formatter)
+impl Display for RobustaDiagnostic {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.message.fmt(f)
     }
 }
 
@@ -184,20 +105,151 @@ impl Diagnostic for RobustaDiagnostic {
         self.note.as_deref().map(Cow::Borrowed)
     }
 
-    fn url(&self) -> Option<Cow<'_, str>> {
-        self.url.as_deref().map(Cow::Borrowed)
-    }
-
-    fn code(&self) -> Option<Cow<'_, str>> {
-        self.code.as_deref().map(Cow::Borrowed)
-    }
-
     fn severity(&self) -> Option<Severity> {
         Some(self.severity)
     }
 
     fn labels(&self) -> &[LabeledSpan] {
         &self.labels
+    }
+
+    fn code(&self) -> Option<Cow<'_, str>> {
+        self.code.as_deref().map(Cow::Borrowed)
+    }
+
+    fn url(&self) -> Option<Cow<'_, str>> {
+        self.url.as_deref().map(Cow::Borrowed)
+    }
+}
+
+impl RobustaDiagnostic {
+    #[cold]
+    #[inline(never)]
+    pub fn error<T: Into<Cow<'static, str>>>(message: T) -> Self {
+        Self::new(Severity::Error, message.into())
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub fn warn<T: Into<Cow<'static, str>>>(message: T) -> Self {
+        Self::new(Severity::Warning, message.into())
+    }
+
+    // Outlined so the `Box` allocation + field initialization exists once in the binary
+    // instead of being inlined into every diagnostic construction site.
+    #[cold]
+    #[inline(never)]
+    fn new(severity: Severity, message: Cow<'static, str>) -> Self {
+        Self {
+            inner: Box::new(RobustaDiagnosticInner {
+                message,
+                labels: Labels::new(),
+                help: None,
+                note: None,
+                severity,
+                code: None,
+                url: None,
+            }),
+        }
+    }
+
+    /// Add an error code to this diagnostic.
+    #[inline]
+    pub fn with_error_code<T: Into<Cow<'static, str>>>(mut self, code: T) -> Self {
+        self.inner.code = Some(code.into());
+        self
+    }
+
+    pub fn with_severity(mut self, severity: Severity) -> Self {
+        self.inner.severity = severity;
+        self
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub fn with_help<T: Into<Cow<'static, str>>>(mut self, help: T) -> Self {
+        self.inner.help = Some(help.into());
+        self
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub fn with_note<T: Into<Cow<'static, str>>>(mut self, note: T) -> Self {
+        self.inner.note = Some(note.into());
+        self
+    }
+
+    /// Set the label covering a problematic portion of source code.
+    ///
+    /// Existing labels will be removed. Use [`RobustaDiagnostic::and_label`] to append a label
+    /// instead.
+    pub fn with_label<T: Into<LabeledSpan>>(mut self, label: T) -> Self {
+        self.inner.labels = std::iter::once(label.into()).collect();
+        self
+    }
+
+    /// Add multiple labels covering problematic portions of source code.
+    ///
+    /// Existing labels will be removed. Use [`RobustaDiagnostic::and_labels`] to append labels
+    /// instead.
+    pub fn with_labels<L: Into<LabeledSpan>, T: IntoIterator<Item = L>>(
+        mut self,
+        labels: T,
+    ) -> Self {
+        self.inner.labels = labels.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// Add a label to this diagnostic without clobbering existing labels.
+    pub fn and_label<T: Into<LabeledSpan>>(mut self, label: T) -> Self {
+        self.inner.labels.push(label.into());
+        self
+    }
+
+    /// Add multiple labels to this diagnostic without clobbering existing labels.
+    pub fn and_labels<L: Into<LabeledSpan>, T: IntoIterator<Item = L>>(
+        mut self,
+        labels: T,
+    ) -> Self {
+        self.inner.labels.extend(labels.into_iter().map(Into::into));
+        self
+    }
+
+    /// Add a URL that provides more information about this diagnostic.
+    pub fn with_url<S: Into<Cow<'static, str>>>(mut self, url: S) -> Self {
+        self.inner.url = Some(url.into());
+        self
+    }
+
+    /// Add source code to this diagnostic and convert it into a boxed [`Diagnostic`].
+    ///
+    /// The box can't outlive `source_code`.
+    /// If `source_code` is `'static`, the box is an [`Error`].
+    ///
+    /// You should use a [`NamedSource`] if you have a file name as well as the source code.
+    pub fn with_source_code<'s, T: SourceCode + 's>(
+        self,
+        source_code: T,
+    ) -> Box<dyn Diagnostic + Send + Sync + 's> {
+        Box::new(DiagnosticWithSource { diagnostic: self, source_code })
+    }
+
+    /// Attach source code and render using Robusta's deterministic non-interactive style.
+    pub fn render_with_source_code<T: SourceCode>(self, source_code: T) -> String {
+        render(&DiagnosticWithSource { diagnostic: self, source_code })
+    }
+
+    /// The location used by fixes, suppressions, positions, and report formats
+    /// that support only one source range.
+    pub fn primary_span(&self) -> Span {
+        primary_label(&self.labels).map_or_else(|| Span::empty(0), LabeledSpan::span)
+    }
+
+    /// Remap every label through a source-coordinate translation.
+    pub fn map_spans(&mut self, mut map: impl FnMut(Span) -> Span) {
+        for label in &mut self.labels {
+            label.set_span(map(label.span()));
+        }
     }
 }
 
@@ -212,9 +264,9 @@ impl<S> fmt::Debug for DiagnosticWithSource<S> {
     }
 }
 
-impl<S> fmt::Display for DiagnosticWithSource<S> {
+impl<S> Display for DiagnosticWithSource<S> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.diagnostic, f)
+        Display::fmt(&self.diagnostic, f)
     }
 }
 

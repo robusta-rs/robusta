@@ -659,7 +659,7 @@ mod tests {
     }
 
     fn messages(diagnostics: &[crate::LintDiagnostic]) -> Vec<&str> {
-        diagnostics.iter().map(|diagnostic| diagnostic.diagnostic().message.as_str()).collect()
+        diagnostics.iter().map(|diagnostic| diagnostic.diagnostic().message.as_ref()).collect()
     }
 
     fn rule_ids(diagnostics: &[crate::LintDiagnostic]) -> Vec<&str> {
