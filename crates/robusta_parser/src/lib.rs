@@ -376,62 +376,6 @@ impl<'a> Parser<'a> {
         Ok(types)
     }
 
-    /// Parse a package, import, or module name, which is never looked up.
-    fn name(&mut self) -> Result<Name<'a>> {
-        let start = self.cur_start();
-        let first = self.identifier_name("a name")?;
-        let mut name = Name::Identifier(self.alloc(first));
-        // Leave `.*` for on-demand imports.
-        while self.kind() == TokenKind::Dot && self.nth_kind(1).is_identifier() {
-            self.bump();
-            let last = self.identifier_name("a name")?;
-            name = Name::new_qualified_name(self.end_span(start), name, last, self);
-        }
-        Ok(name)
-    }
-
-    /// Parse the name of a type, whose first name is looked up.
-    fn type_name(&mut self) -> Result<TypeName<'a>> {
-        let start = self.cur_start();
-        let first = self.identifier_reference("a name")?;
-        let mut name = TypeName::Identifier(self.alloc(first));
-        while self.kind() == TokenKind::Dot && self.nth_kind(1).is_identifier() {
-            self.bump();
-            let last = self.identifier_name("a name")?;
-            name = TypeName::new_qualified_type_name(self.end_span(start), name, last, self);
-        }
-        Ok(name)
-    }
-
-    /// Parse post-name dimensions, rejecting them after `_` (JLS §8.3).
-    fn variable_declarator_dims(
-        &mut self,
-        name: &BindingIdentifier<'a>,
-    ) -> Result<Vec<'a, ArrayTypeDimension<'a>>> {
-        let dims = self.array_type_dimensions()?;
-        if let Some(first) = dims.first().filter(|_| name.name == "_") {
-            return Err(diagnostics::dimensions_after_underscore(first.span));
-        }
-        Ok(dims)
-    }
-
-    /// Leave forbidden post-name varargs dimensions for caller diagnostics (JLS §8.4.1).
-    fn parameter_dims(
-        &mut self,
-        varargs: bool,
-        name: &BindingIdentifier<'a>,
-    ) -> Result<Vec<'a, ArrayTypeDimension<'a>>> {
-        if varargs { Ok(Vec::new_in(self)) } else { self.variable_declarator_dims(name) }
-    }
-
-    /// `var` forbids array dimensions (JLS §14.4).
-    fn reject_var_dims(ty: &VariableType<'a>, dims: &[ArrayTypeDimension<'a>]) -> Result<()> {
-        match (ty, dims.first()) {
-            (VariableType::Var(_), Some(first)) => Err(diagnostics::var_array_element(first.span)),
-            _ => Ok(()),
-        }
-    }
-
     #[inline]
     fn alloc<T>(&self, value: T) -> Box<'a, T> {
         Box::new_in(value, self)
