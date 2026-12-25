@@ -167,6 +167,7 @@ fast-glob = "1.1.1" # Fast glob matching
 handlebars = "6.4.2" # Template engine
 hashbrown = { version = "0.17.1", default-features = false, features = ["allocator-api2"] } # Fast hash map
 humansize = "2.1.3" # Human-readable sizes
+icu_properties = "2.4.0" # Unicode general categories
 ignore = "0.4.30" # Gitignore matching
 insta = "1.48.0" # Snapshot testing
 itertools = "0.16.0" # Iterator utilities
@@ -197,7 +198,6 @@ similar = "3.1.1" # Text diffing
 smallvec = { version = "1.15.2", features = ["union"] } # Stack-allocated vectors
 tempfile = "3.27.0" # Temporary files
 textwrap = "0.16.2" # Text wrapping
-unicode-general-category = "1.1.0" # Unicode general categories
 unicode-width = "0.2" # Unicode display width
 walkdir = "3.0.0" # Directory traversal
 
