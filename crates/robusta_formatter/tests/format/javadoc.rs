@@ -305,10 +305,7 @@ fn javadoc_preserves_literal_and_preformatted_regions() {
     assert!(formatted.contains("{@code Map<{A},  B>}"));
     assert!(formatted.contains(" *     int  x = call(  value );\n"));
     assert!(formatted.contains(" *       keep();\n"));
-    assert!(formatted.contains(" * Before\n"));
-    assert!(formatted.contains(" * {@literal one { two }\n"));
-    assert!(formatted.contains(" *   three }\n"));
-    assert!(formatted.contains(" * after.\n"));
+    assert!(formatted.contains(" * Before {@literal one { two } three }\n   * after.\n"));
     assert!(formatted.contains(" * ```java\n   *   call(  x );\n   * ```\n"));
     assert!(formatted.contains(" * ~~~\n   *   tilde(  x );\n   * ~~~\n"));
 }
@@ -1943,10 +1940,113 @@ fn a_literal_hides_the_end_of_the_region_around_it() {
     let source = "/**\n * {@code a\n * b} ```\n * @since   2\n */\nclass A {}\n";
     assert_snapshot!(fmt_with_options(source, &options), @"
     /**
-     * {@code a
-     * b} ```
+     * {@code a b} ```
      *
      * @since 2
+     */
+    class A {}
+    ");
+}
+
+#[test]
+fn traditional_javadoc_wraps_inline_tags_on_several_lines() {
+    let options = Options {
+        line_width: line_width(46),
+        javadoc: Some(JavadocOptions::default()),
+        ..Options::default()
+    };
+    let source = concat!(
+        "/**\n",
+        " * Returns ({@code a\n",
+        " *   b}), or {@literal\n",
+        " * <p>\n",
+        " *\n",
+        " * c}.\n",
+        " *\n",
+        " * @param x a value with {@code several long\n",
+        " * words in it}, which wrap\n",
+        " */\n",
+        "class A {}\n",
+    );
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * Returns ({@code a b}), or {@literal <p> c}.
+     *
+     * @param x a value with {@code several long
+     *     words in it}, which wrap
+     */
+    class A {}
+    ");
+    // javac deprecates the declaration for a line that starts with `@deprecated`, also in a tag.
+    let source = "/**\n * {@code a\n * @since b} and {@link Object the\n * @deprecated   one}, c\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * {@code a @since b} and {@link Object the
+     * @deprecated one}, c
+     */
+    class A {}
+    ");
+    // javadoc shows the line break after the name, and finds a block tag after the `}` of a line.
+    let source = "/**\n * x{@literal\n *   y}, z   z\n *\n * <p>{@code a\n * } @since   1\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * x{@literal
+     *   y}, z   z
+     *
+     * <p>{@code a
+     * } @since   1
+     */
+    class A {}
+    ");
+    // Wrapping would put the `}` at the start of a line.
+    let source =
+        "/**\n * Some words, {@code several long words\n * in } @since   1\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * Some words,
+     * {@code several long words
+     * in } @since   1
+     */
+    class A {}
+    ");
+    // White space beside block HTML shows nothing.
+    let source = concat!(
+        "/**\n",
+        " * <ul>\n",
+        " * <li>{@code\n",
+        " * z}\n",
+        " * <li>x{@literal\n",
+        " * y}</ul>\n",
+        " *\n",
+        " * <blockquote>{@snippet :\n",
+        " * a();\n",
+        " * }</blockquote>\n",
+        " */\n",
+        "class A {}\n",
+    );
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * <ul>
+     *   <li>{@code z}
+     *   <li>x{@literal
+     * y}
+     * </ul>
+     *
+     * <blockquote>
+     *
+     * {@snippet :
+     * a();
+     * }
+     *
+     * </blockquote>
+     */
+    class A {}
+    ");
+    let source = "/**\n * An unclosed ({@code a\n * b, c   d\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * An unclosed ({@code a
+     * b, c   d
      */
     class A {}
     ");
@@ -2253,6 +2353,15 @@ fn description_with_dot_summary_ends_where_javadoc_ends_it() {
         " */\n",
         "int periodInCode;\n",
         "/**\n",
+        " * Returns the label {@code a. <p>\n",
+        " * b. c} as text\n",
+        " */\n",
+        "int codeOnTwoLines;\n",
+        "/**\n",
+        " * Returns <!-- {@code --> the label. Never null\n",
+        " */\n",
+        "int tagInHtmlComment;\n",
+        "/**\n",
         " * Requires a<p and p is positive\n",
         " */\n",
         "int lessThan;\n",
@@ -2308,6 +2417,10 @@ fn description_with_dot_summary_ends_where_javadoc_ends_it() {
       int inlineTag;
       /** Returns the label {@code a. b} as text. */
       int periodInCode;
+      /** Returns the label {@code a. <p> b. c} as text. */
+      int codeOnTwoLines;
+      /** Returns <!-- {@code --> the label. Never null */
+      int tagInHtmlComment;
       /** Requires a<p and p is positive. */
       int lessThan;
       /** Returns the label. @hidden stays in the text */
@@ -4421,18 +4534,13 @@ fn multiline_code_stays_after_its_start_tag_and_before_the_next_paragraph() {
       /**
        * Examples.
        *
-       * <p>{@code first(
-       *     line)}
-       * continues
+       * <p>{@code first( line)} continues
        *
        * <ul>
-       *   <li>{@code item(
-       *     line)}
+       *   <li>{@code item( line)}
        * </ul>
        *
-       * Uses
-       * {@code last(
-       *     line)}
+       * Uses {@code last( line)}
        *
        * next paragraph
        */

@@ -71,6 +71,18 @@ pub fn starts_with_block_element(text: &str, after_paragraph_tag: bool) -> bool 
             .is_none_or(|byte| matches!(byte, b'>' | b'/') || byte.is_ascii_whitespace())
 }
 
+/// Whether `text` starts with the tag of a block-level element, next to which white space shows
+/// nothing.
+pub fn starts_with_block_element_tag(text: &str) -> bool {
+    opens_element(text, "p") || starts_with_block_element(text, false)
+}
+
+/// Whether `text` ends with such a tag.
+pub fn ends_with_block_element_tag(text: &str) -> bool {
+    text.ends_with('>')
+        && text.rfind('<').is_some_and(|start| starts_with_block_element_tag(&text[start..]))
+}
+
 /// Split the tag at the start of `text` into whether it is a closing tag, its
 /// name, and the text after the name.
 fn split_tag_name(text: &str) -> Option<(bool, &str, &str)> {

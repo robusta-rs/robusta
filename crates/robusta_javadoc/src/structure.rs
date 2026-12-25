@@ -7,11 +7,12 @@ use robusta_commonmark_java::{
 use robusta_syntax::identifier::{identifier_name, is_horizontal_whitespace_char};
 
 use crate::html::{
-    HtmlBlock, block_tag_at, find_block_tag, opens_element, preformatted_end, starts_html_comment,
-    starts_preformatted, starts_with_block_element,
+    HtmlBlock, block_tag_at, ends_with_block_element_tag, find_block_tag, opens_element,
+    preformatted_end, starts_preformatted, starts_with_block_element,
+    starts_with_block_element_tag,
 };
 use crate::markdown::{Replaced, Tree, children, is_delimiter_row, replace_tags, sections};
-use crate::parser::javadoc_tag::{Tag, TagForm, type_parameter_tag_len};
+use crate::parser::javadoc_tag::{Tag, TagForm, tag_name_character, type_parameter_tag_len};
 use crate::parser::{JavadocParts, parse_javadoc, run_len};
 use crate::{Javadoc, JavadocKind};
 
@@ -24,7 +25,8 @@ pub enum FlowKind {
 
 /// Atoms separated by breakable spaces; spaces inside an atom stay intact.
 ///
-/// An atom after the first starts with `@` only where it is an escape, which has to start a line.
+/// An atom after the first starts with `@` only where it has to start a line: where it is an escape,
+/// or the `@deprecated` of an inline tag, which deprecates the declaration there.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Flow {
     kind: FlowKind,
@@ -138,15 +140,19 @@ impl Flow {
     }
 
     fn append_normal(&mut self, text: &str) {
+        self.append_words(text, false);
+    }
+
+    fn append_words(&mut self, text: &str, verbatim: bool) {
         let mut start = 0usize;
         for (index, ch) in text.char_indices() {
             if is_horizontal_whitespace_char(ch) {
-                self.append_fragment(&text[start..index], false);
+                self.append_fragment(&text[start..index], verbatim);
                 self.pending_space = true;
                 start = index + ch.len_utf8();
             }
         }
-        self.append_fragment(&text[start..], false);
+        self.append_fragment(&text[start..], verbatim);
     }
 
     fn append_verbatim(&mut self, text: &str) {
@@ -161,7 +167,7 @@ impl Flow {
         if self.atoms.is_empty() {
             self.starts_verbatim = verbatim;
             self.atoms.push(text.to_string());
-        } else if (self.pending_line && starts_with_escape(text))
+        } else if (self.pending_line && (starts_with_escape(text) || text == "@deprecated"))
             || ((self.pending_space || after_start_tag)
                 && !is_line_start_hazard(text, self.document_kind)
                 && !ends_with_inline_tag_name(self.atoms.last().expect("non-empty atom list")))
@@ -260,11 +266,15 @@ impl Structure {
                 line_start(&content, before.len())
             })
             .peekable();
-        let multiline_ranges = ranges
+        let (wrapped, multiline_ranges): (Vec<_>, Vec<_>) = ranges
             .iter()
             .filter(|range| content[(*range).clone()].contains('\n'))
             .cloned()
-            .collect::<Vec<_>>();
+            .partition(|range| {
+                tags.iter().any(|tag| tag.range() == *range && !tag.is_block())
+                    && wraps(&content, range)
+            });
+        let literals = Literals { content: &content, ranges: &ranges, wrapped: &wrapped };
         let mut builder = Builder::new(JavadocKind::Traditional);
         let mut line_start = 0usize;
 
@@ -289,7 +299,7 @@ impl Structure {
                         // Another `@` would join the flow before it.
                         builder.ensure_flow();
                     }
-                    append_line_segments(&mut builder, &content, segments_start, line_end, &ranges);
+                    append_line_segments(&mut builder, &literals, segments_start..line_end);
 
                     let verbatim_continues = multiline_ranges
                         .iter()
@@ -800,60 +810,65 @@ impl Builder {
     }
 }
 
-fn append_line_segments(
-    builder: &mut Builder,
-    content: &str,
-    line_start: usize,
-    line_end: usize,
-    ranges: &[Range<usize>],
-) {
-    let mut cursor = line_start;
-    for range in ranges.iter().filter(|range| intersects(range, line_start..line_end)) {
-        let start = range.start.max(line_start);
-        let end = range.end.min(line_end);
-        // A line break between an HTML comment and the text that touches it would show as a space.
+/// The content of a traditional comment and the regions of it that are not prose.
+struct Literals<'a> {
+    content: &'a str,
+    ranges: &'a [Range<usize>],
+    /// The `ranges` of the inline tags on several lines, whose text wraps like the text around them.
+    wrapped: &'a [Range<usize>],
+}
+
+fn append_line_segments(builder: &mut Builder, literals: &Literals<'_>, line: Range<usize>) {
+    let content = literals.content;
+    let mut cursor = line.start;
+    for range in literals.ranges.iter().filter(|range| intersects(range, line.clone())) {
+        let start = range.start.max(line.start);
+        let end = range.end.min(line.end);
+        if cursor < start {
+            builder.append_normal(&content[cursor..start]);
+        }
+        cursor = end;
+        if literals.wrapped.contains(range) {
+            builder.ensure_flow().append_words(&content[start..end], true);
+            continue;
+        }
+        // A line break between a literal and the text that touches it would show as a space.
         let touches = |ch: char| !ch.is_ascii_whitespace();
-        if range.start < line_start {
+        if range.start < line.start {
             // Keep a tag-like word or a fence after the literal on the same line.
-            let rest = content[end..line_end].trim_start_matches(is_horizontal_whitespace_char);
-            let touches_comment =
-                content[..end].ends_with("-->") && content[end..].starts_with(touches);
-            let keep = if touches_comment || rest.starts_with('@') || opening_fence(rest).is_some()
-            {
-                line_end
-            } else {
-                end
-            };
+            let rest = content[end..line.end].trim_start_matches(is_horizontal_whitespace_char);
+            let is_element =
+                starts_preformatted(&content[range.clone()]) && !content[..end].ends_with("-->");
+            let shows_space = !is_element
+                && content[end..].starts_with(touches)
+                && !starts_with_block_element_tag(&content[end..]);
+            if shows_space || rest.starts_with('@') || opening_fence(rest).is_some() {
+                cursor = line.end;
+            }
             builder.flush();
-            builder.blocks.push(Block::PreservedLine(content[line_start..keep].to_string()));
-            cursor = keep;
-            if keep == line_end {
+            builder.blocks.push(Block::PreservedLine(content[line.start..cursor].to_string()));
+            if cursor == line.end {
                 break;
             }
             continue;
-        }
-        if cursor < start {
-            builder.append_normal(&content[cursor..start]);
         }
         let multiline = content[range.clone()].contains('\n');
         let preformatted = starts_preformatted(&content[range.clone()]);
         if preformatted {
             builder.begin_html(HtmlBlock::Preformatted);
-        } else if multiline && builder.bare_start_tag().is_none() {
-            let touches_comment =
-                starts_html_comment(&content[range.clone()]) && content[..start].ends_with(touches);
-            if !touches_comment {
-                builder.flush();
-            }
+        } else if multiline
+            && builder.bare_start_tag().is_none()
+            && !content[..start].ends_with(touches)
+        {
+            builder.flush();
         }
         builder.append_verbatim(&content[start..end]);
         if preformatted && !multiline {
             builder.end_html(HtmlBlock::Preformatted);
         }
-        cursor = end;
     }
-    if cursor < line_end {
-        builder.append_normal(&content[cursor..line_end]);
+    if cursor < line.end {
+        builder.append_normal(&content[cursor..line.end]);
     }
 }
 
@@ -939,6 +954,24 @@ fn verbatim_ranges(
         position = literal.into_iter().chain(block_tags.peek().copied()).fold(next, usize::min);
     }
     ranges
+}
+
+/// Whether the text of the inline tag at `range` in `content` means the same on other lines.
+fn wraps(content: &str, range: &Range<usize>) -> bool {
+    let (before, after) = (&content[..range.start], &content[range.end..]);
+    let text = content[range.start + "{@".len()..range.end - "}".len()]
+        .trim_start_matches(tag_name_character);
+    // Where nothing else separates them, a line break after the name shows as a space between the
+    // text before the tag and its own.
+    let separates = text.trim_start_matches(is_horizontal_whitespace_char).starts_with('\n')
+        && !before.is_empty()
+        && !before.ends_with(|ch: char| ch.is_ascii_whitespace())
+        && !ends_with_block_element_tag(before);
+    // After a `}` that starts a line, javadoc reads an `@` as if it started the line. Wrapping can
+    // put any `}` after white space there.
+    let starts_line = text.ends_with(|ch: char| ch.is_ascii_whitespace())
+        && after.trim_start_matches(is_horizontal_whitespace_char).starts_with('@');
+    !separates && !starts_line
 }
 
 fn line_start(content: &str, position: usize) -> bool {
