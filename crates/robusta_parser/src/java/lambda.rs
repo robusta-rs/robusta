@@ -7,7 +7,7 @@ impl<'a> Parser<'a> {
             return false;
         }
         match self.kind() {
-            kind if kind.is_binding_identifier() => self.nth_kind(1) == TokenKind::Arrow,
+            kind if kind.is_identifier() => self.nth_kind(1) == TokenKind::Arrow,
             TokenKind::LParen => self.arrow_after_parens(),
             _ => false,
         }
@@ -31,7 +31,7 @@ impl<'a> Parser<'a> {
                 // Annotation arguments allow arbitrary element values.
                 _ if depth > 1 => {}
                 // Contextual keywords can name parameters or types.
-                kind if kind.is_binding_identifier() => {}
+                kind if kind.is_identifier() => {}
                 TokenKind::Boolean
                 | TokenKind::Byte
                 | TokenKind::Char
@@ -61,7 +61,7 @@ impl<'a> Parser<'a> {
     /// Parse `params -> body` after [`Self::at_lambda`] (JLS §15.27).
     pub(crate) fn lambda_expression(&mut self) -> Result<Expression<'a>> {
         let start = self.cur_start();
-        let params = if self.kind().is_binding_identifier() {
+        let params = if self.kind().is_identifier() {
             let param = self.concise_lambda_parameter()?;
             FormalParameters::new(param.span, None, [param], self)
         } else {
@@ -108,7 +108,7 @@ impl<'a> Parser<'a> {
 
     /// Parse a concise name or a typed parameter.
     fn lambda_parameter(&mut self) -> Result<FormalParameter<'a>> {
-        if self.kind().is_binding_identifier()
+        if self.kind().is_identifier()
             && matches!(self.nth_kind(1), TokenKind::Comma | TokenKind::RParen)
         {
             return self.concise_lambda_parameter();
@@ -126,7 +126,7 @@ impl<'a> Parser<'a> {
 
     /// Parse a lambda parameter without a type.
     fn concise_lambda_parameter(&mut self) -> Result<FormalParameter<'a>> {
-        let name = self.variable_declarator_id("a lambda parameter")?;
+        let name = self.binding_identifier("a lambda parameter")?;
         Ok(FormalParameter::new(name.span, [], None, false, [], name, [], self))
     }
 }

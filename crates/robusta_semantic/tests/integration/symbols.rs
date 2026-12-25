@@ -381,6 +381,22 @@ fn receiver_parameters_declare_no_symbol() {
 }
 
 #[test]
+fn an_underscore_declares_no_symbol() {
+    let allocator = Allocator::new();
+    let source = "class _ { int _; int _(int _) { int _ = 1; _ = 2; return _; } }";
+    let semantic = build(&allocator, source);
+    let scoping = semantic.scoping();
+
+    assert_eq!(scoping.symbols_enumerated().count(), 0);
+    let references = scoping
+        .references()
+        .iter()
+        .map(|reference| (reference.name(), reference.kind(), reference.symbol_id()))
+        .collect::<Vec<_>>();
+    assert_eq!(references, [("_", ReferenceKind::Write, None), ("_", ReferenceKind::Read, None)]);
+}
+
+#[test]
 fn qualified_super_qualifiers_name_types() {
     let allocator = Allocator::new();
     let source = "interface I { default void m() {} } class A implements I { \

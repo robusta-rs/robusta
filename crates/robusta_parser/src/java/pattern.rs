@@ -44,7 +44,7 @@ impl<'a> Parser<'a> {
         let start = self.cur_start();
         let modifiers = self.modifiers()?;
         let ty = self.variable_type()?;
-        let name = self.variable_declarator_id("a pattern variable name")?;
+        let name = self.binding_identifier("a pattern variable name")?;
         let declarator = VariableDeclarator::new(name.span, name, Vec::new_in(self), None, self);
         let declaration = self.single_variable_declaration(start, modifiers, ty, declarator);
         Ok(TypePattern::boxed(declaration.span, declaration, self))

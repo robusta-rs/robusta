@@ -10,7 +10,7 @@ impl<'a> Parser<'a> {
     /// Find the variable name after any modifiers and the type.
     pub(crate) fn declared_variable_name(&self) -> Option<usize> {
         self.variable_type_end_from(self.modifier_list_end_from(0))
-            .filter(|&name| self.nth_kind(name).is_binding_identifier())
+            .filter(|&name| self.nth_kind(name).is_identifier())
     }
 
     /// Parse a local variable declaration. A `for` header's declaration ends
@@ -23,7 +23,7 @@ impl<'a> Parser<'a> {
         let start = self.cur_start();
         let modifiers = self.modifiers()?;
         let ty = self.variable_type()?;
-        let first = self.variable_declarator_id("a variable name")?;
+        let first = self.binding_identifier("a variable name")?;
         let declarators = self.declarator_list(first)?;
         if matches!(parent, VariableDeclarationParent::Statement) {
             self.expect(TokenKind::Semicolon, "`;` after the variable declaration")?;
@@ -85,14 +85,14 @@ impl<'a> Parser<'a> {
         let mut declarators = Vec::new_in(self);
         declarators.push(self.declarator_rest(first)?);
         while self.eat(TokenKind::Comma).is_some() {
-            let name = self.variable_declarator_id("a variable name")?;
+            let name = self.binding_identifier("a variable name")?;
             declarators.push(self.declarator_rest(name)?);
         }
         Ok(declarators)
     }
 
     fn declarator_rest(&mut self, name: BindingIdentifier<'a>) -> Result<VariableDeclarator<'a>> {
-        let dims = self.variable_declarator_dims(&name)?;
+        let dims = self.array_type_dimensions()?;
         let init = if self.eat(TokenKind::Assign).is_some() {
             Some(self.variable_initializer()?)
         } else {
@@ -130,18 +130,6 @@ impl<'a> Parser<'a> {
             open,
         )?;
         Ok(ArrayInitializer::new(self.end_span(open.start), elements, self))
-    }
-
-    /// Parse post-name dimensions, rejecting them after `_` (JLS §8.3).
-    pub(crate) fn variable_declarator_dims(
-        &mut self,
-        name: &BindingIdentifier<'a>,
-    ) -> Result<Vec<'a, ArrayTypeDimension<'a>>> {
-        let dims = self.array_type_dimensions()?;
-        if let Some(first) = dims.first().filter(|_| name.name == "_") {
-            return Err(diagnostics::dimensions_after_underscore(first.span));
-        }
-        Ok(dims)
     }
 
     /// `var` forbids array dimensions (JLS §14.4).

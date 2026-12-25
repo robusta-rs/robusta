@@ -63,7 +63,8 @@ fn accepts_reads_and_unnamed_variables() {
     Tester::new(UnusedLocalVariable::NAME).passes(
         "class A { void f(java.util.List<String> values) { \
              int used = 1; consume(used); for (String value : values) consume(value); \
-             int _ = sideEffect(); } }",
+             int _ = sideEffect(); } \
+             int g() { int _ = 1; _ = 2; return _; } }",
     );
 }
 

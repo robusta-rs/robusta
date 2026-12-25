@@ -406,15 +406,15 @@ format:
             ("format:\n  chain-break-after: null\n", &defaults),
             ("format:\n  chain-break-after: []\n", &[]),
             (
-                "format:\n  chain-break-after: [\"*\", \"to*\", \"*1\", \"record\", \"$\"]\n",
-                &["*", "to*", "*1", "record", "$"],
+                "format:\n  chain-break-after: [\"*\", \"to*\", \"*1\", \"record\", \"$\", \"_\"]\n",
+                &["*", "to*", "*1", "record", "$", "_"],
             ),
         ] {
             let options = parse_options(source).expect("config should parse");
             assert_eq!(options.chain_break_after, expected, "{source:?}");
         }
 
-        for name in ["", "stream()", "str?am", "1*", "class", "true", "_"] {
+        for name in ["", "stream()", "str?am", "1*", "class", "true"] {
             let error = parse_options(&format!("format:\n  chain-break-after: [{name:?}]\n"))
                 .expect_err("a name no method has should fail");
             assert_eq!(
