@@ -104,7 +104,7 @@ impl Linter {
             self.run_rules::<false>(semantic, &suppressions, None)
         };
         if let Some(severity) = options.report_unused_suppressions {
-            diagnostics.extend(suppressions.unused_diagnostics(semantic, severity));
+            diagnostics.extend(suppressions.unused_diagnostics(severity));
         }
         diagnostics
     }
@@ -116,7 +116,7 @@ impl Linter {
     pub(crate) fn run_rules<'ast, const TIMINGS: bool>(
         &self,
         semantic: &Semantic<'ast>,
-        suppressions: &Suppressions<'ast>,
+        suppressions: &Suppressions<'ast, '_>,
         timings: Option<&RuleTimingStore>,
     ) -> Vec<LintDiagnostic> {
         let mut diagnostics = Vec::new();
