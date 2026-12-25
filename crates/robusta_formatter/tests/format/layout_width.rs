@@ -2857,6 +2857,153 @@ add((() -> { ping(); /* inside */ }), 500);
 }
 
 #[test]
+fn comments_that_lead_the_last_argument_keep_it_from_grouping() {
+    // The first comment that ends its line is the last that the argument
+    // before takes.
+    let source = r#"class C { void f() {
+put(500 /* a */
+, /* b */
+() -> { ping(); });
+put(500 /* a */
+, // b
+() -> { ping(); });
+put(500 /* a */ /* b */
+, /* c */ /* d */
+(() -> { ping(); }));
+put(1, 500 /* a */
+, /* b */
+(Runnable) () -> { ping(); });
+put(500 /* a */
+, /* b */
+new R() { int a; });
+put(500 /* a */
+, /* b */
+"""
+text
+""");
+put(500 /* a */
+, () -> { ping(); });
+put(500 /* a */, /* b */
+() -> { ping(); });
+put(
+  1, 500 /* a */
+     , /* b */
+     () -> { ping(); },
+  2, 600, () -> { ping(); });
+} }"#;
+    assert_snapshot!(format_stable(source), @r#"
+    class C {
+      void f() {
+        put(
+          500 /* a */,
+          /* b */
+          () -> {
+            ping();
+          }
+        );
+        put(
+          500 /* a */,
+          // b
+          () -> {
+            ping();
+          }
+        );
+        put(
+          500 /* a */ /* b */,
+          /* c */ /* d */
+          (() -> {
+            ping();
+          })
+        );
+        put(
+          1,
+          500 /* a */,
+          /* b */
+          (Runnable) () -> {
+            ping();
+          }
+        );
+        put(
+          500 /* a */,
+          /* b */
+          new R() {
+            int a;
+          }
+        );
+        put(
+          500 /* a */,
+          /* b */
+          """
+          text
+          """
+        );
+        put(500 /* a */, () -> {
+          ping();
+        });
+        put(500 /* a */ /* b */, () -> {
+          ping();
+        });
+        put(
+          1, 500 /* a */, /* b */ () -> {
+              ping();
+            },
+          2, 600, () -> {
+            ping();
+          }
+        );
+      }
+    }
+    "#);
+}
+
+#[test]
+fn comments_after_a_comma_that_starts_a_line_in_a_row_move_before_it_on_the_second_pass() {
+    let source = "class C { void f() {
+put(
+  1 /* a */
+    , /* b */ // c
+    two,
+  3, two);
+put(
+  1 /* a */
+    , /* b */ // c
+    () -> ping(two),
+  3, two);
+} }";
+    assert_snapshot!(fmt(source), @"
+    class C {
+      void f() {
+        put(
+          1 /* a */, /* b */ // c
+            two,
+          3, two
+        );
+        put(
+          1 /* a */, /* b */ // c
+            () -> ping(two),
+          3, two
+        );
+      }
+    }
+    ---------- Not idempotent (second pass) ----------
+    class C {
+      void f() {
+        put(
+          1 /* a */ /* b */, // c
+            two,
+          3, two
+        );
+        put(
+          1 /* a */ /* b */, // c
+            () -> ping(two),
+          3, two
+        );
+      }
+    }
+    ");
+}
+
+#[test]
 fn comments_after_a_grouped_arguments_list_stay_after_it() {
     let source = "class C { void f() {
 new T(() -> { ping(); }) /* block */ { int a; };
