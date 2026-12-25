@@ -1,9 +1,7 @@
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 
-// One jar per Rust target, each holding that platform's binary and its checksum,
-// published once for both plugins. A plugin resolves the running platform's jar
-// when a task or goal first needs the binary.
+// Publishes one jar per Rust target.
 plugins {
     base
     id("robusta.publish")
@@ -38,8 +36,7 @@ fun sha256(file: File): String {
     return digest.digest().joinToString("") { byte -> "%02x".format(byte) }
 }
 
-// The binary name for the machine running the build, which a local debug binary
-// is staged under. Lazy, so other hosts can still build.
+// Lazy, so unsupported hosts can still build.
 val hostBinaryName = providers.provider {
     val os = System.getProperty("os.name").lowercase()
     val arch = System.getProperty("os.arch").lowercase()
@@ -122,10 +119,8 @@ fun verifyInputs(directory: File, requireAll: Boolean) {
     }
 }
 
-// -ProbustaDebugExecutable publishes a local debug CLI as the host platform's
-// binary, with its checksum, the way a release binary is published.
+// Stands in for the host's release binary.
 val prepareDebugBinary = tasks.register("prepareDebugBinary") {
-    // Rebuilding the binary at the same path must invalidate the copy.
     inputs.file(robustaDebugExecutable)
         .withPropertyName("robustaDebugExecutable")
         .withPathSensitivity(PathSensitivity.NONE)
@@ -148,8 +143,7 @@ val prepareDebugBinary = tasks.register("prepareDebugBinary") {
     }
 }
 
-// The release binaries from -ProbustaBinariesDirectory, or the debug binary. A
-// build given neither publishes no binary jar.
+// Without either property, no jar is published.
 val stageBinaries = tasks.register<Sync>("stageBinaries") {
     if (robustaDebugExecutable.isPresent) {
         dependsOn(prepareDebugBinary)
@@ -168,8 +162,7 @@ val stageBinaries = tasks.register<Sync>("stageBinaries") {
     }
 }
 
-// Which targets are staged is known only once a property names the inputs, so
-// each jar is registered and publishes only when its binary was staged.
+// Only the staged targets' jars are published.
 val stagedTriples = providers.provider {
     when {
         robustaDebugExecutable.isPresent -> listOf(robustaTriples.single { binaryName(it) == hostBinaryName.get() })
@@ -202,7 +195,7 @@ tasks.assemble {
 
 mavenPublishing {
     coordinates(group.toString(), publishedArtifactId, version.toString())
-    // The base plugin reads no signing property, which the plugins' publishing does.
+    // `maven.publish.base`, unlike `maven.publish`, does not read this property.
     if (providers.gradleProperty("signAllPublications").orNull.toBoolean()) {
         signAllPublications()
     }
@@ -210,7 +203,7 @@ mavenPublishing {
     pom {
         name.set("Robusta Binary")
         description.set("The Robusta executable for one platform, which the Gradle and Maven plugins run.")
-        // The classified jars are the artifacts; there is no main jar.
+        // There is no main jar.
         packaging = "pom"
     }
 }

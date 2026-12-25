@@ -6,7 +6,7 @@ group = "rs.robusta"
 version = pluginVersion
 description = "A fast, Rust-native Java formatter and linter."
 
-// The release tests a jar in one job and uploads one built in another, so both must be the same.
+// The release uploads a rebuild of the tested jar, so both must be the same.
 tasks.withType<AbstractArchiveTask>().configureEach {
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true

@@ -1,12 +1,12 @@
 import rs.robusta.gradle.RobustaFixedCommandTask
 
-// Loads the publishing plugin once, since its build service is shared by the modules.
+// Loads the publishing plugin once, since the modules share its build service.
 plugins {
     id("robusta.publish") apply false
     id("rs.robusta") version "0.2.0"
 }
 
-// Select the JVM configuration explicitly so nested fixture configs cannot override it.
+// Keeps nested fixture configs from applying.
 tasks.withType<RobustaFixedCommandTask>().configureEach {
     arguments.convention(sourceDirectory.map { listOf("--config", "robusta.yaml") }.orElse(emptyList()))
 }
@@ -21,7 +21,7 @@ tasks.register("verifyReleaseVersion") {
     }
 }
 
-// Snapshots have a new timestamp each time, so a repository would keep every earlier one.
+// Otherwise each build adds another timestamped snapshot.
 LOCAL_REPOSITORIES.forEach { name ->
     tasks.register<Delete>("clean${name.capitalized()}Repository") {
         delete(localRepository(name))
