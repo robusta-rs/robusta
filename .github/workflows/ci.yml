@@ -255,7 +255,7 @@ jobs:
             -PrequireAllConsumerJvms=true
 
   test-big-endian:
-    if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref_name == 'main' }}
     name: Test big-endian # s390x-unknown-linux-gnu is a big-endian
     runs-on: ubuntu-latest
     steps:
@@ -272,7 +272,7 @@ jobs:
       - run: cross test --workspace --lib --bins --tests --all-features --exclude robusta_cli --exclude robusta_ast_tools --target s390x-unknown-linux-gnu
 
   test-32bit:
-    if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref_name == 'main' }}
     name: Test 32-bit # armv7-unknown-linux-gnueabihf is a 32-bit target
     runs-on: ubuntu-latest
     steps:
@@ -302,7 +302,7 @@ jobs:
       # failure pinpoints the culprit commit, so not worth doubling clippy time on every PR.
       # `--all-targets` is omitted because test/bench code is never built in release mode
       # with warnings denied.
-      - if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
+      - if: ${{ github.ref_name == 'main' }}
         run: cargo clippy --all-features --profile dev-no-debug-assertions
 
   doc:
