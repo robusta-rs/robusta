@@ -12,7 +12,9 @@ use robusta_span::{GetSpan, Span};
 use crate::JavaLabels;
 use crate::ast_nodes::{AstNode, AstNodeListElement};
 use crate::formatter::prelude::*;
-use crate::formatter::separated::{format_empty_brackets, format_opening_bracket};
+use crate::formatter::separated::{
+    format_empty_brackets, format_list_entry, format_opening_bracket,
+};
 use crate::formatter::trivia::format_trailing_comments;
 use crate::print::array_element_list::can_concisely_print_array_list;
 use crate::print::call_like_expression::direct_call::{
@@ -24,7 +26,7 @@ use crate::print::lambda_expression::{
     body_is_breakable_direct_call, body_takes_layouts,
 };
 use crate::print::text_block::is_array_like_text_block;
-use crate::source_text::line_breaks;
+use crate::source_text::SourceTextExt;
 use crate::utils::expression::has_comment_around;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::list_rows::{
@@ -159,11 +161,16 @@ fn write_arguments<'p, 'a, T: Argument<'a>>(
 {
     let first_start = arguments.first().expect("argument").span().start;
 
-    // A blank line (two line breaks) after the comma between arguments puts every argument on
-    // its own line. Line breaks before the comma don't count, as printing drops them.
+    // A blank line after the comma between arguments puts every argument on its own line. Line
+    // breaks before the comma don't count, as printing drops them, nor does a comment's own line.
     let has_empty_line = arguments.windows(2).any(|pair| {
         let comma = f.comments().position_after_character(pair[0].span().end, b',');
-        line_breaks(f.source_text().slice_range(comma, pair[1].span().start)).nth(1).is_some()
+        let next = pair[1].span();
+        f.comments()
+            .all_comments_in_range(comma, next.start)
+            .map(|comment| comment.span)
+            .chain([next])
+            .any(|span| f.source_text().get_lines_before(span, None) > 1)
     });
     if let Some(width) = T::row_width(arguments, f) {
         write_argument_rows(arguments, width, f);
@@ -248,6 +255,7 @@ fn format_all_args_broken_out<'p, 'a, T: Argument<'a>>(
                             }
                         }
 
+                        let argument = format_list_entry(argument);
                         if index == last_index {
                             format_last_delimited_entry(f, last, &argument);
                         } else {

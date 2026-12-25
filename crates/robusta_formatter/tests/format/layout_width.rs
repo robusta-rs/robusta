@@ -6595,7 +6595,7 @@ fn brackets_before_a_line_comment_that_moves_past_the_operator_move_in_on_the_se
 }
 
 #[test]
-fn closing_brackets_before_a_block_comment_that_starts_a_line_move_back_on_the_second_pass() {
+fn closing_brackets_move_in_before_a_conditional_whose_branch_a_block_comment_breaks() {
     let source = "class A { void m() { \
                   return linesOf(firstOrder, secondOrder, thirdOrder) ? ship(order) : hold(/* c */ firstOrder, secondOrder); \
                   return (linesOf(firstOrder, secondOrder, thirdOrder)) ? ship(order) : hold(/* c */ firstOrder, secondOrder); } }";
@@ -6619,31 +6619,6 @@ fn closing_brackets_before_a_block_comment_that_starts_a_line_move_back_on_the_s
             secondOrder,
             thirdOrder
           ))
-          ? ship(order)
-          : hold(
-              /* c */ firstOrder,
-              secondOrder
-            );
-      }
-    }
-    ---------- Not idempotent (second pass) ----------
-    class A {
-      void m() {
-        return linesOf(
-          firstOrder,
-          secondOrder,
-          thirdOrder
-        )
-          ? ship(order)
-          : hold(
-              /* c */ firstOrder,
-              secondOrder
-            );
-        return (linesOf(
-          firstOrder,
-          secondOrder,
-          thirdOrder
-        ))
           ? ship(order)
           : hold(
               /* c */ firstOrder,

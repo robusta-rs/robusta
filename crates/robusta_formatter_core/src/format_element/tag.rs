@@ -198,6 +198,11 @@ pub enum GroupMode {
     /// Expand mode has been propagated from an enclosing group to this group.
     Propagated,
 
+    /// As [`Propagated`](Self::Propagated), but only from content that is
+    /// [measured flat](crate::builders::ExpandParent::measured_flat): in flat
+    /// content, the group is measured as a flat group is.
+    PropagatedMeasuredFlat,
+
     /// Print the group expanded without expanding the groups around it, for
     /// content that prints only while they are expanded: that of
     /// [`if_group_breaks`](crate::builders::if_group_breaks) for a group they hold.
@@ -218,7 +223,10 @@ impl GroupMode {
 
     /// Whether the group expands the groups around it.
     pub const fn expands_parent(self) -> bool {
-        matches!(self, GroupMode::Expand | GroupMode::Propagated)
+        matches!(
+            self,
+            GroupMode::Expand | GroupMode::Propagated | GroupMode::PropagatedMeasuredFlat
+        )
     }
 
     /// Whether the group breaks only after the breaks its layout is measured with.
@@ -237,6 +245,9 @@ impl GroupMode {
 /// expansion into a group written with a flat mode: its mode is then
 /// [`GroupMode::Propagated`].
 pub(super) const PROPAGATED: u32 = 1;
+/// Set beside [`PROPAGATED`] when all of that expansion is measured flat: the mode is then
+/// [`GroupMode::PropagatedMeasuredFlat`].
+pub(super) const MEASURED_FLAT: u32 = 1 << 9;
 
 const FITS_ALL_LINES: u8 = 1 << 0;
 const FITS_LAST_LINE: u8 = 1 << 1;
@@ -266,7 +277,7 @@ impl Clone for Group {
             id: self.id,
             mode: self.mode,
             flags: self.flags,
-            bits: Cell::new(self.bits.get() & PROPAGATED),
+            bits: Cell::new(self.bits.get() & (PROPAGATED | MEASURED_FLAT)),
         }
     }
 }
@@ -429,7 +440,14 @@ impl Group {
 
     #[inline]
     pub fn mode(&self) -> GroupMode {
-        if self.bits.get() & PROPAGATED == 0 { self.mode } else { GroupMode::Propagated }
+        let bits = self.bits.get();
+        if bits & PROPAGATED == 0 {
+            self.mode
+        } else if bits & MEASURED_FLAT == 0 {
+            GroupMode::Propagated
+        } else {
+            GroupMode::PropagatedMeasuredFlat
+        }
     }
 
     #[inline]

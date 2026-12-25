@@ -2,7 +2,7 @@ use crate::ast_nodes::AstNode;
 use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
 use crate::formatter::prelude::*;
 use crate::formatter::separated::{
-    format_delimited_frame, format_empty_brackets, format_opening_bracket,
+    format_delimited_frame, format_empty_brackets, format_list_entry, format_opening_bracket,
 };
 use crate::print::annotations::{
     annotations_measure_name, format_annotations_before_opener, format_modifiers_grouped,
@@ -102,7 +102,7 @@ pub fn format_parameter_list<'ast>(
     format_delimited_frame(f, format_opening_bracket("(", first_start), ")", Some(group_id), |f| {
         f.join_with(&format_args!(",", soft_line_break_or_space()))
             .entries(receiver)
-            .entries(parameters.iter());
+            .entries(parameters.iter().map(format_list_entry));
     });
     Some(group_id)
 }

@@ -3,7 +3,9 @@
 use crate::JavaLabels;
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
-use crate::formatter::separated::{format_delimited_frame, format_opening_bracket};
+use crate::formatter::separated::{
+    format_delimited_frame, format_list_entry, format_opening_bracket,
+};
 use crate::formatter::trivia::{format_hoisted_leading_comments, format_leading_comments};
 use crate::print::names::format_dotted_expression_name;
 use crate::print::{FormatWrite, format_wrapped_continuation};
@@ -60,7 +62,7 @@ pub fn format_array_access_without_array<'a>(
 ) {
     let brackets = format_with(|f| {
         let open = format_opening_bracket("[", access.index.span().start);
-        format_delimited_frame(f, open, "]", None, |f| access.index().fmt(f));
+        format_delimited_frame(f, open, "]", None, |f| format_list_entry(access.index()).fmt(f));
     });
     format_after_comments_before_opener(access.array.span().end, b'[', &brackets, f);
 }

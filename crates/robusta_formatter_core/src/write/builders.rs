@@ -953,15 +953,34 @@ impl<C> std::fmt::Debug for Group<'_, '_, C> {
 
 /// IR element that forces the parent group to print in expanded mode.
 pub const fn expand_parent() -> ExpandParent {
-    ExpandParent
+    ExpandParent { measured_flat: false }
 }
 
 #[derive(Debug, Copy, Clone, Eq, PartialEq)]
-pub struct ExpandParent;
+pub struct ExpandParent {
+    measured_flat: bool,
+}
+
+impl ExpandParent {
+    /// Expands the groups around it when they print, but leaves them flat where flat content
+    /// that holds them is measured, unless something else in them expands them too.
+    ///
+    /// For a break that the source keeps, such as the one before a comment on a line of its own:
+    /// the layouts around it are chosen by the width the content has without the break.
+    #[must_use]
+    pub const fn measured_flat(mut self) -> Self {
+        self.measured_flat = true;
+        self
+    }
+}
 
 impl<C> Format<'_, C> for ExpandParent {
     fn fmt(&self, f: &mut Formatter<'_, '_, C>) {
-        f.write_element(FormatElement::ExpandParent);
+        f.write_element(if self.measured_flat {
+            FormatElement::ExpandParentMeasuredFlat
+        } else {
+            FormatElement::ExpandParent
+        });
     }
 }
 

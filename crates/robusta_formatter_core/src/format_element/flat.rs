@@ -16,13 +16,13 @@
 //! A change to what gives a summary comes with a printer test of the IR shape it concerns,
 //! written by hand when the builders cannot write it (content that crosses an `Interned`).
 
-use rustc_hash::FxHashSet;
+use rustc_hash::FxHashMap;
 
 use crate::GroupId;
 
 use super::{
     FormatElement, Interned, LineMode, PrintMode,
-    tag::{Group, GroupMode, PROPAGATED, Tag},
+    tag::{Group, GroupMode, MEASURED_FLAT, PROPAGATED, Tag},
 };
 
 /// A group in it that [nests layouts](Group::nests_layouts) decides its layout again when printed in a flat group.
@@ -36,7 +36,7 @@ const LEAD_LINE: u32 = 1 << 5;
 const TRAIL_SPACE: u32 = 1 << 6;
 const TRAIL_LINE: u32 = 1 << 7;
 const NESTED_IDS: u32 = 1 << 8;
-/// (bit 9 is `HAS_TEXT` while summarizing)
+/// (bit 9 is `MEASURED_FLAT`, and `HAS_TEXT` while summarizing)
 const WIDTH_SHIFT: u32 = 10;
 const WIDTH_MAX: u32 = 0xFF;
 /// Number of elements up to the end tag, plus one. 0: not in one slice, or too long.
@@ -46,8 +46,8 @@ const LEN_MAX: u32 = (1 << 14) - 1;
 const _: () = assert!(
     PROPAGATED < NESTED_LAYOUTS
         && NESTED_LAYOUTS < COMPUTED
-        && NESTED_IDS < 1 << 9
-        && 1 << 9 < 1 << WIDTH_SHIFT
+        && NESTED_IDS < MEASURED_FLAT
+        && MEASURED_FLAT < 1 << WIDTH_SHIFT
 );
 const _: () = assert!(
     WIDTH_MAX >> 8 == 0 && WIDTH_SHIFT + 8 == LEN_SHIFT && LEN_MAX >> (32 - LEN_SHIFT) == 0
@@ -61,12 +61,15 @@ const F_TRAIL_LINE: u64 = TRAIL_LINE as u64;
 const F_NESTED_IDS: u64 = NESTED_IDS as u64;
 const F_NESTED_LAYOUTS: u64 = NESTED_LAYOUTS as u64;
 
-/// What a run of elements does to the line when printed flat, in the bits of a `Group` (`PROPAGATED` is 0).
-/// `UNKNOWN` takes the place of `COMPUTED` while a run is being summarized,
+/// What a run of elements does to the line when printed flat, in the bits of a `Group`.
+/// `EXPANDS_MEASURED_FLAT` takes the place of `PROPAGATED`, as other expansion ends a walk,
+/// `UNKNOWN` that of `COMPUTED` while a run is being summarized,
 /// and the width is not capped.
 #[derive(Debug, Clone, Copy)]
 pub struct Flat(u64);
 
+/// Something expands the groups around the run, but is [measured flat](crate::builders::ExpandParent::measured_flat).
+const EXPANDS_MEASURED_FLAT: u64 = PROPAGATED as u64;
 const UNKNOWN: u64 = 1 << 2;
 const HAS_TEXT: u64 = 1 << 9;
 const FLAGS: u64 = (1 << WIDTH_SHIFT) - 1;
@@ -146,7 +149,7 @@ impl Flat {
 
     #[inline]
     fn then(&mut self, next: Self) {
-        self.0 |= next.0 & (UNKNOWN | F_NESTED_IDS | F_NESTED_LAYOUTS);
+        self.0 |= next.0 & (EXPANDS_MEASURED_FLAT | UNKNOWN | F_NESTED_IDS | F_NESTED_LAYOUTS);
         if next.0 & F_LEAD_SPACE != 0 {
             self.space();
         }
@@ -172,7 +175,7 @@ impl Flat {
         }
     }
 
-    /// The bits of a group but `PROPAGATED`.
+    /// The bits of a group that nothing but content measured flat expands.
     #[inline]
     #[expect(clippy::cast_possible_truncation, reason = "the flags are in the low 10 bits")]
     fn pack(self, len: Option<usize>) -> u32 {
@@ -182,6 +185,9 @@ impl Flat {
             .map_or(0, |len| len + 1);
         let flags = self.0 as u32;
         let mut bits = COMPUTED | (len << LEN_SHIFT) | (flags & (NESTED_IDS | NESTED_LAYOUTS));
+        if self.0 & EXPANDS_MEASURED_FLAT != 0 {
+            bits |= PROPAGATED | MEASURED_FLAT;
+        }
         if self.0 & UNKNOWN == 0 && len != 0 && self.width() <= WIDTH_MAX {
             bits |= KNOWN
                 | (flags & (LEAD_SPACE | LEAD_LINE | TRAIL_SPACE | TRAIL_LINE))
@@ -195,7 +201,8 @@ impl Flat {
     fn unpack(group: &Group) -> Self {
         let bits = group.bits();
         let mut flat = u64::from(
-            bits & (LEAD_SPACE
+            bits & (PROPAGATED
+                | LEAD_SPACE
                 | LEAD_LINE
                 | TRAIL_SPACE
                 | TRAIL_LINE
@@ -391,8 +398,9 @@ enum Walk {
 pub struct Analyzer<'a> {
     frames: Vec<Frame<'a>>,
     visits: u32,
-    /// The interned content walked in opaque content that expands no group around it, wherever it is.
-    walked: FxHashSet<&'a Interned<'a>>,
+    /// The interned content walked in opaque content that expands no group around it, wherever it is,
+    /// unless [measured flat](crate::builders::ExpandParent::measured_flat): whether it does so.
+    walked: FxHashMap<&'a Interned<'a>, bool>,
     /// Number of elements that did not end a walk only because of the group they are in:
     /// one that expands alone, or that fits all lines.
     kept_expansions: u32,
@@ -525,6 +533,10 @@ impl<'a> Analyzer<'a> {
                     }
                     flat.0 |= UNKNOWN;
                 }
+                // The walk goes on, as something after it may expand the groups when measured too
+                FormatElement::ExpandParentMeasuredFlat => {
+                    flat.0 |= EXPANDS_MEASURED_FLAT | UNKNOWN;
+                }
                 FormatElement::LineSuffixBoundary => {
                     flat.0 |= UNKNOWN;
                 }
@@ -535,11 +547,16 @@ impl<'a> Analyzer<'a> {
                     // Elsewhere, content is walked at every reference, for its summary.
                     let opaque =
                         self.frames.iter().any(|frame| matches!(frame.kind, FrameKind::Opaque));
-                    if opaque && self.walked.contains(content) {
+                    if opaque && let Some(&expands_measured_flat) = self.walked.get(content) {
                         flat.0 |= UNKNOWN;
+                        if expands_measured_flat {
+                            flat.0 |= EXPANDS_MEASURED_FLAT;
+                        }
                         continue;
                     }
                     let kept = self.kept_expansions;
+                    let before = flat.0 & EXPANDS_MEASURED_FLAT;
+                    flat.0 &= !EXPANDS_MEASURED_FLAT;
                     let visit = self.visits;
                     self.visits += 1;
                     match self.walk(content, flat, visit, until) {
@@ -547,8 +564,9 @@ impl<'a> Analyzer<'a> {
                         stop => return stop,
                     }
                     if opaque && self.kept_expansions == kept {
-                        self.walked.insert(content);
+                        self.walked.insert(content, flat.0 & EXPANDS_MEASURED_FLAT != 0);
                     }
+                    flat.0 |= before;
                 }
                 FormatElement::BestFitting(best_fitting) => {
                     // Flat, it prints as its most flat variant.
@@ -591,7 +609,8 @@ impl<'a> Analyzer<'a> {
                             | GroupMode::MeasureFlat
                             | GroupMode::FirstFallback
                             | GroupMode::LastResort
-                            | GroupMode::FlatLines => {
+                            | GroupMode::FlatLines
+                            | GroupMode::PropagatedMeasuredFlat => {
                                 if let Some(len) = group.computed_len()
                                     && ends_group_at(slice, i, len)
                                 {
@@ -674,10 +693,15 @@ impl<'a> Analyzer<'a> {
                 group.set_bits(inner.pack(len));
                 flat.then_group(group, inner);
             }
-            FrameKind::IfFlat | FrameKind::Variant => flat.then(inner),
-            FrameKind::IfExpanded => {}
+            FrameKind::IfFlat => flat.then(inner),
+            FrameKind::Variant => {
+                inner.0 &= !EXPANDS_MEASURED_FLAT;
+                flat.then(inner);
+            }
+            FrameKind::IfExpanded => flat.0 |= inner.0 & EXPANDS_MEASURED_FLAT,
+            FrameKind::Opaque => flat.0 |= UNKNOWN | (inner.0 & EXPANDS_MEASURED_FLAT),
             // Printed expanded
-            FrameKind::Alone | FrameKind::Expanded | FrameKind::Opaque => flat.0 |= UNKNOWN,
+            FrameKind::Alone | FrameKind::Expanded => flat.0 |= UNKNOWN,
         }
         flat
     }

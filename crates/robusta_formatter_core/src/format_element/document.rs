@@ -48,70 +48,86 @@ impl<'a> Deref for Document<'a> {
     }
 }
 
-impl FormatElements for [FormatElement<'_>] {
-    fn will_break(&self) -> bool {
-        /// `walked` holds the interned content met inside conditional content, which is often
-        /// written for both modes of a group: walked for each, it would be walked twice as often
-        /// for each level of nesting.
-        fn will_break<'e, 'a>(
-            elements: &'e [FormatElement<'a>],
-            in_conditional: bool,
-            walked: &mut FxHashSet<&'e Interned<'a>>,
-        ) -> bool {
-            use Tag::{
-                EndConditionalContent, EndLineSuffix, StartConditionalContent, StartLineSuffix,
-            };
-            let mut ignore_depth = 0usize;
-            let mut conditional_depth = usize::from(in_conditional);
+/// Whether `elements` hold a break, or with `measured_flat` false, one that is not
+/// [measured flat](crate::builders::ExpandParent::measured_flat).
+///
+/// `walked` holds the interned content met inside conditional content, which is often
+/// written for both modes of a group: walked for each, it would be walked twice as often
+/// for each level of nesting.
+fn will_break<'e, 'a>(
+    elements: &'e [FormatElement<'a>],
+    in_conditional: bool,
+    measured_flat: bool,
+    walked: &mut FxHashSet<&'e Interned<'a>>,
+) -> bool {
+    use Tag::{EndConditionalContent, EndLineSuffix, StartConditionalContent, StartLineSuffix};
+    let mut ignore_depth = 0usize;
+    let mut conditional_depth = usize::from(in_conditional);
 
-            for element in elements {
-                match element {
-                    // Line suffix: Ignore its content, except for direct `Line` elements (see below)
-                    FormatElement::Tag(StartLineSuffix) => {
-                        ignore_depth += 1;
-                    }
-                    FormatElement::Tag(EndLineSuffix) => {
-                        ignore_depth -= 1;
-                    }
-                    // No `ignore_depth` guard on purpose: like Prettier's `willBreak`,
-                    // a line that expands its group counts even directly inside a line suffix.
-                    FormatElement::Line(line) if line.propagates_expand() => {
-                        return true;
-                    }
-                    _ if ignore_depth > 0 => {}
-                    FormatElement::Tag(StartConditionalContent(_)) => {
-                        conditional_depth += 1;
-                    }
-                    FormatElement::Tag(EndConditionalContent) => {
-                        conditional_depth -= 1;
-                    }
-                    FormatElement::Interned(interned) => {
-                        let in_conditional = conditional_depth > 0;
-                        // A walk that found a break has ended, so walked content holds none
-                        if (!in_conditional || walked.insert(interned))
-                            && will_break(interned, in_conditional, walked)
-                        {
-                            return true;
-                        }
-                    }
-                    FormatElement::BestFitting(best_fitting) => {
-                        if will_break(best_fitting.most_flat(), conditional_depth > 0, walked) {
-                            return true;
-                        }
-                    }
-                    element if element.will_break() => {
-                        return true;
-                    }
-                    _ => {}
+    for element in elements {
+        match element {
+            // Line suffix: Ignore its content, except for direct `Line` elements (see below)
+            FormatElement::Tag(StartLineSuffix) => {
+                ignore_depth += 1;
+            }
+            FormatElement::Tag(EndLineSuffix) => {
+                ignore_depth -= 1;
+            }
+            // No `ignore_depth` guard on purpose: like Prettier's `willBreak`,
+            // a line that expands its group counts even directly inside a line suffix.
+            FormatElement::Line(line) if line.propagates_expand() => {
+                return true;
+            }
+            _ if ignore_depth > 0 => {}
+            FormatElement::Tag(StartConditionalContent(_)) => {
+                conditional_depth += 1;
+            }
+            FormatElement::Tag(EndConditionalContent) => {
+                conditional_depth -= 1;
+            }
+            FormatElement::Interned(interned) => {
+                let in_conditional = conditional_depth > 0;
+                // A walk that found a break has ended, so walked content holds none
+                if (!in_conditional || walked.insert(interned))
+                    && will_break(interned, in_conditional, measured_flat, walked)
+                {
+                    return true;
                 }
             }
-
-            debug_assert_eq!(ignore_depth, 0, "Unclosed start container");
-
-            false
+            FormatElement::BestFitting(best_fitting) => {
+                if will_break(
+                    best_fitting.most_flat(),
+                    conditional_depth > 0,
+                    measured_flat,
+                    walked,
+                ) {
+                    return true;
+                }
+            }
+            FormatElement::ExpandParentMeasuredFlat => {
+                if measured_flat {
+                    return true;
+                }
+            }
+            element if element.will_break() => {
+                return true;
+            }
+            _ => {}
         }
+    }
 
-        will_break(self, false, &mut FxHashSet::default())
+    debug_assert_eq!(ignore_depth, 0, "Unclosed start container");
+
+    false
+}
+
+impl FormatElements for [FormatElement<'_>] {
+    fn will_break(&self) -> bool {
+        will_break(self, false, true, &mut FxHashSet::default())
+    }
+
+    fn will_break_measured_flat(&self) -> bool {
+        self.will_break() && !will_break(self, false, false, &mut FxHashSet::default())
     }
 
     fn may_directly_break(&self) -> bool {
@@ -240,6 +256,20 @@ mod tests {
             }
 
             assert_eq!(elements.will_break(), expected);
+        }
+    }
+
+    #[test]
+    fn a_break_measured_flat_counts_until_another_joins_it() {
+        let measured_flat = FormatElement::ExpandParentMeasuredFlat;
+        for (elements, breaks, breaks_measured_flat) in [
+            (vec![FormatElement::Space], false, false),
+            (vec![measured_flat.clone()], true, true),
+            (vec![measured_flat.clone(), FormatElement::ExpandParent], true, false),
+            (vec![FormatElement::Line(LineMode::Hard), measured_flat], true, false),
+        ] {
+            assert_eq!(elements.will_break(), breaks, "{elements:?}");
+            assert_eq!(elements.will_break_measured_flat(), breaks_measured_flat, "{elements:?}");
         }
     }
 

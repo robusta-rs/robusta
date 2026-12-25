@@ -33,7 +33,7 @@ use crate::utils::format_node_without_trailing_comments::format_content_without_
 use crate::utils::small_expression::is_small_expression;
 use crate::utils::{is_header_condition, starts_header_condition, starts_line};
 use fast_glob::glob_match;
-use groups::{Group, TailLines, will_break, write_group};
+use groups::{Group, TailLines, will_break, will_break_measured_flat, write_group};
 use moved_in::{MovedIn, write_moved_in, write_moved_in_chain};
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{GroupId, IndentWidth, LabelId, best_fitting, text_width, write};
@@ -650,7 +650,10 @@ impl<'a> MemberChain<'_, 'a> {
             if separated || self.groups_should_break(head, tail) {
                 write!(f, [group(&format_expanded)]);
             } else {
-                if will_break(tail.last().unwrap_or(head)) {
+                let last = tail.last().unwrap_or(head);
+                if will_break_measured_flat(last) {
+                    write!(f, [expand_parent().measured_flat()]);
+                } else if will_break(last) {
                     write!(f, [expand_parent()]);
                 }
                 write!(f, [best_fitting!(format_one_line, format_expanded)]);

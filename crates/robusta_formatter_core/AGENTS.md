@@ -22,6 +22,7 @@ An indentation tag acts on the line breaks inside it, not on its content: a line
 The printer settles a group's expansion when it first reaches the group (`format_element/flat.rs`). It expands each group holding an expanded group, a forced line break, a multiline `Text`, or `expand_parent`, and each group around that one:
 
 - `hard_line_break().without_expand_parent()` prints a line break without expanding the groups around it
+- `expand_parent().measured_flat()` expands the groups around it, but flat content that holds them is measured as if it did not: for a break the source keeps, which should not change the layouts around it
 - A `best_fitting!` element is a boundary: an expanded variant does not expand the groups around it
 - `group(..).expand_alone()` is a boundary too: it prints expanded without expanding the groups around it
 - A `fits_all_lines` group is not expanded by its own forced line breaks

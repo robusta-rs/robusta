@@ -1,7 +1,7 @@
 use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::formatter::separated::{
-    format_delimited_frame, format_empty_brackets, format_opening_bracket,
+    format_delimited_frame, format_empty_brackets, format_list_entry, format_opening_bracket,
 };
 use crate::print::FormatWrite;
 use crate::print::array_dimension::type_wraps_line;
@@ -32,7 +32,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, RecordPattern<'a>> {
             let open = format_opening_bracket("(", first.span().start);
             format_delimited_frame(f, open, ")", None, |f| {
                 f.join_with(&format_args!(",", soft_line_break_or_space()))
-                    .entries(self.components().iter());
+                    .entries(self.components().iter().map(format_list_entry));
             });
         });
         format_on_wrapped_line(type_wraps_line(f, &self.ty), &components, f);

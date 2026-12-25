@@ -169,6 +169,9 @@ where
                 FormatElement::ExpandParent => {
                     w!(f, [token("expand_parent")]);
                 }
+                FormatElement::ExpandParentMeasuredFlat => {
+                    w!(f, [token("expand_parent_measured_flat")]);
+                }
 
                 FormatElement::LineSuffixBoundary => {
                     w!(f, [token("line_suffix_boundary")]);
@@ -356,6 +359,9 @@ where
                                 }
                                 GroupMode::Propagated => {
                                     w!(f, [token("expand: propagated,"), space()]);
+                                }
+                                GroupMode::PropagatedMeasuredFlat => {
+                                    w!(f, [token("expand: propagated_measured_flat,"), space()]);
                                 }
                                 GroupMode::ExpandAlone => {
                                     w!(f, [token("expand: alone,"), space()]);

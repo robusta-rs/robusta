@@ -55,6 +55,11 @@ pub enum FormatLeadingComments<'c> {
     /// A run a printer selected that is not a node's leading pass, so no
     /// separator printed elsewhere sits between it and what follows.
     Comments(&'c [Comment]),
+    /// The comments before a list entry that starts a line where the list's
+    /// group breaks. A comment that starts a line breaks the group, but the
+    /// layouts around the list count its width without that break, as they do
+    /// for a comment on the line of the bracket.
+    Entry(Span),
 }
 
 impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> {
@@ -64,6 +69,8 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> 
             // The following node's start, which bounds each comment's line
             // count (see `lines_after_skipping_terminators`).
             following_start: Option<u32>,
+            // Whether the breaks between the comments are those of the broken list around them.
+            in_broken_list: bool,
             f: &mut JavaFormatter<'_, '_>,
         ) {
             // Whether code comes before the comment on its line, not only comments.
@@ -86,7 +93,9 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> 
                 match line_count {
                     0 if comment.is_block() => maybe_space(!nestle).fmt(f),
                     // A comment ending a line it shares with code may join what follows.
-                    1 if comment.is_block() && after_code => soft_line_break_or_space().fmt(f),
+                    1 if comment.is_block() && (after_code || in_broken_list) => {
+                        soft_line_break_or_space().fmt(f);
+                    }
                     0 | 1 => format_comment_line_end(comment, next, hard_line_break(), f),
                     _ => format_comment_line_end(comment, next, empty_line(), f),
                 }
@@ -94,13 +103,17 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> 
         }
 
         let (comments, following_start) = match *self {
-            Self::Node(span) => (f.comments().comments_before(span.start), Some(span.start)),
+            Self::Node(span) | Self::Entry(span) => {
+                (f.comments().comments_before(span.start), Some(span.start))
+            }
             Self::Comments(comments) => (comments, None),
         };
-        if comments.is_empty() {
-            return;
+        let Some(first) = comments.first() else { return };
+        let in_broken_list = matches!(self, Self::Entry(_)) && first.preceded_by_newline();
+        if in_broken_list {
+            expand_parent().measured_flat().fmt(f);
         }
-        format_leading_comments_impl(comments, following_start, f);
+        format_leading_comments_impl(comments, following_start, in_broken_list, f);
     }
 }
 
@@ -312,7 +325,7 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatDanglingComments {
                             .lines_after_skipping_terminators(comment.span.end, Some(span.end)),
                     };
                     if lines_after > 0 {
-                        expand_parent().fmt(f);
+                        expand_parent().measured_flat().fmt(f);
                     }
                 }
                 format_comment_text(comment).fmt(f);

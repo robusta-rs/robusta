@@ -91,6 +91,14 @@ pub(super) fn will_break(group: &Group<'_>) -> bool {
     [&group.comments, &group.members].into_iter().flatten().any(FormatElement::will_break)
 }
 
+/// Whether `group` [will break](will_break) only by breaks
+/// [measured flat](robusta_formatter_core::builders::ExpandParent::measured_flat).
+pub(super) fn will_break_measured_flat(group: &Group<'_>) -> bool {
+    let elements = || [&group.comments, &group.members].into_iter().flatten();
+    will_break(group)
+        && elements().all(|element| !element.will_break() || element.will_break_measured_flat())
+}
+
 /// What a chain member is, as [`MemberGroups`] reads it.
 #[derive(Clone, Copy)]
 pub enum MemberKind {

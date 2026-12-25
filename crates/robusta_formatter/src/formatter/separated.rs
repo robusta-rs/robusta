@@ -1,5 +1,7 @@
 use crate::formatter::prelude::*;
-use crate::formatter::trivia::{format_dangling_comments, format_opening_bracket_comment};
+use crate::formatter::trivia::{
+    FormatLeadingComments, format_dangling_comments, format_opening_bracket_comment,
+};
 use robusta_formatter_core::{GroupId, format_args, write};
 use robusta_span::{GetSpan, Span};
 
@@ -17,6 +19,17 @@ pub fn format_delimited_frame<'ast>(
         [group(&format_args!(open, soft_block_indent(&format_once(entries)), close))
             .with_group_id(group_id)]
     );
+}
+
+/// An `entry` of a list that puts it on a line of its own where the list
+/// breaks, with the comments before it as [`FormatLeadingComments::Entry`].
+pub fn format_list_entry<'ast, T: Format<'ast, JavaFormatContext<'ast>> + GetSpan>(
+    entry: T,
+) -> impl Format<'ast, JavaFormatContext<'ast>> {
+    format_with(move |f| {
+        FormatLeadingComments::Entry(entry.span()).fmt(f);
+        entry.fmt(f);
+    })
 }
 
 /// `bracket`, then a line comment on its line before `entries_start`, which

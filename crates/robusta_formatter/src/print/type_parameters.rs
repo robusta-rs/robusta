@@ -3,7 +3,7 @@
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::prelude::*;
 use crate::formatter::separated::{
-    format_delimited_frame, format_empty_brackets, format_opening_bracket,
+    format_delimited_frame, format_empty_brackets, format_list_entry, format_opening_bracket,
 };
 use crate::formatter::trivia::{format_hoisted_leading_comments, format_leading_comments};
 use crate::print::annotations::{format_annotations_grouped, format_type_annotations};
@@ -100,6 +100,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, TypeArguments<'a>> {
             f.join_with(&format_args!(",", soft_line_break_or_space())).entries(arguments.iter());
         };
         if !is_in_type_declaration_header(self.parent()) {
+            let entries = |f: &mut JavaFormatter<'_, 'a>| {
+                f.join_with(&format_args!(",", soft_line_break_or_space()))
+                    .entries(arguments.iter().map(format_list_entry));
+            };
             // `f<T // c` + `>()`: a comment before `>` needs the broken layout to stay in place.
             let hug = matches!(self.args.as_ref(), [only] if is_simple_type(only))
                 && !f.comments().has_any_comment_in_range(last.end, self.span.end);

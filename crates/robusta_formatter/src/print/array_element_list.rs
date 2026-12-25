@@ -8,6 +8,7 @@ use robusta_syntax::operator::UnaryOp;
 
 use crate::ast_nodes::{AstNode, AstNodeListElement};
 use crate::formatter::prelude::*;
+use crate::formatter::separated::format_list_entry;
 use crate::utils::list_rows::{RowEntry, element_separator, write_filled_row, write_rows};
 
 /// How an array initializer lays out its elements where it breaks.
@@ -54,7 +55,7 @@ where
                     join.entry(
                         node.span(),
                         &format_once(|f| {
-                            node.fmt(f);
+                            format_list_entry(node).fmt(f);
                             if index + 1 < count {
                                 ",".fmt(f);
                             } else {

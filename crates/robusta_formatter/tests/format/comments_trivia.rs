@@ -7,6 +7,7 @@ use robusta_formatter::{IndentStyle, JavadocOptions, LineEnding, Options};
 use crate::fixtures::{
     check_contract_at_widths_and_modes, format_source as fmt,
     format_source_with_options as fmt_with_options, format_stable, format_stable_with_options,
+    indent_width, line_width,
 };
 
 #[test]
@@ -869,6 +870,329 @@ fn inline_block_comments_indent_with_broken_argument_list_items() {
           firstExtremelyLongArgumentName,
           /* second= */ secondExtremelyLongArgumentName,
           thirdExtremelyLongArgumentName
+        );
+      }
+    }
+    ");
+}
+
+/// The width the arguments take on one line decides whether the chain around
+/// them breaks, also once a comment starts a line in them.
+#[test]
+fn a_block_comment_before_an_argument_leaves_the_chain_around_it_where_it_is() {
+    let source = "class A { void m() {\n\
+                  outer(inner(f(ndda.a().b(/* c */ x.nc(), y(), z()))));\n\
+                  f(ndda.a().b(x.nc(), y(), /* c */ z()));\n\
+                  ndda.a().b(g(/* c */ x.nc(), y()), z());\n\
+                  ndda.a().b(\n/* a */\n/* c */ x.nc(), y());\n\
+                  ndda.a().b(g(/* cccccccccccccc */), y());\n\
+                  ndda.a().b(x.nc()\n/* c */\n, y(), z());\n} }\n";
+    let format = |width| {
+        fmt_with_options(
+            source,
+            &Options {
+                line_width: line_width(width),
+                indent_width: indent_width(2),
+                ..Options::default()
+            },
+        )
+    };
+    assert_snapshot!(format(30), @"
+    class A {
+      void m() {
+        outer(inner(
+          f(
+            ndda
+              .a()
+              .b(
+                /* c */ x.nc(),
+                y(),
+                z()
+              )
+          )
+        ));
+        f(
+          ndda
+            .a()
+            .b(
+              x.nc(),
+              y(),
+              /* c */ z()
+            )
+        );
+        ndda
+          .a()
+          .b(
+            g(
+              /* c */ x.nc(),
+              y()
+            ),
+            z()
+          );
+        ndda
+          .a()
+          .b(
+            /* a */
+            /* c */ x.nc(),
+            y()
+          );
+        ndda
+          .a()
+          .b(
+            g(
+              /* cccccccccccccc */
+            ),
+            y()
+          );
+        ndda
+          .a()
+          .b(
+            x.nc(),
+            /* c */
+            y(),
+            z()
+          );
+      }
+    }
+    ");
+    assert_snapshot!(format(40), @"
+    class A {
+      void m() {
+        outer(inner(
+          f(
+            ndda
+              .a()
+              .b(/* c */ x.nc(), y(), z())
+          )
+        ));
+        f(
+          ndda
+            .a()
+            .b(x.nc(), y(), /* c */ z())
+        );
+        ndda
+          .a()
+          .b(g(/* c */ x.nc(), y()), z());
+        ndda
+          .a()
+          .b(
+            /* a */
+            /* c */ x.nc(),
+            y()
+          );
+        ndda
+          .a()
+          .b(g(/* cccccccccccccc */), y());
+        ndda
+          .a()
+          .b(
+            x.nc(),
+            /* c */
+            y(),
+            z()
+          );
+      }
+    }
+    ");
+    assert_snapshot!(format(50), @"
+    class A {
+      void m() {
+        outer(inner(
+          f(ndda.a().b(/* c */ x.nc(), y(), z()))
+        ));
+        f(ndda.a().b(x.nc(), y(), /* c */ z()));
+        ndda.a().b(g(/* c */ x.nc(), y()), z());
+        ndda.a().b(
+          /* a */
+          /* c */ x.nc(),
+          y()
+        );
+        ndda.a().b(g(/* cccccccccccccc */), y());
+        ndda.a().b(
+          x.nc(),
+          /* c */
+          y(),
+          z()
+        );
+      }
+    }
+    ");
+}
+
+/// The other lists in brackets count a comment that starts a line in them as
+/// an argument list does.
+#[test]
+fn a_block_comment_in_a_list_of_an_argument_leaves_the_chain_around_it_where_it_is() {
+    let source = "class A { void m() {\n\
+                  ndda.a().b(new int[] {/* c */ x, y.z()}, z());\n\
+                  ndda.a().b(new Foo<A, /* c */ B>(x, y), z());\n\
+                  ndda.a().b((/* c */ int x, int y) -> g(x), z());\n\
+                  ndda.a().b(o instanceof P(/* c */ int a, int b), z());\n\
+                  ndda.a().b[/* c */ x.y()].c(z(), w());\n} }\n";
+    let options =
+        Options { line_width: line_width(24), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        ndda
+          .a()
+          .b(
+            new int[] {
+              /* c */ x,
+              y.z(),
+            },
+            z()
+          );
+        ndda
+          .a()
+          .b(
+            new Foo<
+              A,
+              /* c */ B
+            >(x, y),
+            z()
+          );
+        ndda
+          .a()
+          .b(
+            (
+              /* c */ int x,
+              int y
+            ) -> g(x),
+            z()
+          );
+        ndda
+          .a()
+          .b(
+            o
+              instanceof P(
+                /* c */ int
+                  a,
+                int b
+              ),
+            z()
+          );
+        ndda
+          .a()
+          .b[
+            /* c */ x.y()
+          ].c(z(), w());
+      }
+    }
+    ");
+}
+
+/// A chain passes the break of a comment in its last call on to the chain
+/// around it as the argument list does.
+#[test]
+fn a_block_comment_in_a_nested_chain_leaves_the_chain_around_it_where_it_is() {
+    let source = "class A { void m() {\n\
+                  order.aa().bb(ndda.a().b(/* c */ x, y()), z());\n} }\n";
+    let options =
+        Options { line_width: line_width(24), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        order
+          .aa()
+          .bb(
+            ndda
+              .a()
+              .b(
+                /* c */ x,
+                y()
+              ),
+            z()
+          );
+      }
+    }
+    ");
+}
+
+/// An argument that chooses among layouts of its own ends the measurement
+/// where its list breaks.
+#[test]
+fn a_block_comment_in_a_grouped_or_only_argument_joins_the_chain_on_the_second_pass() {
+    let source = "class A { void m() {\n\
+                  ndda.a().b(new int[] {/* c */ x, y.z()});\n\
+                  order.a().b(k(/* c */ x, y(), z));\n} }\n";
+    let options =
+        Options { line_width: line_width(26), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        ndda
+          .a()
+          .b(new int[] {
+            /* c */ x,
+            y.z(),
+          });
+        order
+          .a()
+          .b(k(
+            /* c */ x,
+            y(),
+            z
+          ));
+      }
+    }
+    ---------- Not idempotent (second pass) ----------
+    class A {
+      void m() {
+        ndda.a().b(new int[] {
+          /* c */ x,
+          y.z(),
+        });
+        order.a().b(k(
+          /* c */ x,
+          y(),
+          z
+        ));
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_block_comment_beside_a_lambda_argument_joins_the_chain_on_the_second_pass() {
+    let source = "class A { void m() {\n\
+                  foo.bar().baz(x -> /* c */ g(x, y), z);\n\
+                  foo.bar().baz(/* c */ z, x -> { g(x, y); });\n} }\n";
+    let options =
+        Options { line_width: line_width(26), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        foo
+          .bar()
+          .baz(
+            x ->
+              /* c */ g(x, y),
+            z
+          );
+        foo
+          .bar()
+          .baz(
+            /* c */ z,
+            x -> {
+              g(x, y);
+            }
+          );
+      }
+    }
+    ---------- Not idempotent (second pass) ----------
+    class A {
+      void m() {
+        foo.bar().baz(
+          x ->
+            /* c */ g(x, y),
+          z
+        );
+        foo.bar().baz(
+          /* c */ z,
+          x -> {
+            g(x, y);
+          }
         );
       }
     }

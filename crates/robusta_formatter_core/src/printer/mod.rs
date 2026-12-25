@@ -186,7 +186,7 @@ impl<'a> Printer<'a> {
                 self.state.line_indent = LineIndention::new(indention);
             }
 
-            FormatElement::ExpandParent => {
+            FormatElement::ExpandParent | FormatElement::ExpandParentMeasuredFlat => {
                 // Handled by the group analysis (`format_element/flat.rs`)
             }
 
@@ -598,6 +598,7 @@ impl<'a> Printer<'a> {
                     | LineMode::ExactLineBreaks(_),
                 )
                 | FormatElement::ExpandParent
+                | FormatElement::ExpandParentMeasuredFlat
                 | FormatElement::LineSuffixBoundary => {
                     debug_assert!(false, "{element:?} in a group with a flat summary");
                 }
@@ -1829,7 +1830,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 }
             }
 
-            FormatElement::ExpandParent => {
+            FormatElement::ExpandParent | FormatElement::ExpandParentMeasuredFlat => {
                 if self.must_be_flat || self.content == Some(ContentLayout::OneLine) {
                     return Ok(Fits::No);
                 }
@@ -1968,7 +1969,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     GroupMode::Flat
                     | GroupMode::MeasureFlat
                     | GroupMode::FirstFallback
-                    | GroupMode::FlatLines => args.mode(),
+                    | GroupMode::FlatLines
+                    | GroupMode::PropagatedMeasuredFlat => args.mode(),
                     GroupMode::Expand | GroupMode::Propagated | GroupMode::ExpandAlone => {
                         PrintMode::Expanded
                     }
@@ -3775,6 +3777,98 @@ two lines`,
         // The group around it stays flat, and so does the group after the line
         assert_eq!(print_forced_break(GroupMode::ExpandAlone, true), "a b\nc d");
         assert_eq!(print_forced_break(GroupMode::ExpandAlone, false), "a\nb\nc\nd");
+    }
+
+    /// `aa(b, c);` with `expansion` in the group of the `b`, by the first layout that fits: the
+    /// brackets on the line of `aa`, or on a line of their own.
+    fn print_expansion<'a>(
+        width: u32,
+        expansion: &impl Format<'a, TestContext<'a>>,
+        allocator: &'a Allocator,
+    ) -> String {
+        let options =
+            PrinterOptions { print_width: PrintWidth::new(width), ..PrinterOptions::default() };
+        let brackets = test_format_with(|f| {
+            let entries = test_format_with(|f| {
+                write!(f, [group(&format_args!(expansion, token("b"))), token(",")]);
+                write!(f, [soft_line_break_or_space(), token("c")]);
+            });
+            write!(f, [group(&format_args!(token("("), soft_block_indent(&entries), token(")")))]);
+        });
+        let root = test_format_with(|f| {
+            let one_line = test_format_with(|f| write!(f, [token("aa"), brackets]));
+            let lines = test_format_with(|f| {
+                write!(f, [token("aa"), indent(&format_args!(hard_line_break(), brackets))]);
+            });
+            write!(f, [best_fitting!(one_line, lines), token(";")]);
+        });
+        format_simple_with_options(allocator, &root, options).into_code()
+    }
+
+    #[test]
+    fn an_expansion_measured_flat_breaks_its_groups_without_ending_a_measurement() {
+        let allocator = Allocator::default();
+        let measured_flat = expand_parent().measured_flat();
+        // The first layout takes 9 columns without the break.
+        assert_eq!(print_expansion(9, &measured_flat, &allocator), "aa(\n  b,\n  c\n);");
+        assert_eq!(print_expansion(8, &measured_flat, &allocator), "aa\n  (\n    b,\n    c\n  );");
+        // Any other expansion ends the measurement at the `(`, also after one measured flat.
+        assert_eq!(print_expansion(8, &expand_parent(), &allocator), "aa(\n  b,\n  c\n);");
+        let both = test_format_with(|f| write!(f, [measured_flat, expand_parent()]));
+        assert_eq!(print_expansion(8, &both, &allocator), "aa(\n  b,\n  c\n);");
+    }
+
+    #[test]
+    fn an_expansion_measured_flat_passes_conditional_and_shared_content_but_no_layout_choice() {
+        let allocator = Allocator::default();
+        let conditional = test_format_with(|f| {
+            write!(f, [if_group_breaks(&expand_parent().measured_flat())]);
+        });
+        assert_eq!(print_expansion(9, &conditional, &allocator), "aa(\n  b,\n  c\n);");
+        assert_eq!(print_expansion(8, &conditional, &allocator), "aa\n  (\n    b,\n    c\n  );");
+
+        let before_shared = test_format_with(|f| {
+            write!(f, [expand_parent().measured_flat()]);
+            let shared = f.intern(&format_args!(token("x"), token("y"))).expect("not empty");
+            f.write_element(shared);
+        });
+        assert_eq!(print_expansion(20, &before_shared, &allocator), "aa(\n  xyb,\n  c\n);");
+
+        let layouts = test_format_with(|f| {
+            let empty = expand_parent().measured_flat();
+            write!(f, [best_fitting!(empty, empty)]);
+        });
+        assert_eq!(print_expansion(9, &layouts, &allocator), "aa(b, c);");
+    }
+
+    /// Two groups hold the same interned content, written for both modes of a group before them,
+    /// with an expansion measured flat: the second expands too, though the analysis skips content
+    /// it has walked.
+    #[test]
+    fn an_expansion_measured_flat_in_shared_content_expands_every_group_that_holds_it() {
+        let allocator = Allocator::default();
+        let root = test_format_with(|f| {
+            let id = f.state().group_id("before");
+            write!(f, [group(&token("x")).with_group_id(Some(id)), hard_line_break()]);
+            let shared = f
+                .intern(&format_args!(token("a"), expand_parent().measured_flat()))
+                .expect("not empty");
+            let shared = test_format_with(|f| f.write_element(shared.clone()));
+            let holder = test_format_with(|f| {
+                write!(
+                    f,
+                    [
+                        if_group_breaks(&shared).with_group_id(Some(id)),
+                        if_group_fits_on_line(&shared).with_group_id(Some(id)),
+                        soft_line_break_or_space(),
+                        token("b")
+                    ]
+                );
+            });
+            write!(f, [group(&format_args!(group(&holder), hard_line_break(), group(&holder)))]);
+        });
+
+        assert_eq!(format_simple(&allocator, &root).into_code(), "x\na\nb\na\nb");
     }
 
     /// A group that fits all lines and a normal group hold the same interned content, `a`, a hard line, `b`.

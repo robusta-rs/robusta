@@ -43,6 +43,10 @@ pub enum FormatElement<'a> {
     /// Forces the parent group to print in expanded mode.
     ExpandParent,
 
+    /// Forces the parent group to print in expanded mode, but not to be measured in it,
+    /// see [crate::builders::ExpandParent::measured_flat] for documentation.
+    ExpandParentMeasuredFlat,
+
     /// A ASCII only Token that contains no line breaks or tab characters.
     Token { text: ThinStr<'static> },
 
@@ -71,6 +75,7 @@ impl std::fmt::Debug for FormatElement<'_> {
             FormatElement::Space => fmt.write_str("Space"),
             FormatElement::Line(mode) => fmt.debug_tuple("Line").field(mode).finish(),
             FormatElement::ExpandParent => fmt.write_str("ExpandParent"),
+            FormatElement::ExpandParentMeasuredFlat => fmt.write_str("ExpandParentMeasuredFlat"),
             FormatElement::Token { text } => fmt.debug_tuple("Token").field(text).finish(),
             FormatElement::Text { text, .. } => fmt.debug_tuple("Text").field(text).finish(),
             FormatElement::LineSuffixBoundary => fmt.write_str("LineSuffixBoundary"),
@@ -185,9 +190,13 @@ impl FormatElement<'_> {
 }
 
 impl FormatElements for FormatElement<'_> {
+    fn will_break_measured_flat(&self) -> bool {
+        std::slice::from_ref(self).will_break_measured_flat()
+    }
+
     fn will_break(&self) -> bool {
         match self {
-            FormatElement::ExpandParent => true,
+            FormatElement::ExpandParent | FormatElement::ExpandParentMeasuredFlat => true,
             FormatElement::Tag(Tag::StartGroup(group)) => group.mode().expands_parent(),
             FormatElement::Line(line_mode) => line_mode.propagates_expand(),
             FormatElement::Text { text: _, width } => width.is_multiline(),
@@ -309,6 +318,10 @@ pub trait FormatElements {
     /// Use this with caution, this is only a heuristic and the printer may print the element over multiple
     /// lines if this element is part of a group and the group doesn't fit on a single line.
     fn will_break(&self) -> bool;
+
+    /// Whether the content [will break](Self::will_break) only by breaks
+    /// [measured flat](crate::builders::ExpandParent::measured_flat).
+    fn will_break_measured_flat(&self) -> bool;
 
     /// Returns true if this [FormatElement] has the potential to break across multiple lines when printed.
     /// This is the case _only_ if this format element recursively contains a [FormatElement::Line].
