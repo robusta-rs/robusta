@@ -7,11 +7,11 @@ use robusta_commonmark_java::{
 use robusta_syntax::identifier::{identifier_name, is_horizontal_whitespace_char};
 
 use crate::html::{
-    HtmlBlock, block_tag_at, find_block_tag, preformatted_end, starts_preformatted,
+    HtmlBlock, block_tag_at, find_block_tag, opens_element, preformatted_end, starts_preformatted,
     starts_with_block_element,
 };
 use crate::markdown::{Tree, children, is_delimiter_row, sections};
-use crate::parser::javadoc_tag::{Tag, parse_tags, type_parameter_tag_len};
+use crate::parser::javadoc_tag::{Tag, TagForm, parse_tags, type_parameter_tag_len};
 use crate::{Javadoc, JavadocKind};
 
 /// Whether a flow contains leading prose or a block tag and its continuation.
@@ -294,13 +294,14 @@ impl Structure {
     /// `///` margins are removed.
     pub fn from_markdown(content: &str) -> Self {
         let (markdown, ranges) = parse_markdown_ranges(content);
-        let tags = parse_tags(content, &ranges);
-        Self {
-            blocks: markdown_blocks(content, markdown, &tags),
-            tags,
+        let mut structure = Self {
+            blocks: Vec::new(),
+            tags: parse_tags(content, &ranges),
             literals: ranges,
             has_ignorable_names: matches!(identifier_name(content), Cow::Owned(_)),
-        }
+        };
+        structure.blocks = markdown_blocks(content, markdown, &structure);
+        structure
     }
 
     pub fn blocks(&self) -> &[Block] {
@@ -377,18 +378,30 @@ fn normalized_content(document: Javadoc<'_>) -> (String, bool) {
 
 /// Build Markdown blocks from the reflowable and preserved source ranges.
 ///
-/// javadoc reads the description and each block tag in `tags` as separate Markdown, each to the
-/// end of its last non-empty line, so each section's blocks come from its own `markdown` parse,
-/// and the empty lines after one are outside every block. `markdown` parses all of `content`.
-fn markdown_blocks(content: &str, markdown: MarkdownParse, tags: &[Tag]) -> Vec<Block> {
+/// javadoc reads the description and each block tag in `structure` as separate Markdown, each to
+/// the end of its last non-empty line, so each section's blocks come from its own `markdown`
+/// parse, and the empty lines after one are outside every block. `markdown` parses all of
+/// `content`.
+fn markdown_blocks(content: &str, markdown: MarkdownParse, structure: &Structure) -> Vec<Block> {
     let mut markdown = Some(markdown);
-    let sections = sections(content, tags)
+    let sections = sections(content, structure.tags())
         .into_iter()
         .map(|section| {
             let text = &content[section.clone()];
-            let markdown = markdown
+            let mut markdown = markdown
                 .take_if(|_| section.len() == content.len())
                 .unwrap_or_else(|| parse_markdown(text));
+            // A paragraph can start inside an inline tag or `<pre>`, whose spacing is text. The
+            // literal regions hide the tags in a `<table>`, whose own text is Markdown.
+            let mut inline_tags = parse_tags(text, &markdown.literal_ranges);
+            inline_tags.retain(|tag| tag.form() == TagForm::Inline);
+            markdown.ranges.reflowable.retain(|paragraph| {
+                let start = section.start + paragraph.start;
+                !inline_tags.iter().any(|tag| tag.range().contains(&paragraph.start))
+                    && !structure.literal_ranges().iter().any(|range| {
+                        range.contains(&start) && opens_element(&content[range.start..], "pre")
+                    })
+            });
             // Whitespace after the last text is text only in code.
             let text_end =
                 text.trim_end_matches(|ch| ch == '\n' || is_horizontal_whitespace_char(ch));
