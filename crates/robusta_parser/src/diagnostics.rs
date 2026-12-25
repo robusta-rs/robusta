@@ -1,3 +1,5 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/diagnostics.rs
+
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;
 
@@ -333,7 +335,6 @@ parser_diagnostics! {
             .with_label(span)
     };
 
-    // Adapted from https://github.com/oxc-project/oxc/blob/ee7d14d6c40d03b0f287bc66834bdf4ec95167ca/crates/oxc_parser/src/diagnostics.rs
     // Adapted from https://github.com/rust-lang/rust/blob/f516a2cf64d7968acca0ca006efd395506af700e/compiler/rustc_parse/src/parser/diagnostics.rs
     merge_conflict_marker(
         start_span: Span,
