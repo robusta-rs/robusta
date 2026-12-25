@@ -545,29 +545,30 @@ fn a_local_or_parameter_redeclared_in_its_scope_is_an_error() {
             "void m(Object o) { while (!(o instanceof String s)) { for (;;) break; } String s = \"\"; }",
             &["s"],
         ),
-        // javac 17 alone accepts these: it takes the `break` for one out of the loop.
+        // No `break` has the loop that introduces `s` as its target. javac 17
+        // accepts these.
         (
             "void m(Object o, boolean c) { l: { while (!(o instanceof String s)) { \
              if (c) break l; } String s = \"\"; } }",
-            &[],
+            &["s"],
         ),
         (
             "void m(Object o, int n) { while (!(o instanceof String s)) { \
              switch (n) { case 1: break; } } String s = \"\"; }",
-            &[],
+            &["s"],
         ),
         (
             "void m(Object o, int n) { while (!(o instanceof String s)) { \
              switch (n) { case 1 -> n++; default -> n--; } } String s = \"\"; }",
-            &[],
+            &["s"],
         ),
-        // javac alone rejects these, the second only in 17: it keeps the pattern
-        // variable in scope.
+        // javac alone rejects this one: it keeps the pattern variable in scope.
         (
             "void m(Object o, int n) { do if (!(o instanceof String s)) return; \
              while (n++ < 3); String s = \"\"; }",
             &[],
         ),
+        // javac 17 rejects this one, for the same reason.
         (
             "void m(Object o, boolean c) { l: if (!(o instanceof String s)) { \
              if (c) break l; return; } String s = \"\"; }",

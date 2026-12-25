@@ -40,14 +40,6 @@ pub fn has_break<'a>(statement: &'a Statement<'a>, label: Option<&str>) -> bool 
     Completion { names: &Unresolved, possible: false }.has_jump(statement, target)
 }
 
-/// Whether javac 17 may find a `break` out of the loop with `body`: one whose
-/// target is anything but a loop or a labeled statement in `body`. Even one
-/// that only leaves a `switch` statement in `body` counts, as does the end of a
-/// `switch` rule, where javac puts a `break`.
-pub fn has_break_in_javac_17<'a>(body: &'a Statement<'a>) -> bool {
-    Completion { names: &Unresolved, possible: true }.has_jump(body, JumpTarget::JAVAC_17_BREAK)
-}
-
 /// Decides whether statements can complete normally (JLS 14.22), settling
 /// each fact the file leaves open, and each departure of javac from that
 /// rule, as `possible` says.
@@ -136,7 +128,7 @@ impl<'a, N: NameContext<'a>> Completion<'_, N> {
     }
 
     fn do_can_complete_normally(&self, statement: &'a DoStatement<'a>, labels: &[&str]) -> bool {
-        let continues = JumpTarget { is_continue: true, labels, ..JumpTarget::EXITING_BREAK };
+        let continues = JumpTarget { is_continue: true, unlabeled: true, labels, exits: true };
         (!self.may_be_constant_true(&statement.condition)
             && (self.can_complete_normally(&statement.body)
                 || self.has_jump(&statement.body, continues)))
@@ -148,25 +140,19 @@ impl<'a, N: NameContext<'a>> Completion<'_, N> {
         cases.last().is_none_or(|case| match case {
             SwitchItem::Rule(_) => false,
             SwitchItem::Case(case) => self.block_can_complete_normally(&case.statements),
-        }) || self.any_rule_can_complete_normally(cases)
-            || self.finds_jump(JumpTarget::EXITING_BREAK, |finder| {
-                finder.visit_switch_items(cases);
-            })
-            || self.may_match_no_label(cases.iter().map(|case| match case {
-                SwitchItem::Rule(rule) => rule.label.as_ref(),
-                SwitchItem::Case(case) => case.label.as_ref(),
-            }))
-    }
-
-    fn any_rule_can_complete_normally(&self, cases: &'a [SwitchItem<'a>]) -> bool {
-        cases.iter().any(|case| match case {
+        }) || cases.iter().any(|case| match case {
             SwitchItem::Rule(rule) => match &rule.body {
                 match_expression!(SwitchRuleBody) => true,
                 SwitchRuleBody::Block(block) => self.block_can_complete_normally(&block.statements),
                 SwitchRuleBody::Throw(_) => false,
             },
             SwitchItem::Case(_) => false,
-        })
+        }) || self.finds_jump(JumpTarget::EXITING_BREAK, |finder| {
+            finder.visit_switch_items(cases);
+        }) || self.may_match_no_label(cases.iter().map(|case| match case {
+            SwitchItem::Rule(rule) => rule.label.as_ref(),
+            SwitchItem::Case(case) => case.label.as_ref(),
+        }))
     }
 
     /// A `switch` statement that is neither enhanced nor has a `default` label
@@ -218,24 +204,22 @@ impl<'a, N: NameContext<'a>> Completion<'_, N> {
     fn finds_jump<'c, 'l>(
         &'c self,
         target: JumpTarget<'l>,
-        visit: impl FnOnce(&mut JumpFinder<'a, 'c, 'l, Self>),
+        visit: impl FnOnce(&mut JumpFinder<'c, 'l, Self>),
     ) -> bool {
-        let mut finder = JumpFinder { completion: self, target, labels: Vec::new(), found: false };
+        let mut finder = JumpFinder { completion: self, target, found: false };
         visit(&mut finder);
         finder.found
     }
 }
 
 /// Finds a jump to `target` in the code it visits.
-struct JumpFinder<'a, 'c, 'l, C> {
+struct JumpFinder<'c, 'l, C> {
     completion: &'c C,
     target: JumpTarget<'l>,
-    /// The labels of the visited statements around the current one.
-    labels: Vec<&'a str>,
     found: bool,
 }
 
-impl<'a, N: NameContext<'a>> JumpFinder<'a, '_, '_, Completion<'_, N>> {
+impl<'a, N: NameContext<'a>> JumpFinder<'_, '_, Completion<'_, N>> {
     fn visit_nested(&mut self, is_loop: bool, visit: impl FnOnce(&mut Self)) {
         let target = self.target;
         self.target = target.nested(is_loop);
@@ -244,7 +228,7 @@ impl<'a, N: NameContext<'a>> JumpFinder<'a, '_, '_, Completion<'_, N>> {
     }
 }
 
-impl<'a, N: NameContext<'a>> Visit<'a> for JumpFinder<'a, '_, '_, Completion<'_, N>> {
+impl<'a, N: NameContext<'a>> Visit<'a> for JumpFinder<'_, '_, Completion<'_, N>> {
     fn visit_statement(&mut self, statement: &'a Statement<'a>) {
         if !self.found {
             walk::walk_statement(self, statement);
@@ -253,25 +237,14 @@ impl<'a, N: NameContext<'a>> Visit<'a> for JumpFinder<'a, '_, '_, Completion<'_,
 
     /// The only jump that leaves an expression is a `break` without a label,
     /// which javac lets leave a switch expression for a `switch` statement.
-    /// One out of a `switch` statement can also be inside an expression.
     fn visit_expression(&mut self, expression: &'a Expression<'a>) {
-        if !self.found
-            && (self.target.switches || self.target.unlabeled && !self.target.is_continue)
-        {
+        if !self.found && self.target.unlabeled && !self.target.is_continue {
             walk::walk_expression(self, expression);
         }
     }
 
-    fn visit_labeled_statement(&mut self, statement: &'a LabeledStatement<'a>) {
-        self.labels.push(statement.label.name);
-        self.visit_statement(&statement.statement);
-        self.labels.pop();
-    }
-
     fn visit_break_statement(&mut self, statement: &'a BreakStatement<'a>) {
-        let label = statement.label.as_ref().map(|label| label.name);
-        self.found |= self.target.reaches(false, label)
-            || self.target.switches && label.is_some_and(|label| !self.labels.contains(&label));
+        self.found |= self.target.reaches(false, statement.label.as_ref().map(|label| label.name));
     }
 
     fn visit_continue_statement(&mut self, statement: &'a ContinueStatement<'a>) {
@@ -300,8 +273,6 @@ impl<'a, N: NameContext<'a>> Visit<'a> for JumpFinder<'a, '_, '_, Completion<'_,
     }
 
     fn visit_switch_statement(&mut self, statement: &'a SwitchStatement<'a>) {
-        self.found |= self.target.switches
-            && self.completion.any_rule_can_complete_normally(&statement.cases);
         self.visit_expression(&statement.selector);
         self.visit_nested(false, |finder| finder.visit_switch_items(&statement.cases));
     }
@@ -326,12 +297,7 @@ impl<'a, N: NameContext<'a>> Visit<'a> for JumpFinder<'a, '_, '_, Completion<'_,
         if let Some(condition) = &statement.condition {
             self.visit_expression(condition);
         }
-        self.visit_nested(true, |finder| {
-            if let Some(update) = &statement.update {
-                finder.visit_statement_expression_list(update);
-            }
-            finder.visit_statement(&statement.body);
-        });
+        self.visit_nested(true, |finder| finder.visit_statement(&statement.body));
     }
 
     fn visit_enhanced_for_statement(&mut self, statement: &'a EnhancedForStatement<'a>) {
@@ -339,25 +305,10 @@ impl<'a, N: NameContext<'a>> Visit<'a> for JumpFinder<'a, '_, '_, Completion<'_,
         self.visit_nested(true, |finder| finder.visit_statement(&statement.body));
     }
 
-    // No jump leaves a class or a lambda body, but one can leave a `switch`
-    // statement in it.
-    fn visit_local_type_declaration(&mut self, declaration: &'a LocalTypeDeclaration<'a>) {
-        if self.target.switches {
-            walk::walk_local_type_declaration(self, declaration);
-        }
-    }
-
-    fn visit_class_body(&mut self, body: &'a ClassBody<'a>) {
-        if self.target.switches {
-            walk::walk_class_body(self, body);
-        }
-    }
-
-    fn visit_lambda_expression(&mut self, lambda: &'a LambdaExpression<'a>) {
-        if self.target.switches {
-            walk::walk_lambda_expression(self, lambda);
-        }
-    }
+    // No jump leaves a class or a lambda body.
+    fn visit_local_type_declaration(&mut self, _declaration: &'a LocalTypeDeclaration<'a>) {}
+    fn visit_class_body(&mut self, _body: &'a ClassBody<'a>) {}
+    fn visit_lambda_expression(&mut self, _lambda: &'a LambdaExpression<'a>) {}
 }
 
 /// The `break` or `continue` statements that reach one statement (JLS 14.15–14.16).
@@ -369,16 +320,11 @@ struct JumpTarget<'l> {
     labels: &'l [&'l str],
     /// Count only a jump that exits the target (JLS 14.22).
     exits: bool,
-    /// Count what [`has_break_in_javac_17`] does: also a jump out of a `switch`
-    /// statement in the visited code, and one to any label outside that code.
-    switches: bool,
 }
 
 impl<'l> JumpTarget<'l> {
-    const BREAK: Self =
-        Self { is_continue: false, unlabeled: true, labels: &[], exits: false, switches: false };
+    const BREAK: Self = Self { is_continue: false, unlabeled: true, labels: &[], exits: false };
     const EXITING_BREAK: Self = Self { exits: true, ..Self::BREAK };
-    const JAVAC_17_BREAK: Self = Self { switches: true, ..Self::BREAK };
 
     const fn labeled_break(labels: &'l [&'l str]) -> Self {
         Self { unlabeled: false, labels, ..Self::BREAK }
@@ -391,7 +337,6 @@ impl<'l> JumpTarget<'l> {
 
     /// Inside a nested loop, or a `switch` for `break`, an unlabeled jump stops there.
     fn nested(self, is_loop: bool) -> Self {
-        let unlabeled = !is_loop && (self.switches || self.unlabeled && self.is_continue);
-        Self { unlabeled, ..self }
+        Self { unlabeled: self.unlabeled && !is_loop && self.is_continue, ..self }
     }
 }

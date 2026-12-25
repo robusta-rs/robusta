@@ -227,17 +227,14 @@ fn a_pattern_variable_javac_keeps_in_scope_after_a_do_body_is_read() {
 }
 
 #[test]
-fn a_pattern_variable_javac_17_keeps_in_scope_after_a_labeled_if_is_read() {
-    Tester::new(UnusedLocalVariable::NAME).passes(
-        "class A { void f(Object o, boolean c) { \
+fn a_field_read_after_a_labeled_if_that_a_break_exits_is_no_use_of_the_pattern_variable() {
+    Tester::new(UnusedLocalVariable::NAME).fixes(
+        "class A { String s; void f(Object o, boolean c) { \
              l: if (!(o instanceof String s)) { if (c) break l; return; } \
              System.out.println(s); } }",
-    );
-    Tester::new(UnusedLocalVariable::NAME).fixes(
-        "class A { void f(Object o, boolean c) { \
-             l: if (!(o instanceof String s)) { if (c) break l; return; } } }",
-        "class A { void f(Object o, boolean c) { \
-             l: if (!(o instanceof String)) { if (c) break l; return; } } }",
+        "class A { String s; void f(Object o, boolean c) { \
+             l: if (!(o instanceof String)) { if (c) break l; return; } \
+             System.out.println(s); } }",
     );
 }
 

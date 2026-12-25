@@ -5,7 +5,7 @@ use robusta_syntax::operator::{BinaryOp, UnaryOp};
 
 use crate::{
     AstNodes, NodeId, ScopeId,
-    completion::{can_complete_normally, has_break, has_break_in_javac_17},
+    completion::{can_complete_normally, has_break},
     constant_evaluation::Unresolved,
 };
 
@@ -47,12 +47,10 @@ pub struct PatternScope<'a> {
     /// branch cannot complete normally. That can depend on any declaration in
     /// the file, so it is decided later.
     pub unmatched: Option<&'a Statement<'a>>,
-    /// Whether the last part may not hold because javac releases differ from
-    /// the JLS there. It follows the body of a `do` statement that introduces
-    /// the variable (JLS 6.3.2.4), a labeled `if` that a `break` exits (JLS
-    /// 6.3.2.7), or a loop with a `break` that only javac 17 takes for one out
-    /// of the loop (JLS 6.3.2.3–6.3.2.5).
-    pub javac_differs: bool,
+    /// Whether the last part follows the body of a `do` statement that
+    /// introduces the variable. javac keeps the variable in scope there, but
+    /// JLS 6.3.2.4 does not.
+    pub follows_do_body: bool,
     /// The name of an earlier pattern variable that the variable may not share
     /// its name with, though neither is in scope at the other (JLS 6.3.1,
     /// 14.30.1).
@@ -73,9 +71,7 @@ pub fn pattern_scope<'a>(
     // The part after the statement that introduces the variable.
     let mut rest: Option<Span> = None;
     let mut unmatched = None;
-    // The body of the loop that introduces the variable.
-    let mut loop_body = None;
-    let mut javac_differs = false;
+    let mut follows_do_body = false;
     let mut redeclares = None;
     let mut introduced = Introduced::WhenTrue;
     let mut child = nodes.kind(pattern_id);
@@ -179,14 +175,12 @@ pub fn pattern_scope<'a>(
                 if has_break(&statement.body, None) {
                     break;
                 }
-                loop_body = Some(&statement.body);
                 introduced = Introduced::ByStatement;
             }
             AstKind::DoStatement(statement) if statement.condition.address() == child.address() => {
                 if introduced == Introduced::WhenTrue || has_break(&statement.body, None) {
                     break;
                 }
-                loop_body = Some(&statement.body);
                 introduced = Introduced::ByStatement;
             }
             AstKind::ForStatement(statement)
@@ -204,19 +198,14 @@ pub fn pattern_scope<'a>(
                 if has_break(&statement.body, None) {
                     break;
                 }
-                loop_body = Some(&statement.body);
                 introduced = Introduced::ByStatement;
                 // The statement's own scope ends with it.
                 scope_id = node.scope_id();
             }
             AstKind::LabeledStatement(statement) if introduced == Introduced::ByStatement => {
-                // javac ignores a `break` out of a `do` statement whose body
-                // introduces the variable, and javac 17 also one out of an `if`.
-                if !javac_differs && has_break(&statement.statement, Some(statement.label.name)) {
-                    if unmatched.is_none() {
-                        break;
-                    }
-                    javac_differs = true;
+                // javac does not look for a `break` out of the `do` statement.
+                if !follows_do_body && has_break(&statement.statement, Some(statement.label.name)) {
+                    break;
                 }
             }
             kind @ (AstKind::DoStatement(_) | AstKind::Block(_) | AstKind::SwitchCase(_))
@@ -227,18 +216,16 @@ pub fn pattern_scope<'a>(
                 if !matches!(kind, AstKind::DoStatement(_)) {
                     break;
                 }
-                javac_differs = true;
+                follows_do_body = true;
             }
             _ => break,
         }
         child = node.kind();
     }
-    // These say when the part after the statement holds, so none applies without one.
+    // Only a part after the `if` waits on its unmatched branch.
     let unmatched = unmatched.filter(|_| rest.is_some());
-    let javac_differs =
-        rest.is_some() && (javac_differs || loop_body.is_some_and(has_break_in_javac_17));
     parts.extend(rest);
-    PatternScope { scope_id, parts, unmatched, javac_differs, redeclares }
+    PatternScope { scope_id, parts, unmatched, follows_do_body, redeclares }
 }
 
 /// The name of the variable `name` that `expression` introduces when true or
