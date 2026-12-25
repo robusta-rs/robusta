@@ -2,6 +2,21 @@ use cow_utils::CowUtils;
 
 use crate::support::*;
 
+/// Every reporter `--reporter` selects.
+const REPORTERS: [&str; 11] = [
+    "default",
+    "json",
+    "checkstyle",
+    "github",
+    "gitlab",
+    "azure-devops",
+    "unix",
+    "agent",
+    "sarif",
+    "stylish",
+    "junit",
+];
+
 #[test]
 fn reporter_defaults_to_the_execution_environment() {
     let temp = TempProject::new();
@@ -1147,7 +1162,7 @@ fn the_sarif_reporter_encodes_artifact_paths_as_uri_references() {
 }
 
 #[test]
-fn a_jetbrains_terminal_gets_file_urls_except_where_a_format_needs_the_path() {
+fn a_jetbrains_terminal_gets_file_urls_only_in_the_reports_a_person_reads() {
     let temp = TempProject::new();
     temp.write("Caf\u{e9} one/Example.java", "class Example { int value; }\n");
     temp.write("Caf\u{e9} one/Broken.java", "class Broken {\n");
@@ -1158,15 +1173,17 @@ fn a_jetbrains_terminal_gets_file_urls_except_where_a_format_needs_the_path() {
 
     let dir = presentation_path(&working_dir_spelling(&temp.dir));
     let root = if cfg!(windows) { "file:///" } else { "file://" };
-    for reporter in ["default", "unix"] {
-        let report = stdout(&run(reporter, &env));
-        for name in ["Example", "Broken"] {
-            let url = format!("{root}{dir}/Caf%C3%A9%20one/{name}.java:");
-            assert!(report.contains(&url), "{reporter}: no {url} in {report}");
+    let unmeasured = |output| json_report(&stdout_without_summary(&output));
+    for reporter in REPORTERS {
+        let report = unmeasured(run(reporter, &env));
+        if matches!(reporter, "default" | "stylish") {
+            for name in ["Example", "Broken"] {
+                let url = format!("{root}{dir}/Caf%C3%A9%20one/{name}.java");
+                assert!(report.contains(&url), "{reporter}: no {url} in {report}");
+            }
+        } else {
+            assert_eq!(report, unmeasured(run(reporter, &[])), "{reporter}");
         }
-    }
-    for reporter in ["gitlab", "sarif"] {
-        assert_eq!(stdout(&run(reporter, &env)), stdout(&run(reporter, &[])), "{reporter}");
     }
 }
 
@@ -1179,11 +1196,11 @@ fn a_file_url_names_a_symlink_rather_than_its_target() {
         .expect("failed to create file symlink");
 
     let env = [("TERMINAL_EMULATOR", "JetBrains-JediTerm")];
-    let args = ["format", "--reporter", "unix", "Alias.java"];
+    let args = ["format", "--reporter", "stylish", "Alias.java"];
     let report = stdout(&robusta_in_dir_with_env(&args, &temp.dir, &env));
 
     let dir = presentation_path(&working_dir_spelling(&temp.dir));
-    assert!(report.starts_with(&format!("file://{dir}/Alias.java:")), "{report}");
+    assert!(report.contains(&format!("file://{dir}/Alias.java\n")), "{report}");
 }
 
 #[test]
@@ -1276,6 +1293,54 @@ fn a_preview_moves_every_report_to_stderr() {
     }
 }
 
+/// A preview reports the findings its fixes would remove, at their place in
+/// the file on disk. Only the default format leaves out the `format`
+/// diagnostic, which it still counts.
+#[test]
+fn a_preview_reports_what_the_run_without_it_reports() {
+    const FORMAT_DIAGNOSTIC: &str = concat!(
+        "\n  x format: file is not formatted; run `robusta format --fix`\n",
+        "   ,-[A.java:1:1]\n 1 | import java.util.List;\n   : ^\n 2 | import java.util.Map;\n   `----\n",
+    );
+    let unmeasured = |report: &str| {
+        let (report, _) = report.split_once("Finished in ").unwrap_or((report, ""));
+        json_report(report)
+    };
+    let temp = TempProject::new();
+    temp.write(
+        "robusta.yaml",
+        "lint:\n  rules:\n    unused-import: deny\n    unused-local-variable: deny\n",
+    );
+    // One import more than the baseline allows, so the run reports all three.
+    temp.write("robusta-suppressions.json", r#"{"A.java":{"unused-import":{"count":2}}}"#);
+    temp.write(
+        "A.java",
+        concat!(
+            "import java.util.List;\nimport java.util.Map;\nimport java.util.Set;\n\n",
+            "class A{int f(){int a=1;int b=a;return 1;}}\n",
+        ),
+    );
+
+    for command in ["check", "lint"] {
+        for reporter in REPORTERS {
+            let args = [command, "--reporter", reporter, "A.java"];
+            let run = robusta_in_dir(&args, &temp.dir);
+            assert_eq!(run.status.code(), Some(1), "{args:?}: {}", stderr(&run));
+            let mut expected = stdout(&run);
+            if reporter == "default" {
+                expected = expected.cow_replace(FORMAT_DIAGNOSTIC, "").into_owned();
+            }
+            for flag in ["--diff", "--list-different"] {
+                let preview = robusta_in_dir(&[&args[..], &[flag]].concat(), &temp.dir);
+                assert_eq!(preview.status.code(), Some(1), "{args:?}/{flag}");
+                // The note on the baseline is on standard error in either run.
+                let report = stderr(&preview).cow_replace(&stderr(&run), "").into_owned();
+                assert_eq!(unmeasured(&report), unmeasured(&expected), "{args:?}/{flag}");
+            }
+        }
+    }
+}
+
 #[test]
 fn silent_preserves_previews_for_every_reporter() {
     let temp = TempProject::new();
@@ -1290,19 +1355,7 @@ fn silent_preserves_previews_for_every_reporter() {
     let clean_source = "class Clean {}\n";
     let clean_file = temp.write("Clean.java", clean_source);
 
-    for reporter in [
-        "default",
-        "json",
-        "checkstyle",
-        "github",
-        "gitlab",
-        "azure-devops",
-        "unix",
-        "agent",
-        "sarif",
-        "stylish",
-        "junit",
-    ] {
+    for reporter in REPORTERS {
         for command in ["check", "format", "lint"] {
             for flag in ["--diff", "--list-different"] {
                 let args = [command, flag, "--reporter", reporter, "Example.java"];
@@ -1455,19 +1508,7 @@ fn file_read_failures_reach_stderr_without_corrupting_reports_or_previews() {
     let message = format!("Locked.java: {}", std::fs::read_to_string(&locked).unwrap_err());
 
     for command in ["check", "format", "lint"] {
-        for reporter in [
-            "default",
-            "json",
-            "checkstyle",
-            "github",
-            "gitlab",
-            "azure-devops",
-            "unix",
-            "agent",
-            "sarif",
-            "stylish",
-            "junit",
-        ] {
+        for reporter in REPORTERS {
             for mode in ["", "--diff", "--list-different"] {
                 let mut args = vec![command, "--reporter", reporter];
                 if !mode.is_empty() {
@@ -1526,19 +1567,7 @@ fn write_failures_reach_stderr_and_preserve_source() {
     std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
     let mut results = Vec::new();
     for command in ["check", "format", "lint"] {
-        for reporter in [
-            "default",
-            "json",
-            "checkstyle",
-            "github",
-            "gitlab",
-            "azure-devops",
-            "unix",
-            "agent",
-            "sarif",
-            "stylish",
-            "junit",
-        ] {
+        for reporter in REPORTERS {
             for flag in ["--quiet", "--silent"] {
                 let output = robusta_in_dir(
                     &[command, "--fix", "--reporter", reporter, flag, "locked/Example.java"],
@@ -1687,19 +1716,7 @@ fn formatting_verification_honors_quiet_silent_and_complete_machine_documents() 
 #[test]
 fn aggregate_fix_writes_valid_partial_improvements_through_every_reporter() {
     let source = "class Example { void f() { long value=10l; use(value); int stale=1+2; } }\n";
-    for reporter in [
-        "default",
-        "json",
-        "checkstyle",
-        "github",
-        "gitlab",
-        "azure-devops",
-        "unix",
-        "agent",
-        "sarif",
-        "stylish",
-        "junit",
-    ] {
+    for reporter in REPORTERS {
         let temp = TempJava::new(source);
         std::fs::write(
             temp.dir.join("robusta.yaml"),

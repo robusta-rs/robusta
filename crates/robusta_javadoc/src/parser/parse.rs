@@ -1,3 +1,5 @@
+use std::ops::Range;
+
 use robusta_ast::Comment;
 use robusta_span::Span;
 use robusta_syntax::{
@@ -5,7 +7,15 @@ use robusta_syntax::{
     line_terminator::{is_line_terminator, terminator_count},
 };
 
-use super::{Javadoc, JavadocKind};
+use crate::{
+    markdown::columns,
+    structure::{balanced_inline_end, starts_with_escape},
+};
+
+use super::{
+    Javadoc, JavadocKind,
+    javadoc_tag::{Tag, TagForm, description_start, tag_name_character},
+};
 
 impl<'a> Javadoc<'a> {
     /// Recognize and borrow `comment` as Javadoc.
@@ -61,6 +71,364 @@ fn markdown_lines_are_consecutive(source: &str, previous: Comment, next: Comment
             .cooked;
     terminator_count(&gap) == 1
         && gap.bytes().all(|byte| is_horizontal_whitespace(byte) || is_line_terminator(byte))
+}
+
+/// The tags of a Markdown comment, in order, with the escapes and code around them.
+#[derive(Default)]
+pub struct JavadocParts {
+    pub tags: Vec<Tag>,
+    /// The escapes `@@`, `@*`, and `@/`.
+    pub escapes: Vec<Range<usize>>,
+    /// The code spans, and the lines of the code blocks.
+    pub code: Vec<Range<usize>>,
+    /// Whether the last code block has no closing fence.
+    pub ends_in_fence: bool,
+}
+
+/// Find the tags and escapes in the `content` of a Markdown comment, stepping over code.
+///
+/// As in javadoc, this comes before the Markdown is parsed, and HTML and tables are text here.
+///
+/// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#inline-tags-and-block-tags>.
+pub fn parse_javadoc(content: &str) -> JavadocParts {
+    let mut parser = Parser {
+        content,
+        position: 0,
+        items: Vec::new(),
+        block: OpenBlock::None,
+        parts: JavadocParts::default(),
+    };
+    parser.line(TagForm::Block);
+    parser.text(TagForm::Block);
+    parser.parts.ends_in_fence = matches!(parser.block, OpenBlock::Fence { .. });
+    parser.parts
+}
+
+struct Parser<'a> {
+    content: &'a str,
+    position: usize,
+    /// The columns where the text of the open list items starts.
+    items: Vec<usize>,
+    block: OpenBlock,
+    parts: JavadocParts,
+}
+
+/// The block that the next line can continue.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum OpenBlock {
+    None,
+    Paragraph,
+    /// A block quote, whose text is read as one paragraph.
+    Quote,
+    Fence {
+        marker: char,
+        length: usize,
+    },
+}
+
+/// What the marker at the start of a line starts.
+#[derive(Clone, Copy)]
+enum Marker {
+    /// A heading, its underline, or a thematic break.
+    Line,
+    Fence {
+        marker: char,
+        length: usize,
+    },
+    /// A list item, whose text starts after this many bytes.
+    Item(usize),
+    Quote,
+}
+
+impl<'a> Parser<'a> {
+    /// Read the text in a tag of `form` or before the first, and return whether it ends with the
+    /// `}` of an inline tag.
+    fn text(&mut self, form: TagForm) -> bool {
+        let mut depth = 0usize;
+        while let Some(&byte) = self.content.as_bytes().get(self.position) {
+            match byte {
+                b'\n' => {
+                    self.position += 1;
+                    self.line(form);
+                    continue;
+                }
+                // An escaped line break does not start a line. A blank line after it still ends the
+                // paragraph.
+                b'\\' if !self.rest()[1..].starts_with("\n\n") => {
+                    let escaped = self.content[self.position + 1..].chars().next();
+                    self.position += escaped.map_or(0, char::len_utf8);
+                }
+                b'`' => {
+                    self.code_span();
+                    continue;
+                }
+                b'{' if self.tag_name_len() > 0 => {
+                    if !self.inline_tag() {
+                        return false;
+                    }
+                    continue;
+                }
+                b'{' => depth += 1,
+                b'}' if form == TagForm::Inline && depth == 0 => {
+                    self.position += 1;
+                    return true;
+                }
+                b'}' => depth = depth.saturating_sub(1),
+                b'*' if self.rest()[1..].starts_with("@/") => {
+                    self.position += 1;
+                    self.escape();
+                    continue;
+                }
+                _ => {}
+            }
+            self.position += 1;
+        }
+        false
+    }
+
+    /// Read the start of a line, up to its text, and every line of code before it.
+    fn line(&mut self, form: TagForm) {
+        while self.position < self.content.len() {
+            let start = self.position;
+            let line = self.line_at(start);
+            let text = line.trim_start_matches([' ', '\t']);
+            let column = columns(&line[..line.len() - text.len()]);
+            self.position += line.len() - text.len();
+            if let Some(length) = self.closing_fence(text, column) {
+                self.position += length;
+                self.parts.code.push(start..self.position);
+                return;
+            }
+            if !self.is_code(text, column) {
+                self.line_text(text, form);
+                return;
+            }
+            self.parts.code.push(start..start + line.len());
+            self.position = (start + line.len() + 1).min(self.content.len());
+        }
+    }
+
+    /// End the open fence at the line of `text`, which is indented to `column`, when the line
+    /// closes it or is outside its list item. A closing fence returns its length.
+    fn closing_fence(&mut self, text: &str, column: usize) -> Option<usize> {
+        let OpenBlock::Fence { marker, length } = self.block else { return None };
+        let closing = run_len(text, marker);
+        let outside = !text.is_empty() && column < self.item_column();
+        if outside || closing >= length {
+            self.block = OpenBlock::None;
+        }
+        (!outside && closing >= length).then_some(closing)
+    }
+
+    /// Open the blocks that start on the line of `text`, which is indented to `column`, and return
+    /// whether the line is code.
+    fn is_code(&mut self, mut text: &str, mut column: usize) -> bool {
+        if matches!(self.block, OpenBlock::Fence { .. }) {
+            return true;
+        }
+        if text.is_empty() {
+            self.block = OpenBlock::None;
+            return false;
+        }
+        let continues = self.block != OpenBlock::None;
+        if continues && !self.starts_block(text) {
+            return false;
+        }
+        while self.items.pop_if(|item| column < *item).is_some() {}
+        if !continues && column >= self.item_column() + 4 {
+            return true;
+        }
+        loop {
+            self.block = match block_marker(text) {
+                Some(Marker::Item(width)) => {
+                    text = &text[width..];
+                    column += width;
+                    self.items.push(column);
+                    continue;
+                }
+                Some(Marker::Fence { marker, length }) => OpenBlock::Fence { marker, length },
+                Some(Marker::Line) => OpenBlock::None,
+                Some(Marker::Quote) if text[1..].trim().is_empty() => OpenBlock::None,
+                Some(Marker::Quote) => OpenBlock::Quote,
+                None => OpenBlock::Paragraph,
+            };
+            return matches!(self.block, OpenBlock::Fence { .. });
+        }
+    }
+
+    /// Read the escape or the block tag that starts the line of `text`.
+    fn line_text(&mut self, text: &str, form: TagForm) {
+        // An escape can also follow a list marker.
+        let item = match block_marker(text) {
+            Some(Marker::Item(width)) => width,
+            _ => 0,
+        };
+        if starts_with_escape(&text[item..]) {
+            self.position += item;
+            self.escape();
+        } else if form == TagForm::Block && text.starts_with('@') {
+            // The Markdown of a block tag is on its own, so nothing before it stays open.
+            self.items.clear();
+            self.block = OpenBlock::None;
+            let tag = Tag::block(&text[1..], self.position);
+            let start = description_start(self.content, &tag);
+            self.parts.tags.push(tag);
+            self.tag_text(start);
+        }
+    }
+
+    /// Read the start of a tag's text at `start`, where a block can start in the middle of a line.
+    fn tag_text(&mut self, start: usize) {
+        let text = self.line_at(start);
+        let before = self.content[..start].trim_end_matches([' ', '\t']);
+        let starts_line = before.ends_with('\n');
+        if starts_line && (before.len() == start || text.starts_with('@')) {
+            if before.len() < start {
+                self.block = OpenBlock::Paragraph;
+            }
+            // The line break before the text starts its line.
+            self.position = before.len() - 1;
+            return;
+        }
+        self.position = start;
+        if text.is_empty() {
+            return;
+        }
+        if self.is_code(text, self.item_column()) {
+            self.position += text.len();
+            self.parts.code.push(start..self.position);
+        } else if starts_line {
+            self.line_text(text, TagForm::Inline);
+        }
+    }
+
+    /// Whether the line of `text` starts a block, and so ends the paragraph before it.
+    fn starts_block(&self, text: &str) -> bool {
+        match block_marker(text) {
+            Some(Marker::Quote) => self.block != OpenBlock::Quote || text[1..].trim().is_empty(),
+            marker => marker.is_some() || text.is_empty(),
+        }
+    }
+
+    /// Step over a code span, or over its backticks when none after them close it.
+    fn code_span(&mut self) {
+        let start = self.position;
+        let length = run_len(self.rest(), '`');
+        self.position += length;
+        let mut end = self.position;
+        while let Some(offset) = self.content[end..].find(['`', '\n']) {
+            end += offset;
+            let run = run_len(&self.content[end..], '`');
+            if run == 0 {
+                end += 1;
+                let text = self.line_at(end).trim_start_matches([' ', '\t']);
+                if run_len(text, '`') != length && self.starts_block(text) {
+                    return;
+                }
+            }
+            end += run;
+            if run == length {
+                self.parts.code.push(start..end);
+                self.position = end;
+                return;
+            }
+        }
+    }
+
+    /// Read an inline tag, and return whether it is closed. One that is not runs to the end.
+    fn inline_tag(&mut self) -> bool {
+        let start = self.position;
+        let index = self.parts.tags.len();
+        let name = start + 2..start + 2 + self.tag_name_len();
+        self.position = name.end;
+        let closed = match &self.content[name.clone()] {
+            // The tags that hold Markdown. The braces in the text of another only have to balance.
+            "index" | "link" | "linkplain" | "return" | "summary" => {
+                self.tag_text(self.content.len() - self.rest().trim_start().len());
+                self.text(TagForm::Inline)
+            }
+            _ => balanced_inline_end(self.content, start)
+                .inspect(|end| self.position = *end)
+                .is_some(),
+        };
+        if !closed {
+            self.position = self.content.len();
+            self.parts.tags.truncate(index);
+        }
+        let body_end = self.position - usize::from(closed);
+        let tag =
+            Tag::parse(TagForm::Inline, &self.content[name.start..body_end], start..self.position);
+        self.parts.tags.insert(index, tag.with_closed(closed));
+        closed
+    }
+
+    /// Step over the two characters of an escape.
+    fn escape(&mut self) {
+        self.parts.escapes.push(self.position..self.position + 2);
+        self.position += 2;
+    }
+
+    fn rest(&self) -> &'a str {
+        &self.content[self.position..]
+    }
+
+    /// The length of the name of the inline tag at the position, zero when there is none.
+    fn tag_name_len(&self) -> usize {
+        let name = self.rest().strip_prefix("{@").unwrap_or_default();
+        if !name.starts_with(|ch: char| ch.is_ascii_alphabetic()) {
+            return 0;
+        }
+        name.find(|ch| !tag_name_character(ch)).unwrap_or(name.len())
+    }
+
+    /// The line that starts at `start`, without its line ending.
+    fn line_at(&self, start: usize) -> &'a str {
+        let rest = &self.content[start..];
+        &rest[..rest.find('\n').unwrap_or(rest.len())]
+    }
+
+    /// The column where the text of the innermost open list item starts.
+    fn item_column(&self) -> usize {
+        self.items.last().copied().unwrap_or(0)
+    }
+}
+
+/// The marker at the start of `text`, a line without its indentation.
+fn block_marker(text: &str) -> Option<Marker> {
+    let first = text.chars().next()?;
+    let length = run_len(text, first);
+    let after = &text[length..];
+    let ends_marker = |rest: &str| rest.is_empty() || rest.starts_with([' ', '\t']);
+    match first {
+        '>' => return Some(Marker::Quote),
+        '`' | '~' if length >= 3 && !(first == '`' && after.contains('`')) => {
+            return Some(Marker::Fence { marker: first, length });
+        }
+        '#' if length <= 6 && ends_marker(after) => return Some(Marker::Line),
+        '=' | '-' if after.trim().is_empty() => return Some(Marker::Line),
+        '-' | '*' | '_'
+            if text.chars().all(|ch| ch == first || matches!(ch, ' ' | '\t'))
+                && text.matches(first).count() >= 3 =>
+        {
+            return Some(Marker::Line);
+        }
+        _ => {}
+    }
+    let marker = if matches!(first, '-' | '*' | '+') {
+        1
+    } else {
+        let digits = text.bytes().take_while(u8::is_ascii_digit).count();
+        ((1..=9).contains(&digits) && text[digits..].starts_with(['.', ')']))
+            .then_some(digits + 1)?
+    };
+    let item = text[marker..].trim_start_matches([' ', '\t']);
+    (ends_marker(&text[marker..]) && !item.is_empty())
+        .then(|| Marker::Item(text.len() - item.len()))
+}
+
+/// How many times `ch`, which is ASCII, starts `text`.
+fn run_len(text: &str, ch: char) -> usize {
+    text.len() - text.trim_start_matches(ch).len()
 }
 
 #[cfg(test)]
@@ -148,6 +516,104 @@ mod tests {
                     "{gap:?}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn markdown_tags_and_escapes_are_found_outside_code() {
+        for (content, expected) in [
+            (
+                "See {@link Object `}` the\n@since label} here.",
+                &["{@link Object `}` the\n@since label}"][..],
+            ),
+            ("See {@code `}` the\n@since 1", &["{@code `}", "@since"]),
+            ("\\{@link Object the\n@since 1", &["@since"]),
+            ("a\\\n@since 1", &[]),
+            ("a\\\n\n    @since 1", &[]),
+            ("> ```\n> int   x = {@link Object A};", &["{@link Object A}"]),
+            ("a\n\n```java {@code `}\nint x;\n```\n\n*b* c", &[]),
+            ("<table>\n<tr><td>\n\na\n@see Object\nbb cc\n==\n</td></tr>\n</table>", &["@see"]),
+            ("<pre>\na\n@see Object\n</pre>", &["@see"]),
+            ("a\n@*foo* bar", &["@*"]),
+            ("a\n@@since x", &["@@"]),
+            (
+                "See {@link Object the\n@@since label} here.",
+                &["{@link Object the\n@@since label}", "@@"],
+            ),
+            ("a `b {@link Object}` c", &[]),
+            ("a\n\n    {@link Object}\n    @since 1", &[]),
+            ("```\n@since 1\n{@link Object}\n```", &[]),
+            ("See {@link Object a\n@since 1", &["{@link Object a\n@since 1"]),
+            ("{@code a\n```}\n\n```\n*code*   b\n```", &["{@code a\n```}"]),
+            ("See {@link Object a {@code b} c} d", &["{@link Object a {@code b} c}", "{@code b}"]),
+            ("- Outer\n  -     {@link A} {@code B}", &["{@link A}", "{@code B}"]),
+            ("- ```\n\n1. {@link List}", &["{@link List}"]),
+            ("Text\n    ~~~\n{@link List}", &[]),
+            ("1. ```\n   x\n   ```\n\n{@link List}", &["{@link List}"]),
+            ("`{@code x` and {@link List}", &["{@link List}"]),
+            ("Text\n\n    @param <T>\n\n{@link List}", &["{@link List}"]),
+            ("{@code `} {@link List} `x`", &["{@code `}", "{@link List}"]),
+            ("{@code `} `{@link Map}` {@link List}", &["{@code `}", "{@link List}"]),
+            ("{@code a\n```} b\n\n{@link List}", &["{@code a\n```}", "{@link List}"]),
+            ("{@code a\n~~~} b\n\n{@link List}", &["{@code a\n~~~}", "{@link List}"]),
+            ("{@code <a b=\"} `{@link Map}` \">", &["{@code <a b=\"}"]),
+            ("```{@code `\n} {@link List}", &["{@code `\n}", "{@link List}"]),
+            ("a {@link List {@code x}", &["{@link List {@code x}"]),
+            ("<pre>\n{@code </pre>}\n```\n{@link Map}", &["{@code </pre>}"]),
+            ("<!--\n{@code -->}\n```\n{@link Map}", &["{@code -->}"]),
+            ("<p>\n{@snippet :\n}\n```\n{@link Map}", &["{@snippet :\n}"]),
+            (
+                "<pre>\n{@code </pre>\n\n~~~}\n{@link List}",
+                &["{@code </pre>\n\n~~~}", "{@link List}"],
+            ),
+            ("{@link List {a}\n@see Map", &["{@link List {a}\n@see Map"]),
+            (
+                "{@link List\n@see Map {@link Set the\n@since label}",
+                &["{@link List\n@see Map {@link Set the\n@since label}"],
+            ),
+            ("<pre>\na\n\n    @Override\n</pre>\n@since 1", &["@since"]),
+            ("<div>\n```\n@since 1\n```\n</div>", &[]),
+            ("*@/ a", &["@/"]),
+            ("- @@since x", &["@@"]),
+            ("- a\n@return b\n\n    {@code x}\n@since 1", &["@return", "@since"]),
+            // The description of a tag is Markdown of its own, whose first line can be code.
+            ("@since\n    {@code x}", &["@since"]),
+            ("@since\n   {@code x}", &["@since", "{@code x}"]),
+            ("@since     {@code x}", &["@since", "{@code x}"]),
+            ("@return - a\n\n      {@code x}", &["@return"]),
+            ("@return - a\n\n     {@code x}", &["@return", "{@code x}"]),
+            ("@return ```\n{@code x}\n@since 1\n```", &["@return"]),
+            ("@return # a\n    {@code x}", &["@return"]),
+            ("@return @@a @since 1", &["@return"]),
+            // What a tag names is not part of its description.
+            ("@throws A\n    {@code x}", &["@throws"]),
+            ("@throws\n    A {@code x}", &["@throws", "{@code x}"]),
+            ("@see A#b(int,\n    int)\n    {@code x}", &["@see"]),
+            ("@see A#b(\n@since 1)", &["@see", "@since"]),
+            ("@see A#b( {@code x}", &["@see", "{@code x}"]),
+            ("@throws\n@see A", &["@throws", "@see"]),
+            // All whitespace after the name of a parameter is skipped.
+            ("@param a\n\n    {@code x}", &["@param", "{@code x}"]),
+            ("@param a- b\n\n      {@code x}", &["@param"]),
+            ("@param <T>\n    ```\n{@code x}\n```", &["@param"]),
+            ("@param a\n    @@b", &["@param", "@@"]),
+            ("@param a\n    @since 1", &["@param", "@since"]),
+            ("@param a\n  - @@b", &["@param", "@@"]),
+            ("@serialField a A # b\n    {@code x}", &["@serialField"]),
+            ("@spec\n    a {@code x}", &["@spec", "{@code x}"]),
+            ("@spec\n@since 1", &["@spec", "@since"]),
+            ("{@return\n\n    {@code x}}", &["{@return\n\n    {@code x}}", "{@code x}"]),
+            ("{@return - a\n\n      {@code x}}", &["{@return - a\n\n      {@code x}}"]),
+            (
+                "{@return a\n\n    {@code b} {\n}\n@since 1",
+                &["{@return a\n\n    {@code b} {\n}", "@since"],
+            ),
+        ] {
+            let JavadocParts { tags, escapes, .. } = parse_javadoc(content);
+            let mut found = tags.iter().map(Tag::range).chain(escapes).collect::<Vec<_>>();
+            found.sort_by_key(|range| range.start);
+            let found = found.into_iter().map(|range| &content[range]).collect::<Vec<_>>();
+            assert_eq!(found, expected, "{content}");
         }
     }
 }

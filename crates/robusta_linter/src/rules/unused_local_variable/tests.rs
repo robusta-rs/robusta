@@ -202,6 +202,39 @@ fn a_pattern_variable_an_abrupt_finally_block_may_keep_in_scope_is_read() {
 }
 
 #[test]
+fn a_pattern_variable_javac_keeps_in_scope_after_a_do_body_is_read() {
+    Tester::new(UnusedLocalVariable::NAME).passes(
+        "class A { void f(Object o, int n) { \
+             do if (!(o instanceof String s)) return; while (n++ < 3); \
+             System.out.println(s); } \
+             void g(Object o) { \
+             do if (!(o instanceof String s)) return; while (s.isEmpty()); } }",
+    );
+    // A body in braces keeps the variable to itself.
+    Tester::new(UnusedLocalVariable::NAME).fixes(
+        "class A { void f(Object o, int n) { \
+             do { if (!(o instanceof String s)) return; } while (n++ < 3); } }",
+        "class A { void f(Object o, int n) { \
+             do { if (!(o instanceof String)) return; } while (n++ < 3); } }",
+    );
+}
+
+#[test]
+fn a_pattern_variable_javac_17_keeps_in_scope_after_a_labeled_if_is_read() {
+    Tester::new(UnusedLocalVariable::NAME).passes(
+        "class A { void f(Object o, boolean c) { \
+             l: if (!(o instanceof String s)) { if (c) break l; return; } \
+             System.out.println(s); } }",
+    );
+    Tester::new(UnusedLocalVariable::NAME).fixes(
+        "class A { void f(Object o, boolean c) { \
+             l: if (!(o instanceof String s)) { if (c) break l; return; } } }",
+        "class A { void f(Object o, boolean c) { \
+             l: if (!(o instanceof String)) { if (c) break l; return; } } }",
+    );
+}
+
+#[test]
 fn honors_suppression_annotations() {
     Tester::new(UnusedLocalVariable::NAME).passes(
             "class A { void f() { @SuppressWarnings(\"robusta:unused-local-variable\") int stale = 1; } }",

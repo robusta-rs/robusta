@@ -166,6 +166,12 @@ impl TokenKind {
         matches!(self, Self::Identifier) || self.is_contextual_keyword()
     }
 
+    /// Whether the token may name a declared variable: an identifier, or `_` (JLS §14.4).
+    #[inline]
+    pub const fn is_binding_identifier(self) -> bool {
+        self.is_identifier() || matches!(self, Self::Underscore)
+    }
+
     /// Whether the token is a literal (JLS §3.10), including the boolean and
     /// null literals the lexer groups with hard keywords.
     #[inline]

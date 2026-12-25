@@ -299,6 +299,43 @@ impl RunReport {
         }
         self.baseline_records.extend(baseline);
     }
+
+    /// Write what the report still holds and, after a complete run, write the updated baseline.
+    fn settle_baseline(&mut self, out: &mut Output, baseline: &Baseline) {
+        self.absorb_deleted(out, None);
+        self.write_held(out);
+        let complete = self.fault.is_none();
+        let settlement = baseline.settle(std::mem::take(&mut self.baseline_records), complete);
+        if settlement.exceeded > 0 && !self.silent {
+            let (allowances, their) = if settlement.exceeded == 1 {
+                ("allowance", "its")
+            } else {
+                ("allowances", "their")
+            };
+            out.stderr_line(&format!(
+                "{}: {} {allowances} exceeded, so all of {their} findings are reported",
+                baseline::FILE_NAME,
+                settlement.exceeded
+            ));
+        }
+        if let Some(allowances) = settlement.update {
+            match baseline.write(&allowances) {
+                Ok(action) if !self.silent => {
+                    out.stderr_line(&format!("{}: {action}", baseline::FILE_NAME));
+                }
+                Ok(_) => {}
+                Err(message) => {
+                    out.stderr_line(&message);
+                    self.fault = Some(Fault::Tool);
+                }
+            }
+        } else if !complete && self.updates_baseline {
+            out.stderr_line(&format!(
+                "{}: not updated, because the run did not complete",
+                baseline::FILE_NAME
+            ));
+        }
+    }
 }
 
 /// The options of `check`, `format`, or `lint`, with their resolved execution.
@@ -491,7 +528,7 @@ impl CliRunner {
             |file, outcome| totals.absorb(out, file, outcome),
         );
         if let Some(baseline) = &baseline {
-            settle_baseline(out, baseline, &run, &mut totals);
+            totals.settle_baseline(out, baseline);
         }
         out.flush();
         let RunReport { mut service, fault, .. } = totals;
@@ -512,44 +549,6 @@ impl CliRunner {
             report_stream.write(out, end);
         }
         completed_result(&diagnostics, warning_options, fault)
-    }
-}
-
-/// Finish the report and, after a complete run, write the updated baseline.
-fn settle_baseline(
-    out: &mut Output,
-    baseline: &Baseline,
-    run: &FileRun<'_>,
-    totals: &mut RunReport,
-) {
-    totals.absorb_deleted(out, None);
-    totals.write_held(out);
-    let complete = totals.fault.is_none();
-    let settlement = baseline.settle(std::mem::take(&mut totals.baseline_records), complete);
-    let silent = totals.silent;
-    if settlement.exceeded > 0 && !silent {
-        let (allowances, their) =
-            if settlement.exceeded == 1 { ("allowance", "its") } else { ("allowances", "their") };
-        out.stderr_line(&format!(
-            "{}: {} {allowances} exceeded, so all of {their} findings are reported",
-            baseline::FILE_NAME,
-            settlement.exceeded
-        ));
-    }
-    if let Some(allowances) = settlement.update {
-        match baseline.write(&allowances) {
-            Ok(action) if !silent => out.stderr_line(&format!("{}: {action}", baseline::FILE_NAME)),
-            Ok(_) => {}
-            Err(message) => {
-                out.stderr_line(&message);
-                totals.fault = Some(Fault::Tool);
-            }
-        }
-    } else if !complete && run.execution.baseline() != Some(baseline::Mode::Enforce) {
-        out.stderr_line(&format!(
-            "{}: not updated, because the run did not complete",
-            baseline::FILE_NAME
-        ));
     }
 }
 

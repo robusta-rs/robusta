@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/crates/oxc_ast_macros/src/variant.rs
-
 //! Construct `syn::Variant`s for variants inherited via `INHERIT`, for the `#[ast]` macro to insert.
 //!
 //! These are built by hand, rather than with `parse_quote!`, to avoid the cost of lexing + parsing

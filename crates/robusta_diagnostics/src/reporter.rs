@@ -107,7 +107,7 @@ pub(crate) fn line_column(scanner: &mut SpanScanner<'_>, offset: usize) -> InfoP
     let span = Span::empty(u32::try_from(cut).expect("a clamped offset is within a span's range"));
     let contents = scanner.read_span(span).expect("an offset within the source has a position");
     let line_start = cut - contents.column();
-    let column = data[line_start..offset].iter().filter(|&&byte| !is_continuation(byte)).count();
+    let column = bytecount::num_chars(&data[line_start..offset]);
     InfoPosition { line: contents.line() + 1, column: column + 1 }
 }
 

@@ -5,9 +5,8 @@ use crate::{Error, Severity, reporter::Info};
 pub struct FileReport {
     /// The file's diagnostics, each carrying the source its labels point into.
     diagnostics: Vec<Error>,
-    /// In a preview, the severities of the original's diagnostics, which the
-    /// run counts in place of the diagnostics the preview leaves.
-    found: Option<Vec<Severity>>,
+    /// The severity of a diagnostic the run counts without rendering it.
+    unlisted: Option<Severity>,
     /// Whether the tool could not process the file, which is also reported on
     /// standard error.
     failure: bool,
@@ -15,14 +14,13 @@ pub struct FileReport {
 
 impl FileReport {
     pub fn new(diagnostics: Vec<Error>) -> Self {
-        Self { diagnostics, found: None, failure: false }
+        Self { diagnostics, unlisted: None, failure: false }
     }
 
-    /// Count `found`, the severities of the original's diagnostics, in place
-    /// of the diagnostics a preview's fixes leave.
+    /// Count one more diagnostic, of severity `unlisted`, without rendering it.
     #[must_use]
-    pub fn with_found(mut self, found: Vec<Severity>) -> Self {
-        self.found = Some(found);
+    pub fn with_unlisted(mut self, unlisted: Severity) -> Self {
+        self.unlisted = Some(unlisted);
         self
     }
 
@@ -46,20 +44,13 @@ impl FileReport {
 
     /// The severities the run counts for this file.
     pub fn counted(&self) -> impl Iterator<Item = Severity> + '_ {
-        let diagnostics = self.found.is_none().then(|| {
-            self.diagnostics.iter().map(|diagnostic| diagnostic.severity().unwrap_or_default())
-        });
-        self.found.iter().flatten().copied().chain(diagnostics.into_iter().flatten())
+        self.diagnostics
+            .iter()
+            .map(|diagnostic| diagnostic.severity().unwrap_or_default())
+            .chain(self.unlisted)
     }
 
-    /// Add diagnostics that a preview's fixes do not affect, so the run counts
-    /// them in either case.
     pub fn add_diagnostics(&mut self, diagnostics: Vec<Error>) {
-        if let Some(found) = &mut self.found {
-            found.extend(
-                diagnostics.iter().map(|diagnostic| diagnostic.severity().unwrap_or_default()),
-            );
-        }
         self.diagnostics.extend(diagnostics);
     }
 

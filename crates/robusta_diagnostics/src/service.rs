@@ -294,7 +294,7 @@ mod tests {
         }
     }
 
-    fn report(diagnostics: &[(Severity, &str)]) -> FileReport {
+    fn report(diagnostics: &[(Severity, &'static str)]) -> FileReport {
         let path = Path::new("A.java");
         let diagnostics = diagnostics
             .iter()
@@ -341,20 +341,15 @@ mod tests {
         assert_eq!(finished.as_deref(), Some("1 1"));
     }
 
-    /// A preview counts the original's diagnostics while it reports the
-    /// findings its fixes leave.
     #[test]
-    fn counts_what_a_preview_found() {
+    fn counts_an_unlisted_diagnostic_without_rendering_it() {
         let (mut service, batches) = service();
 
-        service.report(
-            report(&[(Severity::Warning, "left by the fixes")])
-                .with_found(vec![Severity::Error, Severity::Error]),
-        );
-        service.report(report(&[]).with_found(vec![Severity::Warning]));
+        service.report(report(&[(Severity::Warning, "listed")]).with_unlisted(Severity::Error));
+        service.report(report(&[]).with_unlisted(Severity::Error));
         let (result, _) = service.finish();
 
-        assert_eq!(*batches.lock().expect("batch lock"), [["left by the fixes"]]);
+        assert_eq!(*batches.lock().expect("batch lock"), [["listed"]]);
         assert_eq!(result, DiagnosticResult::new(1, 2, false));
     }
 

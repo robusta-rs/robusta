@@ -3,8 +3,7 @@ use crate::*;
 impl<'a> Parser<'a> {
     pub(crate) fn ty(&mut self) -> Result<Type<'a>> {
         let start = self.cur_start();
-        let after_annotations = self.annotations_end_from(0);
-        let element = if self.nth_kind(after_annotations).is_primitive_type() {
+        let element = if self.kind_after_annotations().is_primitive_type() {
             self.primitive_type()?
         } else {
             Type::from(self.class_type()?)
@@ -35,11 +34,7 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn array_type_dimensions(&mut self) -> Result<Vec<'a, ArrayTypeDimension<'a>>> {
         let mut dimensions = Vec::new_in(self);
-        loop {
-            let after = self.annotations_end_from(0);
-            if self.nth_kind(after) != TokenKind::LBracket {
-                break;
-            }
+        while self.kind_after_annotations() == TokenKind::LBracket {
             let start = self.cur_start();
             let annotations = self.annotations()?;
             self.expect(TokenKind::LBracket, "`[` in the array type suffix")?;
@@ -86,6 +81,19 @@ impl<'a> Parser<'a> {
             );
         }
         Ok(ty)
+    }
+
+    /// Parse the name of a type, whose first name is looked up.
+    pub(crate) fn type_name(&mut self) -> Result<TypeName<'a>> {
+        let start = self.cur_start();
+        let first = self.identifier_reference("a name")?;
+        let mut name = TypeName::Identifier(self.alloc(first));
+        while self.kind() == TokenKind::Dot && self.nth_kind(1).is_identifier() {
+            self.bump();
+            let last = self.identifier_name("a name")?;
+            name = TypeName::new_qualified_type_name(self.end_span(start), name, last, self);
+        }
+        Ok(name)
     }
 
     pub(crate) fn primitive_type(&mut self) -> Result<Type<'a>> {
@@ -166,8 +174,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn type_argument(&mut self) -> Result<TypeArgument<'a>> {
-        let after_annotations = self.annotations_end_from(0);
-        if self.nth_kind(after_annotations) == TokenKind::Question {
+        if self.kind_after_annotations() == TokenKind::Question {
             let start = self.cur_start();
             let annotations = self.annotations()?;
             self.expect(TokenKind::Question, "`?` in a wildcard type argument")?;

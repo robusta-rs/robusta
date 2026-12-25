@@ -54,7 +54,7 @@ impl Rule for UnusedImport {
 
         // A Javadoc reference is a real use; deleting the import would break the
         // documentation reference, so the deletion would not be meaning-preserving.
-        if context.javadocs().structures().any(|structure| structure.mentions(name)) {
+        if context.javadocs().mentions(name) {
             return;
         }
 

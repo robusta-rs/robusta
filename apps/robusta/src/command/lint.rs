@@ -145,11 +145,8 @@ pub(super) fn report_unused_suppressions() -> impl Parser<ReportUnusedSuppressio
             "Same as --report-unused-suppressions, at severity allow, warn, or deny. Overrides \
              the configuration.",
         )
-        .argument::<String>("SEVERITY")
-        .parse(|severity| {
-            RuleSeverityConfig::try_from(severity.as_str()).map(RuleSeverityConfig::severity)
-        })
-        .map(ReportUnusedSuppressions::WithSeverity);
+        .argument::<RuleSeverityConfig>("SEVERITY")
+        .map(|severity| ReportUnusedSuppressions::WithSeverity(severity.severity()));
     bpaf::construct!([without_severity, with_severity])
         .fallback(ReportUnusedSuppressions::Configured)
 }

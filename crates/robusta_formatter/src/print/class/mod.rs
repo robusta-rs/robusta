@@ -16,7 +16,7 @@ use crate::utils::statement_body::{
 };
 use robusta_allocator::Vec;
 use robusta_ast::{
-    AnnotationInterfaceDeclaration, BindingIdentifier, ClassDeclaration, Comment, ElementValue,
+    AnnotationInterfaceDeclaration, BindingIdentifier, ClassDeclaration, ElementValue,
     EnumConstant, EnumDeclaration, InitializerBlock, InterfaceDeclaration, Modifier,
     RecordDeclaration, RecordHeader, Type, TypeName, TypeParameters,
 };
@@ -65,7 +65,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, RecordDeclaration<'a>> {
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AnnotationInterfaceDeclaration<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let head = FormatTypeHead::new("@interface", self.modifiers(), self.name(), None);
-        head.format_after_modifiers(f, &format_with(|f| head.format_name(f, None)));
+        head.format_after_modifiers(f, &format_with(|f| head.format_name(f)));
         format_head_body(&self.body(), f);
     }
 }
@@ -134,10 +134,9 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
         rest.fmt(f);
     }
 
-    fn format_name(&self, f: &mut JavaFormatter<'_, 'ast>, first_clause_start: Option<u32>) {
+    fn format_name(&self, f: &mut JavaFormatter<'_, 'ast>) {
         write!(f, [self.keyword, space()]);
-        let trailing_end = first_clause_start.unwrap_or(self.name.span.end);
-        format_content_without_comments_after(&self.name, trailing_end, f);
+        format_content_without_comments_after(&self.name, self.name.span.end, f);
     }
 
     fn format_header(
@@ -149,33 +148,17 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
         let params_end = self.end();
         let head_end = record_header.as_ref().map_or(params_end, |header| header.span.end);
         let has_clauses = clauses.iter().any(|clause| clause.entries.last_end().is_some());
-        let first_clause_start = (has_clauses && record_header.is_none())
-            .then(|| f.comments().token_start_after(head_end));
-        let params_have_suffix = first_clause_start.is_some_and(|start| {
-            f.comments()
-                .comments_in_range(head_end, start)
-                .iter()
-                .take_while(|comment| !comment.preceded_by_newline())
-                .any(Comment::is_line)
-        });
-        let heritage = params_have_suffix.then(|| f.state().group_id("heritage"));
         let name_end = self.name.span.end;
         let indent_head =
             self.type_params.is_some() && comment_ends_line_before_opener(name_end, f);
         let name_through_clauses = format_once(|f| {
-            self.format_name(f, first_clause_start.filter(|_| self.type_params.is_none()));
-            format_type_clauses(f, head_end, clauses, heritage, |f| {
+            self.format_name(f);
+            format_type_clauses(f, head_end, clauses, |f| {
                 let mut components = None;
                 let head = format_once(|f| {
                     if let Some(params) = &self.type_params {
                         write_comments_before_opener(name_end, b'<', f);
                         format_type_declaration_parameters(f, params, has_clauses);
-                        if let Some(start) = first_clause_start
-                            && params_have_suffix
-                        {
-                            let trailing = format_with(|f| params.format_trailing_comments(f));
-                            format_content_without_comments_after(&trailing, start, f);
-                        }
                     }
                     if let Some(header) = record_header {
                         write_comments_before_call_opener(params_end, f);
@@ -186,12 +169,7 @@ impl<'parent, 'ast> FormatTypeHead<'parent, 'ast> {
                 components
             });
         });
-        let header = format_once(|f| self.format_after_modifiers(f, &name_through_clauses));
-        if let Some(heritage) = heritage {
-            group(&header).with_group_id(Some(heritage)).fmt(f);
-        } else {
-            header.fmt(f);
-        }
+        self.format_after_modifiers(f, &name_through_clauses);
     }
 
     /// The end of the name, or of the type parameters after it.
@@ -309,7 +287,6 @@ fn format_type_clauses<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     head_end: u32,
     clauses: &[FormatDeclarationClause<'_, 'ast>],
-    heritage: Option<GroupId>,
     format_head: impl FnOnce(&mut JavaFormatter<'_, 'ast>) -> Option<GroupId>,
 ) {
     let mut components = None;
@@ -322,21 +299,7 @@ fn format_type_clauses<'ast>(
         let separator = format_with(|f| {
             owes_separator.set(format_clause_comments(f, previous_end));
             if owes_separator.get() {
-                let line = format_with(|f| {
-                    if let Some(heritage) = heritage {
-                        write!(
-                            f,
-                            [
-                                if_group_breaks(&hard_line_break().without_expand_parent())
-                                    .with_group_id(Some(heritage)),
-                                if_group_fits_on_line(&soft_line_break_or_space())
-                                    .with_group_id(Some(heritage))
-                            ]
-                        );
-                    } else {
-                        soft_line_break_or_space().fmt(f);
-                    }
-                });
+                let line = soft_line_break_or_space();
                 let line = wrapped_indent(true, &line);
                 // After split components the clause writes its own separator.
                 match components {

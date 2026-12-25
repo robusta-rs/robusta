@@ -1,6 +1,7 @@
 use std::any::Any;
 use std::borrow::Cow;
 use std::fmt::Write as _;
+use std::iter;
 use std::ops::Range;
 
 use robusta_commonmark_java::{
@@ -11,9 +12,10 @@ use robusta_commonmark_java::{
 
 use robusta_formatter_core::IndentWidth;
 use robusta_javadoc::markdown::{
-    Tree, children, columns, is_delimiter_row, quote_content, remove_margin, sections,
+    Replaced, Tree, children, columns, is_delimiter_row, quote_content, remove_margin,
+    replace_tags, sections,
 };
-use robusta_javadoc::{Structure, Tag, markdown_reflow_start};
+use robusta_javadoc::{Structure, markdown_reflow_start};
 
 use super::normalize::capitalize_first;
 
@@ -24,53 +26,48 @@ mod lists;
 pub fn normalized_structure(content: &str, capitalize: bool) -> Structure {
     let structure = Structure::from_markdown(content);
     match normalize(content, &structure, capitalize) {
-        Some(normalized) => Structure::from_markdown(&normalized),
+        Some((_, normalized)) => normalized,
         None => structure,
     }
 }
 
 /// Normalize headings, emphasis, lists, tables, and code blocks, or return
-/// `None` when nothing changes.
-fn normalize(content: &str, structure: &Structure, capitalize: bool) -> Option<String> {
-    if !has_markup(content) {
-        return None;
-    }
+/// `None` when nothing changes or the edits would change where javadoc finds a tag.
+fn normalize(
+    content: &str,
+    structure: &Structure,
+    capitalize: bool,
+) -> Option<(String, Structure)> {
     let sections = sections(content, structure.tags());
-    // Tags are not Markdown, so no rule edits inside one.
-    let mut protected = structure
-        .literal_ranges()
-        .iter()
-        .filter(|range| content[range.start..].starts_with("{@"))
-        .cloned()
-        .collect::<Vec<_>>();
-    protected.extend(structure.tags().iter().map(Tag::range));
     let mut edits = Vec::new();
     for (index, section) in sections.iter().enumerate() {
-        let protected = ranges_in(&protected, section);
+        if !has_markup(&content[section.clone()]) {
+            continue;
+        }
+        let tags = structure.replaced_in(section);
         // Block tag descriptions keep their case.
         let capitalize = capitalize && index == 0;
-        let found = section_edits(&content[section.clone()], &protected, capitalize);
+        let found = section_edits(&content[section.clone()], tags, capitalize);
         edits.extend(found.into_iter().map(|edit| Edit {
             range: edit.range.start + section.start..edit.range.end + section.start,
             ..edit
         }));
     }
+    if edits.is_empty() {
+        return None;
+    }
     // A code line rewritten under its block's prefix can indent the least-indented line.
     apply(content, &mut edits)
         .map(|normalized| remove_margin(&normalized))
         .filter(|normalized| normalized != content)
+        .map(|normalized| {
+            let structure = Structure::from_markdown(&normalized);
+            (normalized, structure)
+        })
+        .filter(|(_, normalized)| normalized.has_tags_of(structure))
 }
 
-/// The `ranges` that start in `section`, relative to it and cut at its end.
-pub(super) fn ranges_in(ranges: &[Range<usize>], section: &Range<usize>) -> Vec<Range<usize>> {
-    ranges
-        .iter()
-        .filter(|range| section.contains(&range.start))
-        .map(|range| range.start - section.start..range.end.min(section.end) - section.start)
-        .collect()
-}
-
-/// Whether any rule could apply. Plain prose skips the Markdown parser.
+/// Whether any rule could apply to a section. Plain prose skips the Markdown parser.
 fn has_markup(content: &str) -> bool {
     if content.contains(['*', '|']) || content.contains("__") {
         return true;
@@ -89,13 +86,16 @@ fn has_markup(content: &str) -> bool {
     })
 }
 
-/// The edits for one Markdown `section`, outside its `protected` ranges.
-fn section_edits(section: &str, protected: &[Range<usize>], capitalize: bool) -> Vec<Edit> {
+/// The edits for one Markdown `section` with the `tags` and escapes.
+fn section_edits(section: &str, mut tags: Vec<Replaced>, capitalize: bool) -> Vec<Edit> {
     let mut content = Cow::Borrowed(section);
-    let mut protected = protected.to_vec();
     loop {
-        match pass_edits(&content, &mut protected, capitalize) {
-            Pass::Reparse(edited) => content = Cow::Owned(edited),
+        match pass_edits(&content, &tags, capitalize) {
+            Pass::Reparse(mut edits) => {
+                let Some(edited) = apply(&content, &mut edits) else { return Vec::new() };
+                shift(&mut tags, &edits);
+                content = Cow::Owned(edited);
+            }
             Pass::Done(edits) if matches!(content, Cow::Borrowed(_)) => return edits,
             Pass::Done(mut edits) => {
                 return apply(&content, &mut edits)
@@ -107,44 +107,39 @@ fn section_edits(section: &str, protected: &[Range<usize>], capitalize: bool) ->
 
 /// What one parse of a section gives.
 enum Pass {
-    /// The section with some of its edits, whose other edits need the positions in it.
-    Reparse(String),
+    /// The edits to apply first, as the others need the positions after them.
+    Reparse(Vec<Edit>),
     Done(Vec<Edit>),
 }
 
-fn pass_edits(content: &str, protected: &mut [Range<usize>], capitalize: bool) -> Pass {
+fn pass_edits(source: &str, tags: &[Replaced], capitalize: bool) -> Pass {
     let arena = Arena::new();
+    let replaced = replace_tags(source, tags);
+    let content = &*replaced;
     let tree = Tree::parse(&arena, content);
     let mut normalizer = Normalizer {
         tree: &tree,
         content,
-        protected,
+        source,
         capitalize,
-        groups: Vec::new(),
+        edits: Vec::new(),
         lists: Vec::new(),
         margins: Vec::new(),
         capitals: Vec::new(),
     };
     normalizer.children(tree.root(), Scope { root: true, ..Scope::default() });
-    let Normalizer { groups, lists, margins, capitals, .. } = normalizer;
-    let outside = |edit: &Edit| edit.outside(protected);
-    let mut lists =
-        lists.into_iter().filter(|group| group.iter().all(outside)).flatten().collect::<Vec<_>>();
+    let Normalizer { mut edits, mut lists, margins, capitals, .. } = normalizer;
     // A shorter marker can reach a paragraph after its list, whose indentation the output
     // drops anyway.
     if !lists.is_empty() {
-        lists.extend(margins.into_iter().filter(outside));
+        lists.extend(margins);
     }
-    let mut edits =
-        groups.into_iter().filter(|group| group.iter().all(outside)).flatten().collect::<Vec<_>>();
-    let capitals = capitals.into_iter().filter(outside).collect::<Vec<_>>();
     if !lists.is_empty()
         && let Some(edited) = apply(content, &mut lists).filter(|edited| edited != content)
         && same_tree(tree.root(), &edited)
     {
         // Reparse before block edits, whose generated prefixes use the new indentation.
-        shift(protected, &lists);
-        return Pass::Reparse(edited);
+        return Pass::Reparse(lists);
     }
     let reparse = !lists.is_empty();
     edits.extend(lists);
@@ -152,10 +147,7 @@ fn pass_edits(content: &str, protected: &mut [Range<usize>], capitalize: bool) -
     if !edits.is_empty() {
         match apply(content, &mut edits).filter(|edited| same_tree(tree.root(), edited)) {
             // Reparse for the lists nested in an item whose marker changed width.
-            Some(edited) if reparse && edited != content => {
-                shift(protected, &edits);
-                return Pass::Reparse(edited);
-            }
+            Some(edited) if reparse && edited != content => return Pass::Reparse(edits),
             Some(_) => {}
             None => edits.clear(),
         }
@@ -164,17 +156,15 @@ fn pass_edits(content: &str, protected: &mut [Range<usize>], capitalize: bool) -
     Pass::Done(edits)
 }
 
-/// Move the `protected` ranges past the text that `edits` replace before them.
-fn shift(protected: &mut [Range<usize>], edits: &[Edit]) {
-    for range in protected {
-        for point in [&mut range.start, &mut range.end] {
-            let original = *point;
-            for edit in edits {
-                if edit.range.end <= original {
-                    *point = *point + edit.text.len() - edit.range.len();
-                }
-            }
+/// Move the `tags` past the text that `edits` replace before them.
+fn shift(tags: &mut [Replaced], edits: &[Edit]) {
+    for Replaced { range: tag, .. } in tags {
+        let (mut added, mut removed) = (0, 0);
+        for edit in edits.iter().filter(|edit| edit.range.end <= tag.start) {
+            added += edit.text.len();
+            removed += edit.range.len();
         }
+        *tag = tag.start + added - removed..tag.end + added - removed;
     }
 }
 
@@ -299,16 +289,6 @@ impl Edit {
     fn new(range: Range<usize>, text: impl Into<Cow<'static, str>>) -> Self {
         Self { range, text: text.into() }
     }
-
-    /// Whether the edit replaces or inserts text inside `range`.
-    fn touches(&self, range: &Range<usize>) -> bool {
-        range.start < self.range.end.max(self.range.start + 1) && self.range.start < range.end
-    }
-
-    /// Whether the edit leaves every `protected` range as written.
-    fn outside(&self, protected: &[Range<usize>]) -> bool {
-        !protected.iter().any(|range| self.touches(range))
-    }
 }
 
 /// Apply `edits`, or return `None` if two of them overlap.
@@ -339,13 +319,13 @@ struct Scope {
 
 struct Normalizer<'t, 'a> {
     tree: &'t Tree<'a>,
+    /// The text with its inline tags and escapes replaced.
     content: &'t str,
-    /// The ranges no edit may touch, such as tags.
-    protected: &'t [Range<usize>],
+    /// The text as written.
+    source: &'t str,
     capitalize: bool,
-    /// Edits, grouped by the rule application that needs all of them.
-    groups: Vec<Vec<Edit>>,
-    lists: Vec<Vec<Edit>>,
+    edits: Vec<Edit>,
+    lists: Vec<Edit>,
     /// The indentation of top-level paragraphs that reflow, which the output drops.
     margins: Vec<Edit>,
     /// Capitalized list items, kept apart because they change the text.
@@ -372,6 +352,8 @@ impl<'a> Normalizer<'_, 'a> {
         };
         let mut inner = Scope { root: false, ..scope };
         match node.data() {
+            NodeData::FencedCodeBlock(_) | NodeData::IndentedCodeBlock(_)
+                if !self.is_code(node) => {}
             NodeData::FencedCodeBlock(code) => self.fenced_code(node, code, range),
             NodeData::IndentedCodeBlock(code) => self.indented_code(node, code, range, scope),
             // The underline of a setext heading is a line of its own.
@@ -392,7 +374,7 @@ impl<'a> Normalizer<'_, 'a> {
             NodeData::CustomBlock(_) => self.table(node),
             NodeData::Paragraph(_)
                 if scope.root
-                    && markdown_reflow_start(node, &self.content[range.clone()]) == Some(0) =>
+                    && markdown_reflow_start(node, &self.source[range.clone()]) == Some(0) =>
             {
                 let source = &self.content[range.clone()];
                 let indentation = source.len() - source.trim_start_matches([' ', '\t']).len();
@@ -407,9 +389,7 @@ impl<'a> Normalizer<'_, 'a> {
 
     fn push(&mut self, mut group: Vec<Edit>) {
         group.retain(|edit| self.content[edit.range.clone()] != *edit.text);
-        if !group.is_empty() {
-            self.groups.push(group);
-        }
+        self.edits.extend(group);
     }
 
     /// `Title\n===` -> `# Title`.
@@ -420,8 +400,16 @@ impl<'a> Normalizer<'_, 'a> {
             return;
         };
         let text = self.content[first.start..last.end].trim_end_matches([' ', '\t']);
-        // A trailing `#` would become a closing sequence.
-        if text.ends_with('#') || children(node).any(|child| child.as_hard_line_break().is_some()) {
+        // A trailing `#` would become a closing sequence, and javadoc would read a trailing `\` as
+        // an escaped line break. An `@` that starts its line, as of a block tag or an escape, and
+        // a snippet on the line of the underline have to stay there.
+        if text.ends_with(['#', '\\'])
+            || iter::once(first.start)
+                .chain(text.match_indices('\n').map(|(offset, _)| first.start + offset + 1))
+                .any(|line| starts_with_at(&self.source[line..]))
+            || self.source[range.end..].starts_with('{')
+            || children(node).any(|child| child.as_hard_line_break().is_some())
+        {
             return;
         }
         let mut group = vec![Edit::new(
@@ -496,10 +484,21 @@ impl<'a> Normalizer<'_, 'a> {
                 _ => None,
             })
             .collect::<Vec<_>>();
+        // A tag over several lines has no width.
+        if rows.iter().any(|(_, row)| self.source[row.clone()].contains('\n')) {
+            return;
+        }
+        // A `|` cannot go before an `@` that starts its line.
+        if rows
+            .iter()
+            .any(|(_, row)| self.source[..row.end].rsplit('\n').next().is_some_and(starts_with_at))
+        {
+            return;
+        }
         let mut widths = vec![3; align.len()];
         for (texts, _) in &rows {
             for (width, text) in widths.iter_mut().zip(texts) {
-                *width = (*width).max(text_width(&content[text.clone()]));
+                *width = (*width).max(text_width(&self.source[text.clone()]));
             }
         }
 
@@ -516,7 +515,7 @@ impl<'a> Normalizer<'_, 'a> {
                     return;
                 }
                 group.push(Edit::new(gap_start..text.start, separator));
-                separator = format!("{:1$} | ", "", width - text_width(&content[text.clone()]));
+                separator = format!("{:1$} | ", "", width - text_width(&self.source[text.clone()]));
                 gap_start = text.end;
             }
             let mut last = separator.trim_end().to_string();
@@ -599,6 +598,11 @@ impl<'a> Normalizer<'_, 'a> {
         }
         Some(Edit::new(start..end, delimiter))
     }
+}
+
+/// Whether `line` starts with an `@`, as of a block tag or an escape such as `@@`.
+fn starts_with_at(line: &str) -> bool {
+    line.trim_start_matches([' ', '\t']).starts_with('@')
 }
 
 /// Whether `gap` holds only spaces around one `|`, which only a row's edge
