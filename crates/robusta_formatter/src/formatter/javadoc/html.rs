@@ -1,4 +1,4 @@
-use robusta_javadoc::{Block, Flow, FlowKind, HtmlBlock, block_tag_at};
+use robusta_javadoc::{Block, Flow, FlowKind, HtmlBlock, block_tag_at, starts_with_escape};
 use robusta_syntax::identifier::is_horizontal_whitespace_char;
 
 use super::is_empty_paragraph;
@@ -148,7 +148,7 @@ impl Layout {
             match self.empty_paragraph.take() {
                 Some(empty) => {
                     let tag = if is_simple_tag(&empty[0]) { "<p>" } else { &empty[0] };
-                    prepend_tag(&mut atoms[0], tag);
+                    prepend_tag(&mut atoms, &mut line_starts, tag);
                 }
                 // Without `<p>`, only the blank line keeps a nested paragraph apart.
                 None => nested &= !self.blank,
@@ -157,7 +157,7 @@ impl Layout {
             if block_element {
                 nested = false;
             } else {
-                prepend_tag(&mut atoms[0], "<p>");
+                prepend_tag(&mut atoms, &mut line_starts, "<p>");
             }
         }
 
@@ -245,12 +245,22 @@ fn is_simple_tag(tag: &str) -> bool {
 fn glue_tag(atoms: &mut Vec<String>, line_starts: &mut Vec<usize>) {
     if atoms.len() > 1 && atoms[0].ends_with('>') && split_tag(&atoms[0]).1.is_empty() {
         let tag = atoms.remove(0);
-        prepend_tag(&mut atoms[0], &tag);
         shift_line_starts(line_starts);
+        prepend_tag(atoms, line_starts, &tag);
     }
 }
 
-fn prepend_tag(atom: &mut String, tag: &str) {
+/// Join `tag` to the first word, or give it its own line before an escape such as `@@`.
+fn prepend_tag(atoms: &mut Vec<String>, line_starts: &mut Vec<usize>, tag: &str) {
+    let atom = &mut atoms[0];
+    if starts_with_escape(atom) {
+        atoms.insert(0, tag.to_string());
+        for start in &mut *line_starts {
+            *start += 1;
+        }
+        line_starts.insert(0, 1);
+        return;
+    }
     let leading = atom.len() - atom.trim_start_matches(is_horizontal_whitespace_char).len();
     atom.replace_range(..leading, tag);
 }

@@ -73,10 +73,14 @@ fn alloc_atoms<'ast>(atoms: Vec<String>, f: &JavaFormatter<'_, 'ast>) -> Vec<&'a
 }
 
 fn write_fill<'ast>(atoms: &[&'ast str], f: &mut JavaFormatter<'_, 'ast>) {
-    let separator = soft_line_break_or_space();
     let mut fill = f.fill();
     for atom in atoms {
-        fill.entry(&separator, &text(atom));
+        // An escape, such as `@@`, is one only at the start of a line.
+        if atom.starts_with('@') {
+            fill.entry(&hard_line_break(), &text(atom));
+        } else {
+            fill.entry(&soft_line_break_or_space(), &text(atom));
+        }
     }
     fill.finish();
 }

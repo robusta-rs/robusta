@@ -1700,18 +1700,130 @@ fn javadoc_keeps_at_lines_inside_an_inline_tag() {
     ");
 }
 
-/// `@@` and `@*` are escapes only at the start of a line.
+/// `@@` and `@*` are escapes only at the start of a line, and start neither a paragraph nor a tag.
 #[test]
-fn traditional_javadoc_keeps_escapes_inside_an_inline_tag_at_the_start_of_a_line() {
+fn javadoc_keeps_escapes_at_the_start_of_their_line() {
     let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
-    let source =
-        "/**\n * See {@link Object the\n * @@since   label\n * @* a} here.\n */\nclass A {}\n";
-    assert_snapshot!(format_stable_with_options(source, &options), @"
+    let text = "word   word\n@* y\n   @@since   x\nand @@ more\n\n  @@   a\n@see Object x\n@@since y\n\n@* z";
+    let traditional = format!("/**\n * {}\n */\nclass A {{}}\n", text.cow_replace('\n', "\n * "));
+    assert_snapshot!(format_stable_with_options(&traditional, &options), @"
+    /**
+     * word word
+     * @* y
+     * @@since x and @@ more
+     *
+     * @@ a
+     *
+     * @see Object x
+     *     @@since y
+     *
+     *     @* z
+     */
+    class A {}
+    ");
+    let markdown = format!("{}class A {{}}\n", markdown_comment(text));
+    assert_snapshot!(format_stable_with_options(&markdown, &options), @"
+    /// word word
+    /// @* y
+    /// @@since x and @@ more
+    ///
+    /// @@ a
+    ///
+    /// @see Object x
+    ///   @@since y
+    ///
+    /// @* z
+    class A {}
+    ");
+}
+
+#[test]
+fn traditional_javadoc_keeps_escapes_after_a_tag_at_the_start_of_their_line() {
+    let options = |paragraph_html_tags, line_wrapping_style| Options {
+        javadoc: Some(JavadocOptions {
+            paragraph_html_tags,
+            line_wrapping_style,
+            ..JavadocOptions::default()
+        }),
+        ..Options::default()
+    };
+    let source = "/**
+ * See {@link Object the
+ * @@since   label
+ * @* a} and {@summary
+ * @@b}.
+ * <p>
+ * @@c   d
+ *
+ * @* e
+ * f
+ * <ul>
+ * <li>
+ * @@g
+ * </ul>
+ * <pre>h</pre>
+ * @@i
+ * <h2>J</h2> @@k
+ * {@link Object l
+ *
+ * @since m}
+ */
+class A {}
+";
+    assert_snapshot!(format_stable_with_options(source, &options(false, LineWrappingStyle::Greedy)), @"
     /**
      * See {@link Object the
-     *
      * @@since label
-     * @* a} here.
+     * @* a} and {@summary
+     * @@b}.
+     *
+     * <p>
+     * @@c d
+     *
+     * @* e f
+     *
+     * <ul>
+     *   <li>
+     *       @@g
+     * </ul>
+     *
+     * <pre>h</pre>
+     *
+     * @@i
+     *
+     * <h2>J</h2> @@k {@link Object l
+     *
+     * @since m}
+     */
+    class A {}
+    ");
+    assert_snapshot!(format_stable_with_options(source, &options(true, LineWrappingStyle::Keep)), @"
+    /**
+     * See {@link Object the
+     * @@since label
+     * @* a} and {@summary
+     * @@b}.
+     *
+     * <p>
+     * @@c d
+     *
+     * <p>
+     * @* e
+     * f
+     *
+     * <ul>
+     *   <li>
+     *       @@g
+     * </ul>
+     *
+     * <pre>h</pre>
+     *
+     * @@i
+     *
+     * <h2>J</h2> @@k
+     * {@link Object l
+     *
+     * <p>@since m}
      */
     class A {}
     ");
