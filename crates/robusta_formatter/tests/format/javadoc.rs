@@ -1851,6 +1851,107 @@ fn markdown_javadoc_keeps_the_text_after_an_unclosed_inline_tag() {
     ");
 }
 
+#[test]
+fn traditional_javadoc_keeps_the_text_after_an_unclosed_inline_tag() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "/**\n * See   {@link Object\n * kept   words\n * @since   2\n * @author   me\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * See
+     * {@link Object
+     * kept   words
+     * @since   2
+     * @author   me
+     */
+    class A {}
+    ");
+    let source = "/**\n * <pre>{@code {</pre>\n * @since   2\n * @author   me\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * <pre>{@code {</pre>
+     * @since   2
+     * @author   me
+     */
+    class A {}
+    ");
+}
+
+#[test]
+fn a_block_tag_with_an_unclosed_inline_tag_stays_last() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source =
+        "/**\n * @since 2\n * @see Object\n * @return a {@link Object b\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * @see Object
+     * @since 2
+     * @return a {@link Object b
+     */
+    class A {}
+    ");
+    let source = "/// @since 2\n/// @see Object\n/// @return a {@link Object b\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// @see Object
+    /// @since 2
+    /// @return a {@link Object b
+    class A {}
+    ");
+}
+
+#[test]
+fn a_literal_hides_the_end_of_the_region_around_it() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "/**\n * <pre>\n * a {@code </pre>}  b\n *   c\n * </pre>\n * @since   2\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * <pre>
+     * a {@code </pre>}  b
+     *   c
+     * </pre>
+     *
+     * @since 2
+     */
+    class A {}
+    ");
+    let source = "/**\n * <pre>{@code\n * run(() -> a);\n * </pre>\n * <pre>\n * run(() -> b);\n * }</pre>\n * @since   2\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * <pre>{@code
+     * run(() -> a);
+     * </pre>
+     * <pre>
+     * run(() -> b);
+     * }</pre>
+     *
+     * @since 2
+     */
+    class A {}
+    ");
+    let source =
+        "/**\n * ```\n * {@code b\n * ```\n * @since   1}\n * @since   2\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * ```
+     * {@code b
+     * ```
+     * @since   1}
+     *
+     * @since 2
+     */
+    class A {}
+    ");
+    let source = "/**\n * {@code a\n * b} ```\n * @since   2\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * {@code a
+     * b} ```
+     *
+     * @since 2
+     */
+    class A {}
+    ");
+}
+
 /// javadoc reads a list item in the paragraph, which hides that the line after it is code.
 #[test]
 fn markdown_javadoc_joins_a_number_that_javadoc_reads_as_a_list_marker() {

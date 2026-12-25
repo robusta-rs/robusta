@@ -9,7 +9,7 @@ mod wrap;
 
 use robusta_ast::Comment;
 use robusta_formatter_core::write;
-use robusta_javadoc::{Block, Flow, FlowKind, HtmlBlock, Javadoc, JavadocKind};
+use robusta_javadoc::{Block, Flow, FlowKind, HtmlBlock, Javadoc, JavadocKind, Structure};
 use robusta_syntax::line_terminator::contains_line_terminator;
 
 use crate::formatter::prelude::*;
@@ -48,8 +48,8 @@ pub(super) fn format_javadoc_comment(
 ) {
     let document = Javadoc::from_comment(f.source_text().as_str(), &comment)
         .expect("formatting policy accepts only Javadoc comments");
-    let blocks = content_blocks(document, options);
-    let blocks = order_tags(blocks, f.comments().declared_parameters(document));
+    let structure = content_structure(document, options);
+    let blocks = order_tags(structure, f.comments().declared_parameters(document));
     let blocks = arrange_blocks(blocks, document.kind(), options);
     match document.kind() {
         JavadocKind::Traditional => {
@@ -177,21 +177,14 @@ fn write_units(units: Vec<Unit>, options: JavadocOptions, f: &mut JavaFormatter<
     );
 }
 
-/// The comment's blocks, none when it has no content. An empty comment is
-/// kept, as javadoc tells it apart from no comment.
-fn content_blocks(document: Javadoc<'_>, options: JavadocOptions) -> Vec<Block> {
-    let structure = match document.kind() {
+fn content_structure(document: Javadoc<'_>, options: JavadocOptions) -> Structure {
+    match document.kind() {
         JavadocKind::Traditional => document.structure(),
         JavadocKind::Markdown => normalized_structure(
             &document.literal_lines().expect("literal Javadoc delimiters").join("\n"),
             options.capitalize_descriptions,
         ),
-    };
-    let mut blocks = structure.into_blocks();
-    if blocks.iter().all(is_empty_block) {
-        blocks.clear();
     }
-    blocks
 }
 
 /// Whether `comment-line-strategy` lets `document` take one line.
@@ -238,8 +231,14 @@ fn write_atoms(
 /// A block tag and the blocks that continue it.
 type TagSection = Vec<Block>;
 
-/// Order the block tags after the description and rename synonyms.
-fn order_tags(mut blocks: Vec<Block>, declared: Option<DeclaredParameters<'_>>) -> Vec<Block> {
+/// The comment's blocks, none when it has no content, with the block tags after the description in
+/// order and synonyms renamed. An empty comment is kept, as javadoc tells it apart from no comment.
+fn order_tags(structure: Structure, declared: Option<DeclaredParameters<'_>>) -> Vec<Block> {
+    let ends_in_unclosed_tag = structure.ends_in_unclosed_tag();
+    let mut blocks = structure.into_blocks();
+    if blocks.iter().all(is_empty_block) {
+        blocks.clear();
+    }
     let Some(first_tag) = blocks.iter().position(|block| block_tag_name(block).is_some()) else {
         return blocks;
     };
@@ -257,6 +256,8 @@ fn order_tags(mut blocks: Vec<Block>, declared: Option<DeclaredParameters<'_>>) 
         }
         sections.last_mut().expect("the first block opens a tag").1.push(block);
     }
+    // An unclosed inline tag would hold every section put after its own.
+    let last = sections.pop_if(|_| ends_in_unclosed_tag);
     sections.sort_by_key(|(rank, _)| *rank);
     let mut sections: Vec<TagSection> = sections.into_iter().map(|(_, section)| section).collect();
     if let Some(declared) = declared {
@@ -265,7 +266,7 @@ fn order_tags(mut blocks: Vec<Block>, declared: Option<DeclaredParameters<'_>>) 
     }
     let throws = listed_range(&sections, "throws");
     sections[throws].sort_by(|left, right| tag_subject(left).cmp(&tag_subject(right)));
-    blocks.extend(sections.into_iter().flatten());
+    blocks.extend(sections.into_iter().chain(last.map(|(_, section)| section)).flatten());
     blocks
 }
 

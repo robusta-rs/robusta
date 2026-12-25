@@ -6,7 +6,7 @@ mod utils;
 pub use javadoc::{Javadoc, JavadocKind};
 pub use javadoc_tag::{Tag, TagForm};
 pub use parse::{JavadocParts, parse_javadoc};
-pub use utils::markdown_margin;
+pub use utils::{markdown_margin, run_len};
 
 #[cfg(test)]
 pub mod tests {
