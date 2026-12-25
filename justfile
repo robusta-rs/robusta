@@ -141,6 +141,12 @@ robusta:
 watch-robusta *args='':
   just watch 'cargo run -p robusta_cli -- {{args}}'
 
+# Create a new lint rule
+new-rule name:
+  cargo run -p rulegen {{name}}
+  just config-schema
+  just fmt
+
 # ==================== UTILITIES & ADVANCED ====================
 
 # Generate website documentation, intended for updating the robusta.rs website.

@@ -1497,6 +1497,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "rulegen"
+version = "0.0.0"
+dependencies = [
+ "convert_case",
+ "handlebars",
+ "insta",
+ "robusta_tasks_common",
+ "serde",
+]
+
+[[package]]
 name = "rust-lapper"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
