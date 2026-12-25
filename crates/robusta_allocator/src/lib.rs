@@ -7,6 +7,7 @@
 
 mod accessor;
 mod address;
+mod alloc;
 mod allocator;
 mod allocator_api2;
 #[cfg(not(feature = "testing"))]

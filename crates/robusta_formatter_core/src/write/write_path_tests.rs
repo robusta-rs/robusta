@@ -49,7 +49,7 @@ fn write_streams_arguments_in_order() {
 
     let elements = f.into_vec();
     assert_eq!(
-        &*elements,
+        elements.as_slice(),
         [FormatElement::token("class"), FormatElement::Space, FormatElement::token("A"),]
     );
 }
@@ -78,8 +78,11 @@ fn nested_content_leaves_the_parents_elements_in_place() {
     let nested = f.format_to_vec(|f| crate::write!(f, [token("inner")]));
     crate::write!(f, [token("after")]);
 
-    assert_eq!(&*nested, [FormatElement::token("inner")]);
-    assert_eq!(&*f.into_vec(), [FormatElement::token("before"), FormatElement::token("after")]);
+    assert_eq!(nested.as_slice(), [FormatElement::token("inner")]);
+    assert_eq!(
+        f.into_vec().as_slice(),
+        [FormatElement::token("before"), FormatElement::token("after")]
+    );
 }
 
 #[test]
@@ -170,7 +173,7 @@ fn join_with_writes_the_separator_between_entries() {
     formatter.join_with(space()).entry(&token("a")).entry(&token("b")).entry(&token("c"));
 
     assert_eq!(
-        &*formatter.into_vec(),
+        formatter.into_vec().as_slice(),
         [
             FormatElement::token("a"),
             FormatElement::Space,
@@ -209,7 +212,7 @@ fn format_args_nest_as_a_single_argument() {
     crate::write!(f, [format_args!(token("a"), space()), token("b")]);
 
     assert_eq!(
-        &*f.into_vec(),
+        f.into_vec().as_slice(),
         [FormatElement::token("a"), FormatElement::Space, FormatElement::token("b"),]
     );
 }
@@ -270,7 +273,10 @@ fn replace_end_swaps_the_written_tail() {
     crate::write!(f, [token("keep"), token("drop"), token("drop too")]);
     f.replace_end(1, &[FormatElement::token("tail")]);
 
-    assert_eq!(&*f.into_vec(), [FormatElement::token("keep"), FormatElement::token("tail")]);
+    assert_eq!(
+        f.into_vec().as_slice(),
+        [FormatElement::token("keep"), FormatElement::token("tail")]
+    );
 }
 
 #[test]
@@ -291,7 +297,7 @@ fn group_then_indent_marks_only_content_that_can_start_a_line() {
 
     let allocator = &Allocator::new();
     assert_eq!(
-        &*elements(&format_args!(token("name"), group(&token("()"))), allocator),
+        elements(&format_args!(token("name"), group(&token("()"))), allocator).as_slice(),
         [
             FormatElement::token("before"),
             FormatElement::Tag(Tag::StartGroup(Group::new())),

@@ -180,7 +180,7 @@ impl<'buf, 'ast, C> Formatter<'buf, 'ast, C> {
     #[inline]
     pub fn write_element(&mut self, element: FormatElement<'ast>) {
         match &mut self.soft_lines {
-            None => self.state.elements_mut().push(element),
+            None => self.state.elements_mut().push_fast(element),
             Some(soft_lines) => soft_lines.write(element, self.state),
         }
     }
@@ -246,7 +246,8 @@ impl<'buf, 'ast, C> Formatter<'buf, 'ast, C> {
         for index in indent.end..written.len() {
             written.swap(index - indent.len(), index);
         }
-        elements.truncate(elements.len() - indent.len());
+        let len = elements.len() - indent.len();
+        elements.truncate(len);
     }
 }
 
