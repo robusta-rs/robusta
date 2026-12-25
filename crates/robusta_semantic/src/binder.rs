@@ -153,7 +153,7 @@ fn bind_pattern_variable<'a>(
     pattern_id: NodeId,
     builder: &mut SemanticBuilder<'a>,
 ) {
-    let PatternScope { scope_id, parts, unmatched, follows_do_body, redeclares } =
+    let PatternScope { scope_id, parts, unmatched, only_in_javac, redeclares } =
         pattern_scope(&builder.nodes, pattern_id, name.name, builder.current_scope_id);
     let symbol_id =
         builder.declare_symbol_in_parts(name, SymbolKind::PatternVariable, scope_id, &parts);
@@ -161,7 +161,7 @@ fn bind_pattern_variable<'a>(
     if let Some(unmatched) = unmatched {
         builder.pending_patterns.push((symbol_id, unmatched));
     }
-    if follows_do_body {
+    if only_in_javac {
         builder.possible_patterns.push(symbol_id);
     }
     if let Some(declared) = redeclares {
