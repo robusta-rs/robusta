@@ -305,7 +305,7 @@ impl<'a> Parser<'a> {
             let ty = self.variable_type()?;
             let name = self.binding_identifier("the loop variable name")?;
             let dims = self.array_type_dimensions()?;
-            Self::reject_var_dims(&ty, &dims)?;
+            let ty = self.resolve_var(ty, dims.is_empty());
             let span = self.end_span(name.span.start);
             let declarator = VariableDeclarator::new(span, name, dims, None, self);
             let declaration =
@@ -333,12 +333,6 @@ impl<'a> Parser<'a> {
             Some(ForInit::Expressions(self.alloc(expressions)))
         };
         self.expect(TokenKind::Semicolon, "`;` after the `for` initializer")?;
-        if let Some(ForInit::Declaration(declaration)) = &init {
-            Self::validate_local_variable_type_inference(
-                &declaration.ty,
-                &declaration.declarators,
-            )?;
-        }
         let condition =
             if self.kind() == TokenKind::Semicolon { None } else { Some(self.expression()?) };
         self.expect(TokenKind::Semicolon, "`;` after the `for` condition")?;

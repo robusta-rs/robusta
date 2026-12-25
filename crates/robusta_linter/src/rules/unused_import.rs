@@ -51,6 +51,12 @@ impl Rule for UnusedImport {
             return;
         }
         let (name, name_span) = (symbol.name(), symbol.name_span());
+        // Until Java 10, the `var` of a local variable could name the import.
+        if name == "var"
+            && context.nodes().iter().any(|node| matches!(node.kind(), AstKind::VarType(_)))
+        {
+            return;
+        }
 
         // A Javadoc reference is a real use; deleting the import would break the
         // documentation reference, so the deletion would not be meaning-preserving.
@@ -103,6 +109,13 @@ mod tests {
         ] {
             Tester::new(UnusedImport::NAME).passes(source);
         }
+    }
+
+    #[test]
+    fn keeps_an_import_that_var_may_name() {
+        let tester = Tester::new(UnusedImport::NAME);
+        tester.passes("import p.var; class A { void f() { var a = null; } }");
+        tester.fixes("import p.var;\nclass A { int var; }\n", "class A { int var; }\n");
     }
 
     #[test]

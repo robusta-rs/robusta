@@ -116,11 +116,6 @@ impl<'a> Parser<'a> {
         let start = self.cur_start();
         let modifiers = self.modifiers()?;
         let ty = self.variable_type()?;
-        if matches!(ty, VariableType::Var(_))
-            && self.kind_after_annotations() == TokenKind::Ellipsis
-        {
-            return Err(diagnostics::var_varargs_parameter(ty.span()));
-        }
         self.formal_parameter(start, modifiers, ty, "the lambda parameter name")
     }
 

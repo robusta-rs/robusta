@@ -478,6 +478,41 @@ fn parses_var_in_inferred_variable_type_positions() {
 }
 
 #[test]
+fn parses_var_as_a_class_name_where_inference_is_ruled_out() {
+    let allocator = Allocator::new();
+    let statements = first_method_statements(
+        &allocator,
+        "class A { void f() { \
+                 var missing; \
+                 var first = null, second; \
+                 var dims[] = null; \
+                 for (var item[] : items) { use(item); } \
+                 mapper = (var left[], var... right) -> left; \
+             } }",
+    );
+    assert_eq!(statements.len(), 5);
+
+    for statement in &statements[..3] {
+        let Statement::LocalVariable(local) = statement else {
+            panic!("expected a local variable declaration");
+        };
+        assert!(matches!(&local.ty, VariableType::Simple(ty) if ty.name.name == "var"));
+    }
+
+    let Statement::EnhancedFor(for_each) = &statements[3] else {
+        panic!("expected an enhanced for statement");
+    };
+    assert!(matches!(&for_each.declaration.ty, VariableType::Simple(_)));
+
+    let Expression::Lambda(lambda) = assignment_value(&statements[4]) else {
+        panic!("expected a lambda assignment value");
+    };
+    for param in &lambda.params.items {
+        assert!(matches!(&param.ty, Some(VariableType::Simple(_))));
+    }
+}
+
+#[test]
 fn parses_unnamed_variables_in_declarator_id_positions() {
     let allocator = Allocator::new();
     let source = "class A { \
