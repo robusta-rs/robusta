@@ -3146,11 +3146,8 @@ fn comments_around_nodeless_tokens_keep_their_line_and_side() {
     ");
 }
 
-// After a comment that ends the line, a field name is indented as a member and
-// the token is not, so lines compare without their indentation.
 #[test]
 fn a_dot_before_a_nodeless_token_takes_comments_as_a_dot_before_a_name_does() {
-    let lines = |code: &str| code.lines().map(str::trim_start).collect::<Vec<_>>().join("\n");
     for (before, after) in [
         ("", " // c\n"),
         ("", "\n// c\n"),
@@ -3159,6 +3156,7 @@ fn a_dot_before_a_nodeless_token_takes_comments_as_a_dot_before_a_name_does() {
         ("", " /* c */ "),
         ("", "\n/* c */ "),
         ("", " /* c\n * d */\n"),
+        ("\n/* b */ ", ""),
         (" /* b */ ", " // c\n"),
         (" // b\n", " /* c */ "),
         (" // b\n// d\n", " // c\n// e\n"),
@@ -3170,18 +3168,52 @@ fn a_dot_before_a_nodeless_token_takes_comments_as_a_dot_before_a_name_does() {
                 "name",
                 ["this", "class", "new B()", "super::m"].as_slice(),
             ),
+            (
+                "class A { void f() { if (a",
+                ") {} } }",
+                "name",
+                ["this", "class", "new B()"].as_slice(),
+            ),
             ("class A { A() { a", "; } }", "new B()", ["super()", "<T>super()"].as_slice()),
             ("import a", ";", "B", ["*"].as_slice()),
         ] {
             let source = |operand: &str| format!("{prefix}{before}.{after}{operand}{suffix}");
-            let named = lines(&fmt(&source(name)));
+            let named = fmt(&source(name));
             for operand in operands {
                 let source = source(operand);
-                assert_eq!(lines(&fmt(&source)), named.cow_replace(name, operand), "{source:?}");
+                assert_eq!(fmt(&source), named.cow_replace(name, operand), "{source:?}");
                 check_contract_at_widths_and_modes(&source);
             }
         }
     }
+}
+
+#[test]
+fn a_qualified_creation_wraps_after_a_comment_as_the_line_it_continues() {
+    let source = "class Depot { void ship() {\n\
+                  label = depot. /* printed */\nnew Label(orderNumberOfTheCustomer, \
+                  customerNumberOfTheOrder, regionNumberOfTheDepot, zone);\n\
+                  label = depot. // printed\nnew Label(orderNumberOfTheCustomer, \
+                  customerNumberOfTheOrder, regionNumberOfTheDepot, zoneOfTheDepot); } }";
+    assert_snapshot!(format_stable(source), @"
+    class Depot {
+      void ship() {
+        label = depot /* printed */.new Label(
+          orderNumberOfTheCustomer,
+          customerNumberOfTheOrder,
+          regionNumberOfTheDepot,
+          zone
+        );
+        label = depot // printed
+          .new Label(
+            orderNumberOfTheCustomer,
+            customerNumberOfTheOrder,
+            regionNumberOfTheDepot,
+            zoneOfTheDepot
+          );
+      }
+    }
+    ");
 }
 
 #[test]

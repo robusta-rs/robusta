@@ -11,6 +11,7 @@ use crate::print::type_parameters::format_type_arguments_before_name;
 use crate::print::{FormatWrite, format_dot_before_nodeless_operand};
 use crate::utils::braced_body::format_head_body;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
+use crate::utils::is_header_condition;
 use crate::utils::member_chain::format_member_chain;
 use crate::utils::statement_body::{
     comment_ends_line_before_opener, format_callee, format_on_wrapped_line,
@@ -52,7 +53,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, QualifiedClassInstanceCreation<'a>>
             });
             format_creation(f, &class, class_end, &self.args(), self.body());
         });
-        format_dot_before_nodeless_operand(span, &creation, f);
+        let in_header = is_header_condition(self.parent(), self.span);
+        format_dot_before_nodeless_operand(span, &creation, in_header, f);
     }
 }
 

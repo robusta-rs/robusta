@@ -123,7 +123,8 @@ fn format_dotted_names<'p, 'a: 'p>(
     format_dotted_name(first, parts, wrap, f, Format::fmt);
 }
 
-fn format_dotted_name<'a, Part>(
+/// `first`, then each of `parts` after a `.`, which can break where `wrap`.
+pub fn format_dotted_name<'a, Part>(
     first: &(impl Format<'a, JavaFormatContext<'a>> + GetSpan),
     parts: impl Iterator<Item = (Span, Part)>,
     wrap: bool,
