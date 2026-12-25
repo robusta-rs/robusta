@@ -502,6 +502,26 @@ fn a_local_or_parameter_redeclared_in_its_scope_is_an_error() {
             &[],
         ),
         ("void m(Object o) { while (!(o instanceof String s)) { break; } String s = \"\"; }", &[]),
+        (
+            "void m(Object o) { while (!(o instanceof String s)) { for (;;) break; } String s = \"\"; }",
+            &["s"],
+        ),
+        // javac 17 alone accepts these: it takes the `break` for one out of the loop.
+        (
+            "void m(Object o, boolean c) { l: { while (!(o instanceof String s)) { \
+             if (c) break l; } String s = \"\"; } }",
+            &[],
+        ),
+        (
+            "void m(Object o, int n) { while (!(o instanceof String s)) { \
+             switch (n) { case 1: break; } } String s = \"\"; }",
+            &[],
+        ),
+        (
+            "void m(Object o, int n) { while (!(o instanceof String s)) { \
+             switch (n) { case 1 -> n++; default -> n--; } } String s = \"\"; }",
+            &[],
+        ),
         // javac alone rejects these, the second only in 17: it keeps the pattern
         // variable in scope.
         (

@@ -45,8 +45,8 @@ pub struct SemanticBuilder<'a> {
     /// this unmatched branch cannot complete normally.
     pub(crate) pending_patterns: Vec<(SymbolId, &'a Statement<'a>)>,
     /// Pattern variables, sorted, whose last part may not hold: it waits on an
-    /// unmatched branch that declarations outside the file decide, or only
-    /// javac keeps the variable in scope there.
+    /// unmatched branch that declarations outside the file decide, or javac
+    /// releases differ from the JLS there.
     pub(crate) possible_patterns: Vec<SymbolId>,
     /// Pattern variables, each with the name of an earlier one it may not
     /// share its name with.
