@@ -4,10 +4,13 @@ use std::{fmt, marker::PhantomData};
 
 use oxc_index::IndexVec;
 use robusta_allocator::{Allocator, HashMap as ArenaHashMap, Vec as ArenaVec, hash_map::Entry};
-use robusta_ast::ImportKind;
 use robusta_span::Span;
 use robusta_str::{ArenaIdentHashMap, Ident};
-use robusta_syntax::{reference::ReferenceId, scope::ScopeId, symbol::SymbolId};
+use robusta_syntax::{
+    reference::{Reference, ReferenceId},
+    scope::ScopeId,
+    symbol::{SymbolId, SymbolKind},
+};
 use self_cell::self_cell;
 
 use crate::NodeId;
@@ -98,7 +101,7 @@ impl<'cell> ScopingInner<'cell> {
             allocator,
             symbols,
             references.iter_enumerated().flat_map(|(id, reference)| {
-                [reference.symbol_id, reference.possible_symbol_id]
+                [reference.symbol_id(), reference.possible_symbol_id()]
                     .into_iter()
                     .flatten()
                     .map(move |symbol| (symbol.index(), id))
@@ -132,113 +135,6 @@ impl Scope {
 
     pub const fn is_type(&self) -> bool {
         self.is_type
-    }
-}
-
-/// The declaration classes needed by file-local lint rules.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SymbolKind {
-    Import(ImportKind),
-    Type,
-    TypeParameter,
-    Method,
-    Field,
-    RecordComponent,
-    EnumConstant,
-    Parameter,
-    LocalVariable,
-    EnhancedForVariable,
-    Resource,
-    CatchParameter,
-    PatternVariable,
-}
-
-impl SymbolKind {
-    pub const fn is_local_variable(self) -> bool {
-        matches!(
-            self,
-            Self::LocalVariable
-                | Self::EnhancedForVariable
-                | Self::Resource
-                | Self::PatternVariable
-        )
-    }
-
-    /// Whether a declaration of this kind may not share its name with an
-    /// earlier one of `other` in scope: both are local variables or
-    /// parameters, both are fields, both declare or singly import a class or
-    /// interface (JLS 6.4, 7.5.1, 8.3), or both are type parameters.
-    pub(crate) const fn conflicts_with(self, other: Self) -> bool {
-        (self.is_local_or_parameter() && other.is_local_or_parameter())
-            || (self.is_field() && other.is_field())
-            || (self.is_type_name() && other.is_type_name())
-            || matches!((self, other), (Self::TypeParameter, Self::TypeParameter))
-    }
-
-    /// A local variable, or a method, constructor, lambda, or exception
-    /// parameter.
-    const fn is_local_or_parameter(self) -> bool {
-        self.is_local_variable() || matches!(self, Self::Parameter | Self::CatchParameter)
-    }
-
-    /// A field, including an enum constant or a record component's field.
-    const fn is_field(self) -> bool {
-        matches!(self, Self::Field | Self::RecordComponent | Self::EnumConstant)
-    }
-
-    /// A class or interface, or a single-type import of one.
-    const fn is_type_name(self) -> bool {
-        matches!(self, Self::Type | Self::Import(ImportKind::SingleType))
-    }
-
-    pub const fn is_variable(self) -> bool {
-        matches!(
-            self,
-            Self::Field
-                | Self::RecordComponent
-                | Self::EnumConstant
-                | Self::Parameter
-                | Self::LocalVariable
-                | Self::EnhancedForVariable
-                | Self::Resource
-                | Self::CatchParameter
-                | Self::PatternVariable
-        )
-    }
-
-    /// Whether a reference of kind `reference` can name a symbol of this kind.
-    pub(crate) const fn can_be_referenced_by(self, reference: ReferenceKind) -> bool {
-        match reference {
-            ReferenceKind::Type => matches!(
-                self,
-                Self::Type
-                    | Self::TypeParameter
-                    | Self::Import(ImportKind::SingleType | ImportKind::SingleStatic)
-            ),
-            ReferenceKind::Method => {
-                matches!(self, Self::Method | Self::Import(ImportKind::SingleStatic))
-            }
-            ReferenceKind::Read | ReferenceKind::Write | ReferenceKind::ReadWrite => {
-                self.is_variable()
-                    || matches!(
-                        self,
-                        Self::Type
-                            | Self::TypeParameter
-                            | Self::Import(ImportKind::SingleType | ImportKind::SingleStatic)
-                    )
-            }
-        }
-    }
-
-    /// The rank of this kind among the symbols of one name in a scope. Lookup
-    /// takes the lowest.
-    pub(crate) const fn lookup_priority(self) -> u8 {
-        match self {
-            kind if kind.is_variable() => 0,
-            Self::Method | Self::Type | Self::TypeParameter => 1,
-            Self::Import(_) => 2,
-            _ => 3,
-        }
     }
 }
 
@@ -296,78 +192,6 @@ impl<'a> Symbol<'a> {
 pub struct Redeclaration {
     pub span: Span,
     pub declaration: NodeId,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReferenceKind {
-    Read,
-    Write,
-    ReadWrite,
-    Type,
-    Method,
-}
-
-impl ReferenceKind {
-    pub const fn is_read(self) -> bool {
-        !matches!(self, Self::Write)
-    }
-
-    pub const fn is_write(self) -> bool {
-        matches!(self, Self::Write | Self::ReadWrite)
-    }
-}
-
-/// One simple-name use and its file-local resolution, if any.
-#[derive(Debug)]
-pub struct Reference<'a> {
-    pub(crate) name: Ident<'a>,
-    pub(crate) span: Span,
-    pub(crate) kind: ReferenceKind,
-    pub(crate) scope_id: ScopeId,
-    pub(crate) node_id: NodeId,
-    pub(crate) symbol_id: Option<SymbolId>,
-    pub(crate) possible_symbol_id: Option<SymbolId>,
-}
-
-impl<'a> Reference<'a> {
-    pub fn name(&self) -> &'a str {
-        self.name.as_str()
-    }
-
-    /// The name with its precomputed hash, for [`Scoping::symbols_for_name`].
-    pub const fn ident(&self) -> Ident<'a> {
-        self.name
-    }
-
-    pub const fn span(&self) -> Span {
-        self.span
-    }
-
-    pub const fn kind(&self) -> ReferenceKind {
-        self.kind
-    }
-
-    pub const fn scope_id(&self) -> ScopeId {
-        self.scope_id
-    }
-
-    pub const fn node_id(&self) -> NodeId {
-        self.node_id
-    }
-
-    pub const fn symbol_id(&self) -> Option<SymbolId> {
-        self.symbol_id
-    }
-
-    /// A pattern variable the name refers to instead of
-    /// [`symbol_id`](Self::symbol_id) where the pattern's part after a
-    /// statement holds. Declarations outside the file decide whether an `if`'s
-    /// unmatched branch can complete normally (JLS 6.3.2.2). Only javac keeps
-    /// a variable that the body of a `do` introduces (JLS 6.3.2.4), and only
-    /// javac 17 one after a labeled `if` that a `break` exits (JLS 6.3.2.7).
-    pub const fn possible_symbol_id(&self) -> Option<SymbolId> {
-        self.possible_symbol_id
-    }
 }
 
 /// Scope tree, symbol table, and resolved references for one compilation unit.
@@ -489,7 +313,7 @@ impl<'a> Scoping<'a> {
 
     /// Whether an assignment or an update targets the symbol.
     pub fn symbol_is_mutated(&self, symbol_id: SymbolId) -> bool {
-        self.references_for_symbol(symbol_id).any(|reference| reference.kind.is_write())
+        self.references_for_symbol(symbol_id).any(|reference| reference.kind().is_write())
     }
 
     pub fn symbol_is_referenced(&self, symbol_id: SymbolId) -> bool {

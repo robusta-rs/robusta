@@ -45,7 +45,7 @@ Avoid editing `generated` subdirectories.
 - `robusta_javadoc` - Javadoc structure for the formatter and linter
 - `robusta_config` - Configuration discovery and file selection
 - `robusta_diagnostics` - Error reporting
-- `robusta_syntax` - Operators and semantic index types
+- `robusta_syntax` - Operators, semantic index types, and symbol and reference kinds
 - `robusta_span` - Source spans
 - `robusta_str` - Identifier string type with a precomputed hash
 - `robusta_allocator` - Memory management

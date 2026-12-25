@@ -1,5 +1,5 @@
 use robusta_allocator::Allocator;
-use robusta_ast::{AstKind, ImportKind};
+use robusta_ast::AstKind;
 use robusta_semantic::{Reference, ReferenceKind, Symbol, SymbolId, SymbolKind};
 use robusta_span::Span;
 
@@ -384,7 +384,7 @@ fn escaped_imports_and_type_references_share_the_cooked_qualified_name() {
         let unit = semantic.nodes().compilation_unit();
         assert_eq!(unit.imports()[0].name.dotted(), "java.util.List");
         let scoping = semantic.scoping();
-        let (import, _) = symbol(scoping, SymbolKind::Import(ImportKind::SingleType), "List");
+        let (import, _) = symbol(scoping, SymbolKind::TypeImport, "List");
         assert!(scoping.symbol_is_referenced(import));
     }
 }

@@ -2,7 +2,7 @@
 
 use robusta_ast::{
     AnnotationInterfaceElementDeclaration, AstKind, BindingIdentifier, CatchParameter,
-    CompactConstructorDeclaration, EnumConstant, FormalParameter, ImportDeclaration,
+    CompactConstructorDeclaration, EnumConstant, FormalParameter, ImportDeclaration, ImportKind,
     MethodDeclaration, Modifier, ModifierKind, RecordComponent, TypeDeclarationKind, TypeParameter,
     VariableDeclarator,
 };
@@ -20,7 +20,11 @@ pub trait Binder<'a> {
 impl<'a> Binder<'a> for ImportDeclaration<'a> {
     fn bind(&self, builder: &mut SemanticBuilder<'a>) {
         if let Some(local) = &self.local {
-            builder.declare_symbol(local, SymbolKind::Import(self.kind));
+            let kind = match self.kind {
+                ImportKind::SingleStatic => SymbolKind::StaticImport,
+                _ => SymbolKind::TypeImport,
+            };
+            builder.declare_symbol(local, kind);
         }
     }
 }

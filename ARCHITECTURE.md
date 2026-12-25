@@ -78,8 +78,9 @@ Common functionality like error reporting (`robusta_diagnostics`), source positi
   - Identifier, whitespace, and line terminator character classes
   - Line helpers
   - Node, scope, symbol, and reference index types
+  - Symbol and reference kinds
   - Usable without depending on the tree
-- **Dependencies**: `robusta_allocator`, `robusta_ast_macros`, `robusta_span`
+- **Dependencies**: `robusta_allocator`, `robusta_ast_macros`, `robusta_span`, `robusta_str`
 
 #### robusta_ast
 

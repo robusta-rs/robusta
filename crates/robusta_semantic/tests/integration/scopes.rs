@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use robusta_allocator::Allocator;
-use robusta_ast::{AstKind, ImportKind};
+use robusta_ast::AstKind;
 use robusta_ast_visit::Visit;
 use robusta_semantic::{ScopeId, SymbolId, SymbolKind};
 
@@ -90,9 +90,7 @@ fn resolve_l(declaration: &str) -> Vec<String> {
         .iter()
         .filter(|reference| reference.name() == "L")
         .map(|reference| match reference.symbol_id() {
-            Some(id) if matches!(scoping.symbol(id).kind(), SymbolKind::Import(_)) => {
-                "import".to_string()
-            }
+            Some(id) if scoping.symbol(id).kind().is_import() => "import".to_string(),
             Some(id) => {
                 let index = types.iter().position(|&ty| ty == id).unwrap();
                 format!("type {index}")
@@ -310,7 +308,7 @@ fn semantic_type_parameters_shadow_imported_types() {
 
     let (parameter, _) = symbol(scoping, SymbolKind::TypeParameter, "T");
     assert!(scoping.symbol_is_referenced(parameter));
-    let (import, _) = symbol(scoping, SymbolKind::Import(ImportKind::SingleType), "T");
+    let (import, _) = symbol(scoping, SymbolKind::TypeImport, "T");
     assert!(!scoping.symbol_is_referenced(import));
 }
 
