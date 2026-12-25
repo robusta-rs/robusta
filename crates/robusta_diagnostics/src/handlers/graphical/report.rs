@@ -9,6 +9,7 @@
 
 use std::fmt::{self, Write as _};
 
+use cow_utils::CowUtils;
 use smallvec::SmallVec;
 
 use super::{
@@ -206,9 +207,36 @@ impl GraphicalReportHandler {
         if Self::fits_on_line(text, &opts) {
             f.write_str(opts.initial_indent)?;
             f.write_str(text.trim_end_matches(' '))
+        } else if text.contains("<U+") {
+            let text = Self::allow_breaks_before_code_points(text, &opts);
+            f.write_str(&textwrap::fill(&text, opts).cow_replace('\u{200b}', ""))
         } else {
             f.write_str(&textwrap::fill(text, opts))
         }
+    }
+
+    /// Puts a zero width space before each code point in a word wider than a
+    /// line, so that `textwrap` breaks the word there and not inside the code
+    /// point. Escaped text has no zero width space of its own.
+    fn allow_breaks_before_code_points(text: &str, opts: &textwrap::Options<'_>) -> String {
+        let width = opts.width.saturating_sub(Self::display_width(opts.subsequent_indent));
+        let mut result = String::with_capacity(text.len());
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                result.push('\n');
+            }
+            for word in opts.word_separator.find_words(line) {
+                if word.width > width {
+                    result.push_str(&word.cow_replace("<U+", "\u{200b}<U+"));
+                    // `textwrap` ignores the last break of a line that ends in `-`.
+                    result.push('\u{200b}');
+                } else {
+                    result.push_str(&word);
+                }
+                result.push_str(word.whitespace);
+            }
+        }
+        result
     }
 
     /// Skip word separation and optimal-fit layout when the text demonstrably
@@ -402,6 +430,33 @@ mod tests {
         assert_eq!(output.matches("<U+0085>").count(), 9);
         assert!(output.lines().all(|line| line.len() <= 24), "{output}");
         assert!(!output.contains('\u{85}'));
+    }
+
+    #[test]
+    fn code_points_are_not_split_where_a_word_is_wrapped() {
+        let text = format!("name `a\u{3164}b` hides `aa{}b-", "\u{3164}\u{e0001}".repeat(4));
+        let diagnostic = RobustaDiagnostic::error(text.clone())
+            .with_error_code("rule")
+            .with_help(text.clone())
+            .with_note(text);
+        for theme in [GraphicalTheme::none(), GraphicalTheme::unicode()] {
+            for width in [28, 34, 40] {
+                let mut output = String::new();
+                GraphicalReportHandler::new_themed(theme.clone())
+                    .with_width(width)
+                    .render_report(&mut output, &diagnostic)
+                    .unwrap();
+                // A word that fits on a line stays whole.
+                assert_eq!(output.matches("`a<U+3164>b`").count(), 3, "{output}");
+                assert_eq!(output.matches("<U+3164>").count(), 15, "{output}");
+                assert_eq!(output.matches("<U+E0001>").count(), 12, "{output}");
+                assert!(!output.contains('\u{200b}'));
+                assert!(
+                    output.lines().all(|line| textwrap::core::display_width(line) <= width),
+                    "{output}"
+                );
+            }
+        }
     }
 
     #[test]
