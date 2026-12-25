@@ -2266,7 +2266,7 @@ fn capitalize_descriptions_capitalizes_paragraphs_but_not_tag_descriptions() {
         " * <p>\n",
         " * second paragraph.\n",
         " *\n",
-        " * {@code label} stays as written.\n",
+        " * {@code label} stays as written, as does {@link List}<p>third paragraph.\n",
         " *\n",
         " * @return the label of this button\n",
         " */\n",
@@ -2289,7 +2289,9 @@ fn capitalize_descriptions_capitalizes_paragraphs_but_not_tag_descriptions() {
        *
        * <p>Second paragraph.
        *
-       * {@code label} stays as written.
+       * {@code label} stays as written, as does {@link List}
+       *
+       * <p>Third paragraph.
        *
        * @return the label of this button
        */
@@ -2603,6 +2605,59 @@ fn description_with_dot_summary_ends_at_inserted_paragraph_tags() {
         fmt_with_options(source, &options),
         "/**\n * Before.\n *\n * <p>@text <div>inside\n */\nclass A {}\n"
     );
+    // The `<p>` in an inline tag is part of its text.
+    let source = "/**\n * Before {@link Object a\n *\n * b} c\n *\n * d\n */\nclass A {}\n";
+    assert_eq!(
+        fmt_with_options(source, &options),
+        "/**\n * Before {@link Object a\n *\n * <p>b} c.\n *\n * <p>d\n */\nclass A {}\n"
+    );
+}
+
+#[test]
+fn text_in_an_inline_tag_keeps_its_case_and_ending() {
+    let options = |capitalize_descriptions, description_with_dot| {
+        settings(JavadocOptions {
+            capitalize_descriptions,
+            description_with_dot,
+            ..Default::default()
+        })
+    };
+    for (content, expected) in [
+        ("{@link\n * @deprecated\n * <p>}", "{@link\n * @deprecated\n *\n * <p>}"),
+        (
+            "Text {@linkplain Object a\n * @deprecated\n * <p>} b",
+            "Text {@linkplain Object a\n * @deprecated\n *\n * <p>} b.",
+        ),
+        (
+            "Text {@link Object a <!-- } --> b<p>c. d} e",
+            "Text {@link Object a <!-- } --> b\n *\n * <p>c. d} e.",
+        ),
+        ("{@return a\n * @deprecated\n * <p>b} c.", "{@return a\n * @deprecated\n *\n * <p>b} c."),
+        ("Text {@unknown a<p> b} c", "Text {@unknown a\n *\n * <p>b} c."),
+        ("Text {@link\n *\n * object a} b", "Text {@link\n *\n * object a} b."),
+        (
+            "Text {@link Object a <h2>b</h2> c} d",
+            "Text {@link Object a\n *\n * <h2>b</h2>\n *\n * c} d.",
+        ),
+        ("</blockquote>{@link A<p>b} c", "</blockquote>\n *\n * {@link A\n *\n * <p>b} c."),
+        ("Text {@link Object a\n *\n * @@b} c", "Text {@link Object a\n *\n * @@b} c."),
+        (
+            "Text {@link Object a\n *\n * {@code b} c} d",
+            "Text {@link Object a\n *\n * {@code b} c} d.",
+        ),
+        (
+            "Text {@link Object a\n *\n * b {@code c} d} e",
+            "Text {@link Object a\n *\n * b {@code c} d} e.",
+        ),
+    ] {
+        let source = format!("/**\n * {content}\n */\nclass A {{}}\n");
+        let expected = format!("/**\n * {expected}\n */\nclass A {{}}\n");
+        for options in
+            [options(false, DescriptionWithDot::Summary), options(true, DescriptionWithDot::Always)]
+        {
+            assert_eq!(fmt_with_options(&source, &options), expected);
+        }
+    }
 }
 
 #[test]
@@ -2613,6 +2668,8 @@ fn description_with_dot_ends_paragraphs_but_not_tag_descriptions() {
         " * Returns the label\n",
         " * <p>\n",
         " * Second paragraph 2\n",
+        " *\n",
+        " * {@link Object} starts the third\n",
         " *\n",
         " * Ends with {@code label}\n",
         " *\n",
@@ -2637,6 +2694,8 @@ fn description_with_dot_ends_paragraphs_but_not_tag_descriptions() {
        * Returns the label.
        *
        * <p>Second paragraph 2.
+       *
+       * {@link Object} starts the third.
        *
        * Ends with {@code label}
        *

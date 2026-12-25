@@ -38,6 +38,7 @@ pub struct Flow {
     ends_in_list_or_code: bool,
     html_start: Option<HtmlBlock>,
     html_end: Option<HtmlBlock>,
+    starts_in_inline_tag: bool,
     starts_verbatim: bool,
     ends_verbatim: bool,
     pending_space: bool,
@@ -55,6 +56,7 @@ impl Flow {
             ends_in_list_or_code: false,
             html_start: None,
             html_end: None,
+            starts_in_inline_tag: false,
             starts_verbatim: false,
             ends_verbatim: false,
             pending_space: false,
@@ -127,6 +129,12 @@ impl Flow {
         self.atoms
             .get(usize::from(after_paragraph_tag && self.starts_with_bare_tag()))
             .is_some_and(|atom| starts_with_block_element(atom, after_paragraph_tag))
+    }
+
+    /// Whether this flow of a traditional comment continues an inline tag, which block HTML or a
+    /// blank line splits.
+    pub fn starts_in_inline_tag(&self) -> bool {
+        self.starts_in_inline_tag
     }
 
     /// Whether the first atom begins with code or literal text.
@@ -275,7 +283,7 @@ impl Structure {
                     && wraps(&content, range)
             });
         let literals = Literals { content: &content, ranges: &ranges, wrapped: &wrapped };
-        let mut builder = Builder::new(JavadocKind::Traditional);
+        let mut builder = Builder::new(JavadocKind::Traditional, &tags);
         let mut line_start = 0usize;
 
         if has_interior_line {
@@ -297,6 +305,7 @@ impl Structure {
                         line.trim_start_matches(is_horizontal_whitespace_char),
                     ) {
                         // Another `@` would join the flow before it.
+                        builder.position = line_start;
                         builder.ensure_flow();
                     }
                     append_line_segments(&mut builder, &literals, segments_start..line_end);
@@ -473,7 +482,7 @@ fn markdown_blocks(
         })
         .collect::<Vec<_>>();
 
-    let mut builder = Builder::new(JavadocKind::Markdown);
+    let mut builder = Builder::new(JavadocKind::Markdown, &[]);
     let mut index = 0;
     let mut section_end = None;
     let mut line_start = 0usize;
@@ -698,16 +707,37 @@ fn merge_ranges(ranges: &mut Vec<Range<usize>>) {
     ranges.truncate(write);
 }
 
-struct Builder {
+struct Builder<'a> {
     blocks: Vec<Block>,
     current: Option<Flow>,
     active_kind: FlowKind,
     document_kind: JavadocKind,
+    /// The tags of a traditional comment.
+    tags: &'a [Tag],
+    /// Where the next text of a traditional comment is in its content.
+    position: usize,
 }
 
-impl Builder {
-    fn new(document_kind: JavadocKind) -> Self {
-        Self { blocks: Vec::new(), current: None, active_kind: FlowKind::Prose, document_kind }
+impl<'a> Builder<'a> {
+    fn new(document_kind: JavadocKind, tags: &'a [Tag]) -> Self {
+        Self {
+            blocks: Vec::new(),
+            current: None,
+            active_kind: FlowKind::Prose,
+            document_kind,
+            tags,
+            position: 0,
+        }
+    }
+
+    fn new_flow(&self) -> Flow {
+        let mut flow = Flow::new(self.active_kind, self.document_kind);
+        flow.starts_in_inline_tag = self
+            .tags
+            .iter()
+            .map(Tag::range)
+            .any(|tag| tag.start < self.position && self.position < tag.end);
+        flow
     }
 
     fn begin_tag(&mut self) {
@@ -725,7 +755,10 @@ impl Builder {
     }
 
     fn ensure_flow(&mut self) -> &mut Flow {
-        self.current.get_or_insert_with(|| Flow::new(self.active_kind, self.document_kind))
+        if self.current.is_none() {
+            self.current = Some(self.new_flow());
+        }
+        self.current.as_mut().expect("a flow was just opened")
     }
 
     fn append_normal(&mut self, text: &str) {
@@ -734,6 +767,7 @@ impl Builder {
             && let Some((block, start, end)) = find_block_tag(rest)
         {
             self.append_prose(&rest[..start]);
+            self.position += start;
             if block.starts_flow() {
                 self.begin_html(block);
             }
@@ -741,6 +775,7 @@ impl Builder {
             if block.ends_flow() {
                 self.end_html(block);
             }
+            self.position += end - start;
             rest = &rest[end..];
         }
         self.append_prose(rest);
@@ -748,7 +783,7 @@ impl Builder {
 
     fn begin_html(&mut self, block: HtmlBlock) {
         self.flush();
-        let mut flow = Flow::new(self.active_kind, self.document_kind);
+        let mut flow = self.new_flow();
         flow.html_start = Some(block);
         self.current = Some(flow);
     }
@@ -818,15 +853,17 @@ struct Literals<'a> {
     wrapped: &'a [Range<usize>],
 }
 
-fn append_line_segments(builder: &mut Builder, literals: &Literals<'_>, line: Range<usize>) {
+fn append_line_segments(builder: &mut Builder<'_>, literals: &Literals<'_>, line: Range<usize>) {
     let content = literals.content;
     let mut cursor = line.start;
     for range in literals.ranges.iter().filter(|range| intersects(range, line.clone())) {
         let start = range.start.max(line.start);
         let end = range.end.min(line.end);
         if cursor < start {
+            builder.position = cursor;
             builder.append_normal(&content[cursor..start]);
         }
+        builder.position = start;
         cursor = end;
         if literals.wrapped.contains(range) {
             builder.ensure_flow().append_words(&content[start..end], true);
@@ -868,6 +905,7 @@ fn append_line_segments(builder: &mut Builder, literals: &Literals<'_>, line: Ra
         }
     }
     if cursor < line.end {
+        builder.position = cursor;
         builder.append_normal(&content[cursor..line.end]);
     }
 }

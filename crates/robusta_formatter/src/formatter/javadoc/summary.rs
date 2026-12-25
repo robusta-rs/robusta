@@ -1,4 +1,8 @@
-use robusta_javadoc::{Block, FlowKind, HtmlBlock, JavadocKind, JavadocParts, Tag, parse_javadoc};
+use std::slice;
+
+use robusta_javadoc::{
+    Block, Flow, FlowKind, HtmlBlock, JavadocKind, JavadocParts, Tag, parse_javadoc,
+};
 
 use super::is_empty_paragraph;
 use super::normalize::append_trailing_dot;
@@ -24,6 +28,7 @@ fn summary_end(
 ) -> Option<(usize, usize, usize)> {
     let markdown = kind == JavadocKind::Markdown;
     let mut end = None;
+    let mut text = Vec::new().into_iter();
     let (mut seen, mut after_blank, mut after_text) = (false, false, false);
     for (index, block) in blocks.iter().enumerate() {
         let flow = match block {
@@ -43,23 +48,23 @@ fn summary_end(
         if flow.tag_name().is_some() {
             return end;
         }
+        if !flow.starts_in_inline_tag() {
+            text = hide_tags_and_html_comments(flow, &blocks[index + 1..], kind).into_iter();
+        }
+        let atoms = text.by_ref().take(flow.atoms().len()).collect::<Vec<_>>();
         let block_element = paragraph_html_tags && flow.starts_with_block_element();
         if paragraph_html_tags {
             // Layout drops an empty `<p>` and starts a paragraph after a blank line with one.
             if is_empty_paragraph(flow) {
                 continue;
             }
-            if seen && start.is_none() && after_blank && after_text && !block_element {
+            let starts_paragraph = start.is_none() && after_blank && after_text && !block_element;
+            if seen && starts_paragraph && !flow.starts_in_inline_tag() {
                 return end;
             }
         }
         let editable =
             flow.kind() == FlowKind::Prose && matches!(start, None | Some(HtmlBlock::Paragraph));
-        let next_lines = blocks[index + 1..].iter().map_while(|block| match block {
-            Block::PreservedLine(line) => Some(line),
-            _ => None,
-        });
-        let atoms = hide_tags_and_html_comments(flow.atoms(), next_lines, kind);
         // Layout drops a `<p>` before block HTML.
         let dropped = usize::from(block_element && start == Some(HtmlBlock::Paragraph));
         for (atom_index, atom) in atoms.iter().enumerate().skip(dropped) {
@@ -90,16 +95,20 @@ fn summary_end(
     end
 }
 
-/// The `atoms` with each inline tag and HTML comment, which can end in the `next_lines`, replaced
-/// by as many `_`, since it holds no break. Javadoc ends the summary at `{@return` and `{@summary`,
-/// which stay.
-fn hide_tags_and_html_comments<'a>(
-    atoms: &'a [String],
-    next_lines: impl Iterator<Item = &'a String>,
-    kind: JavadocKind,
-) -> Vec<String> {
+/// The atoms of `flow` and the text of the blocks in `next` that continue its last inline tag or
+/// HTML comment, with each tag and comment replaced by as many `_`, since it holds no break.
+/// Javadoc ends the summary at `{@return` and `{@summary`, which stay.
+fn hide_tags_and_html_comments(flow: &Flow, next: &[Block], kind: JavadocKind) -> Vec<String> {
+    let next_lines = next
+        .iter()
+        .map_while(|block| match block {
+            Block::Blank => Some(&[][..]),
+            Block::PreservedLine(line) => Some(slice::from_ref(line)),
+            Block::Flow(flow) => flow.starts_in_inline_tag().then(|| flow.atoms()),
+        })
+        .flatten();
     let mut text =
-        atoms.iter().chain(next_lines).map(String::as_str).collect::<Vec<_>>().join("\n");
+        flow.atoms().iter().chain(next_lines).map(String::as_str).collect::<Vec<_>>().join("\n");
     let JavadocParts { tags, html_comments, .. } = parse_javadoc(&text, kind);
     for range in tags.iter().map(Tag::range).chain(html_comments) {
         if !is_summary_tag(&text[range.clone()]) {
@@ -109,7 +118,7 @@ fn hide_tags_and_html_comments<'a>(
             text.replace_range(range, &hidden);
         }
     }
-    text.split('\n').take(atoms.len()).map(str::to_string).collect()
+    text.split('\n').map(str::to_string).collect()
 }
 
 /// Whether `text` starts with `{@return` or `{@summary`.
