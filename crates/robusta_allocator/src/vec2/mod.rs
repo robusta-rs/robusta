@@ -1,4 +1,4 @@
-// Directory adapted from https://github.com/oxc-project/oxc/tree/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_allocator/src/vec2
+// Directory adapted from https://github.com/oxc-project/oxc/tree/cd7728abdb83a340005ad07a9dd02a5754706ac0/crates/oxc_allocator/src/vec2
 
 // Copyright 2014 The Rust Project Developers. See the COPYRIGHT
 // file at the top-level directory of this distribution and at
@@ -336,14 +336,6 @@ impl<'a, T, A: Alloc> IntoIterator for &'a mut Vec<'_, T, A> {
     }
 }
 
-impl<'a, T: 'a, A: Alloc> Extend<T> for Vec<'a, T, A> {
-    #[inline]
-    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
-        let iterator = iter.into_iter();
-        self.extend_desugared(iterator);
-    }
-}
-
 impl<'a, T: 'a, A: Alloc> Vec<'a, T, A> {
     #[track_caller]
     fn extend_desugared<I: Iterator<Item = T>>(&mut self, mut iterator: I) {
@@ -388,6 +380,76 @@ impl<'a, T: 'a, A: Alloc> Vec<'a, T, A> {
 
         // SAFETY: `len <= cap <= u32::MAX` and all elements in `0..len` are initialized.
         unsafe { self.set_len(len) };
+    }
+}
+
+/// Reserve the lower bound up front so the write loop can be vectorized without
+/// per-element capacity checks. Only publish the elements the iterator produced.
+impl<T, A: Alloc> Extend<T> for Vec<'_, T, A> {
+    #[inline]
+    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        // Keep the copy loop in a separate helper taking a destination slice parameter so LLVM
+        // emits `noalias` metadata on `dst`, allowing slice iterators to vectorize without an
+        // overlap check.
+        #[expect(clippy::inline_always)]
+        #[inline(always)]
+        fn write_from_iter<T, I: Iterator<Item = T>>(
+            iterator: &mut I,
+            dst: &mut [mem::MaybeUninit<T>],
+        ) -> usize {
+            let mut written = 0;
+            for slot in dst {
+                let Some(item) = iterator.next() else {
+                    break;
+                };
+                slot.write(item);
+                written += 1;
+            }
+            written
+        }
+
+        #[cold]
+        #[inline(never)]
+        fn extend_tail<T, A: Alloc>(
+            v: &mut Vec<'_, T, A>,
+            extra: T,
+            iterator: impl Iterator<Item = T>,
+        ) {
+            v.push(extra);
+            v.extend_desugared(iterator);
+        }
+
+        let mut iterator = iter.into_iter();
+        let (lower, upper) = iterator.size_hint();
+        if lower > 0 && size_of::<T>() > 0 {
+            self.reserve(lower);
+            let old_len = self.len_usize();
+            // SAFETY: `self.reserve(lower)` guarantees `old_len + lower <= self.capacity()`,
+            // so `dst` is valid for writes of `lower` elements.
+            let dst = unsafe {
+                slice::from_raw_parts_mut(
+                    self.as_mut_ptr().add(old_len).cast::<mem::MaybeUninit<T>>(),
+                    lower,
+                )
+            };
+            let written = write_from_iter(&mut iterator, dst);
+            // `written <= lower`, and `old_len + lower <= u32::MAX` (checked by `self.reserve(lower)`).
+            #[expect(clippy::cast_possible_truncation)]
+            let written_u32 = written as u32;
+            self.buf.increase_len(written_u32);
+            if written < lower {
+                return;
+            }
+            if upper == Some(lower) {
+                // Exact-size iterators (e.g. `slice::Iter`) are already exhausted here; keep the
+                // fallback for inaccurate `size_hint` implementations out-of-line.
+                if let Some(extra) = iterator.next() {
+                    extend_tail(self, extra, iterator);
+                }
+                return;
+            }
+        }
+        self.extend_desugared(iterator);
     }
 }
 
@@ -525,6 +587,14 @@ mod tests {
         under_vec.extend(BadHintIter { inner: 0..40u32, hint: (0, Some(2)) });
         assert_eq!(under_vec.len(), 40);
         assert_eq!(under_vec[39], 39);
+
+        let mut short_hint: Vec<u32, _> = Vec::new_in(&arena);
+        short_hint.extend([10]);
+        short_hint.extend(BadHintIter { inner: 1..5u32, hint: (2, Some(2)) });
+        assert_eq!(*short_hint, [10, 1, 2, 3, 4]);
+
+        short_hint.extend(BadHintIter { inner: 5..9u32, hint: (2, Some(6)) });
+        assert_eq!(*short_hint, [10, 1, 2, 3, 4, 5, 6, 7, 8]);
 
         let mut over_vec: Vec<u32, _> = Vec::new_in(&arena);
         over_vec.extend(BadHintIter { inner: 0..5u32, hint: (64, Some(64)) });
