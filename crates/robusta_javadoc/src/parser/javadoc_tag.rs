@@ -58,10 +58,17 @@ pub fn enclosed_ranges(
     verbatim_ranges: &[Range<usize>],
     inline_tags: &[Tag],
 ) -> Vec<Range<usize>> {
-    let closed = |range: &Range<usize>| balanced_inline_end(content, range.start).is_some();
     let mut ranges = verbatim_ranges.to_vec();
-    ranges.extend(inline_tags.iter().map(Tag::range).filter(closed));
+    ranges.extend(closed_ranges(content, inline_tags));
     ranges
+}
+
+/// The ranges of the closed tags among `inline_tags`.
+pub fn closed_ranges(content: &str, inline_tags: &[Tag]) -> impl Iterator<Item = Range<usize>> {
+    inline_tags
+        .iter()
+        .map(Tag::range)
+        .filter(|range| balanced_inline_end(content, range.start).is_some())
 }
 
 pub fn parse_block_tags(content: &str, enclosed_ranges: &[Range<usize>]) -> Vec<Tag> {
@@ -173,7 +180,7 @@ fn type_parameter_len(body: &str) -> Option<usize> {
         .then_some(name_len + 2)
 }
 
-fn tag_name_character(character: char) -> bool {
+pub fn tag_name_character(character: char) -> bool {
     character.is_ascii_alphanumeric() || matches!(character, '_' | '-')
 }
 

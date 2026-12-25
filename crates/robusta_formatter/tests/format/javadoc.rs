@@ -1604,6 +1604,52 @@ fn markdown_javadoc_wraps_paragraphs_inside_a_table_element() {
     ");
 }
 
+#[test]
+fn markdown_javadoc_wraps_paragraphs_around_a_snippet() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    let source = "\
+/// Copies the
+/// names, as in:
+/// {@snippet lang=text :
+/// copy   names
+/// }
+/// The copy is
+/// sorted.
+///
+/// A line with
+/// more
+/// text   {@snippet file=\"A.java\"}
+class A {}
+";
+    let expected = "\
+/// Copies the names, as in:
+/// {@snippet lang=text :
+/// copy   names
+/// }
+/// The copy is sorted.
+///
+/// A line with more
+/// text   {@snippet file=\"A.java\"}
+class A {}
+";
+    assert_eq!(format_stable_with_options(source, &options), expected);
+}
+
+#[test]
+fn markdown_javadoc_keeps_code_with_an_inline_tag() {
+    let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
+    for comment in [
+        // The line of the tag is a fence once the tag is replaced.
+        "a\n\n```java {@literal `\n==\n}\nint   x;\n```",
+        "a\n\n```java {@code `}\nint   x = {@code a};\n```",
+        // A snippet ends the quote and the HTML block it is in.
+        "> <p>\n> {@snippet :\n> }\n> ```\n> int   x = {@code a};",
+    ] {
+        let source = format!("{}class A {{}}\n", markdown_comment(comment));
+        assert_eq!(format_stable_with_options(&source, &options), source);
+    }
+}
+
 /// The Markdown rules apply inside a `<table>` or `<pre>` after a blank line, but not to the text of
 /// an inline tag there.
 #[test]

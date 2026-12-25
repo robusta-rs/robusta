@@ -5,7 +5,9 @@ use robusta_allocator::Allocator;
 use robusta_ast::{ClassMember, Comment, CompilationUnit, CompilationUnitContent, TypeDeclaration};
 use robusta_commonmark_java::{Arena, node::Node};
 use robusta_formatter_core::{Format, SourceText, text_width};
-use robusta_javadoc::markdown::{Tree, children, continuation_prefix, remove_margin, sections};
+use robusta_javadoc::markdown::{
+    Tree, children, continuation_prefix, remove_margin, replace_tags, sections,
+};
 use robusta_javadoc::{Block, Javadoc, JavadocKind, Structure, balanced_inline_end};
 
 use crate::ast_nodes::{AstNode, AstNodes};
@@ -180,13 +182,15 @@ fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind)
         for section in sections(content, structure.tags()) {
             let text = &content[section.clone()];
             let arena = Arena::new();
-            let tree = Tree::parse(&arena, text);
-            let first = edits.len();
-            let tags = tags_in(structure.tags(), &section);
-            code_blocks(context, &tree, tree.root(), &tags, &mut edits);
-            for (range, _) in &mut edits[first..] {
-                *range = range.start + section.start..range.end + section.start;
-            }
+            let replaced = replace_tags(text, tags_in(structure.tags(), &section));
+            let tree = Tree::parse(&arena, &replaced);
+            let mut blocks = Vec::new();
+            code_blocks(context, &tree, tree.root(), &mut blocks);
+            // A replaced tag can be in code, which then stays as written.
+            blocks.retain(|(range, _)| text[range.clone()] == replaced[range.clone()]);
+            edits.extend(blocks.into_iter().map(|(range, block)| {
+                (range.start + section.start..range.end + section.start, block)
+            }));
         }
     }
     edits.retain(|(range, text)| content[range.clone()] != *text);
@@ -283,7 +287,6 @@ fn code_blocks(
     context: SnippetContext<'_>,
     tree: &Tree<'_>,
     node: &Node<'_>,
-    tags: &[Range<usize>],
     edits: &mut Vec<(Range<usize>, String)>,
 ) {
     let content = tree.content();
@@ -295,7 +298,6 @@ fn code_blocks(
             .next()
             .is_none_or(|language| language.eq_ignore_ascii_case("java"))
         && let Some(range) = tree.span(node)
-        && !tags.iter().any(|tag| tag.contains(&range.start))
     {
         let prefix = continuation_prefix(content, range.start);
         let margin = 4 + text_width(&prefix, context.options.indent_width) as usize;
@@ -308,7 +310,7 @@ fn code_blocks(
         }
     }
     for child in children(node) {
-        code_blocks(context, tree, child, tags, edits);
+        code_blocks(context, tree, child, edits);
     }
 }
 
