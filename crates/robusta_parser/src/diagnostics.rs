@@ -3,6 +3,16 @@
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;
 
+/// A syntax error, holding its arguments until [`Self::into_diagnostic`] builds the message.
+///
+/// One pointer wide, so that a grammar function returns its [`Result`] in registers.
+#[derive(Debug, Clone)]
+pub struct ParserDiagnostic {
+    inner: Box<ParserDiagnosticInner>,
+}
+
+const _: () = assert!(size_of::<ParserDiagnostic>() == size_of::<usize>());
+
 macro_rules! parser_diagnostics {
     (
         $(
@@ -12,7 +22,7 @@ macro_rules! parser_diagnostics {
     ) => {
         #[derive(Debug, Clone)]
         #[expect(non_camel_case_types)]
-        pub enum ParserDiagnostic {
+        enum ParserDiagnosticInner {
             $(
                 $name { $($parameter: $ty),* },
             )*
@@ -24,33 +34,34 @@ macro_rules! parser_diagnostics {
             /// Materialize the diagnostic, allocating its strings and labels.
             #[cold]
             pub fn into_diagnostic(self) -> RobustaDiagnostic {
-                match self {
+                match *self.inner {
                     $(
-                        Self::$name { $($parameter),* } => $body,
+                        ParserDiagnosticInner::$name { $($parameter),* } => $body,
                     )*
-                    Self::Eager(diagnostic) => *diagnostic,
+                    ParserDiagnosticInner::Eager(diagnostic) => *diagnostic,
                 }
             }
 
             /// Project the source span without allocating diagnostic strings.
             pub fn primary_span(&self) -> Span {
-                match self {
+                match &*self.inner {
                     $(
-                        Self::$name { $primary, .. } => *$primary,
+                        ParserDiagnosticInner::$name { $primary, .. } => *$primary,
                     )*
-                    Self::Eager(diagnostic) => diagnostic.primary_span(),
+                    ParserDiagnosticInner::Eager(diagnostic) => diagnostic.primary_span(),
                 }
             }
 
             pub fn eager(diagnostic: RobustaDiagnostic) -> Self {
-                Self::Eager(Box::new(diagnostic))
+                Self { inner: Box::new(ParserDiagnosticInner::Eager(Box::new(diagnostic))) }
             }
         }
 
         $(
-            #[inline]
+            #[cold]
+            #[inline(never)]
             pub fn $name($($parameter: $ty),*) -> ParserDiagnostic {
-                ParserDiagnostic::$name { $($parameter),* }
+                ParserDiagnostic { inner: Box::new(ParserDiagnosticInner::$name { $($parameter),* }) }
             }
         )*
     };
