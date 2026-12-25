@@ -2362,6 +2362,19 @@ fn description_with_dot_summary_ends_where_javadoc_ends_it() {
         " */\n",
         "int tagInHtmlComment;\n",
         "/**\n",
+        " * Returns <!-- a<p> b. {@return c} --> the label\n",
+        " */\n",
+        "int breaksInHtmlComment;\n",
+        "/**\n",
+        " * Returns the <!-- é -->label</p> Never null\n",
+        " */\n",
+        "int textAfterHtmlComment;\n",
+        "/**\n",
+        " * Returns the label <!-- a<p>\n",
+        " * b -->\n",
+        " */\n",
+        "int htmlCommentOnTwoLines;\n",
+        "/**\n",
         " * Requires a<p and p is positive\n",
         " */\n",
         "int lessThan;\n",
@@ -2421,6 +2434,16 @@ fn description_with_dot_summary_ends_where_javadoc_ends_it() {
       int codeOnTwoLines;
       /** Returns <!-- {@code --> the label. Never null */
       int tagInHtmlComment;
+      /** Returns <!-- a<p> b. {@return c} --> the label. */
+      int breaksInHtmlComment;
+      /** Returns the <!-- é -->label.</p> Never null */
+      int textAfterHtmlComment;
+      /**
+       * Returns the label
+       * <!-- a<p>
+       * b -->
+       */
+      int htmlCommentOnTwoLines;
       /** Requires a<p and p is positive. */
       int lessThan;
       /** Returns the label. @hidden stays in the text */

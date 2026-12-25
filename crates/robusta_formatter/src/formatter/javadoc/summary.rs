@@ -1,4 +1,4 @@
-use robusta_javadoc::{Block, FlowKind, HtmlBlock, JavadocKind, balanced_inline_end};
+use robusta_javadoc::{Block, FlowKind, HtmlBlock, JavadocKind, JavadocParts, Tag, parse_javadoc};
 
 use super::is_empty_paragraph;
 use super::normalize::append_trailing_dot;
@@ -55,7 +55,11 @@ fn summary_end(
         }
         let editable =
             flow.kind() == FlowKind::Prose && matches!(start, None | Some(HtmlBlock::Paragraph));
-        let atoms = hide_inline_tags(flow.atoms());
+        let next_lines = blocks[index + 1..].iter().map_while(|block| match block {
+            Block::PreservedLine(line) => Some(line),
+            _ => None,
+        });
+        let atoms = hide_tags_and_html_comments(flow.atoms(), next_lines, kind);
         // Layout drops a `<p>` before block HTML.
         let dropped = usize::from(block_element && start == Some(HtmlBlock::Paragraph));
         for (atom_index, atom) in atoms.iter().enumerate().skip(dropped) {
@@ -86,26 +90,26 @@ fn summary_end(
     end
 }
 
-/// The `atoms` with the text of each inline tag, which can take several, replaced by as many `_`,
-/// since it holds no break. A `{@` that nothing closes, such as one in an HTML comment, hides only
-/// the rest of its atom. Javadoc ends the summary at `{@return` and `{@summary`, which stay.
-fn hide_inline_tags(atoms: &[String]) -> Vec<String> {
-    let mut text = atoms.join("\n");
-    let mut from = 0;
-    while let Some(offset) = text[from..].find("{@") {
-        let start = from + offset;
-        from = start + "{@".len();
-        if !is_summary_tag(&text[start..]) {
-            let end = balanced_inline_end(&text, start)
-                .or_else(|| text[from..].find('\n').map(|offset| from + offset))
-                .unwrap_or(text.len());
-            let hidden = text[from..end].bytes().map(|byte| if byte == b'\n' { '\n' } else { '_' });
+/// The `atoms` with each inline tag and HTML comment, which can end in the `next_lines`, replaced
+/// by as many `_`, since it holds no break. Javadoc ends the summary at `{@return` and `{@summary`,
+/// which stay.
+fn hide_tags_and_html_comments<'a>(
+    atoms: &'a [String],
+    next_lines: impl Iterator<Item = &'a String>,
+    kind: JavadocKind,
+) -> Vec<String> {
+    let mut text =
+        atoms.iter().chain(next_lines).map(String::as_str).collect::<Vec<_>>().join("\n");
+    let JavadocParts { tags, html_comments, .. } = parse_javadoc(&text, kind);
+    for range in tags.iter().map(Tag::range).chain(html_comments) {
+        if !is_summary_tag(&text[range.clone()]) {
+            let hidden =
+                text[range.clone()].bytes().map(|byte| if byte == b'\n' { '\n' } else { '_' });
             let hidden = hidden.collect::<String>();
-            text.replace_range(from..end, &hidden);
-            from = end;
+            text.replace_range(range, &hidden);
         }
     }
-    text.split('\n').map(str::to_string).collect()
+    text.split('\n').take(atoms.len()).map(str::to_string).collect()
 }
 
 /// Whether `text` starts with `{@return` or `{@summary`.
