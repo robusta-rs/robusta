@@ -6,7 +6,7 @@ use robusta_span::{GetSpan, Span};
 use robusta_syntax::unicode_escape::skip_whitespace;
 
 use crate::fixer::Fix;
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn prefer_expression_lambda_diagnostic(span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::warn("lambda block only returns a value")
@@ -14,7 +14,10 @@ fn prefer_expression_lambda_diagnostic(span: Span) -> RobustaDiagnostic {
         .with_label(span)
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct PreferExpressionLambda;
+
+declare_robusta_lint!(
     /// Reports a lambda block that only returns a value:
     /// `x -> { return x + 1; }` is `x -> x + 1`.
     ///
@@ -26,12 +29,11 @@ declare_robusta_lint! {
     /// 15.27.3). The rewrite widens the lambda's target types, which can make
     /// an overloaded call ambiguous or select another overload. Any other
     /// expression keeps the same targets, so its fix is safe.
-    PreferExpressionLambda {
-        summary: "Reports lambda blocks that only return a value.",
-        category: Style,
-        fix: RuleFixMeta::Fixable(FixKind::ALL),
-    }
-}
+    PreferExpressionLambda,
+    style,
+    safe_fix_or_unsafe_fix,
+    short_description = "Reports lambda blocks that only return a value.",
+);
 
 impl Rule for PreferExpressionLambda {
     fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {

@@ -53,7 +53,7 @@ impl JsonSchema for LintRules {
         let properties = RULES
             .iter()
             .map(|rule| {
-                let mut value = rule.settings_schema(r#gen).map_or_else(
+                let mut value = rule.schema(r#gen).map_or_else(
                     || severity.clone().into_object(),
                     |settings| {
                         let pair = SchemaObject {
@@ -71,7 +71,7 @@ impl JsonSchema for LintRules {
                         value
                     },
                 );
-                value.metadata().description = Some(rule.summary().to_string());
+                value.metadata().description = Some(rule.short_description().to_string());
                 (rule.name().to_string(), value.into())
             })
             .collect();
@@ -161,7 +161,7 @@ mod tests {
         let expected = RULES.iter().map(RuleEnum::name).collect();
         assert_eq!(actual, expected);
         for rule in RULES.iter() {
-            assert_eq!(schema["properties"][rule.name()]["description"], rule.summary());
+            assert_eq!(schema["properties"][rule.name()]["description"], rule.short_description());
         }
     }
 

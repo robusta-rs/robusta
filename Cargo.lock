@@ -1428,6 +1428,7 @@ name = "robusta_macros"
 version = "0.0.0"
 dependencies = [
  "convert_case",
+ "proc-macro2",
  "quote",
  "syn 3.0.10",
 ]

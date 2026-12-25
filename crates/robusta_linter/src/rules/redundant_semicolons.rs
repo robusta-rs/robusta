@@ -4,7 +4,7 @@ use robusta_macros::declare_robusta_lint;
 use robusta_span::Span;
 
 use crate::utils::{follows_documentation, removal_span};
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn redundant_semicolons_diagnostic(span: Span) -> RobustaDiagnostic {
     RobustaDiagnostic::warn("redundant semicolon")
@@ -12,7 +12,10 @@ fn redundant_semicolons_diagnostic(span: Span) -> RobustaDiagnostic {
         .with_label(span)
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct RedundantSemicolons;
+
+declare_robusta_lint!(
     /// Removes empty declarations and empty statements in statement lists.
     ///
     /// Empty statements used as a control-flow or labeled-statement body are not
@@ -20,12 +23,11 @@ declare_robusta_lint! {
     /// which statement the construct owns. Neither is a semicolon directly after
     /// a documentation comment, which keeps the comment off the next
     /// declaration, where a `@deprecated` tag would mark it deprecated.
-    RedundantSemicolons {
-        summary: "Reports empty declarations and redundant empty statements.",
-        category: Correctness,
-        fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
-    }
-}
+    RedundantSemicolons,
+    correctness,
+    fix,
+    short_description = "Reports empty declarations and redundant empty statements.",
+);
 
 impl Rule for RedundantSemicolons {
     fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {

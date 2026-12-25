@@ -83,7 +83,7 @@ fn generate_imports() -> TokenStream {
     quote! {
         use crate::{
             context::LintContext,
-            rule::{Rule, RuleCategory, RuleFixMeta, RuleMeta, RuleRunner},
+            rule::{Rule, RuleCategory, RuleFixMeta, RuleInfo, RuleMeta, RuleRunner},
         };
         use robusta_semantic::{AstNode, AstTypesBitset};
     }
@@ -120,8 +120,6 @@ fn generate_rule_enum_impl(rule_entries: &[RuleEntry<'_>]) -> TokenStream {
     });
     let rule_names = generate_arms(rule_entries, |rule| quote! { #rule::NAME });
     let rule_count = rule_entries.len();
-    let summary_arms =
-        generate_arms(rule_entries, |rule| quote! { Self::#rule(_) => #rule::SUMMARY });
     let category_arms =
         generate_arms(rule_entries, |rule| quote! { Self::#rule(_) => #rule::CATEGORY });
     let fix_arms = generate_arms(rule_entries, |rule| quote! { Self::#rule(_) => #rule::FIX });
@@ -129,10 +127,11 @@ fn generate_rule_enum_impl(rule_entries: &[RuleEntry<'_>]) -> TokenStream {
         generate_arms(rule_entries, |rule| quote! { Self::#rule(_) => #rule::HAS_CONFIG });
     let documentation_arms =
         generate_arms(rule_entries, |rule| quote! { Self::#rule(_) => #rule::documentation() });
-    let settings_schema_arms = generate_arms(
+    let schema_arms = generate_arms(
         rule_entries,
-        |rule| quote! { Self::#rule(_) => #rule::settings_schema(generator) },
+        |rule| quote! { Self::#rule(_) => #rule::config_schema(generator) },
     );
+    let info_arms = generate_arms(rule_entries, |rule| quote! { Self::#rule(_) => #rule::INFO });
     let from_configuration_arms = generate_arms(
         rule_entries,
         |rule| quote! { Self::#rule(_) => Ok(Self::#rule(#rule::from_configuration(value)?)) },
@@ -158,11 +157,6 @@ fn generate_rule_enum_impl(rule_entries: &[RuleEntry<'_>]) -> TokenStream {
                 RULE_NAMES[self.id()]
             }
 
-            /// One-sentence, user-facing description of what this rule reports.
-            pub fn summary(&self) -> &'static str {
-                match self { #summary_arms }
-            }
-
             pub fn category(&self) -> RuleCategory {
                 match self { #category_arms }
             }
@@ -181,11 +175,21 @@ fn generate_rule_enum_impl(rule_entries: &[RuleEntry<'_>]) -> TokenStream {
                 match self { #documentation_arms }
             }
 
-            pub fn settings_schema(
+            pub fn schema(
                 &self,
                 generator: &mut schemars::SchemaGenerator,
             ) -> Option<schemars::schema::Schema> {
-                match self { #settings_schema_arms }
+                match self { #schema_arms }
+            }
+
+            /// Additional information about this rule.
+            pub fn info(&self) -> RuleInfo {
+                match self { #info_arms }
+            }
+
+            /// One-sentence, user-facing description of what this rule reports.
+            pub fn short_description(&self) -> &'static str {
+                self.info().short_description
             }
 
             pub fn from_configuration(

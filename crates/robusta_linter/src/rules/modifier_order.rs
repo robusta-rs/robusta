@@ -3,7 +3,7 @@ use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
 use robusta_span::Span;
 
-use crate::{FixKind, LintContext, Rule, RuleFixMeta};
+use crate::{LintContext, Rule};
 
 fn modifier_order_diagnostic(
     span: Span,
@@ -19,18 +19,20 @@ fn modifier_order_diagnostic(
         .with_help("Reorder the modifiers into Java's customary sequence.")
 }
 
-declare_robusta_lint! {
+#[derive(Debug, Default, Clone)]
+pub struct ModifierOrder;
+
+declare_robusta_lint!(
     /// Reorders contiguous keyword modifiers into Java's customary order.
     ///
     /// Annotations end a run. This keeps their source position stable and mirrors
     /// google-java-format's discipline of reordering modifier tokens without
     /// moving annotations or the trivia between modifier positions.
-    ModifierOrder {
-        summary: "Reports keyword modifiers that are not in Java's customary order.",
-        category: Style,
-        fix: RuleFixMeta::Fixable(FixKind::SAFE_FIX),
-    }
-}
+    ModifierOrder,
+    style,
+    fix,
+    short_description = "Reports keyword modifiers that are not in Java's customary order.",
+);
 
 impl Rule for ModifierOrder {
     fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
