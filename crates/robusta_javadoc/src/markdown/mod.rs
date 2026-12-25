@@ -7,7 +7,7 @@ use robusta_commonmark_java::{
     parser::{IncludeSourceSpans, Parser},
 };
 
-use crate::{Tag, TagForm};
+use crate::{Tag, TagForm, parser::javadoc_tag::description_start};
 
 /// The parser javadoc reads Markdown comments with.
 static PARSER: LazyLock<Parser> = LazyLock::new(|| {
@@ -185,18 +185,17 @@ pub fn children<'a>(node: &Node<'a>) -> impl Iterator<Item = &'a Node<'a>> + use
     iter::successors(node.get_first_child(), |child| child.get_next())
 }
 
-/// The description and each block tag in `tags`, a block tag from its `@`.
+/// The description of the comment and of each block tag in `tags`.
 ///
 /// javadoc reads each as separate Markdown, to the end of its last non-empty line, so a block
-/// open there ends with that line, whitespace included. The spaces before a block tag do not
-/// indent its Markdown.
+/// open there ends with that line, whitespace included.
 pub fn sections(content: &str, tags: &[Tag]) -> Vec<Range<usize>> {
     let mut sections = Vec::new();
     let mut start = 0;
     for tag in tags.iter().filter(|tag| tag.form() == TagForm::Block) {
         let line_start = content[..tag.range().start].rfind('\n').map_or(0, |newline| newline + 1);
-        sections.push(start..line_start);
-        start = tag.range().start;
+        sections.push(start.min(line_start)..line_start);
+        start = description_start(content, tag);
     }
     sections.push(start..content.len());
     for section in &mut sections {

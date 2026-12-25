@@ -38,12 +38,12 @@ fn normalize(
     structure: &Structure,
     capitalize: bool,
 ) -> Option<(String, Structure)> {
-    if !has_markup(content) {
-        return None;
-    }
     let sections = sections(content, structure.tags());
     let mut edits = Vec::new();
     for (index, section) in sections.iter().enumerate() {
+        if !has_markup(&content[section.clone()]) {
+            continue;
+        }
         let tags = structure.replaced_in(section);
         // Block tag descriptions keep their case.
         let capitalize = capitalize && index == 0;
@@ -52,6 +52,9 @@ fn normalize(
             range: edit.range.start + section.start..edit.range.end + section.start,
             ..edit
         }));
+    }
+    if edits.is_empty() {
+        return None;
     }
     // A code line rewritten under its block's prefix can indent the least-indented line.
     apply(content, &mut edits)
@@ -64,7 +67,7 @@ fn normalize(
         .filter(|(_, normalized)| normalized.has_tags_of(structure))
 }
 
-/// Whether any rule could apply. Plain prose skips the Markdown parser.
+/// Whether any rule could apply to a section. Plain prose skips the Markdown parser.
 fn has_markup(content: &str) -> bool {
     if content.contains(['*', '|']) || content.contains("__") {
         return true;

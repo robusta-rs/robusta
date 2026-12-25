@@ -414,8 +414,8 @@ fn the_description_and_each_block_tag_are_separate_markdown() {
         normalized_with("- one\n@return a list:\n- two", true),
         "- One\n@return a list:\n\n- two"
     );
-    assert_kept("@return the value\n---");
-    assert_kept("Text\n\n  @return the value\n  ---");
+    assert_eq!(normalized("@return the value\n---"), "@return ## the value");
+    assert_eq!(normalized("Text\n\n  @return the value\n  ---"), "Text\n\n  @return ## the value");
     assert_eq!(normalized("```\n@Override\n```\n* a"), "```\n@Override\n```\n\n- a");
     assert_eq!(normalized("- ```\n  x\n\n@param y z"), "- ```\n  x\n  ```\n\n@param y z");
 }

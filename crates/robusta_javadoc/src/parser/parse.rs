@@ -14,7 +14,7 @@ use crate::{
 
 use super::{
     Javadoc, JavadocKind,
-    javadoc_tag::{Tag, TagForm, tag_name_character},
+    javadoc_tag::{Tag, TagForm, description_start, tag_name_character},
 };
 
 impl<'a> Javadoc<'a> {
@@ -269,10 +269,36 @@ impl<'a> Parser<'a> {
         } else if form == TagForm::Block && text.starts_with('@') {
             // The Markdown of a block tag is on its own, so nothing before it stays open.
             self.items.clear();
-            self.block = OpenBlock::Paragraph;
+            self.block = OpenBlock::None;
             let tag = Tag::block(&text[1..], self.position);
-            self.position = tag.range().end;
+            let start = description_start(self.content, &tag);
             self.parts.tags.push(tag);
+            self.tag_text(start);
+        }
+    }
+
+    /// Read the start of a tag's text at `start`, where a block can start in the middle of a line.
+    fn tag_text(&mut self, start: usize) {
+        let text = self.line_at(start);
+        let before = self.content[..start].trim_end_matches([' ', '\t']);
+        let starts_line = before.ends_with('\n');
+        if starts_line && (before.len() == start || text.starts_with('@')) {
+            if before.len() < start {
+                self.block = OpenBlock::Paragraph;
+            }
+            // The line break before the text starts its line.
+            self.position = before.len() - 1;
+            return;
+        }
+        self.position = start;
+        if text.is_empty() {
+            return;
+        }
+        if self.is_code(text, self.item_column()) {
+            self.position += text.len();
+            self.parts.code.push(start..self.position);
+        } else if starts_line {
+            self.line_text(text, TagForm::Inline);
         }
     }
 
@@ -317,7 +343,10 @@ impl<'a> Parser<'a> {
         self.position = name.end;
         let closed = match &self.content[name.clone()] {
             // The tags that hold Markdown. The braces in the text of another only have to balance.
-            "index" | "link" | "linkplain" | "return" | "summary" => self.text(TagForm::Inline),
+            "index" | "link" | "linkplain" | "return" | "summary" => {
+                self.tag_text(self.content.len() - self.rest().trim_start().len());
+                self.text(TagForm::Inline)
+            }
             _ => balanced_inline_end(self.content, start)
                 .inspect(|end| self.position = *end)
                 .is_some(),
@@ -547,6 +576,34 @@ mod tests {
             ("*@/ a", &["@/"]),
             ("- @@since x", &["@@"]),
             ("- a\n@return b\n\n    {@code x}\n@since 1", &["@return", "@since"]),
+            // The description of a tag is Markdown of its own, whose first line can be code.
+            ("@since\n    {@code x}", &["@since"]),
+            ("@since\n   {@code x}", &["@since", "{@code x}"]),
+            ("@since     {@code x}", &["@since", "{@code x}"]),
+            ("@return - a\n\n      {@code x}", &["@return"]),
+            ("@return - a\n\n     {@code x}", &["@return", "{@code x}"]),
+            ("@return ```\n{@code x}\n@since 1\n```", &["@return"]),
+            ("@return # a\n    {@code x}", &["@return"]),
+            ("@return @@a @since 1", &["@return"]),
+            // What a tag names is not part of its description.
+            ("@throws A\n    {@code x}", &["@throws"]),
+            ("@throws\n    A {@code x}", &["@throws", "{@code x}"]),
+            ("@see A#b(int,\n    int)\n    {@code x}", &["@see"]),
+            ("@see A#b(\n@since 1)", &["@see", "@since"]),
+            ("@see A#b( {@code x}", &["@see", "{@code x}"]),
+            ("@throws\n@see A", &["@throws", "@see"]),
+            // All whitespace after the name of a parameter is skipped.
+            ("@param a\n\n    {@code x}", &["@param", "{@code x}"]),
+            ("@param a- b\n\n      {@code x}", &["@param"]),
+            ("@param <T>\n    ```\n{@code x}\n```", &["@param"]),
+            ("@param a\n    @@b", &["@param", "@@"]),
+            ("@param a\n    @since 1", &["@param", "@since"]),
+            ("@param a\n  - @@b", &["@param", "@@"]),
+            ("@serialField a A # b\n    {@code x}", &["@serialField"]),
+            ("@spec\n    a {@code x}", &["@spec", "{@code x}"]),
+            ("@spec\n@since 1", &["@spec", "@since"]),
+            ("{@return\n\n    {@code x}}", &["{@return\n\n    {@code x}}", "{@code x}"]),
+            ("{@return - a\n\n      {@code x}}", &["{@return - a\n\n      {@code x}}"]),
             (
                 "{@return a\n\n    {@code b} {\n}\n@since 1",
                 &["{@return a\n\n    {@code b} {\n}", "@since"],
