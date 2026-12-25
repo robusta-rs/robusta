@@ -360,9 +360,10 @@ impl<'a> Reference<'a> {
     }
 
     /// A pattern variable the name refers to instead of
-    /// [`symbol_id`](Self::symbol_id) where the pattern's part after an `if`
-    /// holds, which declarations outside the file decide: whether the `if`'s
-    /// unmatched branch can complete normally (JLS 6.3.2.2).
+    /// [`symbol_id`](Self::symbol_id) where the pattern's part after a
+    /// statement holds. Declarations outside the file decide whether an `if`'s
+    /// unmatched branch can complete normally (JLS 6.3.2.2), and only javac
+    /// keeps a variable that the body of a `do` introduces (JLS 6.3.2.4).
     pub const fn possible_symbol_id(&self) -> Option<SymbolId> {
         self.possible_symbol_id
     }

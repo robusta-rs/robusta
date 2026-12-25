@@ -33,6 +33,60 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         ("while (!(o instanceof String s)) { if (c) break; } use(s);", &["field"]),
         ("while (o instanceof String s) use(s); use(s);", &["pattern 0", "field"]),
         ("do {} while (!(o instanceof String s)); use(s);", &["pattern 0"]),
+        // JLS 6.3.2.4 ends the scope of a variable that a `do` body introduces
+        // with the body, but javac keeps it in the block around the `do`.
+        (
+            "do if (!(o instanceof String s)) return; while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "do while (!(o instanceof String s)) {} while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "do for (; !(o instanceof String s); ) {} while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "do l: if (!(o instanceof String s)) return; while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "do do if (!(o instanceof String s)) return; while (use(s)); while (use(s)); use(s);",
+            &["field or pattern 0", "field or pattern 0", "field or pattern 0"],
+        ),
+        (
+            "l: do if (!(o instanceof String s)) { if (c) break l; return; } while (c); use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "if (c) do if (!(o instanceof String s)) return; while (use(s)); use(s);",
+            &["field or pattern 0", "field"],
+        ),
+        (
+            "do if (o instanceof String s) use(s); else return; while (c); use(s);",
+            &["pattern 0", "field or pattern 0"],
+        ),
+        (
+            "do if (o instanceof String s) use(s); else run(); while (c); use(s);",
+            &["pattern 0", "field"],
+        ),
+        (
+            "do if (o instanceof String s) continue; else return; while (use(s)); use(s);",
+            &["field", "field"],
+        ),
+        (
+            "do if (!(o instanceof String s)) { while (ext) {} } while (c); use(s);",
+            &["field or pattern 0"],
+        ),
+        (
+            "do { if (!(o instanceof String s)) return; } while (use(s)); use(s);",
+            &["field", "field"],
+        ),
+        (
+            "do if (!(o instanceof String s)) return; while (c); String s = \"\"; use(s);",
+            &["local"],
+        ),
         ("l: while (!(o instanceof String s)) { break l; } use(s);", &["field"]),
         ("l: while (!(o instanceof String s)) { for (;;) break; } use(s);", &["pattern 0"]),
         (
@@ -46,6 +100,7 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         ("use(o instanceof String s ? s : s);", &["pattern 0", "field"]),
         ("use(!(o instanceof String s) ? s : s);", &["field", "pattern 0"]),
         ("if (!(o instanceof String s)) { use(s); } use(s);", &["field", "field"]),
+        ("if (c) if (o instanceof String s) use(s); else run(); use(s);", &["pattern 0", "field"]),
         (
             "if (!(o instanceof String s)) { throw new Error(); } else { use(s); } use(s);",
             &["pattern 0", "pattern 0"],

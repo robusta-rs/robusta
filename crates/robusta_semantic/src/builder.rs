@@ -44,9 +44,10 @@ pub struct SemanticBuilder<'a> {
     /// Pattern variables whose last part follows an `if` and holds only if
     /// this unmatched branch cannot complete normally.
     pub(crate) pending_patterns: Vec<(SymbolId, &'a Statement<'a>)>,
-    /// Pattern variables, sorted, whose last part waits on an unmatched
-    /// branch that declarations outside the file decide, so it may not hold.
-    possible_patterns: Vec<SymbolId>,
+    /// Pattern variables, sorted, whose last part may not hold: it waits on an
+    /// unmatched branch that declarations outside the file decide, or it
+    /// follows a `do` body, where only javac keeps the variable in scope.
+    pub(crate) possible_patterns: Vec<SymbolId>,
     /// Pattern variables, each with the name of an earlier one it may not
     /// share its name with.
     pub(crate) pattern_redeclarations: Vec<(SymbolId, Span)>,
@@ -236,7 +237,12 @@ impl<'a> SemanticBuilder<'a> {
         pending.sort_unstable_by_key(|(_, unmatched)| unmatched.span().end);
         for (symbol_id, unmatched) in pending {
             match can_complete_normally(unmatched, &*self) {
-                Some(true) => self.scoping.pop_symbol_part(symbol_id),
+                Some(true) => {
+                    self.scoping.pop_symbol_part(symbol_id);
+                    if let Ok(index) = self.possible_patterns.binary_search(&symbol_id) {
+                        self.possible_patterns.remove(index);
+                    }
+                }
                 Some(false) => {}
                 None => {
                     // `part_at` searches the list while later branches are decided.
