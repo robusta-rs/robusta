@@ -402,16 +402,12 @@ Repository task crates, snapshot tests, and a separate ecosystem repository prov
 
 - **Conformance**: Java source-level compilation checks for built-in fixes
 - **Coverage**: Corpus parsing, formatter idempotency, and token and comment preservation
-- **AST Tools**: Generated node kinds, traversal, and formatter node wrappers with committed-artifact drift checks
 - **Snapshot Testing**: CLI, linter, formatter, and diagnostics output snapshots for regression prevention
 - **Ecosystem CI**: Formatting and lint fixes on real Java projects, in [robusta-ecosystem-ci](https://github.com/robusta-rs/robusta-ecosystem-ci)
 
 ### Build and Development Tools
 
 - **Rust**: MSRV 1.98.0+ with clippy and rustfmt integration
-- **Benchmark**: Criterion benchmarks for individual stages and the full pipeline
-- **Track Memory Allocations**: System and arena allocation measurements by pipeline stage
-- **Website**: `robusta.schema.json` with its drift check, and CLI and configuration reference pages generated from the argument parser and schema
 - **Just**: Command runner for development tasks (`just --list` for available commands)
 - **Cross-platform**: Support for Linux, macOS, and Windows
 - **CI/CD**: Automated testing, building, and publishing pipelines

@@ -14,15 +14,12 @@ In no specific order:
 - Run [Prepare Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/prepare_release_apps.yml), which opens the release pull request
   - Runs automatically every Saturday at 4am UTC
   - Starts the website's [Release](https://github.com/robusta-rs/website/actions/workflows/release.yml), which opens a pull request there with the generated references
-- Merge the pull request, which runs [Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/release_apps.yml)
-  - Tags the merge commit and creates the GitHub release
-  - Then waits for a maintainer to approve the `release` environment on the run's page before it publishes the Homebrew formula and the winget manifest
-  - Run by hand without a publishing input, it builds and tests the release and publishes nothing
+- Approve the `release` environment on the page of the [Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/release_apps.yml) run, which then publishes the Homebrew formula and the winget manifest
+  - Run by hand without a publishing input, Release Apps builds and tests the release and publishes nothing
 
 ### E2E Testing
 
 - Run [Robusta Ecosystem CI](https://github.com/robusta-rs/robusta-ecosystem-ci/actions/workflows/robusta-ci.yml)
-  - The label `run-robusta-ecosystem-ci` runs it on a pull request and comments the result there; Prepare Release Apps adds the label
 
 ## Publish Artifacts
 
