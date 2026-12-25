@@ -44,7 +44,7 @@ use robusta_diagnostics::RobustaDiagnostic;
 use robusta_lexer::{Token, TokenKind};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::{
-    operator::{AssignOp, BinaryOp, UnaryOp},
+    operator::{AssignOp, BinaryOp, UnaryOp, UpdateOp},
     precedence::{GetPrecedence, Precedence},
 };
 
