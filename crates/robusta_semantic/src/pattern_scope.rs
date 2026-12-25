@@ -3,7 +3,11 @@ use robusta_ast::{AstKind, ComponentPattern, Expression, Pattern, Statement};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::{BinaryOp, UnaryOp};
 
-use crate::{AstNodes, NodeId, ScopeId, completion::has_break};
+use crate::{
+    AstNodes, NodeId, ScopeId,
+    completion::{can_complete_normally, has_break},
+    constant_evaluation::Unresolved,
+};
 
 /// What introduces a pattern variable on the way out of its pattern (JLS 6.3.1–6.3.2).
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -43,6 +47,10 @@ pub struct PatternScope<'a> {
     /// branch cannot complete normally. That can depend on any declaration in
     /// the file, so it is decided later.
     pub unmatched: Option<&'a Statement<'a>>,
+    /// Whether the last part follows the body of a `do` statement that
+    /// introduces the variable. javac keeps the variable in scope there, but
+    /// JLS 6.3.2.4 does not.
+    pub follows_do_body: bool,
     /// The name of an earlier pattern variable that the variable may not share
     /// its name with, though neither is in scope at the other (JLS 6.3.1,
     /// 14.30.1).
@@ -60,7 +68,10 @@ pub fn pattern_scope<'a>(
     mut scope_id: ScopeId,
 ) -> PatternScope<'a> {
     let mut parts = Vec::new();
+    // The part after the statement that introduces the variable.
+    let mut rest: Option<Span> = None;
     let mut unmatched = None;
+    let mut follows_do_body = false;
     let mut redeclares = None;
     let mut introduced = Introduced::WhenTrue;
     let mut child = nodes.kind(pattern_id);
@@ -132,23 +143,26 @@ pub fn pattern_scope<'a>(
                 break;
             }
             AstKind::IfStatement(statement) if statement.condition.address() == child.address() => {
-                // Code after an abrupt `if` is unreachable, so the unmatched branch decides.
-                let branch = match (&statement.else_branch, introduced) {
+                let (matched, other) = match (&statement.else_branch, introduced) {
                     (None, Introduced::WhenTrue) => {
                         parts.push(statement.then_branch.span());
                         break;
                     }
-                    (None, _) => &statement.then_branch,
+                    (None, _) => (None, &statement.then_branch),
                     (Some(else_branch), Introduced::WhenTrue) => {
-                        parts.push(statement.then_branch.span());
-                        else_branch
+                        (Some(&statement.then_branch), else_branch)
                     }
-                    (Some(else_branch), _) => {
-                        parts.push(else_branch.span());
-                        &statement.then_branch
-                    }
+                    (Some(else_branch), _) => (Some(else_branch), &statement.then_branch),
                 };
-                unmatched = Some((branch, parts.len()));
+                if let Some(matched) = matched {
+                    parts.push(matched.span());
+                    // Only a branch that can complete normally carries the variable
+                    // past the `if` (JLS 6.3.2.2).
+                    if can_complete_normally(matched, &Unresolved) == Some(false) {
+                        break;
+                    }
+                }
+                unmatched = Some(other);
                 introduced = Introduced::ByStatement;
             }
             AstKind::WhileStatement(statement)
@@ -189,25 +203,29 @@ pub fn pattern_scope<'a>(
                 scope_id = node.scope_id();
             }
             AstKind::LabeledStatement(statement) if introduced == Introduced::ByStatement => {
-                if has_break(&statement.statement, Some(statement.label.name)) {
+                // javac does not look for a `break` out of the `do` statement.
+                if !follows_do_body && has_break(&statement.statement, Some(statement.label.name)) {
                     break;
                 }
             }
-            AstKind::Block(block) if introduced == Introduced::ByStatement => {
-                parts.push(Span::new(child.span().end, block.span.end));
-                break;
-            }
-            AstKind::SwitchCase(case) if introduced == Introduced::ByStatement => {
-                parts.push(Span::new(child.span().end, case.span.end));
-                break;
+            kind @ (AstKind::DoStatement(_) | AstKind::Block(_) | AstKind::SwitchCase(_))
+                if introduced == Introduced::ByStatement =>
+            {
+                let start = rest.map_or(child.span().end, |rest| rest.start);
+                rest = Some(Span::new(start, kind.span().end));
+                if !matches!(kind, AstKind::DoStatement(_)) {
+                    break;
+                }
+                follows_do_body = true;
             }
             _ => break,
         }
         child = node.kind();
     }
     // Only a part after the `if` waits on its unmatched branch.
-    let unmatched = unmatched.and_then(|(branch, len)| (parts.len() > len).then_some(branch));
-    PatternScope { scope_id, parts, unmatched, redeclares }
+    let unmatched = unmatched.filter(|_| rest.is_some());
+    parts.extend(rest);
+    PatternScope { scope_id, parts, unmatched, follows_do_body, redeclares }
 }
 
 /// The name of the variable `name` that `expression` introduces when true or
