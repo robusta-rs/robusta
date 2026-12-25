@@ -235,6 +235,7 @@ type TagSection = Vec<Block>;
 /// order and synonyms renamed. An empty comment is kept, as javadoc tells it apart from no comment.
 fn order_tags(structure: Structure, declared: Option<DeclaredParameters<'_>>) -> Vec<Block> {
     let ends_in_unclosed_tag = structure.ends_in_unclosed_tag();
+    let has_unclosed_html_comment = structure.has_unclosed_html_comment();
     let mut blocks = structure.into_blocks();
     if blocks.iter().all(is_empty_block) {
         blocks.clear();
@@ -256,8 +257,14 @@ fn order_tags(structure: Structure, declared: Option<DeclaredParameters<'_>>) ->
         }
         sections.last_mut().expect("the first block opens a tag").1.push(block);
     }
-    // An unclosed inline tag would hold every section put after its own.
-    let last = sections.pop_if(|_| ends_in_unclosed_tag);
+    // An unclosed inline tag would hold every section put after its own, and an unclosed `<!--`
+    // would hold everything up to a `-->` put after it.
+    let sorted = if has_unclosed_html_comment {
+        0
+    } else {
+        sections.len() - usize::from(ends_in_unclosed_tag)
+    };
+    let kept = sections.split_off(sorted);
     sections.sort_by_key(|(rank, _)| *rank);
     let mut sections: Vec<TagSection> = sections.into_iter().map(|(_, section)| section).collect();
     if let Some(declared) = declared {
@@ -266,7 +273,8 @@ fn order_tags(structure: Structure, declared: Option<DeclaredParameters<'_>>) ->
     }
     let throws = listed_range(&sections, "throws");
     sections[throws].sort_by(|left, right| tag_subject(left).cmp(&tag_subject(right)));
-    blocks.extend(sections.into_iter().chain(last.map(|(_, section)| section)).flatten());
+    blocks
+        .extend(sections.into_iter().chain(kept.into_iter().map(|(_, section)| section)).flatten());
     blocks
 }
 

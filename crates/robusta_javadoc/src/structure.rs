@@ -7,8 +7,8 @@ use robusta_commonmark_java::{
 use robusta_syntax::identifier::{identifier_name, is_horizontal_whitespace_char};
 
 use crate::html::{
-    HtmlBlock, block_tag_at, find_block_tag, opens_element, preformatted_end, starts_preformatted,
-    starts_with_block_element,
+    HtmlBlock, block_tag_at, find_block_tag, opens_element, preformatted_end, starts_html_comment,
+    starts_preformatted, starts_with_block_element,
 };
 use crate::markdown::{Replaced, Tree, children, is_delimiter_row, replace_tags, sections};
 use crate::parser::javadoc_tag::{Tag, TagForm, type_parameter_tag_len};
@@ -226,6 +226,7 @@ pub struct Structure {
     replaced: Vec<Replaced>,
     literals: Vec<Range<usize>>,
     ends_in_fence: bool,
+    has_unclosed_html_comment: bool,
     has_ignorable_names: bool,
 }
 
@@ -244,14 +245,20 @@ impl Structure {
     }
 
     fn traditional(content: &str, has_interior_line: bool) -> Self {
-        let JavadocParts { tags, .. } = parse_javadoc(content, JavadocKind::Traditional);
+        let JavadocParts { tags, html_comments, has_unclosed_html_comment, .. } =
+            parse_javadoc(content, JavadocKind::Traditional);
         let mut content = Cow::Borrowed(content);
-        let ranges = verbatim_ranges(&mut content, &tags);
+        let ranges = verbatim_ranges(&mut content, &tags, html_comments);
         let mut tag_starts = tags
             .iter()
             .filter(|tag| tag.form() == TagForm::Block)
             .map(|tag| tag.range().start)
             .filter(|start| !ranges.iter().any(|range| range.contains(start)))
+            // A tag after an HTML comment on its line stays there, as written.
+            .filter(|&start| {
+                let before = content[..start].trim_end_matches(is_horizontal_whitespace_char);
+                line_start(&content, before.len())
+            })
             .peekable();
         let multiline_ranges = ranges
             .iter()
@@ -305,6 +312,7 @@ impl Structure {
             replaced: Vec::new(),
             literals: ranges,
             ends_in_fence: false,
+            has_unclosed_html_comment,
             has_ignorable_names: matches!(identifier_name(&content), Cow::Owned(_)),
         }
     }
@@ -312,7 +320,7 @@ impl Structure {
     /// Parse the content of a Markdown comment, its lines joined after the
     /// `///` margins are removed.
     pub fn from_markdown(content: &str) -> Self {
-        let JavadocParts { tags, escapes, code, ends_in_fence } =
+        let JavadocParts { tags, escapes, code, ends_in_fence, .. } =
             parse_javadoc(content, JavadocKind::Markdown);
         let replaced = Replaced::all(&tags, escapes);
         let mut literals = Vec::new();
@@ -341,6 +349,7 @@ impl Structure {
             replaced,
             literals,
             ends_in_fence,
+            has_unclosed_html_comment: false,
             has_ignorable_names: matches!(identifier_name(content), Cow::Owned(_)),
         }
     }
@@ -361,6 +370,12 @@ impl Structure {
     /// Whether the last tag is an inline tag that nothing closes, which holds everything after it.
     pub fn ends_in_unclosed_tag(&self) -> bool {
         self.tags.last().is_some_and(|tag| !tag.is_closed())
+    }
+
+    /// Whether the comment has a `<!--` after every `-->`, which would hold everything up to one put
+    /// after it.
+    pub fn has_unclosed_html_comment(&self) -> bool {
+        self.has_unclosed_html_comment
     }
 
     /// What javadoc replaces in `section` of a Markdown comment before it parses the Markdown,
@@ -796,11 +811,19 @@ fn append_line_segments(
     for range in ranges.iter().filter(|range| intersects(range, line_start..line_end)) {
         let start = range.start.max(line_start);
         let end = range.end.min(line_end);
+        // A line break between an HTML comment and the text that touches it would show as a space.
+        let touches = |ch: char| !ch.is_ascii_whitespace();
         if range.start < line_start {
             // Keep a tag-like word or a fence after the literal on the same line.
             let rest = content[end..line_end].trim_start_matches(is_horizontal_whitespace_char);
-            let keep =
-                if rest.starts_with('@') || opening_fence(rest).is_some() { line_end } else { end };
+            let touches_comment =
+                content[..end].ends_with("-->") && content[end..].starts_with(touches);
+            let keep = if touches_comment || rest.starts_with('@') || opening_fence(rest).is_some()
+            {
+                line_end
+            } else {
+                end
+            };
             builder.flush();
             builder.blocks.push(Block::PreservedLine(content[line_start..keep].to_string()));
             cursor = keep;
@@ -817,7 +840,11 @@ fn append_line_segments(
         if preformatted {
             builder.begin_html(HtmlBlock::Preformatted);
         } else if multiline && builder.bare_start_tag().is_none() {
-            builder.flush();
+            let touches_comment =
+                starts_html_comment(&content[range.clone()]) && content[..start].ends_with(touches);
+            if !touches_comment {
+                builder.flush();
+            }
         }
         builder.append_verbatim(&content[start..end]);
         if preformatted && !multiline {
@@ -844,18 +871,31 @@ fn intersects(left: &Range<usize>, right: Range<usize>) -> bool {
 }
 
 /// The regions of a traditional comment that are kept as written: `<pre>` and `<table>` elements,
-/// fences, and the literals among `tags`.
-fn verbatim_ranges(content: &mut Cow<'_, str>, tags: &[Tag]) -> Vec<Range<usize>> {
+/// fences, `html_comments`, and the literals among `tags`.
+fn verbatim_ranges(
+    content: &mut Cow<'_, str>,
+    tags: &[Tag],
+    html_comments: Vec<Range<usize>>,
+) -> Vec<Range<usize>> {
+    let mut literals = html_comments;
+    literals.extend(tags.iter().filter(|tag| tag.is_literal()).map(Tag::range));
+    merge_ranges(&mut literals);
+    let mut literals = literals.into_iter().peekable();
+    let mut block_tags = tags
+        .iter()
+        .filter(|tag| tag.form() == TagForm::Block)
+        .map(|tag| tag.range().start)
+        .peekable();
     let mut ranges = Vec::new();
-    let mut tags = tags.iter().peekable();
     let mut position = 0usize;
     while position < content.len() {
-        if let Some(tag) = tags.next_if(|tag| tag.range().start <= position) {
-            let Range { start, end } = tag.range();
-            if tag.is_literal() {
-                ranges.push(start..end);
-                position = end;
-            } else if start == position
+        if let Some(literal) = literals.next_if(|literal| literal.start <= position) {
+            position = literal.end;
+            ranges.push(literal);
+            continue;
+        }
+        if let Some(start) = block_tags.next_if(|start| *start <= position) {
+            if start == position
                 && let Some(len) = type_parameter_tag_len(&content[start..])
             {
                 position += len;
@@ -879,10 +919,10 @@ fn verbatim_ranges(content: &mut Cow<'_, str>, tags: &[Tag]) -> Vec<Range<usize>
             .or_else(|| Some(position..preformatted_end(content, position, position)?));
         if let Some(mut range) = range {
             // A literal hides a closing tag or fence in it.
-            while let Some(tag) = tags.next_if(|tag| tag.range().start < range.end) {
-                let end = tag.range().end;
-                if tag.is_literal() && end > range.end {
-                    range.end = preformatted_end(content, position, end).unwrap_or(end);
+            while let Some(literal) = literals.next_if(|literal| literal.start < range.end) {
+                if literal.end > range.end {
+                    range.end =
+                        preformatted_end(content, position, literal.end).unwrap_or(literal.end);
                 }
             }
             position = range.end;
@@ -895,7 +935,8 @@ fn verbatim_ranges(content: &mut Cow<'_, str>, tags: &[Tag]) -> Vec<Range<usize>
             .iter()
             .position(|byte| matches!(byte, b'<' | b'\n'))
             .map_or(content.len(), |offset| from + offset + usize::from(rest[offset] == b'\n'));
-        position = tags.peek().map_or(next, |tag| next.min(tag.range().start));
+        let literal = literals.peek().map(|literal| literal.start);
+        position = literal.into_iter().chain(block_tags.peek().copied()).fold(next, usize::min);
     }
     ranges
 }
@@ -1004,9 +1045,10 @@ mod tests {
 
     /// The verbatim ranges of a traditional comment, and its content with the joined lines.
     fn verbatim(content: &str) -> (Cow<'_, str>, Vec<Range<usize>>) {
-        let JavadocParts { tags, .. } = parse_javadoc(content, JavadocKind::Traditional);
+        let JavadocParts { tags, html_comments, .. } =
+            parse_javadoc(content, JavadocKind::Traditional);
         let mut content = Cow::Borrowed(content);
-        let ranges = verbatim_ranges(&mut content, &tags);
+        let ranges = verbatim_ranges(&mut content, &tags, html_comments);
         (content, ranges)
     }
 
