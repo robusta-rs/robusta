@@ -17,8 +17,13 @@ pub use ast_types_bitset::AstTypesBitset;
 pub use builder::{SemanticBuilder, SemanticBuilderReturn};
 pub use completion::block_can_complete_normally;
 pub use node::{AstNode, AstNodes};
-pub use robusta_syntax::{node::NodeId, reference::ReferenceId, scope::ScopeId, symbol::SymbolId};
-pub use scoping::{Redeclaration, Reference, ReferenceKind, Scope, Scoping, Symbol, SymbolKind};
+pub use robusta_syntax::{
+    node::NodeId,
+    reference::{Reference, ReferenceId, ReferenceKind},
+    scope::ScopeId,
+    symbol::{SymbolId, SymbolKind},
+};
+pub use scoping::{Redeclaration, Scope, Scoping, Symbol};
 
 use robusta_ast::Comment;
 use robusta_javadoc::JavadocFinder;

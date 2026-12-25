@@ -216,15 +216,13 @@ impl<'a> SemanticBuilder<'a> {
     }
 
     fn reference_identifier(&mut self, name: &IdentifierReference<'a>) {
-        let reference_id = self.scoping.create_reference(Reference {
-            name: Ident::from(name.name),
-            span: name.span,
-            kind: mem::replace(&mut self.current_reference_kind, ReferenceKind::Read),
-            scope_id: self.current_scope_id,
-            node_id: self.current_node_id,
-            symbol_id: None,
-            possible_symbol_id: None,
-        });
+        let reference_id = self.scoping.create_reference(Reference::new(
+            self.current_node_id,
+            self.current_scope_id,
+            mem::replace(&mut self.current_reference_kind, ReferenceKind::Read),
+            Ident::from(name.name),
+            name.span,
+        ));
         name.reference_id.set(Some(reference_id));
     }
 
@@ -358,8 +356,12 @@ impl<'a> SemanticBuilder<'a> {
             let (symbol_id, possible_symbol_id) =
                 self.resolve(&self.scoping.references[reference_id]);
             let reference = &mut self.scoping.references[reference_id];
-            reference.symbol_id = symbol_id;
-            reference.possible_symbol_id = possible_symbol_id;
+            if let Some(symbol_id) = symbol_id {
+                reference.set_symbol_id(symbol_id);
+            }
+            if let Some(symbol_id) = possible_symbol_id {
+                reference.set_possible_symbol_id(symbol_id);
+            }
         }
     }
 
@@ -381,21 +383,33 @@ impl<'a> SemanticBuilder<'a> {
     /// scope outward, and whether its part may not hold. Such a part counts
     /// only `with_possible`.
     fn lookup(&self, reference: &Reference<'a>, with_possible: bool) -> Option<(SymbolId, bool)> {
-        let position = reference.span.start;
-        self.scoping.scope_ancestors(reference.scope_id).find_map(|scope_id| {
+        let position = reference.span().start;
+        self.scoping.scope_ancestors(reference.scope_id()).find_map(|scope_id| {
             // The binding whose part starts latest before `position` wins.
             // Ties keep the first.
             self.scoping
-                .symbols_for_name(scope_id, reference.name)
-                .filter(|(_, symbol)| symbol.kind.can_be_referenced_by(reference.kind))
+                .symbols_for_name(scope_id, reference.ident())
+                .filter(|(_, symbol)| symbol.kind.can_be_referenced_by(reference.kind()))
                 .filter_map(|(id, symbol)| {
                     let (part, possible) = self.part_at(id, position)?;
-                    let rank = (symbol.kind.lookup_priority(), Reverse(part.start));
+                    let rank = (lookup_priority(symbol.kind), Reverse(part.start));
                     (with_possible || !possible).then_some((id, possible, rank))
                 })
                 .min_by_key(|&(.., rank)| rank)
                 .map(|(id, possible, _)| (id, possible))
         })
+    }
+}
+
+/// The rank of `kind` among the symbols of one name in a scope. Lookup takes
+/// the lowest.
+const fn lookup_priority(kind: SymbolKind) -> u8 {
+    if kind.is_variable() {
+        0
+    } else if kind.is_import() {
+        2
+    } else {
+        1
     }
 }
 

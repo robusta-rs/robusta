@@ -2,7 +2,7 @@ use robusta_allocator::GetAddress;
 use robusta_ast::{AstKind, BinaryExpression, ClassType, Expression, IdentifierReference, Type};
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
-use robusta_semantic::{AstNode, NodeId, ReferenceKind, SymbolId, SymbolKind};
+use robusta_semantic::{AstNode, NodeId, ReferenceKind, SymbolId};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::operator::BinaryOp;
 
@@ -165,9 +165,7 @@ fn local_or_parameter(
 ) -> Option<SymbolId> {
     let scoping = context.scoping();
     let symbol = scoping.reference(name.reference_id()).symbol_id()?;
-    let kind = scoping.symbol(symbol).kind();
-    (kind.is_local_variable() || matches!(kind, SymbolKind::Parameter | SymbolKind::CatchParameter))
-        .then_some(symbol)
+    scoping.symbol(symbol).kind().is_local_or_parameter().then_some(symbol)
 }
 
 fn is_written_within(operand: Span, symbol: SymbolId, context: &LintContext<'_, '_, '_>) -> bool {

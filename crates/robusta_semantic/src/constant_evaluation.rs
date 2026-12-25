@@ -32,7 +32,7 @@ impl NameContext<'_> for Unresolved {}
 impl<'a> NameContext<'a> for SemanticBuilder<'a> {
     fn name_value(&self, name: &IdentifierReference<'a>) -> NameValue<'a> {
         let reference = self.scoping.reference(name.reference_id());
-        let scope_id = reference.scope_id;
+        let scope_id = reference.scope_id();
         let (Some(symbol_id), None) = self.resolve(reference) else {
             return NameValue::Unknown;
         };

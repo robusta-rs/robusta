@@ -1457,6 +1457,7 @@ dependencies = [
  "robusta_allocator",
  "robusta_ast_macros",
  "robusta_span",
+ "robusta_str",
  "unicode-general-category",
 ]
 

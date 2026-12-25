@@ -1,5 +1,5 @@
 use robusta_allocator::Allocator;
-use robusta_ast::{AstKind, ImportKind};
+use robusta_ast::AstKind;
 use robusta_semantic::{Reference, ReferenceKind, Symbol, SymbolKind};
 
 use crate::util::{build, symbol};
@@ -137,7 +137,7 @@ fn methods_of_a_class_take_a_call_from_a_static_import_of_their_name() {
         (
             "import static p.Q.log; class A { void f() { log(); } \
              class B { void log() {} void log(int n) {} } }",
-            SymbolKind::Import(ImportKind::SingleStatic),
+            SymbolKind::StaticImport,
         ),
     ] {
         let allocator = Allocator::new();

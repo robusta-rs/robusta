@@ -22,6 +22,7 @@ doctest = false
 robusta_allocator = { workspace = true }
 robusta_ast_macros = { workspace = true }
 robusta_span = { workspace = true }
+robusta_str = { workspace = true }
 
 oxc_index = { workspace = true }
 unicode-general-category = { workspace = true }

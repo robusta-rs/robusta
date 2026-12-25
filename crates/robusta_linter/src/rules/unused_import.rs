@@ -1,7 +1,7 @@
 use robusta_ast::{AstKind, ImportDeclaration, ImportKind};
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
-use robusta_semantic::{AstNode, ReferenceKind, Symbol};
+use robusta_semantic::{AstNode, Symbol};
 use robusta_span::{ContentEq, Span};
 
 use crate::utils::delete_import;
@@ -84,9 +84,9 @@ fn shares_import_reference(
         if import.content_eq(other) {
             scoping.symbol_is_referenced(symbol_id)
         } else {
-            scoping.references_for_symbol(symbol_id).any(|reference| {
-                import.kind == ImportKind::SingleStatic || reference.kind() != ReferenceKind::Method
-            })
+            scoping
+                .references_for_symbol(symbol_id)
+                .any(|reference| symbol.kind().can_be_referenced_by(reference.kind()))
         }
     })
 }
