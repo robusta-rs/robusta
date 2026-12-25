@@ -997,18 +997,13 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ConstructorInvocation<'a>> {
             }
             (None, None) => node.span.start,
         };
-        // `this` and `super` each end with their only `s` or `r`.
-        let keyword_end = f
-            .comments()
-            .position_after_character(before_keyword, *keyword.as_bytes().last().unwrap());
+        let keyword_start = f.comments().token_start_after(before_keyword);
+        let keyword_end = keyword_end(f, keyword_start);
         let parent = self.as_ast_nodes();
         let close_end = argument_list_end(f, &node.args, keyword_end);
         let invocation = format_with(|f| {
             if let Some(type_args) = self.type_args() {
                 format_type_arguments_before_name(f, &type_args);
-                let keyword_start =
-                    f.comments().position_after_character(before_keyword, keyword.as_bytes()[0])
-                        - 1;
                 format_node_leading_comments(&parent, keyword_start, f);
             }
             keyword.fmt(f);
@@ -1237,7 +1232,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, BreakStatement<'a>> {
             let content = format_with(|f| write!(f, ["break", space(), label]));
             FormatContentWithSemicolon::new(&content, label.span.end, self.span.end).fmt(f);
         } else {
-            let end = keyword_end(f, self.span.start, "break");
+            let end = keyword_end(f, self.span.start);
             FormatContentWithSemicolon::new(&"break", end, self.span.end).fmt(f);
         }
     }
@@ -1249,7 +1244,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ContinueStatement<'a>> {
             let content = format_with(|f| write!(f, ["continue", space(), label]));
             FormatContentWithSemicolon::new(&content, label.span.end, self.span.end).fmt(f);
         } else {
-            let end = keyword_end(f, self.span.start, "continue");
+            let end = keyword_end(f, self.span.start);
             FormatContentWithSemicolon::new(&"continue", end, self.span.end).fmt(f);
         }
     }
@@ -1324,7 +1319,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ForStatement<'a>> {
         let is_headless = node.init.is_none() && node.condition.is_none() && node.update.is_none();
         let content = format_once(|f| {
             "for".fmt(f);
-            let for_end = keyword_end(f, node.span.start, "for");
+            let for_end = keyword_end(f, node.span.start);
             let open_end = f.comments().position_after_character(for_end, b'(');
             space().fmt(f);
             "(".fmt(f);
