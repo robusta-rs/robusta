@@ -236,10 +236,10 @@ const REPORT_FORMATS: [(&str, OutputFormat); 11] = [
 ];
 
 impl OutputFormat {
-    /// Whether a report may name a file by its URL. `gitlab` needs the file's
-    /// path in the repository, and `sarif` encodes the path itself.
+    /// Whether a report may name a file by its URL. A person reads these two
+    /// formats and can click the URL; a program reads the others.
     pub const fn takes_url(self) -> bool {
-        !matches!(self, Self::Gitlab | Self::Sarif)
+        matches!(self, Self::Default | Self::Stylish)
     }
 
     pub fn wrap_diagnostics(
