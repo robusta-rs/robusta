@@ -24,12 +24,25 @@ impl<'a> Parser<'a> {
         Ok(MethodResult::from(self.ty()?))
     }
 
+    /// Parse the type of a variable, where `var` directly before the variable's name is inferred.
+    /// Any other `var` names a class, as it could until Java 10.
     pub(crate) fn variable_type(&mut self) -> Result<VariableType<'a>> {
-        if self.kind() == TokenKind::Var {
+        if self.kind() == TokenKind::Var && self.nth_kind(1).is_identifier() {
             let span = self.bump().span;
             return Ok(VariableType::new_var_type(span, self));
         }
         Ok(VariableType::from(self.ty()?))
+    }
+
+    /// Read `var` as the name of a class where the rest of the declaration rules out inference.
+    pub(crate) fn resolve_var(&self, ty: VariableType<'a>, can_infer: bool) -> VariableType<'a> {
+        match ty {
+            VariableType::Var(var) if !can_infer => {
+                let name = IdentifierReference::new(var.span, "var", self);
+                VariableType::new_simple_class_type(var.span, [], name, None, self)
+            }
+            ty => ty,
+        }
     }
 
     pub(crate) fn array_type_dimensions(&mut self) -> Result<Vec<'a, ArrayTypeDimension<'a>>> {
@@ -45,11 +58,7 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn class_type(&mut self) -> Result<ClassType<'a>> {
-        let ty = self.class_type_allowing_diamond(false)?;
-        if ty.name() == "var" {
-            return Err(diagnostics::var_not_allowed(ty.name_span()));
-        }
-        Ok(ty)
+        self.class_type_allowing_diamond(false)
     }
 
     /// Parse a class type, each of whose names allows annotations and type
@@ -199,28 +208,22 @@ impl<'a> Parser<'a> {
     pub(crate) fn type_end_from(&self, mut n: usize) -> Option<usize> {
         // Each name may carry annotations and arguments (JLS §4.3).
         n = self.annotations_end_from(n);
-        let last_is_var = if self.nth_kind(n).is_primitive_type() {
+        if self.nth_kind(n).is_primitive_type() {
             n += 1;
-            false
         } else {
             loop {
                 if !self.nth_kind(n).is_identifier() {
                     return None;
                 }
-                let name_is_var = self.nth_kind(n) == TokenKind::Var;
                 n += 1;
                 if self.nth_kind(n) == TokenKind::Lt {
                     n = self.type_arguments_end_from(n + 1)?;
                 }
-                if self.is_class_type_continuation_at(n) {
-                    n = self.annotations_end_from(n + 1);
-                    continue;
+                if !self.is_class_type_continuation_at(n) {
+                    break;
                 }
-                break name_is_var;
+                n = self.annotations_end_from(n + 1);
             }
-        };
-        if last_is_var {
-            return None;
         }
         Some(self.dimensions_end_from(n))
     }
@@ -241,10 +244,6 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn class_literal_type_end_from(&self, n: usize) -> Option<usize> {
         if self.nth_kind(n) == TokenKind::Void { Some(n + 1) } else { self.type_end_from(n) }
-    }
-
-    pub(crate) fn variable_type_end_from(&self, n: usize) -> Option<usize> {
-        if self.nth_kind(n) == TokenKind::Var { Some(n + 1) } else { self.type_end_from(n) }
     }
 
     pub(crate) fn type_arguments_end_from(&self, mut n: usize) -> Option<usize> {

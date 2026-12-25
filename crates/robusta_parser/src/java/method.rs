@@ -298,7 +298,7 @@ impl<'a> Parser<'a> {
         let (varargs_annotations, varargs) = self.varargs_marker()?;
         let name = self.binding_identifier(what)?;
         let dims = self.parameter_dims(varargs)?;
-        Self::reject_var_dims(&ty, &dims)?;
+        let ty = self.resolve_var(ty, dims.is_empty());
         Ok(FormalParameter::new(
             self.end_span(start),
             modifiers,

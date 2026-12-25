@@ -146,18 +146,6 @@ parser_diagnostics! {
         RobustaDiagnostic::error("`void` is only valid as a method return type").with_label(span)
     };
 
-    multiple_variables_in_var(span: Span) @ span => {
-        RobustaDiagnostic::error("`var` declarations must declare exactly one variable")
-            .with_label(span)
-            .with_help("Split the declaration or use an explicit type.")
-    };
-
-    missing_initializer_in_var(span: Span) @ span => {
-        RobustaDiagnostic::error("`var` declarations need an initializer")
-            .with_label(span)
-            .with_help("Add an initializer or use an explicit type.")
-    };
-
     array_initializer_in_var(span: Span) @ span => {
         RobustaDiagnostic::error("`var` declarations need an expression initializer")
             .with_label(span)
@@ -227,12 +215,6 @@ parser_diagnostics! {
         RobustaDiagnostic::error("lambda parameters must either all declare types or all omit them")
             .with_label(span)
             .with_help("Declare a type for every parameter or omit every parameter type.")
-    };
-
-    var_varargs_parameter(span: Span) @ span => {
-        RobustaDiagnostic::error("`var` lambda parameters cannot be varargs")
-            .with_label(span)
-            .with_help("Use an explicit element type for the varargs parameter.")
     };
 
     receiver_parameter_first(span: Span) @ span => {
@@ -305,11 +287,6 @@ parser_diagnostics! {
             .with_label(span)
     };
 
-    var_not_allowed(span: Span) @ span => {
-        RobustaDiagnostic::error("`var` is only valid as an inferred variable type")
-            .with_label(span)
-    };
-
     expected_primitive_type(span: Span) @ span => {
         RobustaDiagnostic::error("expected a primitive type").with_label(span)
     };
@@ -325,12 +302,6 @@ parser_diagnostics! {
     expected_end_after_module(span: Span) @ span => {
         RobustaDiagnostic::error("expected end of file after the module declaration")
             .with_label(span)
-    };
-
-    var_array_element(span: Span) @ span => {
-        RobustaDiagnostic::error("`var` is not allowed as an array element type")
-            .with_label(span)
-            .with_help("Use an explicit array type.")
     };
 
     expected_list_separator(span: Span) @ span => {

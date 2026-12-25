@@ -1,7 +1,7 @@
 parser_misc Summary:
-AST Parsed     : 31/31 (100.00%)
-Positive Passed: 31/31 (100.00%)
-Negative Passed: 219/219 (100.00%)
+AST Parsed     : 32/32 (100.00%)
+Positive Passed: 32/32 (100.00%)
+Negative Passed: 207/207 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -1392,13 +1392,6 @@ Negative Passed: 219/219 (100.00%)
    :                               ^
    `----
 
-  x `var` lambda parameters cannot be varargs
-   ,-[misc/fail/lambda-annotated-var-varargs.java:1:27]
- 1 | class A { void f() { r = (var @Nullable ... names) -> names.length; } }
-   :                           ^^^
-   `----
-  help: Use an explicit element type for the varargs parameter.
-
   x lambda parameters must either all declare types or all omit them
    ,-[misc/fail/lambda-mixed-parameter-forms.java:1:30]
  1 | class A { void f() { r = (x, int y) -> x; } }
@@ -1411,13 +1404,6 @@ Negative Passed: 219/219 (100.00%)
  1 | class A { void f() { x -> g(x); } }
    :                      ^^^^^^^^^
    `----
-
-  x `var` lambda parameters cannot be varargs
-   ,-[misc/fail/lambda-var-varargs.java:1:27]
- 1 | class A { void f() { r = (var... names) -> names.length; } }
-   :                           ^^^
-   `----
-  help: Use an explicit element type for the varargs parameter.
 
   x a varargs parameter must be the final lambda parameter
    ,-[misc/fail/lambda-varargs-not-last.java:1:44]
@@ -1955,85 +1941,12 @@ Negative Passed: 219/219 (100.00%)
    :              `-- a record component name expected here
    `----
 
-  x `var` is only valid as an inferred variable type
-   ,-[misc/fail/var-field-type.java:1:11]
- 1 | class A { var field; }
-   :           ^^^
-   `----
-
-  x `var` is not allowed as an array element type
-   ,-[misc/fail/var-for-each-dimensions.java:1:32]
- 1 | class A { void f() { for (var a[] : m) {} } }
-   :                                ^^
-   `----
-  help: Use an explicit array type.
-
-  x `var` declarations must declare exactly one variable
-   ,-[misc/fail/var-for-init-two-variables.java:1:27]
- 1 | class A { void f() { for (var i = 0, j = 1; i < 3; i++) {} } }
-   :                           ^^^
-   `----
-  help: Split the declaration or use an explicit type.
-
-  x expected `;` after the expression statement
-   ,-[misc/fail/var-for-init-two-variables.java:1:55]
- 1 | class A { void f() { for (var i = 0, j = 1; i < 3; i++) {} } }
-   :                                                       |
-   :                                                       `-- `;` after the expression statement expected here
-   `----
-
-  x `var` is not allowed as an array element type
-   ,-[misc/fail/var-lambda-parameter-dimensions.java:1:30]
- 1 | class A { void f() { g((var a[]) -> 0); } }
-   :                              ^^
-   `----
-  help: Use an explicit array type.
-
   x `var` declarations need an expression initializer
    ,-[misc/fail/var-local-array-initializer.java:1:34]
  1 | class A { void f() { var names = {"a"}; } }
    :                                  ^^^^^
    `----
   help: Use an expression initializer or an explicit array type.
-
-  x `var` is not allowed as an array element type
-   ,-[misc/fail/var-local-dimensions.java:1:27]
- 1 | class A { void f() { var a[] = null; } }
-   :                           ^^
-   `----
-  help: Use an explicit array type.
-
-  x `var` declarations must declare exactly one variable
-   ,-[misc/fail/var-local-two-variables.java:1:22]
- 1 | class A { void f() { var a = 1, b = 2; } }
-   :                      ^^^
-   `----
-  help: Split the declaration or use an explicit type.
-
-  x `var` declarations need an initializer
-   ,-[misc/fail/var-local-without-initializer.java:1:26]
- 1 | class A { void f() { var missing; } }
-   :                          ^^^^^^^
-   `----
-  help: Add an initializer or use an explicit type.
-
-  x `var` is only valid as an inferred variable type
-   ,-[misc/fail/var-method-parameter-type.java:1:18]
- 1 | class A { void f(var value) {} }
-   :                  ^^^
-   `----
-
-  x `var` is only valid as an inferred variable type
-   ,-[misc/fail/var-method-return-type.java:1:11]
- 1 | class A { var f() { return null; } }
-   :           ^^^
-   `----
-
-  x `var` is only valid as an inferred variable type
-   ,-[misc/fail/var-qualified-type.java:1:21]
- 1 | class A { java.util.var field; }
-   :                     ^^^
-   `----
 
   x expected `,` or `)` to close the parameter list
    ,-[misc/fail/varargs-parameter-dimensions.java:1:32]

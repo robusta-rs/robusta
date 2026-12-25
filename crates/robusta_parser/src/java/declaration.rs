@@ -9,13 +9,13 @@ impl<'a> Parser<'a> {
 
     /// Find the variable name after any modifiers and the type.
     pub(crate) fn declared_variable_name(&self) -> Option<usize> {
-        self.variable_type_end_from(self.modifier_list_end_from(0))
+        self.type_end_from(self.modifier_list_end_from(0))
             .filter(|&name| self.nth_kind(name).is_identifier())
     }
 
     /// Parse a local variable declaration. A `for` header's declaration ends
-    /// at its last declarator, leaving the separator and the `var` check to
-    /// the header (JLS §14.14.1).
+    /// at its last declarator, leaving the separator to the header
+    /// (JLS §14.14.1).
     pub(crate) fn local_variable_declaration(
         &mut self,
         parent: VariableDeclarationParent,
@@ -27,8 +27,8 @@ impl<'a> Parser<'a> {
         let declarators = self.declarator_list(first)?;
         if matches!(parent, VariableDeclarationParent::Statement) {
             self.expect(TokenKind::Semicolon, "`;` after the variable declaration")?;
-            Self::validate_local_variable_type_inference(&ty, &declarators)?;
         }
+        let ty = self.local_variable_type(ty, &declarators)?;
         Ok(LocalVariableDeclaration::boxed(self.end_span(start), modifiers, ty, declarators, self))
     }
 
@@ -45,25 +45,21 @@ impl<'a> Parser<'a> {
         LocalVariableDeclaration::new(self.end_span(start), modifiers, ty, declarators, self)
     }
 
-    pub(crate) fn validate_local_variable_type_inference(
-        ty: &VariableType<'a>,
+    /// `var` is inferred from the initializer of a single variable without
+    /// dimensions (JLS §14.4).
+    fn local_variable_type(
+        &self,
+        ty: VariableType<'a>,
         declarators: &[VariableDeclarator<'a>],
-    ) -> Result<()> {
-        if !matches!(ty, VariableType::Var(_)) {
-            return Ok(());
-        }
-        if declarators.len() != 1 {
-            return Err(diagnostics::multiple_variables_in_var(ty.span()));
-        }
-        let declarator = &declarators[0];
-        Self::reject_var_dims(ty, &declarator.dims)?;
-        let Some(init) = &declarator.init else {
-            return Err(diagnostics::missing_initializer_in_var(declarator.name.span));
+    ) -> Result<VariableType<'a>> {
+        let init = match declarators {
+            [declarator] if declarator.dims.is_empty() => declarator.init.as_ref(),
+            _ => None,
         };
-        if matches!(init, VariableInitializer::Array(_)) {
-            return Err(diagnostics::array_initializer_in_var(init.span()));
+        if let (VariableType::Var(_), Some(VariableInitializer::Array(array))) = (&ty, init) {
+            return Err(diagnostics::array_initializer_in_var(array.span));
         }
-        Ok(())
+        Ok(self.resolve_var(ty, init.is_some()))
     }
 
     pub(crate) fn field_rest(
@@ -130,16 +126,5 @@ impl<'a> Parser<'a> {
             open,
         )?;
         Ok(ArrayInitializer::new(self.end_span(open.start), elements, self))
-    }
-
-    /// `var` forbids array dimensions (JLS §14.4).
-    pub(crate) fn reject_var_dims(
-        ty: &VariableType<'a>,
-        dims: &[ArrayTypeDimension<'a>],
-    ) -> Result<()> {
-        match (ty, dims.first()) {
-            (VariableType::Var(_), Some(first)) => Err(diagnostics::var_array_element(first.span)),
-            _ => Ok(()),
-        }
     }
 }
