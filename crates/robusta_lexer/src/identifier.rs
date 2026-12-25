@@ -1,6 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/lexer/identifier.rs
 use robusta_syntax::identifier::{
-    IdentifierPart, identifier_part, is_ascii_ident_continue, is_ascii_ident_ignorable,
+    IdentifierPart, identifier_part, is_identifier_ignorable_ascii, is_identifier_part_ascii,
     remove_ignorable_characters,
 };
 
@@ -24,7 +24,7 @@ impl Lexer<'_> {
         // Consume the ASCII letters, digits, `_` and `$` that make up most identifiers.
         // Unicode characters and ignorable ASCII controls take the uncommon path.
         let next_byte = self.byte_search(&NOT_ASCII_ID_CONTINUE_TABLE);
-        if next_byte.is_some_and(|byte| !byte.is_ascii() || is_ascii_ident_ignorable(byte)) {
+        if next_byte.is_some_and(|byte| !byte.is_ascii() || is_identifier_ignorable_ascii(byte)) {
             return self.identifier_name_uncommon(start);
         }
         self.identifier_kind::<CHECK_KEYWORD>(start)
@@ -38,7 +38,7 @@ impl Lexer<'_> {
     pub(super) fn identifier_token<const CHECK_KEYWORD: bool>(&mut self, start: usize) {
         self.pos = start + 1;
         let next_byte = self.byte_search(&NOT_ASCII_ID_CONTINUE_TABLE);
-        if next_byte.is_some_and(|byte| !byte.is_ascii() || is_ascii_ident_ignorable(byte)) {
+        if next_byte.is_some_and(|byte| !byte.is_ascii() || is_identifier_ignorable_ascii(byte)) {
             return self.identifier_token_uncommon(start);
         }
         let kind = self.identifier_kind::<CHECK_KEYWORD>(start);
@@ -73,10 +73,10 @@ impl Lexer<'_> {
         let mut first_ignorable = None;
         while let Some(&byte) = self.src.get(self.pos) {
             if byte.is_ascii() {
-                if !is_ascii_ident_continue(byte) {
+                if !is_identifier_part_ascii(byte) {
                     break;
                 }
-                if is_ascii_ident_ignorable(byte) {
+                if is_identifier_ignorable_ascii(byte) {
                     first_ignorable.get_or_insert(self.pos);
                 }
                 self.pos += 1;
