@@ -3,7 +3,7 @@ use crate::*;
 impl<'a> Parser<'a> {
     /// Check for `name ->`, `_ ->`, or `(params) ->`.
     pub(crate) fn at_lambda(&self) -> bool {
-        if self.in_case_label {
+        if self.ctx.has_case_label() {
             return false;
         }
         match self.kind() {

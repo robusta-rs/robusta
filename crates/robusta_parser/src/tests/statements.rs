@@ -817,6 +817,40 @@ fn arrow_after_a_case_constant_or_guard_ends_the_label() {
 }
 
 #[test]
+fn yield_is_a_name_outside_a_switch_expression() {
+    let allocator = Allocator::new();
+    let source = "class A { int f(int k) { \
+                      yield a = b; \
+                      yield(a); \
+                      int c = switch (k) { default: yield a = b; yield(a); yield ++a; }; \
+                      yield a; \
+                  } }";
+    let result = parse(&allocator, source);
+    assert!(result.errors.is_empty(), "parse errors: {:?}", result.errors);
+    let TypeDeclaration::Class(class) = &result.unit.types()[0] else {
+        panic!("expected a class");
+    };
+    let ClassMember::Method(method) = &class.body.members[0] else {
+        panic!("expected a method");
+    };
+    let statements = &method.body.as_ref().unwrap().statements;
+    assert!(matches!(&statements[0], Statement::LocalVariable(_)));
+    assert!(matches!(expression_stmt(&statements[1]), Expression::MethodCall(_)));
+    let Statement::LocalVariable(declaration) = &statements[2] else {
+        panic!("expected a local variable");
+    };
+    let Some(VariableInitializer::Switch(switch)) = &declaration.declarators[0].init else {
+        panic!("expected a switch expression");
+    };
+    let SwitchItem::Case(case) = &switch.cases[0] else {
+        panic!("expected a colon case");
+    };
+    assert_eq!(case.statements.len(), 3);
+    assert!(case.statements.iter().all(|statement| matches!(statement, Statement::Yield(_))));
+    assert!(matches!(&statements[3], Statement::LocalVariable(_)));
+}
+
+#[test]
 fn yield_identifier_can_start_statement_expressions() {
     let allocator = Allocator::new();
     let result = parse(

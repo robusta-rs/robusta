@@ -60,7 +60,7 @@ mod java;
 mod diagnostics;
 
 use ast_builder::ParserAstBuilder;
-use context::StatementContext;
+use context::{Context, StatementContext};
 use diagnostics::{ParserDiagnostic, Result};
 use error_handler::FatalError;
 
@@ -134,7 +134,7 @@ pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> ParseResult<'a> {
         errors: lexed.errors.into_iter().map(ParserDiagnostic::eager).collect(),
         lexical_error_spans,
         recovery_enabled: true,
-        in_case_label: false,
+        ctx: Context::empty(),
         fatal_error: None,
     };
     let mut unit = match parser.compilation_unit() {
@@ -196,9 +196,7 @@ struct Parser<'a> {
     errors: std::vec::Vec<ParserDiagnostic>,
     lexical_error_spans: std::vec::Vec<Span>,
     recovery_enabled: bool,
-    /// Treat `->` as a rule arrow (JLS §14.11.1).
-    /// [`Parser::expression`] clears this for nested expressions.
-    in_case_label: bool,
+    ctx: Context,
     fatal_error: Option<FatalError>,
 }
 
