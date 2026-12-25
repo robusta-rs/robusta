@@ -172,6 +172,7 @@ just maven-test    # Maven plugin unit and functional suites
 ```
 
 - Production sources compile with `--release 8`; tests compile against JDK 17
+- The Gradle plugin is tested on Java 8, 11, 17, 21, and 25; CI runs this on Ubuntu 24.04, the newest image that has Java 8
 - Unit tests are in `src/test`, Gradle TestKit and Maven Wrapper builds in `src/functionalTest`
 - The human diagnostic format is asserted by both the CLI integration snapshots and the Gradle functional suite
 

@@ -18,7 +18,7 @@ val compatibilityGradleVersions = listOf(
     latestGradle8Version,
     gradle.gradleVersion,
 ).distinct()
-val consumerJvmVersions = listOf(PLUGIN_JAVA_VERSION, 11, BUILD_JAVA_VERSION)
+val consumerJvmVersions = listOf(PLUGIN_JAVA_VERSION, 11, BUILD_JAVA_VERSION, 21, 25)
 
 base {
     archivesName = publishedArtifactId
