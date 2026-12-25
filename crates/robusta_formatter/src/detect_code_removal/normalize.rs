@@ -84,8 +84,8 @@ fn import_token_key(tokens: &[TokenFingerprint]) -> (u8, String) {
             kind if kind.is_identifier() => {
                 match &token.spelling {
                     Some(spelling) => imported.push_str(spelling),
-                    // A contextual keyword has no spelling. Its kind keeps
-                    // `com.open.A` and `com.to.A` apart.
+                    // A contextual keyword or `_` has no spelling. Its kind
+                    // keeps `com.open.A` and `com.to.A` apart.
                     None => {
                         let _ = write!(imported, "{:?}", token.kind);
                     }
