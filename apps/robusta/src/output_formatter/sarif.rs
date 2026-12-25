@@ -324,7 +324,7 @@ impl DiagnosticReporter for SarifReporter {
 fn render(reports: &[FileReport]) -> String {
     let mut builder = SarifBuilder::default();
     for report in reports {
-        for info in report.infos() {
+        for info in Info::from_diagnostics(report.diagnostics()) {
             if report.is_failure() {
                 builder.add_notification(info);
             } else {

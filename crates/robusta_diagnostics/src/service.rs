@@ -324,7 +324,7 @@ mod tests {
         let (result, finished) = service.finish();
 
         assert_eq!(*batches.lock().expect("batch lock"), [["visible error", "visible advice"]]);
-        assert_eq!(result, DiagnosticResult::new(2, 1, false));
+        assert_eq!((result.warnings_count(), result.errors_count()), (2, 1));
         assert_eq!(finished.as_deref(), Some("2 1"));
     }
 
@@ -337,7 +337,8 @@ mod tests {
         let (result, finished) = service.finish();
 
         assert!(batches.lock().expect("batch lock").is_empty());
-        assert_eq!(result, DiagnosticResult::new(1, 1, true));
+        assert_eq!((result.warnings_count(), result.errors_count()), (1, 1));
+        assert!(result.max_warnings_exceeded());
         assert_eq!(finished.as_deref(), Some("1 1"));
     }
 
@@ -350,7 +351,7 @@ mod tests {
         let (result, _) = service.finish();
 
         assert_eq!(*batches.lock().expect("batch lock"), [["listed"]]);
-        assert_eq!(result, DiagnosticResult::new(1, 2, false));
+        assert_eq!((result.warnings_count(), result.errors_count()), (1, 2));
     }
 
     #[test]

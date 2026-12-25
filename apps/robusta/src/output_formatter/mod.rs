@@ -394,10 +394,9 @@ pub mod test_support {
         InfoPosition { line, column }
     }
 
-    fn offset(position: InfoPosition) -> u32 {
-        assert!(position.line <= LINES && position.column <= COLUMNS + 1);
-        u32::try_from((position.line - 1) * (COLUMNS + 1) + position.column - 1)
-            .expect("the test source is small")
+    fn offset(InfoPosition { line, column }: InfoPosition) -> u32 {
+        assert!(line <= LINES && column <= COLUMNS + 1);
+        u32::try_from((line - 1) * (COLUMNS + 1) + column - 1).expect("the test source is small")
     }
 
     pub(super) fn finding(
