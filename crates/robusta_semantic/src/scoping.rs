@@ -462,6 +462,7 @@ impl<'a> Scoping<'a> {
     }
 
     /// Same-name symbols in a scope, in source order.
+    #[inline]
     pub fn symbols_for_name(
         &self,
         scope_id: ScopeId,
@@ -469,8 +470,8 @@ impl<'a> Scoping<'a> {
     ) -> impl Iterator<Item = (SymbolId, &Symbol<'a>)> + Clone + '_ {
         self.cell.borrow_dependent().bindings[scope_id]
             .get(&name)
-            .into_iter()
-            .flatten()
+            .map_or(&[][..], |candidates| &candidates[..])
+            .iter()
             .map(move |&symbol_id| (symbol_id, &self.symbols[symbol_id]))
     }
 
