@@ -1,4 +1,4 @@
-use robusta_javadoc::{Block, Flow, FlowKind, HtmlBlock, block_tag_at, starts_with_escape};
+use robusta_javadoc::{Block, Flow, FlowKind, HtmlBlock, block_tag_at, has_to_start_line};
 use robusta_syntax::identifier::is_horizontal_whitespace_char;
 
 use super::is_empty_paragraph;
@@ -250,10 +250,10 @@ fn glue_tag(atoms: &mut Vec<String>, line_starts: &mut Vec<usize>) {
     }
 }
 
-/// Join `tag` to the first word, or give it its own line before an escape such as `@@`.
+/// Join `tag` to the first word, or give it its own line before an `@` that has to start one.
 fn prepend_tag(atoms: &mut Vec<String>, line_starts: &mut Vec<usize>, tag: &str) {
     let atom = &mut atoms[0];
-    if starts_with_escape(atom) {
+    if has_to_start_line(atom) {
         atoms.insert(0, tag.to_string());
         for start in &mut *line_starts {
             *start += 1;

@@ -1734,7 +1734,7 @@ fn javadoc_keeps_escapes_at_the_start_of_their_line() {
 }
 
 #[test]
-fn traditional_javadoc_keeps_escapes_after_a_tag_at_the_start_of_their_line() {
+fn traditional_javadoc_keeps_at_words_that_have_to_start_a_line_after_a_tag() {
     let options = |paragraph_html_tags, line_wrapping_style| Options {
         javadoc: Some(JavadocOptions {
             paragraph_html_tags,
@@ -1761,8 +1761,18 @@ fn traditional_javadoc_keeps_escapes_after_a_tag_at_the_start_of_their_line() {
  * @@i
  * <h2>J</h2> @@k
  * {@link Object l
+ * <p>
+ * @deprecated   m
+ * <ol>
+ * <li>
+ * @deprecated n
+ * </ol>
+ * <pre>o</pre>
+ * @deprecated p
  *
- * @since m}
+ * @deprecated q
+ *
+ * @since r}
  */
 class A {}
 ";
@@ -1789,7 +1799,21 @@ class A {}
      *
      * <h2>J</h2> @@k {@link Object l
      *
-     * @since m}
+     * <p>
+     * @deprecated m
+     *
+     * <ol>
+     *   <li>
+     *       @deprecated n
+     * </ol>
+     *
+     * <pre>o</pre>
+     *
+     * @deprecated p
+     *
+     * @deprecated q
+     *
+     * @since r}
      */
     class A {}
     ");
@@ -1819,7 +1843,22 @@ class A {}
      * <h2>J</h2> @@k
      * {@link Object l
      *
-     * <p>@since m}
+     * <p>
+     * @deprecated m
+     *
+     * <ol>
+     *   <li>
+     *       @deprecated n
+     * </ol>
+     *
+     * <pre>o</pre>
+     *
+     * @deprecated p
+     *
+     * <p>
+     * @deprecated q
+     *
+     * <p>@since r}
      */
     class A {}
     ");

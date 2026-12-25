@@ -167,7 +167,7 @@ impl Flow {
         if self.atoms.is_empty() {
             self.starts_verbatim = verbatim;
             self.atoms.push(text.to_string());
-        } else if (self.pending_line && (starts_with_escape(text) || text == "@deprecated"))
+        } else if (self.pending_line && has_to_start_line(text))
             || ((self.pending_space || after_start_tag)
                 && !is_line_start_hazard(text, self.document_kind)
                 && !ends_with_inline_tag_name(self.atoms.last().expect("non-empty atom list")))
@@ -293,7 +293,7 @@ impl Structure {
                             builder.append_prose(&content[start..start + len]);
                             segments_start = start + len;
                         }
-                    } else if starts_with_escape(
+                    } else if has_to_start_line(
                         line.trim_start_matches(is_horizontal_whitespace_char),
                     ) {
                         // Another `@` would join the flow before it.
@@ -877,6 +877,15 @@ fn append_line_segments(builder: &mut Builder, literals: &Literals<'_>, line: Ra
 /// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#escape-sequences>.
 pub fn starts_with_escape(text: &str) -> bool {
     text.starts_with("@@") || text.starts_with("@*")
+}
+
+/// Whether `text`, at the start of a line, has a meaning only there: an escape, or `@deprecated`,
+/// which deprecates the declaration also in an inline tag.
+pub fn has_to_start_line(text: &str) -> bool {
+    starts_with_escape(text)
+        || text
+            .strip_prefix("@deprecated")
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(is_horizontal_whitespace_char))
 }
 
 fn intersects(left: &Range<usize>, right: Range<usize>) -> bool {
