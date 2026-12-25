@@ -44,9 +44,7 @@ use crate::print::array_dimension::{
 };
 use crate::print::binary_like_expression::BinaryLikeExpression;
 use crate::print::call_like_expression::arguments::format_arguments;
-use crate::print::member_expression::{
-    format_comments_around_member_separator, format_member_separator,
-};
+use crate::print::member_expression::{Member, MemberLayout, format_member_after_object};
 use crate::print::names::is_header_type;
 use crate::print::return_or_throw_statement::format_keyword_expression_statement;
 use crate::print::semicolon::FormatContentWithSemicolon;
@@ -153,13 +151,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, Super> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, QualifiedThis<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_qualified_keyword(f, &self.qualifier(), "this");
+        let in_header = is_header_condition(self.parent(), self.span);
+        format_qualified_keyword(f, &self.qualifier(), "this", in_header);
     }
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, QualifiedSuper<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        format_qualified_keyword(f, &self.qualifier(), "super");
+        let in_header = is_header_condition(self.parent(), self.span);
+        format_qualified_keyword(f, &self.qualifier(), "super", in_header);
     }
 }
 
@@ -168,19 +168,21 @@ pub fn format_qualified_keyword<'p, 'a, T: GetSpan>(
     f: &mut JavaFormatter<'_, 'a>,
     qualifier: &AstNode<'p, 'a, T>,
     keyword: &'static str,
+    in_header: bool,
 ) where
     AstNode<'p, 'a, T>: Format<'a, JavaFormatContext<'a>>,
 {
     let span = qualifier.span();
     format_content_without_comments_after(qualifier, span.end, f);
-    format_dot_before_nodeless_operand(span, &keyword, f);
+    format_dot_before_nodeless_operand(span, &keyword, in_header, f);
 }
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ClassLiteral<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         let ty = self.ty.span();
         format_content_without_comments_after(&self.ty(), ty.end, f);
-        format_dot_before_nodeless_operand(ty, &"class", f);
+        let in_header = is_header_condition(self.parent(), self.span);
+        format_dot_before_nodeless_operand(ty, &"class", in_header, f);
     }
 }
 
@@ -385,38 +387,20 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, AssignmentExpression<'a>> {
 
 /// The `.` after `qualifier`, then `operand`, which starts with a token the
 /// AST keeps no node for: `Outer.this`, `String.class`, `outer.new Inner()`.
-/// As after a field's object, a comment's line break starts a wrapped line.
 pub fn format_dot_before_nodeless_operand<'a>(
     qualifier: Span,
     operand: &impl Format<'a, JavaFormatContext<'a>>,
+    in_header: bool,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     let start = nodeless_operand_start(qualifier, f);
-    let member = format_once(|f| write_dot_before_nodeless_operand(qualifier, start, operand, f));
-    let ends_line = |comment: &Comment| comment.is_line() || comment.followed_by_newline();
-    if f.comments().comments_before(start).iter().any(ends_line) {
-        wrapped_indent(false, &member).fmt(f);
-    } else {
-        member.fmt(f);
-    }
+    let member = Member { separator: ".", start, layout: MemberLayout::Attached, in_header };
+    format_member_after_object(qualifier, member, operand, f);
 }
 
 /// Where the operand after `qualifier` and its `.` starts.
 pub fn nodeless_operand_start(qualifier: Span, f: &JavaFormatter<'_, '_>) -> u32 {
     f.comments().token_start_after(f.comments().position_after_character(qualifier.end, b'.'))
-}
-
-/// [`format_dot_before_nodeless_operand`] without the wrapped line, for an
-/// import's `.*`.
-pub fn write_dot_before_nodeless_operand<'a>(
-    qualifier: Span,
-    start: u32,
-    operand: &impl Format<'a, JavaFormatContext<'a>>,
-    f: &mut JavaFormatter<'_, 'a>,
-) {
-    format_comments_around_member_separator(qualifier, start, ".", f);
-    format_member_separator(".", start, f);
-    operand.fmt(f);
 }
 
 /// The suffix stays outside the separator's group so a hard break within
@@ -1037,7 +1021,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ConstructorInvocation<'a>> {
                     span.end,
                     f,
                 );
-                format_dot_before_nodeless_operand(span, &invocation, f);
+                format_dot_before_nodeless_operand(span, &invocation, false, f);
             } else {
                 invocation.fmt(f);
             }
