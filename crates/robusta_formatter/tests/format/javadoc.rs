@@ -3024,6 +3024,69 @@ fn markdown_block_tag_indentation_does_not_indent_its_markdown() {
     ");
 }
 
+/// javadoc reads the text after a block tag's name, and after what the tag names, as Markdown of
+/// its own.
+#[test]
+fn markdown_block_tag_descriptions_are_separate_markdown() {
+    let options = settings(JavadocOptions::default());
+    for (comment, expected) in [
+        // An indented first line is code, as after a blank line.
+        ("@since\n    1  2", "@since\n```\n1  2\n```"),
+        ("@since\n    1  2\ntext", "@since\n```\n1  2\n```\n\ntext"),
+        ("@throws A\n    if {@code b}  c\n@see A", "@throws A\n```\nif {@code b}  c\n```\n@see A"),
+        ("@since\n   1  2", "@since 1 2"),
+        ("@since     1  2", "@since 1 2"),
+        ("@throws\n    A if  b", "@throws A if b"),
+        // javadoc skips all whitespace before the description of a parameter.
+        ("@param x\n    the  value", "@param x the value"),
+        ("@param\n    <T>\n    the  value", "@param <T> the value"),
+        ("@param x\n    - a\n    - b", "@param x\n    - a\n    - b"),
+        ("@param x\n    @since  1", "@param x\n@since 1"),
+        // A block can start on the line of the tag.
+        ("@return - a\n- b", "@return - a\n- b"),
+        ("@return 1) a\n1) b", "@return 1. a\n2. b"),
+        ("@return # Title\ntext  x", "@return # Title\ntext x"),
+        ("@return Title\n===\n@@a", "@return # Title\n@@a"),
+        ("@return ```java\nint   x;\n```", "@return ```java\nint x;\n```"),
+        ("@return |a|b|\n|-|-|", "@return | a   | b   |\n| --- | --- |"),
+        ("@param\n  x * a\n* b", "@param x - a\n- b"),
+        // The tag's name is no paragraph, so the list after it needs no blank line.
+        ("@return\n* a\n* b", "@return\n- a\n- b"),
+    ] {
+        let source = format!("{}class A {{}}\n", markdown_comment(comment));
+        let expected = format!("{}class A {{}}\n", markdown_comment(expected));
+        assert_eq!(format_stable_with_options(&source, &options), expected, "{comment}");
+    }
+}
+
+/// javadoc reads the indented fence in the paragraph as an open one, which hides the tag that is
+/// sorted after it.
+#[test]
+fn markdown_javadoc_sorts_a_tag_after_a_fence_that_only_javadoc_reads() {
+    let options = settings(JavadocOptions::default());
+    let source = "/// @since\n///     1\n/// @see A b\n///     ```\n///     c\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /// @see A b
+    ///     ```
+    ///     c
+    /// @since
+    /// ```
+    /// 1
+    /// ```
+    class A {}
+    ---------- Not idempotent (second pass) ----------
+    /// @see A b
+    ///     ```
+    ///     c
+    /// @since
+    ///
+    /// ```
+    /// 1
+    /// ```
+    class A {}
+    ");
+}
+
 #[test]
 fn markdown_javadoc_normalizes_its_markup() {
     let source = concat!(
@@ -3346,8 +3409,7 @@ fn param_tags_name_type_parameters_on_the_next_line() {
        */
       abstract <TABLE, PRE> int n();
 
-      /// @param
-      /// <PRE> the prefix type
+      /// @param <PRE> the prefix type
       /// @return the _count_
       abstract <PRE> int m();
     }

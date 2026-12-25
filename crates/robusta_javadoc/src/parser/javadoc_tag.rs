@@ -85,6 +85,62 @@ impl Tag {
     }
 }
 
+/// Where the description of the block `tag` of a Markdown comment starts in its `content`.
+///
+/// javadoc reads the description as Markdown of its own, without the name of the tag and what the
+/// tag names, such as the parameter of `@param`. After most tags it keeps the indentation of a
+/// description that starts on a new line, which can make it code.
+pub fn description_start(content: &str, tag: &Tag) -> usize {
+    let text = &content[tag.range.end..];
+    let description = match tag.name() {
+        "param" => after_name(text).trim_start(),
+        "serialField" => after_reference(after_name(text)).trim_start(),
+        "spec" => after_word(text).trim_start(),
+        "exception" | "provides" | "see" | "throws" | "uses" => after_reference(text),
+        _ => text,
+    };
+    let description = description.trim_start_matches(is_horizontal_whitespace_char);
+    content.len() - description.strip_prefix('\n').unwrap_or(description).len()
+}
+
+/// The rest of `text` after the identifier or type parameter that starts it, which punctuation can
+/// follow.
+fn after_name(text: &str) -> &str {
+    let text = text.trim_start();
+    let len = type_parameter_len(text).unwrap_or_else(|| {
+        if text.starts_with(is_identifier_start) { identifier_len(text) } else { 0 }
+    });
+    &text[len..]
+}
+
+/// The rest of `text` after its first word, or from the tag that comes first.
+fn after_word(text: &str) -> &str {
+    let text = text.trim_start();
+    if text.starts_with(['@', '{']) {
+        return text;
+    }
+    &text[text.find(char::is_whitespace).unwrap_or(text.len())..]
+}
+
+/// The rest of `text` after the reference that starts it, whose parameters can be on several lines,
+/// or from whatever else comes first.
+fn after_reference(text: &str) -> &str {
+    let text = text.trim_start();
+    if text.starts_with(['@', '{']) {
+        return text;
+    }
+    // A reference that is not closed ends before the next block tag.
+    let end = text
+        .match_indices('\n')
+        .map(|(newline, _)| newline)
+        .find(|newline| text[newline + 1..].trim_start_matches([' ', '\t']).starts_with('@'))
+        .unwrap_or(text.len());
+    let len = reference_target(&text[..end])
+        .filter(|reference| reference.matches('(').count() == reference.matches(')').count())
+        .map_or(0, str::len);
+    &text[len..]
+}
+
 /// The `verbatim_ranges` and the closed tags among `inline_tags`, in which no block tag starts.
 ///
 /// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#inline-tags>.
@@ -178,9 +234,14 @@ pub fn type_parameter_tag_len(text: &str) -> Option<usize> {
 /// The length of the `<T>` that starts `body`, where `T` is a Java identifier.
 fn type_parameter_len(body: &str) -> Option<usize> {
     let rest = body.strip_prefix('<')?;
-    let name_len = rest.find(|ch| identifier_part(ch).is_none()).unwrap_or(rest.len());
+    let name_len = identifier_len(rest);
     (rest.starts_with(is_identifier_start) && rest[name_len..].starts_with('>'))
         .then_some(name_len + 2)
+}
+
+/// How many bytes at the start of `text` can be in an identifier.
+fn identifier_len(text: &str) -> usize {
+    text.find(|ch| identifier_part(ch).is_none()).unwrap_or(text.len())
 }
 
 pub fn tag_name_character(character: char) -> bool {

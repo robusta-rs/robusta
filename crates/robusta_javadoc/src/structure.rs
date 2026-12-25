@@ -12,7 +12,7 @@ use crate::html::{
 };
 use crate::markdown::{Replaced, Tree, children, is_delimiter_row, replace_tags, sections};
 use crate::parser::javadoc_tag::{
-    Tag, enclosed_ranges, parse_block_tags, parse_inline_tags, type_parameter_tag_len,
+    Tag, TagForm, enclosed_ranges, parse_block_tags, parse_inline_tags, type_parameter_tag_len,
 };
 use crate::parser::{JavadocParts, parse_javadoc};
 use crate::{Javadoc, JavadocKind};
@@ -335,7 +335,7 @@ impl Structure {
             })
             .collect();
         Self {
-            blocks: markdown_blocks(content, sections),
+            blocks: markdown_blocks(content, &tags, sections),
             tags,
             replaced,
             literals,
@@ -426,15 +426,20 @@ fn normalized_content(document: Javadoc<'_>) -> (String, bool) {
 ///
 /// The blocks of each of the `sections` come from its own parse. A section ends with its last
 /// non-empty line, so the empty lines after it are outside every block.
-fn markdown_blocks(content: &str, sections: Vec<(Range<usize>, MarkdownParse)>) -> Vec<Block> {
-    let sections = sections
-        .into_iter()
-        .map(|(section, markdown)| {
+fn markdown_blocks(
+    content: &str,
+    tags: &[Tag],
+    sections: Vec<(Range<usize>, MarkdownParse)>,
+) -> Vec<Block> {
+    let tag_starts =
+        tags.iter().filter(|tag| tag.form() == TagForm::Block).map(|tag| tag.range().start);
+    let sections = iter::zip(iter::once(0).chain(tag_starts), sections)
+        .map(|(tag_start, (section, markdown))| {
             // Whitespace after the last text is text only in code.
             let text = content[section.clone()]
                 .trim_end_matches(|ch| ch == '\n' || is_horizontal_whitespace_char(ch));
             let text_end = section.start + text.len();
-            (section, text_end, markdown)
+            (tag_start, section, text_end, markdown)
         })
         .collect::<Vec<_>>();
 
@@ -444,33 +449,32 @@ fn markdown_blocks(content: &str, sections: Vec<(Range<usize>, MarkdownParse)>) 
     let mut line_start = 0usize;
     for line in content.split('\n') {
         let line_end = line_start + line.len();
-        while sections.get(index + 1).is_some_and(|(next, ..)| next.start <= line_end) {
+        while sections.get(index + 1).is_some_and(|(next, ..)| *next <= line_end) {
             index += 1;
             trim_trailing_whitespace(&mut builder.blocks, section_end.take());
         }
-        let (section, text_end, markdown) = &sections[index];
-        // A block tag's line starts before its section, at the spaces before the `@`.
-        let (start, end) = (line_start.saturating_sub(section.start), line_end - section.start);
-        let reflowable = range_contains_line(&markdown.ranges.reflowable, start, end);
-        let opens_tag = index > 0 && line_start <= section.start;
-        if line_start > section.end {
+        let (tag_start, section, text_end, markdown) = &sections[index];
+        if index > 0 && line_start <= *tag_start {
+            builder.begin_markdown_tag(markdown);
+        }
+        let blank = line.trim_matches(is_horizontal_whitespace_char).is_empty();
+        let (start, end) =
+            (line_start.saturating_sub(section.start), line_end.saturating_sub(section.start));
+        // What a block tag names can be on lines of its own, before the description.
+        let names = line_start < section.start;
+        let only_names = names && line_end <= section.start;
+        if only_names && blank || !only_names && line_start > section.end {
             builder.blank();
-        } else if reflowable {
-            if opens_tag {
-                trim_trailing_whitespace(&mut builder.blocks, section_end);
-                builder.begin_markdown_tag(markdown);
-            }
+        } else if only_names || range_contains_line(&markdown.ranges.reflowable, start, end) {
             section_end = None;
             builder.append_normal(line);
             builder.physical_space();
-        } else if opens_tag {
-            // A block tag opens its flow even where its paragraph keeps its lines as written.
-            builder.begin_markdown_tag(markdown);
-            builder.append_verbatim(&content[section.start..line_end]);
+        } else if names && !content[line_start..section.start].trim().is_empty() {
+            // The line opens the tag's flow even where the description keeps its lines as written.
+            builder.append_verbatim(line.trim_start_matches(is_horizontal_whitespace_char));
             builder.flush();
             section_end = Some(builder.blocks.len() - 1);
-        } else if line.trim_matches(is_horizontal_whitespace_char).is_empty()
-            && !range_contains_line(&markdown.ranges.preserved, start, end)
+        } else if blank && !range_contains_line(&markdown.ranges.preserved, start, end)
             || line_start > *text_end && !range_contains_line(&markdown.code, start, end)
         {
             builder.blank();
@@ -586,8 +590,7 @@ fn parse_section(content: &str, section: &Range<usize>, replaced: &[Replaced]) -
 /// The `<pre>` and `<table>` elements of `section`, which start outside `code`.
 fn preformatted_elements(section: &str, code: &[Range<usize>]) -> Vec<Range<usize>> {
     let mut elements = Vec::new();
-    // The type parameter of a `@param <T>` can have the name of an element.
-    let mut position = type_parameter_tag_len(section).unwrap_or(0);
+    let mut position = 0;
     while let Some(offset) = section[position..].find('<') {
         let start = position + offset;
         position = if let Some(range) = code.iter().find(|range| range.contains(&start)) {
@@ -729,8 +732,10 @@ impl Builder {
 
     fn append_prose(&mut self, text: &str) {
         // A split at block HTML or a literal must not expose a new tag.
-        // Source block tags already have their own flow from begin_tag().
-        if self.current.is_none()
+        // Source block tags already have their own flow from begin_tag(), and an `@` that starts a
+        // Markdown line outside a tag is an escape.
+        if self.document_kind == JavadocKind::Traditional
+            && self.current.is_none()
             && text.trim_start_matches(is_horizontal_whitespace_char).starts_with('@')
             && matches!(self.blocks.last(), Some(Block::Flow(_)))
             && let Some(Block::Flow(mut previous)) = self.blocks.pop()
