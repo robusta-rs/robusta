@@ -174,4 +174,18 @@ impl<'a> Parser<'a> {
             Err(diagnostics::expected_module_directive(self.cur().span))
         }
     }
+
+    /// Parse a package, import, or module name, which is never looked up.
+    fn name(&mut self) -> Result<Name<'a>> {
+        let start = self.cur_start();
+        let first = self.identifier_name("a name")?;
+        let mut name = Name::Identifier(self.alloc(first));
+        // Leave `.*` for on-demand imports.
+        while self.kind() == TokenKind::Dot && self.nth_kind(1).is_identifier() {
+            self.bump();
+            let last = self.identifier_name("a name")?;
+            name = Name::new_qualified_name(self.end_span(start), name, last, self);
+        }
+        Ok(name)
+    }
 }

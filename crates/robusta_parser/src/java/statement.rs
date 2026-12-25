@@ -2,158 +2,6 @@ use super::VariableDeclarationParent;
 use crate::*;
 
 impl<'a> Parser<'a> {
-    pub(crate) fn constructor_body(&mut self) -> Result<Block<'a>> {
-        let start = self.cur_start();
-        let mut seen_invocation = false;
-        let statements = self.braced_list(
-            "`{` to open a constructor body",
-            "`}` to close the constructor body",
-            |parser| {
-                // JLS §8.8.7 allows constructor invocations after a prologue.
-                if !parser.at_constructor_invocation() {
-                    return parser.statement(StatementContext::StatementList);
-                }
-                if seen_invocation {
-                    return Err(diagnostics::second_constructor_invocation(parser.cur().span));
-                }
-                let invocation = parser.constructor_invocation()?;
-                seen_invocation = true;
-                Ok(Statement::ConstructorInvocation(invocation))
-            },
-        )?;
-        Ok(Block::new(self.end_span(start), statements, self))
-    }
-
-    fn at_constructor_invocation(&self) -> bool {
-        if matches!(self.kind(), TokenKind::This | TokenKind::Super) {
-            return self.nth_kind(1) == TokenKind::LParen;
-        }
-        if self.kind() == TokenKind::Lt
-            && self.type_arguments_end_from(1).is_some_and(|end| {
-                matches!(self.nth_kind(end), TokenKind::This | TokenKind::Super)
-                    && self.nth_kind(end + 1) == TokenKind::LParen
-            })
-        {
-            return true;
-        }
-        self.at_qualified_constructor_invocation()
-    }
-
-    /// Look ahead for a primary chain ending in `.[TypeArguments]super(...)`.
-    /// Stop at top-level operators that cannot belong to the qualifier.
-    fn at_qualified_constructor_invocation(&self) -> bool {
-        if !self.kind().is_identifier()
-            && !self.kind().is_literal()
-            && !matches!(
-                self.kind(),
-                TokenKind::This | TokenKind::Super | TokenKind::New | TokenKind::LParen
-            )
-        {
-            return false;
-        }
-
-        let mut n = 0usize;
-        let mut paren_depth = 0usize;
-        let mut bracket_depth = 0usize;
-        let mut brace_depth = 0usize;
-        loop {
-            let at_top = paren_depth == 0 && bracket_depth == 0 && brace_depth == 0;
-            match self.nth_kind(n) {
-                TokenKind::Eof => return false,
-                TokenKind::Dot if at_top => {
-                    if self
-                        .constructor_super_after_dot_from(n + 1)
-                        .is_some_and(|super_at| self.nth_kind(super_at + 1) == TokenKind::LParen)
-                    {
-                        return n > 0;
-                    }
-                }
-                TokenKind::Semicolon | TokenKind::RBrace if at_top => return false,
-                kind if at_top && is_constructor_invocation_lookahead_boundary(kind) => {
-                    return false;
-                }
-                TokenKind::LParen => paren_depth += 1,
-                TokenKind::RParen => {
-                    if paren_depth == 0 {
-                        return false;
-                    }
-                    paren_depth -= 1;
-                }
-                TokenKind::LBracket => bracket_depth += 1,
-                TokenKind::RBracket => {
-                    if bracket_depth == 0 {
-                        return false;
-                    }
-                    bracket_depth -= 1;
-                }
-                TokenKind::LBrace => brace_depth += 1,
-                TokenKind::RBrace => {
-                    if brace_depth == 0 {
-                        return false;
-                    }
-                    brace_depth -= 1;
-                }
-                _ => {}
-            }
-            n += 1;
-        }
-    }
-
-    /// Find `super` in `.super(...)` or `.<T>super(...)` after the dot.
-    fn constructor_super_after_dot_from(&self, mut n: usize) -> Option<usize> {
-        if self.nth_kind(n) == TokenKind::Lt {
-            n = self.type_arguments_end_from(n + 1)?;
-        }
-        (self.nth_kind(n) == TokenKind::Super).then_some(n)
-    }
-
-    pub(crate) fn at_qualified_constructor_super_tail(&self) -> bool {
-        self.kind() == TokenKind::Dot
-            && self
-                .constructor_super_after_dot_from(1)
-                .is_some_and(|super_at| self.nth_kind(super_at + 1) == TokenKind::LParen)
-    }
-
-    fn constructor_invocation(&mut self) -> Result<Box<'a, ConstructorInvocation<'a>>> {
-        let start = self.cur_start();
-        let type_args;
-        let (qualifier, kind) = if self.at_qualified_constructor_invocation() {
-            let qualifier = self.constructor_invocation_qualifier()?;
-            self.expect(TokenKind::Dot, "`.` before qualified `super`")?;
-            type_args = self.type_arguments(false)?;
-            self.expect(TokenKind::Super, "`super` after the qualifier")?;
-            (Some(qualifier), ConstructorInvocationKind::Super)
-        } else {
-            type_args = self.type_arguments(false)?;
-            let token = self.bump();
-            let kind = match token.kind {
-                TokenKind::This => ConstructorInvocationKind::This,
-                TokenKind::Super => ConstructorInvocationKind::Super,
-                _ => unreachable!("constructor invocation starts with this or super"),
-            };
-            (None, kind)
-        };
-        let args = self.argument_list()?;
-        self.expect(TokenKind::Semicolon, "`;` after the constructor invocation")?;
-        Ok(ConstructorInvocation::boxed(
-            self.end_span(start),
-            qualifier,
-            type_args,
-            kind,
-            args,
-            self,
-        ))
-    }
-
-    fn constructor_invocation_qualifier(&mut self) -> Result<Expression<'a>> {
-        let expr = self.primary_chain_stopping_before_constructor_super()?;
-        if self.at_qualified_constructor_super_tail() {
-            Ok(expr)
-        } else {
-            Err(diagnostics::expected_qualified_super(self.cur().span))
-        }
-    }
-
     pub(crate) fn block(&mut self) -> Result<Block<'a>> {
         let start = self.cur_start();
         let statements =
@@ -165,7 +13,7 @@ impl<'a> Parser<'a> {
 
     /// Parse a statement, or in a [`StatementContext::StatementList`] also a local type or variable
     /// declaration (JLS §14.2, §14.5).
-    fn statement(&mut self, context: StatementContext) -> Result<Statement<'a>> {
+    pub(crate) fn statement(&mut self, context: StatementContext) -> Result<Statement<'a>> {
         let in_list = context == StatementContext::StatementList;
         match self.kind() {
             TokenKind::Semicolon => {
@@ -729,13 +577,4 @@ impl<'a> Parser<'a> {
             self,
         ))
     }
-}
-
-/// Stop qualifier lookahead at top-level operators.
-/// Keep `<`, `>`, `?`, and `,` for explicit method type arguments.
-fn is_constructor_invocation_lookahead_boundary(kind: TokenKind) -> bool {
-    kind.is_assignment_operator()
-        || kind.is_update_operator()
-        || (kind.is_binary_operator() && !matches!(kind, TokenKind::Lt | TokenKind::Gt))
-        || matches!(kind, TokenKind::Arrow | TokenKind::Colon | TokenKind::ColonColon)
 }

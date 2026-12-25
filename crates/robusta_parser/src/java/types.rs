@@ -83,6 +83,19 @@ impl<'a> Parser<'a> {
         Ok(ty)
     }
 
+    /// Parse the name of a type, whose first name is looked up.
+    pub(crate) fn type_name(&mut self) -> Result<TypeName<'a>> {
+        let start = self.cur_start();
+        let first = self.identifier_reference("a name")?;
+        let mut name = TypeName::Identifier(self.alloc(first));
+        while self.kind() == TokenKind::Dot && self.nth_kind(1).is_identifier() {
+            self.bump();
+            let last = self.identifier_name("a name")?;
+            name = TypeName::new_qualified_type_name(self.end_span(start), name, last, self);
+        }
+        Ok(name)
+    }
+
     pub(crate) fn primitive_type(&mut self) -> Result<Type<'a>> {
         let start = self.cur_start();
         let annotations = self.annotations()?;

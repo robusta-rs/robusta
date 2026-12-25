@@ -131,4 +131,27 @@ impl<'a> Parser<'a> {
         )?;
         Ok(ArrayInitializer::new(self.end_span(open.start), elements, self))
     }
+
+    /// Parse post-name dimensions, rejecting them after `_` (JLS §8.3).
+    pub(crate) fn variable_declarator_dims(
+        &mut self,
+        name: &BindingIdentifier<'a>,
+    ) -> Result<Vec<'a, ArrayTypeDimension<'a>>> {
+        let dims = self.array_type_dimensions()?;
+        if let Some(first) = dims.first().filter(|_| name.name == "_") {
+            return Err(diagnostics::dimensions_after_underscore(first.span));
+        }
+        Ok(dims)
+    }
+
+    /// `var` forbids array dimensions (JLS §14.4).
+    pub(crate) fn reject_var_dims(
+        ty: &VariableType<'a>,
+        dims: &[ArrayTypeDimension<'a>],
+    ) -> Result<()> {
+        match (ty, dims.first()) {
+            (VariableType::Var(_), Some(first)) => Err(diagnostics::var_array_element(first.span)),
+            _ => Ok(()),
+        }
+    }
 }
