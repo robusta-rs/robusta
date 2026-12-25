@@ -164,6 +164,16 @@ mod tests {
             "a\u{e0100}",
             "a\u{1d173}",
             "a\u{e0001}",
+            // New in Unicode 17, one of each category
+            "\u{a7ce}",
+            "\u{a7cf}",
+            "\u{a7f1}",
+            "\u{88f}",
+            "\u{16ff4}",
+            "\u{20c1}",
+            "a\u{1acf}",
+            "a\u{11b61}",
+            "a\u{11de0}",
         ] {
             let result = tokenize(name);
             assert!(result.errors.is_empty(), "{:?}", result.errors);
