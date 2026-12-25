@@ -446,17 +446,12 @@ pub fn has_comment_around_last_argument(
     f: &JavaFormatter<'_, '_>,
 ) -> bool {
     let has_comment_before_last = if let Some(penultimate) = penultimate {
-        // Check for comments between the penultimate and last argument
+        // Check for comments between the penultimate and last argument that the
+        // penultimate one, which prints first, does not take
         let comments = f.comments().comments_in_range(penultimate.end, last_span.start);
-        comments.last().is_some_and(|&comment| {
-            // Exclude end-of-line comments (treated as previous node's comment)
-            // and comments followed by a comma
-            !comment.followed_by_newline()
-                && !f.context().source_text().next_non_whitespace_byte_is(comment.span.end, b',')
-        })
-            // A comment that starts its line leads the last argument and keeps
-            // the line break before it, which a grouped argument cannot indent
-            || comments.iter().any(Comment::preceded_by_newline)
+        let enclosing = Span::new(penultimate.start, last_span.end);
+        f.comments().trailing_comment_count(comments, enclosing, penultimate, last_span.start)
+            < comments.len()
     } else {
         f.comments().has_comment_before(last_span.start)
     };
