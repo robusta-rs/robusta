@@ -246,9 +246,11 @@ impl<'a> Lexer<'a> {
     #[cfg(debug_assertions)]
     fn assert_byte_handler_produces_token(&mut self, kind: TokenKind, start: usize) {
         let end = self.pos;
+        let token_start = self.token_start;
         let error_count = self.errors.len();
 
         self.pos = start;
+        self.token_start = start;
         let byte_handler_kind = self.handle_byte(self.src[start]);
 
         assert_eq!(
@@ -257,6 +259,8 @@ impl<'a> Lexer<'a> {
             "Byte handler lexes a different token"
         );
         assert_eq!(self.errors.len(), error_count, "Byte handler reports an error for the token");
+
+        self.token_start = token_start;
     }
 
     /// Finish a token which starts at `token_start` and ends at the current position.
@@ -275,6 +279,11 @@ impl<'a> Lexer<'a> {
     #[inline]
     fn peek2(&self) -> Option<u8> {
         self.src.get(self.pos + 1).copied()
+    }
+
+    /// Span from the start of the current token to the current position.
+    fn unterminated_range(&self) -> Span {
+        span32(self.token_start, self.pos)
     }
 
     /// Peek the next byte, and advance the current position if it matches the given ASCII char.
