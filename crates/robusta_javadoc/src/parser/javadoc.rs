@@ -81,11 +81,19 @@ impl<'a> Javadoc<'a> {
         }
     }
 
-    /// Whether a traditional comment writes each line terminator inside it
-    /// literally, so that [`Self::lines`] ends its lines where javadoc does
-    /// (JLS §3.4). A Markdown run's line terminators separate its comments.
-    pub fn has_literal_line_terminators(self) -> bool {
-        self.kind == JavadocKind::Markdown || !utils::has_escaped_line_terminator(self.text)
+    /// Whether no Unicode escape in this comment spells a line terminator or markup, so that
+    /// [`Self::structure`] finds the lines and tags that javadoc does (JLS §3.3). A Markdown run's
+    /// line terminators separate its comments.
+    pub fn has_literal_markup(self) -> bool {
+        match self.kind {
+            JavadocKind::Traditional => !utils::has_escaped_markup(self.text, self.kind),
+            JavadocKind::Markdown => {
+                !self.text.contains("\\u")
+                    || utils::markdown_literal_lines(self.text)
+                        .flatten()
+                        .all(|line| !utils::has_escaped_markup(line, self.kind))
+            }
+        }
     }
 
     /// Whether this comment is Javadoc where it stands: the token it attaches
@@ -153,20 +161,31 @@ mod tests {
     }
 
     #[test]
-    fn line_terminators_are_literal_unless_a_traditional_comment_escapes_one() {
+    fn markup_is_literal_unless_an_escape_can_spell_it() {
         for (source, literal) in [
             ("/**\r\n * a\r * b\n */", true),
-            (r"/** a \\u000a b \u005cu000d */", true),
+            (r"/** a \\u000a \\u0040 b \u005cu000d */", true),
+            (r"/** *\u00e9* \uD83D\uDE00 \uD83D \u0000 \u005c. */", true),
             (r"/** a \u000a b */", false),
             ("/** a\r\\uu000D\n * b */", false),
+            (r"/** a \uu0040since */", false),
+            (r"/** <pr\u0065> */", false),
+            (r"/** a\u0020b */", false),
+            ("/// a\\u000a\\u0020/// b", true),
+            (r"/// *a* \u00e9 _b_ \u005cu0040 \u005c c", true),
+            (r"/// *a*\u00e9", false),
+            (r"/// *a*\u0001", false),
+            (r"/// *a*\uD83D", false),
+            (r"/// _\u00a0a_", false),
+            (r"/// _a\u00a0_", false),
+            (r"/// \u005c*a*", false),
+            ("/// a\\u005c\n/// b", false),
+            ("/// a\n/// \\u0040since", false),
         ] {
-            assert_eq!(parse(source).has_literal_line_terminators(), literal, "{source:?}");
+            let comments = robusta_lexer::tokenize(source).comments;
+            let (document, _) = Javadoc::from_comments(source, &comments).expect("Javadoc");
+            assert_eq!(document.has_literal_markup(), literal, "{source:?}");
         }
-        let source = "/// a\\u000a/// b\nclass A {}";
-        let comments = robusta_lexer::tokenize(source).comments;
-        let (document, consumed) = Javadoc::from_comments(source, &comments).expect("Javadoc");
-        assert_eq!(consumed, 2);
-        assert!(document.has_literal_line_terminators());
     }
 
     #[test]

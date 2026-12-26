@@ -49,6 +49,11 @@ impl Translated<'_> {
         !self.map.is_empty()
     }
 
+    /// Where each character that an escape spells ends in the cooked text.
+    pub fn escape_ends(&self) -> impl Iterator<Item = usize> {
+        self.map.iter().skip(1).map(|&(cooked, _)| cooked as usize)
+    }
+
     /// Map a cooked byte offset back to an original-source byte offset.
     pub fn map_offset(&self, cooked: u32) -> u32 {
         if self.map.is_empty() {
@@ -306,6 +311,12 @@ mod tests {
         assert_eq!(t.map_offset(0), 0);
         assert_eq!(t.map_offset(1), 6);
         assert_eq!(t.map_offset(2), 12);
+    }
+
+    #[test]
+    fn escape_ends_follow_each_translated_character() {
+        let source = r"a\u0062 \uD835\uDC82\u005cu0063 \\u0064 \uD83D";
+        assert_eq!(translate(source).escape_ends().collect::<Vec<_>>(), [2, 7, 8]);
     }
 
     #[test]
