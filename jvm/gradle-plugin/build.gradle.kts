@@ -127,9 +127,17 @@ tasks.withType<PublishToMavenRepository>().configureEach {
     dependsOn(verifyDistributionLicenses)
 }
 
+val testKitRoot = layout.buildDirectory.dir("testkit")
+
+// The test process holds files in its Gradle homes, which Windows cannot delete until it exits.
+val deleteTestKitDirectories = tasks.register<Delete>("deleteTestKitDirectories") {
+    delete(testKitRoot)
+}
+
 tasks.withType<Test>().configureEach {
     // Outside the test projects, since Windows cannot delete files a live TestKit daemon holds.
-    systemProperty("robusta.testkit.root", temporaryDir)
+    systemProperty("robusta.testkit.root", testKitRoot.get().asFile)
+    finalizedBy(deleteTestKitDirectories)
     // TestKit captures output in the default charset.
     jvmArgs("-Dfile.encoding=UTF-8")
 }
