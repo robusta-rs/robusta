@@ -8,7 +8,7 @@ use robusta_syntax::{
 };
 
 use crate::{
-    html::{read_start_tag, starts_html_comment},
+    html::{block_tag_at, read_tag, starts_html_comment, starts_preformatted},
     markdown::columns,
     structure::{balanced_inline_end, starts_with_escape},
 };
@@ -87,6 +87,9 @@ pub struct JavadocParts {
     pub html_comments: Vec<Range<usize>>,
     /// The attribute values of the HTML tags of a traditional comment, with their quotes.
     pub attribute_values: Vec<Range<usize>>,
+    /// The HTML tags of a traditional comment that keep their line breaks and get no other, since
+    /// a line break in one can make the `@` after it start a line.
+    pub whole_html_tags: Vec<Range<usize>>,
     /// Whether a `<!--` in a traditional comment is text because every `-->` is before it.
     pub has_unclosed_html_comment: bool,
     /// Whether the last code block has no closing fence.
@@ -187,7 +190,7 @@ impl<'a> Parser<'a> {
                     }
                 }
                 b'<' if !self.is_markdown() => {
-                    if self.html_tag() {
+                    if self.html_tag(form) {
                         continue;
                     }
                 }
@@ -386,16 +389,14 @@ impl<'a> Parser<'a> {
         true
     }
 
-    /// Step over an HTML tag with attribute values, reading the inline tags in them, and return
-    /// whether there is one.
-    fn html_tag(&mut self) -> bool {
+    /// Step over an HTML tag, reading the inline tags in its attribute values, and return whether
+    /// there is one.
+    fn html_tag(&mut self, form: TagForm) -> bool {
         let start = self.position;
-        let Some((values, length)) =
-            read_start_tag(self.rest()).filter(|(values, _)| !values.is_empty())
-        else {
-            return false;
-        };
-        for value in values {
+        let index = self.parts.tags.len();
+        let Some((values, length)) = read_tag(self.rest()) else { return false };
+        let tag = start..start + length;
+        for value in &values {
             let value = start + value.start..start + value.end;
             // Before the values in its inline tags, which start after it.
             self.parts.attribute_values.push(value.clone());
@@ -411,8 +412,55 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        self.position = self.position.max(start + length);
+        if self.position > tag.end {
+            return true;
+        }
+        self.position = tag.end;
+        if self.rest().trim_start_matches([' ', '\t']).starts_with('@') {
+            let inline_tags = &self.parts.tags[index..];
+            let end = self.html_tag_end(&tag, &values, inline_tags);
+            let starts_line = end.contains('\n');
+            // The lines of a block tag are joined and do not wrap, except around a literal.
+            let wraps = block_tag_at(self.content, start).is_none()
+                || inline_tags.iter().any(Tag::is_literal);
+            let is_whole =
+                starts_line || wraps && end.contains(|ch: char| ch.is_ascii_whitespace());
+            // A `<pre>` or `<table>` is kept as written with its content.
+            if is_whole && !starts_preformatted(&self.content[start..]) {
+                self.parts.whole_html_tags.push(tag);
+            }
+            if starts_line {
+                self.line(form);
+            }
+        }
         true
+    }
+
+    /// The end of the HTML `tag` in which a line break makes javadoc read the text after the tag as
+    /// the start of a line: what follows the last opening quote, entity, brace, and text of an
+    /// inline tag.
+    fn html_tag_end(
+        &self,
+        tag: &Range<usize>,
+        values: &[Range<usize>],
+        inline_tags: &[Tag],
+    ) -> &'a str {
+        let text = &self.content[tag.clone()];
+        let brace_or_entity = text.rfind(['&', '{']).map(|offset| offset + 1);
+        let quote = values.iter().rfind(|value| text[value.start..].starts_with(['"', '\'']));
+        let inline_text = inline_tags.iter().map(|inline| {
+            let Range { start, end } = inline.range();
+            // White space before the `}` is text in the tags that hold inline tags, and the name
+            // of a system property is not text.
+            let end = match inline.name() {
+                "link" | "linkplain" | "return" | "summary" => end,
+                "systemProperty" => start,
+                _ => self.content[..end - 1].trim_ascii_end().len(),
+            };
+            end - tag.start
+        });
+        let start = inline_text.chain(brace_or_entity).chain(quote.map(|value| value.start + 1));
+        &text[start.max().unwrap_or(0)..]
     }
 
     /// Read an inline tag, and return whether it is closed. One that is not runs to the end.
@@ -770,6 +818,22 @@ mod tests {
             ("{@index a<b c=\"} d\"> e}", &["{@index a<b c=\"}"]),
             ("a <b c=\"\n@since 1\n\" \"d\">", &["@since"]),
             ("a <b c:d=\"\n@since 1\n\">", &["@since"]),
+            // So does a line break in an HTML tag, unless a quote, an entity or an inline tag opens
+            // after it.
+            ("a <b c=\"\n\"> @since 1", &["@since"]),
+            ("a <p\n>@since 1", &["@since"]),
+            ("a </b\n> @@c", &["@@"]),
+            ("a <b\nc=d> @since 1", &["@since"]),
+            ("a <b\nc=\"d\"> @since 1", &[]),
+            ("a <b c=\"\nd &amp; e\"> @since 1", &[]),
+            ("a <b c=\"\n{\"> @since 1", &[]),
+            ("a <b c=\"\n{@code d}\"> @since 1", &["{@code d}"]),
+            ("a <b c=\"{@code\nd}\"> @since 1", &["{@code\nd}"]),
+            ("a <b c=\"{@code d\n}\"> @since 1", &["{@code d\n}", "@since"]),
+            ("a <b c=\"{@link A\n}\"> @since 1", &["{@link A\n}"]),
+            ("a <b c=\"{@systemProperty\nd}\"> @since 1", &["{@systemProperty\nd}", "@since"]),
+            ("a <b\n> c @since 1", &[]),
+            ("a <b,\n> @since 1", &[]),
         ] {
             let found = tags_and_escapes(content, JavadocKind::Traditional);
             assert_eq!(found, expected, "{content}");
