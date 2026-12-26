@@ -125,53 +125,61 @@ pub fn block_tag_at(text: &str, start: usize) -> Option<(HtmlBlock, usize)> {
         _ if named(&["blockquote"]) => HtmlBlock::Blockquote,
         _ => return None,
     };
-    Some((block, start + read_tag(tag)?.1))
+    Some((block, start + read_tag(tag).ok()?.1))
+}
+
+/// Text that starts like an HTML tag and is not one.
+#[derive(Debug)]
+pub struct MalformedTag {
+    /// Where the text stops being a tag.
+    pub end: usize,
+    /// Whether an attribute value that is missing or not closed starts there.
+    pub is_unclosed: bool,
 }
 
 /// The attribute values, with their quotes, of the opening or closing tag at the start of `text`,
-/// and the end of the tag, or `None` where javadoc reads text.
-pub fn read_tag(text: &str) -> Option<(Vec<Range<usize>>, usize)> {
-    let (closing, name, mut rest) = split_tag_name(text)?;
-    if !name.starts_with(char::is_alphabetic) {
-        return None;
-    }
+/// and the end of the tag, or an error where javadoc reads text.
+pub fn read_tag(text: &str) -> Result<(Vec<Range<usize>>, usize), MalformedTag> {
+    let malformed =
+        |rest: &str, is_unclosed| MalformedTag { end: text.len() - rest.len(), is_unclosed };
+    let (closing, _, mut rest) = split_tag_name(text)
+        .filter(|(_, name, _)| name.starts_with(char::is_alphabetic))
+        .ok_or_else(|| malformed(text, false))?;
     let mut values = Vec::new();
     if closing {
-        let after = rest.trim_ascii_start().strip_prefix('>')?;
-        return Some((values, text.len() - after.len()));
+        let after =
+            rest.trim_ascii_start().strip_prefix('>').ok_or_else(|| malformed(rest, false))?;
+        return Ok((values, text.len() - after.len()));
     }
     loop {
         rest = rest.trim_ascii_start();
         if let Some(after) = rest.strip_prefix('/').unwrap_or(rest).strip_prefix('>') {
-            return Some((values, text.len() - after.len()));
+            return Ok((values, text.len() - after.len()));
         }
-        let (value, after) = split_attribute(rest)?;
-        let end = text.len() - after.len();
-        values.extend(value.map(|value| end - value.len()..end));
-        rest = after;
+        if !rest.starts_with(char::is_alphabetic) {
+            return Err(malformed(rest, false));
+        }
+        rest = rest.trim_start_matches(|ch: char| ch.is_alphanumeric() || matches!(ch, '-' | '_'));
+        if let Some(value) = rest.trim_ascii_start().strip_prefix('=') {
+            let value = value.trim_ascii_start();
+            let len = value_len(value).ok_or_else(|| malformed(value, true))?;
+            let start = text.len() - value.len();
+            values.push(start..start + len);
+            rest = &value[len..];
+        }
     }
 }
 
-/// Split the attribute at the start of `text` into its value, with any quotes, and the text after
-/// it.
-fn split_attribute(text: &str) -> Option<(Option<&str>, &str)> {
-    if !text.starts_with(char::is_alphabetic) {
-        return None;
+/// The length of the attribute value at the start of `text`, with any quotes, or `None` when it is
+/// missing or its quote is not closed.
+fn value_len(text: &str) -> Option<usize> {
+    let quote = text.chars().next()?;
+    if matches!(quote, '\'' | '"') {
+        return Some(1 + value_end(&text[1..], |ch| ch == quote)? + 1);
     }
-    let after_name =
-        text.trim_start_matches(|ch: char| ch.is_alphanumeric() || matches!(ch, '-' | '_'));
-    let Some(value) = after_name.trim_ascii_start().strip_prefix('=') else {
-        return Some((None, after_name));
-    };
-    let value = value.trim_ascii_start();
-    let end = match value.chars().next()? {
-        quote @ ('\'' | '"') => 1 + value_end(&value[1..], |ch| ch == quote)? + 1,
-        _ => value_end(value, |ch| {
-            ch.is_ascii_whitespace() || matches!(ch, '"' | '\'' | '`' | '=' | '<' | '>')
-        })?,
-    };
-    let (value, rest) = value.split_at(end);
-    Some((Some(value), rest))
+    let is_end =
+        |ch: char| ch.is_ascii_whitespace() || matches!(ch, '"' | '\'' | '`' | '=' | '<' | '>');
+    Some(value_end(text, is_end).unwrap_or(text.len()))
 }
 
 /// Where the first character of `text` that `is_end` takes is, outside the inline tags.

@@ -8,7 +8,7 @@ use robusta_syntax::{
 };
 
 use crate::{
-    html::{block_tag_at, read_tag, starts_html_comment, starts_preformatted},
+    html::{MalformedTag, block_tag_at, read_tag, starts_html_comment, starts_preformatted},
     markdown::columns,
     structure::{balanced_inline_end, starts_with_escape},
 };
@@ -90,8 +90,9 @@ pub struct JavadocParts {
     /// The HTML tags of a traditional comment that keep their line breaks and get no other, since
     /// a line break in one can make the `@` after it start a line.
     pub whole_html_tags: Vec<Range<usize>>,
-    /// Whether a `<!--` in a traditional comment is text because every `-->` is before it.
-    pub has_unclosed_html_comment: bool,
+    /// Whether the block tags of a traditional comment, in another order, could close a `<!--` or an
+    /// HTML tag that is text.
+    pub has_unclosed_html: bool,
     /// Whether the last code block has no closing fence.
     pub ends_in_fence: bool,
 }
@@ -117,6 +118,7 @@ pub fn parse_javadoc(content: &str, kind: JavadocKind) -> JavadocParts {
         position: 0,
         items: Vec::new(),
         block: OpenBlock::None,
+        malformed_end: 0,
         parts: JavadocParts::default(),
     };
     parser.line(TagForm::Block);
@@ -132,6 +134,8 @@ struct Parser<'a> {
     /// The columns where the text of the open list items starts.
     items: Vec<usize>,
     block: OpenBlock,
+    /// Where the text of the malformed HTML tags stops being a tag.
+    malformed_end: usize,
     parts: JavadocParts,
 }
 
@@ -307,6 +311,8 @@ impl<'a> Parser<'a> {
             // The Markdown of a block tag is on its own, so nothing before it stays open.
             self.items.clear();
             self.block = OpenBlock::None;
+            // Another block tag here could be read as the rest of the HTML tag.
+            self.parts.has_unclosed_html |= self.position < self.malformed_end;
             let tag = Tag::block(&self.rest()[1..], self.position);
             let start = description_start(self.content, &tag);
             self.parts.tags.push(tag);
@@ -377,7 +383,7 @@ impl<'a> Parser<'a> {
         let start = self.position;
         let text = &self.rest()["<!--".len()..];
         let Some(length) = text.find("-->") else {
-            self.parts.has_unclosed_html_comment |= self.content[..start].contains("-->");
+            self.parts.has_unclosed_html |= self.block_tags_before(start).contains("-->");
             return false;
         };
         self.position += "<!---->".len() + length;
@@ -389,12 +395,32 @@ impl<'a> Parser<'a> {
         true
     }
 
+    /// The block tags before `end`, which another order could put after it.
+    fn block_tags_before(&self, end: usize) -> &'a str {
+        let first = self.parts.tags.iter().find(|tag| tag.form() == TagForm::Block);
+        &self.content[first.map_or(end, |tag| tag.range().start)..end]
+    }
+
     /// Step over an HTML tag, reading the inline tags in its attribute values, and return whether
     /// there is one.
     fn html_tag(&mut self, form: TagForm) -> bool {
         let start = self.position;
         let index = self.parts.tags.len();
-        let Some((values, length)) = read_tag(self.rest()) else { return false };
+        let (values, length) = match read_tag(self.rest()) {
+            Ok(tag) => tag,
+            Err(MalformedTag { end, is_unclosed }) => {
+                let end = start + end;
+                self.malformed_end = self.malformed_end.max(end);
+                if is_unclosed {
+                    // A missing value could be any text, and only the same quote closes one.
+                    let quote = self.content[end..].chars().next();
+                    let before = self.block_tags_before(start);
+                    self.parts.has_unclosed_html |=
+                        quote.map_or(!before.is_empty(), |quote| before.contains(quote));
+                }
+                return false;
+            }
+        };
         let tag = start..start + length;
         for value in &values {
             let value = start + value.start..start + value.end;

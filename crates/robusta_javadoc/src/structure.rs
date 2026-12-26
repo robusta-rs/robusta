@@ -245,7 +245,7 @@ pub struct Structure {
     replaced: Vec<Replaced>,
     literals: Vec<Range<usize>>,
     ends_in_fence: bool,
-    has_unclosed_html_comment: bool,
+    has_unclosed_html: bool,
     has_ignorable_names: bool,
 }
 
@@ -338,7 +338,7 @@ impl Structure {
             replaced: Vec::new(),
             literals: ranges,
             ends_in_fence: false,
-            has_unclosed_html_comment: parts.has_unclosed_html_comment,
+            has_unclosed_html: parts.has_unclosed_html,
             has_ignorable_names: matches!(identifier_name(&content), Cow::Owned(_)),
         }
     }
@@ -375,7 +375,7 @@ impl Structure {
             replaced,
             literals,
             ends_in_fence,
-            has_unclosed_html_comment: false,
+            has_unclosed_html: false,
             has_ignorable_names: matches!(identifier_name(content), Cow::Owned(_)),
         }
     }
@@ -398,10 +398,9 @@ impl Structure {
         self.tags.last().is_some_and(|tag| !tag.is_closed())
     }
 
-    /// Whether the comment has a `<!--` after every `-->`, which would hold everything up to one put
-    /// after it.
-    pub fn has_unclosed_html_comment(&self) -> bool {
-        self.has_unclosed_html_comment
+    /// Whether the block tags, in another order, could close a `<!--` or an HTML tag that is text.
+    pub fn has_unclosed_html(&self) -> bool {
+        self.has_unclosed_html
     }
 
     /// What javadoc replaces in `section` of a Markdown comment before it parses the Markdown,

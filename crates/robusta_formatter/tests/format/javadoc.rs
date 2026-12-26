@@ -2471,7 +2471,7 @@ class I {}
 }
 
 #[test]
-fn block_tags_with_an_unclosed_html_comment_stay_in_order() {
+fn block_tags_that_could_close_html_stay_in_order() {
     let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
     let source = "/**\n * @see Object <!-- a -->\n * @return   b <!-- c\n */\nclass A {}\n";
     assert_snapshot!(fmt_with_options(source, &options), @"
@@ -2490,6 +2490,77 @@ fn block_tags_with_an_unclosed_html_comment_stay_in_order() {
      */
     class A {}
     ");
+    let source = r#"
+/**
+ * Text   <a title="
+ * @since 1 "x
+ * @author me " >y
+ */
+class A {}
+/**
+ * @since 1 "x">
+ * @author me <a title="y
+ */
+class B {}
+/**
+ * @since 1>
+ * @author me <a title=
+ */
+class C {}
+"#;
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    /**
+     * Text <a title="
+     *
+     * @since 1 "x
+     * @author me " >y
+     */
+    class A {}
+
+    /**
+     * @since 1 "x">
+     * @author me <a title="y
+     */
+    class B {}
+
+    /**
+     * @since 1>
+     * @author me <a title=
+     */
+    class C {}
+    "#);
+    // The description does not move, and nothing after the first block tag can close these.
+    let source = r#"
+/**
+ * Text   <!-- a --> <a title="x">y</a> <a title="z>w</a>
+ * @since 1 <!-- b
+ * @author me
+ */
+class A {}
+/**
+ * Text   <a title
+ * @since x <a title="
+ * @author me <b title=x
+ */
+class B {}
+"#;
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    /**
+     * Text <!-- a --> <a title="x">y</a> <a title="z>w</a>
+     *
+     * @author me
+     * @since 1 <!-- b
+     */
+    class A {}
+
+    /**
+     * Text <a title
+     *
+     * @author me <b title=x
+     * @since x <a title="
+     */
+    class B {}
+    "#);
 }
 
 /// javadoc reads a list item in the paragraph, which hides that the line after it is code.
