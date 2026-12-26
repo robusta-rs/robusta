@@ -408,7 +408,7 @@ Repository task crates, snapshot tests, and a separate ecosystem repository prov
 
 ### Build and Development Tools
 
-- **Rust**: MSRV 1.98.0+ with clippy and rustfmt integration
+- **Rust**: MSRV 1.99.0+ with clippy and rustfmt integration
 - **Just**: Command runner for development tasks (`just --list` for available commands)
 - **Cross-platform**: Support for Linux, macOS, and Windows
 - **CI/CD**: Automated testing, building, and publishing pipelines
