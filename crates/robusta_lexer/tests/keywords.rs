@@ -129,6 +129,17 @@ fn ignorable_characters_do_not_change_keywords() {
 #[test]
 fn near_misses_stay_identifiers() {
     assert_eq!(kinds("inté int\u{0301}"), [Identifier, Identifier]);
+    // These share a slot of the lookup table with a keyword of the same length.
+    for word in ["empty", "page", "sort", "string", "version", "view"] {
+        assert_eq!(kinds(word), [Identifier], "{word}");
+    }
+    // These share their first eight bytes with a keyword.
+    for word in ["continues", "implement", "instance", "instanceOf", "interfaces", "transition"] {
+        assert_eq!(kinds(word), [Identifier], "{word}");
+    }
+    for word in ["__", "synchronize", "synchronizer", "synchronizedList"] {
+        assert_eq!(kinds(word), [Identifier], "{word}");
+    }
 }
 
 #[test]
