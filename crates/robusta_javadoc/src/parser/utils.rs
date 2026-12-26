@@ -4,6 +4,8 @@ use robusta_syntax::{
     unicode_escape::SourceBytes,
 };
 
+use super::JavadocKind;
+
 /// Split a traditional comment interior into physical lines and strip its
 /// conventional star margin.
 ///
@@ -17,16 +19,24 @@ pub fn traditional_lines(inner: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Whether `text`, which starts where a Unicode escape may, writes a line
-/// terminator as one.
-pub fn has_escaped_line_terminator(text: &str) -> bool {
-    let mut start = 0;
-    text.contains("\\u")
-        && SourceBytes::new(text).any(|(byte, end)| {
-            let escaped = matches!(byte, b'\r' | b'\n') && end - start > 1;
-            start = end;
-            escaped
-        })
+/// Whether a Unicode escape in `text`, which starts where one may, spells a line terminator or what
+/// can be markup in a comment of `kind`, such as a letter in the name of a tag.
+pub fn has_escaped_markup(text: &str, kind: JavadocKind) -> bool {
+    let is_markdown = kind == JavadocKind::Markdown;
+    // The characters around a Markdown `*` or `_` decide whether it is emphasis.
+    if is_markdown && (text.contains("*\\u") || text.contains("_\\u")) {
+        return true;
+    }
+    let translated = robusta_lexer::translate(text);
+    translated.escape_ends().any(|end| {
+        let (before, after) = translated.cooked.split_at(end);
+        match before.chars().next_back().expect("an escape spells a character") {
+            // A Markdown backslash escapes the punctuation or line break after it.
+            '\\' => is_markdown && after.chars().next().is_none_or(|ch| ch.is_ascii_punctuation()),
+            ch if ch.is_ascii_graphic() || ch.is_ascii_whitespace() => true,
+            _ => is_markdown && after.starts_with(['*', '_']),
+        }
+    })
 }
 
 /// Drop indentation, leading asterisks, one following space, and trailing

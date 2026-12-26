@@ -1208,6 +1208,40 @@ fn javadoc_with_escaped_line_terminators_stays_as_written() {
 }
 
 #[test]
+fn javadoc_with_escaped_markup_stays_as_written() {
+    // javac reads `\u0040deprecated` as a tag, which has to stay at the start of its line.
+    for comment in [
+        "/**\n * Text\n * \\u0040deprecated   b\n */",
+        "/**\n * Text\n * \\u0040since   1\n */",
+        "/**\n * Text {@link Object the\n * \\u0040deprecated b} c.\n */",
+        "/**\n * Text {@link Object the\n * @deprec\\u0061ted b} c.\n */",
+        "/**\n * Text {@link Object the\n * @deprecated\\u0020b} c.\n */",
+        "/**\n * Text\n * \\u003cpre>\n * a   b\n * </pre>\n */",
+        "/// Text\n/// \\u0040since   1",
+        "/// a *b*\\u00e9   c",
+    ] {
+        let source = format!("{comment}\nclass A {{}}\n");
+        assert_eq!(fmt_with_options(&source, &settings(JavadocOptions::default())), source);
+    }
+    // Any other escape is text, in a comment that is formatted.
+    for (comment, expected) in [
+        (
+            "/**\n * caf\\u00e9   {@code '\\u005cu0040'}\n */",
+            "/** caf\\u00e9 {@code '\\u005cu0040'} */",
+        ),
+        ("/// caf\\u00e9 *au* lait", "/// caf\\u00e9 _au_ lait"),
+    ] {
+        assert_eq!(
+            fmt_with_options(
+                &format!("{comment}\nclass A {{}}\n"),
+                &settings(JavadocOptions::default())
+            ),
+            format!("{expected}\nclass A {{}}\n")
+        );
+    }
+}
+
+#[test]
 fn compact_empty_javadoc_takes_precedence_without_reformatting() {
     let source = concat!(
         "class A {\n",
