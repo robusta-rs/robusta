@@ -56,14 +56,25 @@ jobs:
 
       # Not in the group above, because it reads `event.json`, which every step of `setup-rust` rewrites.
       # https://github.com/actions/runner/issues/4641
-      - &gradle-cache
-        name: Cache Gradle dependencies
+      - &setup-gradle
+        name: Set up Gradle
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
         with:
-          cache-provider: basic
-          # A saved entry is never replaced, so do not save one which a failed job left incomplete.
-          # The action reads this again when it saves, after the job's other steps.
-          cache-read-only: ${{ github.ref_name != 'main' || job.status != 'success' }}
+          cache-provider: external
+
+      # Saved only on `main`, and only when the key changes. PRs restore `main`'s cache.
+      # The basic cache of `setup-gradle` has no `restore-keys`: when a build file changes, every job
+      # downloads every dependency at once, and Maven Central rejects some of the requests.
+      - &restore-gradle-cache
+        name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &gradle-cache-paths |
+            ${{ env.GRADLE_USER_HOME }}/caches
+            ${{ env.GRADLE_USER_HOME }}/wrapper
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('jvm/**/*.gradle.kts', 'jvm/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-${{ runner.arch }}-
 
       - run: cargo ck
 
@@ -128,6 +139,15 @@ jobs:
             "-ProbustaBinariesDirectory=$binaries_dir" \
             "-ProbustaFakeExecutable=$target_dir/debug/robusta_plugin_fake$suffix" 2>&1 | tee "$RUNNER_TEMP/robusta-jvm-tests.log"
 
+      # A saved entry is never replaced, so do not save one which a failed job left incomplete.
+      - &save-gradle-cache
+        name: Save Gradle cache
+        if: ${{ success() && github.ref_name == 'main' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *gradle-cache-paths
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+
       - &save-maven-wrapper
         name: Save Maven Wrapper distribution
         if: ${{ !cancelled() && github.ref_name == 'main' && steps.plugin-tests.outcome == 'success' && steps.maven-wrapper-cache.outputs.cache-hit != 'true' }}
@@ -191,7 +211,8 @@ jobs:
           workspaces: ${{ env.DEV_DRIVE_WORKSPACE }}
           save-cache: ${{ github.ref_name == 'main' }}
           cache-key: windows-latest
-      - *gradle-cache
+      - *setup-gradle
+      - *restore-gradle-cache
       - *restore-maven-wrapper
 
       - name: Compile tests
@@ -210,6 +231,7 @@ jobs:
       - name: Stop Gradle daemon
         run: ./gradlew --stop
         working-directory: jvm
+      - *save-gradle-cache
       - *save-maven-wrapper
       - *upload-diagnostics
 
@@ -237,13 +259,11 @@ jobs:
           - name: Build plugin test fake
             run: cargo build --locked --bin robusta_plugin_fake
 
+      - *setup-gradle
+
       # Restore the cache which "Test Linux" saves on `main` under the same key.
       # It resolves these dependencies too.
-      - name: Cache Gradle dependencies
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-provider: basic
-          cache-read-only: true
+      - *restore-gradle-cache
 
       # Gradle does not scan the runner tool cache, so each provisioned JDK is named.
       - name: Test supported Gradle versions, consumer JVMs, and published metadata
