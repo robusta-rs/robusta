@@ -109,8 +109,8 @@ fn hide_tags_and_html_comments(flow: &Flow, next: &[Block], kind: JavadocKind) -
         .flatten();
     let mut text =
         flow.atoms().iter().chain(next_lines).map(String::as_str).collect::<Vec<_>>().join("\n");
-    let JavadocParts { tags, html_comments, .. } = parse_javadoc(&text, kind);
-    for range in tags.iter().map(Tag::range).chain(html_comments) {
+    let JavadocParts { tags, html_comments, attribute_values, .. } = parse_javadoc(&text, kind);
+    for range in tags.iter().map(Tag::range).chain(html_comments).chain(attribute_values) {
         if !is_summary_tag(&text[range.clone()]) {
             let hidden =
                 text[range.clone()].bytes().map(|byte| if byte == b'\n' { '\n' } else { '_' });

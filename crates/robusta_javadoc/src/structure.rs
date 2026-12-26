@@ -264,11 +264,11 @@ impl Structure {
     }
 
     fn traditional(content: &str, has_interior_line: bool) -> Self {
-        let JavadocParts { tags, html_comments, has_unclosed_html_comment, .. } =
-            parse_javadoc(content, JavadocKind::Traditional);
+        let parts = parse_javadoc(content, JavadocKind::Traditional);
         let mut content = Cow::Borrowed(content);
-        let ranges = verbatim_ranges(&mut content, &tags, html_comments);
-        let mut tag_starts = tags
+        let ranges = verbatim_ranges(&mut content, &parts);
+        let mut tag_starts = parts
+            .tags
             .iter()
             .filter(|tag| tag.form() == TagForm::Block)
             .map(|tag| tag.range().start)
@@ -284,11 +284,11 @@ impl Structure {
             .filter(|range| content[(*range).clone()].contains('\n'))
             .cloned()
             .partition(|range| {
-                tags.iter().any(|tag| tag.range() == *range && !tag.is_block())
+                parts.tags.iter().any(|tag| tag.range() == *range && !tag.is_block())
                     && wraps(&content, range)
             });
         let literals = Literals { content: &content, ranges: &ranges, wrapped: &wrapped };
-        let mut builder = Builder::new(JavadocKind::Traditional, &tags);
+        let mut builder = Builder::new(JavadocKind::Traditional, &parts);
         let mut line_start = 0usize;
 
         if has_interior_line {
@@ -296,7 +296,9 @@ impl Structure {
                 let line_end = line_start + line.len();
                 let blank = line.trim_matches(is_horizontal_whitespace_char).is_empty()
                     && !ranges.iter().any(|range| intersects(range, line_start..line_end));
-                if blank {
+                if blank && parts.is_attribute_value(line_start) {
+                    builder.physical_space();
+                } else if blank {
                     builder.blank();
                 } else {
                     let mut segments_start = line_start;
@@ -332,11 +334,11 @@ impl Structure {
 
         Self {
             blocks: builder.blocks,
-            tags,
+            tags: parts.tags,
             replaced: Vec::new(),
             literals: ranges,
             ends_in_fence: false,
-            has_unclosed_html_comment,
+            has_unclosed_html_comment: parts.has_unclosed_html_comment,
             has_ignorable_names: matches!(identifier_name(&content), Cow::Owned(_)),
         }
     }
@@ -487,7 +489,8 @@ fn markdown_blocks(
         })
         .collect::<Vec<_>>();
 
-    let mut builder = Builder::new(JavadocKind::Markdown, &[]);
+    let parts = JavadocParts::default();
+    let mut builder = Builder::new(JavadocKind::Markdown, &parts);
     let mut index = 0;
     let mut section_end = None;
     let mut line_start = 0usize;
@@ -717,20 +720,20 @@ struct Builder<'a> {
     current: Option<Flow>,
     active_kind: FlowKind,
     document_kind: JavadocKind,
-    /// The tags of a traditional comment.
-    tags: &'a [Tag],
+    /// The parts of a traditional comment.
+    parts: &'a JavadocParts,
     /// Where the next text of a traditional comment is in its content.
     position: usize,
 }
 
 impl<'a> Builder<'a> {
-    fn new(document_kind: JavadocKind, tags: &'a [Tag]) -> Self {
+    fn new(document_kind: JavadocKind, parts: &'a JavadocParts) -> Self {
         Self {
             blocks: Vec::new(),
             current: None,
             active_kind: FlowKind::Prose,
             document_kind,
-            tags,
+            parts,
             position: 0,
         }
     }
@@ -738,6 +741,7 @@ impl<'a> Builder<'a> {
     fn new_flow(&self) -> Flow {
         let mut flow = Flow::new(self.active_kind, self.document_kind);
         flow.starts_in_inline_tag = self
+            .parts
             .tags
             .iter()
             .map(Tag::range)
@@ -769,7 +773,8 @@ impl<'a> Builder<'a> {
     fn append_normal(&mut self, text: &str) {
         let mut rest = text;
         while self.document_kind == JavadocKind::Traditional
-            && let Some((block, start, end)) = find_block_tag(rest)
+            && let Some((block, start, end)) =
+                find_block_tag(rest, |start| self.parts.is_attribute_value(self.position + start))
         {
             self.append_prose(&rest[..start]);
             self.position += start;
@@ -946,27 +951,30 @@ fn intersects(left: &Range<usize>, right: Range<usize>) -> bool {
 }
 
 /// The regions of a traditional comment that are kept as written: `<pre>` and `<table>` elements,
-/// fences, `html_comments`, and the literals among `tags`.
-fn verbatim_ranges(
-    content: &mut Cow<'_, str>,
-    tags: &[Tag],
-    html_comments: Vec<Range<usize>>,
-) -> Vec<Range<usize>> {
-    let mut literals = html_comments;
-    literals.extend(tags.iter().filter(|tag| tag.is_literal()).map(Tag::range));
+/// fences, HTML comments, and the literals among the tags. No element or fence starts or ends in an
+/// attribute value.
+fn verbatim_ranges(content: &mut Cow<'_, str>, parts: &JavadocParts) -> Vec<Range<usize>> {
+    let mut literals = parts.html_comments.clone();
+    literals.extend(parts.tags.iter().filter(|tag| tag.is_literal()).map(Tag::range));
     merge_ranges(&mut literals);
     let mut literals = literals.into_iter().peekable();
-    let mut block_tags = tags
+    let mut block_tags = parts
+        .tags
         .iter()
         .filter(|tag| tag.form() == TagForm::Block)
         .map(|tag| tag.range().start)
         .peekable();
+    let mut values = parts.attribute_values.iter().peekable();
     let mut ranges = Vec::new();
     let mut position = 0usize;
     while position < content.len() {
         if let Some(literal) = literals.next_if(|literal| literal.start <= position) {
-            position = literal.end;
+            position = position.max(literal.end);
             ranges.push(literal);
+            continue;
+        }
+        if let Some(value) = values.next_if(|value| value.start <= position) {
+            position = position.max(value.end);
             continue;
         }
         if let Some(start) = block_tags.next_if(|start| *start <= position) {
@@ -993,11 +1001,14 @@ fn verbatim_ranges(
             .and_then(|start| fenced_block_range(content, start))
             .or_else(|| Some(position..preformatted_end(content, position, position)?));
         if let Some(mut range) = range {
-            // A literal hides a closing tag or fence in it.
-            while let Some(literal) = literals.next_if(|literal| literal.start < range.end) {
-                if literal.end > range.end {
+            // A literal or an attribute value hides a closing tag or fence in it.
+            while let Some(hiding) = literals
+                .next_if(|literal| literal.start < range.end)
+                .or_else(|| values.next_if(|value| value.start < range.end).cloned())
+            {
+                if hiding.end > range.end {
                     range.end =
-                        preformatted_end(content, position, literal.end).unwrap_or(literal.end);
+                        preformatted_end(content, position, hiding.end).unwrap_or(hiding.end);
                 }
             }
             position = range.end;
@@ -1011,7 +1022,12 @@ fn verbatim_ranges(
             .position(|byte| matches!(byte, b'<' | b'\n'))
             .map_or(content.len(), |offset| from + offset + usize::from(rest[offset] == b'\n'));
         let literal = literals.peek().map(|literal| literal.start);
-        position = literal.into_iter().chain(block_tags.peek().copied()).fold(next, usize::min);
+        let value = values.peek().map(|value| value.start);
+        position = literal
+            .into_iter()
+            .chain(value)
+            .chain(block_tags.peek().copied())
+            .fold(next, usize::min);
     }
     ranges
 }
@@ -1138,10 +1154,9 @@ mod tests {
 
     /// The verbatim ranges of a traditional comment, and its content with the joined lines.
     fn verbatim(content: &str) -> (Cow<'_, str>, Vec<Range<usize>>) {
-        let JavadocParts { tags, html_comments, .. } =
-            parse_javadoc(content, JavadocKind::Traditional);
+        let parts = parse_javadoc(content, JavadocKind::Traditional);
         let mut content = Cow::Borrowed(content);
-        let ranges = verbatim_ranges(&mut content, &tags, html_comments);
+        let ranges = verbatim_ranges(&mut content, &parts);
         (content, ranges)
     }
 

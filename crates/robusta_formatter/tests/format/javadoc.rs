@@ -2236,6 +2236,62 @@ fn traditional_javadoc_keeps_html_comments() {
     ");
 }
 
+/// javadoc reads only inline tags in an attribute value, and reads no value where the tag is malformed.
+#[test]
+fn traditional_javadoc_finds_no_html_in_attribute_values() {
+    let source = "/**
+ * a <b title=\"c<p> d\">e</b> <b title='<li>\"'>f</b> <b id=g title = \"<!-- h\" >i</b> j-->
+ * <b title=\"{@code \"<p>  k}<ul>\">l</b> <b title=\"m
+ *
+ * <h2>n
+ * @since 1
+ * ```
+ * \">o</b> <b title=\"<pre>{@link A <i id=u>v</i>}\">w</b>
+ *
+ * <pre><b title=\"</pre>\">p   q</b>
+ * </pre>
+ * r<p and p is \"positive\"
+ * <p title=\"{@link A <i id=\"<li> x\">y</i>}\">Z</p>
+ * @see <a href=\"s<table>\">t</a>
+ */
+class A {}
+";
+    let formatted = fmt_with_options(source, &settings(JavadocOptions::default()));
+    assert_snapshot!(formatted, @r#"
+    /**
+     * a <b title="c<p> d">e</b> <b title='<li>"'>f</b> <b id=g title = "<!-- h" >i</b> j--> <b
+     * title="{@code "<p>  k}<ul>">l</b> <b title="m <h2>n @since 1 ``` ">o</b> <b title="<pre>{@link A
+     * <i id=u>v</i>}">w</b>
+     *
+     * <pre><b title="</pre>">p   q</b>
+     * </pre>
+     *
+     * r<p and p is "positive"
+     *
+     * <p title="{@link A <i id="<li> x">y</i>}">Z</p>
+     *
+     * @see <a href="s<table>">t</a>
+     */
+    class A {}
+    "#);
+    let options = settings(JavadocOptions {
+        capitalize_descriptions: true,
+        description_with_dot: DescriptionWithDot::Always,
+        paragraph_html_tags: true,
+        ..JavadocOptions::default()
+    });
+    assert_eq!(fmt_with_options(source, &options), formatted.cow_replacen("* a", "* A", 1));
+    let source = "/** a <b title=\"c<p> d. e\">f</b> g */\nclass A {}\n";
+    let options = settings(JavadocOptions {
+        description_with_dot: DescriptionWithDot::Summary,
+        ..JavadocOptions::default()
+    });
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    /** a <b title="c<p> d. e">f</b> g. */
+    class A {}
+    "#);
+}
+
 #[test]
 fn block_tags_with_an_unclosed_html_comment_stay_in_order() {
     let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };

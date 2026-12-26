@@ -1,3 +1,7 @@
+use std::ops::Range;
+
+use crate::structure::balanced_inline_end;
+
 /// A block-level HTML tag that starts or ends a flow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HtmlBlock {
@@ -31,12 +35,18 @@ impl HtmlBlock {
     }
 }
 
-/// Find the first block-level tag in `text`, returning its kind and byte range.
-pub fn find_block_tag(text: &str) -> Option<(HtmlBlock, usize, usize)> {
+/// Find the first block-level tag in `text` that does not start where `is_hidden`, returning its
+/// kind and byte range.
+pub fn find_block_tag(
+    text: &str,
+    is_hidden: impl Fn(usize) -> bool,
+) -> Option<(HtmlBlock, usize, usize)> {
     let mut from = 0;
     while let Some(offset) = text[from..].find('<') {
         let start = from + offset;
-        if let Some((block, end)) = block_tag_at(text, start) {
+        if let Some((block, end)) = block_tag_at(text, start)
+            && !is_hidden(start)
+        {
             return Some((block, start, end));
         }
         from = start + 1;
@@ -130,7 +140,8 @@ pub fn block_tag_at(text: &str, start: usize) -> Option<(HtmlBlock, usize)> {
         byte == b'>' && quote.is_none()
     })?;
     let close = if after_name.as_bytes()[close] == b'>' {
-        close + 1
+        // A quote or `>` in an inline tag of a value ends nothing.
+        read_attributes(after_name, |_, _, _| true).unwrap_or(close + 1)
     } else {
         multiline_tag_end(after_name)?
     };
@@ -139,42 +150,87 @@ pub fn block_tag_at(text: &str, start: usize) -> Option<(HtmlBlock, usize)> {
 }
 
 // Require complete attributes before crossing a physical line.
-fn multiline_tag_end(mut rest: &str) -> Option<usize> {
-    let length = rest.len();
+fn multiline_tag_end(after_name: &str) -> Option<usize> {
+    read_attributes(after_name, |_, value, _| value.is_some_and(|value| !value.is_empty()))
+}
+
+/// The attribute values, with their quotes, of the start tag at the start of `text`, and the end of
+/// the tag, or `None` where javadoc reads no tag with attributes.
+pub fn attribute_values(text: &str) -> Option<(Vec<Range<usize>>, usize)> {
+    let name = text.strip_prefix('<').filter(|name| name.starts_with(char::is_alphabetic))?;
+    let attributes = name.trim_start_matches(|ch: char| ch.is_alphanumeric() || ch == '_');
+    if attributes.starts_with('>') {
+        return None;
+    }
+    let start = text.len() - attributes.len();
+    let mut values = Vec::new();
+    let length = read_attributes(attributes, |name, value, end| {
+        let end = start + end;
+        values.extend(value.map(|value| end - value.len()..end));
+        !name.contains(':')
+    })?;
+    Some((values, start + length))
+}
+
+/// The end of the tag whose attributes `text` starts with, when `accept` takes the name, the value,
+/// and the end of each.
+fn read_attributes(
+    text: &str,
+    mut accept: impl FnMut(&str, Option<&str>, usize) -> bool,
+) -> Option<usize> {
+    let mut rest = text;
     loop {
-        let before_space = rest.len();
         rest = rest.trim_start_matches(|ch: char| ch.is_ascii_whitespace());
-        if rest.starts_with('>') {
-            return Some(length - rest.len() + 1);
+        if let Some(after) = rest.strip_prefix('/').unwrap_or(rest).strip_prefix('>') {
+            return Some(text.len() - after.len());
         }
-        if rest.starts_with("/>") {
-            return Some(length - rest.len() + 2);
-        }
-        if rest.len() == before_space {
+        let (name, value, after) = split_attribute(rest)?;
+        if !accept(name, value, text.len() - after.len()) {
             return None;
         }
-        let name_len = rest
-            .bytes()
-            .take_while(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b':'))
-            .count();
-        if name_len == 0 {
-            return None;
+        rest = after;
+    }
+}
+
+/// Split the attribute at the start of `text` into its name, its value with any quotes, and the text
+/// after it.
+fn split_attribute(text: &str) -> Option<(&str, Option<&str>, &str)> {
+    if !text.starts_with(char::is_alphabetic) {
+        return None;
+    }
+    let name_end = text
+        .find(|ch: char| !ch.is_alphanumeric() && !matches!(ch, '-' | '_' | ':'))
+        .unwrap_or(text.len());
+    let (name, after_name) = text.split_at(name_end);
+    let is_space = |ch: char| ch.is_ascii_whitespace();
+    let Some(value) = after_name.trim_start_matches(is_space).strip_prefix('=') else {
+        return Some((name, None, after_name));
+    };
+    let value = value.trim_start_matches(is_space);
+    let end = match value.chars().next()? {
+        quote @ ('\'' | '"') => 1 + value_end(&value[1..], |ch| ch == quote)? + 1,
+        _ => {
+            value_end(value, |ch| is_space(ch) || matches!(ch, '"' | '\'' | '`' | '=' | '<' | '>'))?
         }
-        rest = rest[name_len..].trim_start_matches(|ch: char| ch.is_ascii_whitespace());
-        rest = rest.strip_prefix('=')?.trim_start_matches(|ch: char| ch.is_ascii_whitespace());
-        if let Some(quote @ ('\'' | '"')) = rest.chars().next() {
-            let end = rest[1..].find([quote, '\n', '\r'])? + 1;
-            if !rest[end..].starts_with(quote) {
-                return None;
-            }
-            rest = &rest[end + 1..];
-        } else {
-            let end = rest.find(|ch: char| ch.is_ascii_whitespace() || ch == '>')?;
-            if end == 0 || rest[..end].contains(['<', '\'', '"', '`', '=']) {
-                return None;
-            }
-            rest = &rest[end..];
+    };
+    let (value, rest) = value.split_at(end);
+    Some((name, Some(value), rest))
+}
+
+/// Where the first character of `text` that `is_end` takes is, outside the inline tags.
+fn value_end(text: &str, is_end: impl Fn(char) -> bool) -> Option<usize> {
+    let mut position = 0;
+    loop {
+        let rest = &text[position..];
+        let ch = rest.chars().next()?;
+        if is_end(ch) {
+            return Some(position);
         }
+        let is_tag = rest
+            .strip_prefix("{@")
+            .is_some_and(|name| name.starts_with(|ch: char| ch.is_ascii_alphabetic()));
+        position =
+            if is_tag { balanced_inline_end(text, position)? } else { position + ch.len_utf8() };
     }
 }
 
@@ -242,6 +298,8 @@ mod tests {
             "<h2 class\n=\nheading\n>",
             "<blockquote\n cite=example\n/>",
             "</ul\n>",
+            "<p class=\"a\n\n<li> b\">",
+            "<p class='{@code '\n}'>",
         ] {
             assert_eq!(block_tag_at(text, 0).map(|(_, end)| end), Some(text.len()), "{text}");
         }
@@ -260,7 +318,7 @@ mod tests {
     #[test]
     fn finds_block_tags_by_name_and_ignores_others() {
         fn find(text: &str) -> Option<(HtmlBlock, &str)> {
-            find_block_tag(text).map(|(block, start, end)| (block, &text[start..end]))
+            find_block_tag(text, |_| false).map(|(block, start, end)| (block, &text[start..end]))
         }
 
         assert_eq!(
