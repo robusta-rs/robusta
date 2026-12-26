@@ -2,7 +2,8 @@
 
 Pick checks from the diff and from the code that consumes what it changes; in a
 stack, diff each PR against its parent. [AGENTS.md](../AGENTS.md#essential-commands)
-lists the commands that update generated files and snapshots.
+and the changed crate's own guide list the commands that update generated files
+and snapshots.
 
 - **Rust code/tests:** `just lint -p <crate>` and `just test -p <crate>` without a
   filter where the crate has tests. Filter only while debugging, and treat a run

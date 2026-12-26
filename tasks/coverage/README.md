@@ -1,6 +1,8 @@
 # Corpus coverage
 
-The parser and formatter are tested against the `misc` fixtures and read-only Java corpora for parse success, formatter idempotency, and significant-token and comment preservation.
+The parser and formatter are tested against the [misc](./misc/) fixtures and read-only Java corpora. Each `pass` fixture and corpus file must parse, and each `fail` fixture must be rejected. Formatting must keep every significant token and comment and be stable on a second pass.
+
+An unfiltered run rewrites the misc reports in [snapshots](./snapshots/).
 
 ## Development
 

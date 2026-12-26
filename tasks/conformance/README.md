@@ -15,7 +15,7 @@ To get started, run
 cargo conformance
 ```
 
-`javac` is taken from `$JAVA_HOME/bin/javac` if it exists, else `PATH`. A requested release the compiler cannot target is an error, never a skip.
+`javac` is taken from `$JAVA_HOME/bin/javac` if it exists, else `PATH`. A requested release the compiler cannot target is an error, never a skip, so the default run needs JDK 25 or newer.
 
 ## Options
 

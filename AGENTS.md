@@ -1,4 +1,4 @@
-<!-- Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/AGENTS.md -->
+<!-- Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/AGENTS.md -->
 
 # AGENTS.md - AI Assistant Guide for Robusta
 
@@ -59,7 +59,6 @@ Prerequisites: Rust (MSRV: 1.98), JDK 17, CMake and a C/C++ toolchain, just, car
 
 - `just init` installs `watchexec`, `cargo-insta`, and `cargo-shear`
 - Use Conventional Commits for commit messages, like `fix(parser): recover after a malformed member`
-- Choose verification from the changed code; reserve `just ready` for an optional broad checkpoint as described below
 
 ### Essential Commands
 
@@ -67,16 +66,13 @@ Prerequisites: Rust (MSRV: 1.98), JDK 17, CMake and a C/C++ toolchain, just, car
 just fmt             # Format code (run after modifications)
 just test            # Run unit/integration tests
 just conformance     # Run coverage tests (alias: cargo coverage)
-just ready           # Optional broad checkpoint (see below)
-cargo lintgen        # Update the lint rule registry and node filters (robusta_linter rule changes)
+just ready           # Optional broad checkpoint
+
+# Crate-specific updates
 just ast             # Update generated files (robusta_ast changes)
 just config-schema   # Update robusta.schema.json (config or rule changes)
 just jvmgen          # Update the JVM policy (robusta_config traversal or CLI option changes)
 just allocs          # Update allocation snapshots (parser, semantic, or formatter changes)
-
-# JVM plugins (not part of just ready)
-just gradle-test     # Build the native executable and test fake, then run the Gradle plugin suites
-just maven-test      # Build the native executable and test fake, then run the Maven plugin suites
 
 # Useful shortcuts
 just watch "command" # Watch files and re-run command
@@ -87,21 +83,22 @@ More commands can be found in `justfile`.
 
 ### Local and stacked development
 
-Before selecting verification checks, read the [verification guidance](.agents/verification.md).
+Follow the [verification guide](.agents/verification.md) to choose checks, decide when to reuse results and verify each PR in a stack.
 
-- Select checks from the changed code and its consumers; for a stack, use each PR's diff against its parent.
-- Reuse passing results while tested inputs stay unchanged, and keep `just ready` for stable checkpoints that need broad validation.
-- Keep the required subsystem checks and per-PR CI; a passing stack tip does not show that the PRs below it pass.
+Keep required subsystem checks and CI for each PR. A passing stack tip does not establish that intermediate PRs pass.
 
 ## Manual Testing & Examples
 
-Run the CLI through stdin for quick testing and debugging:
+Run from the repository root. The CLI also reads a file from standard input.
 
 ```bash
+just example parser tasks/coverage/misc/pass/annotated-array-cast.java
 printf 'class A{long n=10l;}\n' |
   cargo run --locked --bin robusta -- format --fix --stdin-filepath Example.java
 cargo run --locked --bin robusta -- lint --rules
 ```
+
+See `crates/robusta_parser/examples/` for the example programs.
 
 ## Code Navigation
 
@@ -109,16 +106,15 @@ cargo run --locked --bin robusta -- lint --rules
 
 - AST: Start with `robusta_ast`, use `robusta_ast_visit` for traversal
 - Linting rules: `crates/robusta_linter/src/rules/`
-- Parser: `crates/robusta_parser/src/lib.rs`, grammar in `src/java/`, lexer in `robusta_lexer`
+- The [parser](crates/robusta_parser/src/lib.rs) has its grammar in [`src/java/`](crates/robusta_parser/src/java/). The lexer lives in [`robusta_lexer`](crates/robusta_lexer/).
 - CLI: arguments in `apps/robusta/src/command/`, dispatch in `apps/robusta/src/run.rs`
-- Tests: Co-located with source, integration in `tests/`, uses `insta` for snapshots
 
 ### Conventions
 
 - Use `robusta_allocator` for memory management
-- Follow rustfmt config in `.rustfmt.toml`
 - Use `robusta_diagnostics` for errors with source locations
 - Performance-critical: avoid unnecessary allocations
+- Don't add comments that restate the code or describe a test case
 
 ## Common Tasks
 
@@ -135,58 +131,25 @@ Use the affected area's existing test harness for regressions and new features. 
 
 Robusta uses several testing approaches:
 
-- **Unit/Integration tests**: Standard Rust tests, inline and in `tests/` directories
-- **Coverage tests**: Parser and formatter checks over misc fixtures and Java corpora
-- **Conformance tests**: Built-in fixes compiled with `javac` across Java releases
-- **Snapshot tests**: Track expected outputs using `insta`
-
-### Quick Test Commands
-
-```bash
-just test                        # Run all Rust tests
-cargo test -p <crate_name>       # Test specific crate
-just conformance                 # Run coverage tests (alias: cargo coverage)
-cargo coverage parser            # Parser coverage only
-cargo coverage /path/to/corpus   # Also check every .java file under a directory
-cargo conformance                # Compile fix output across Java releases (JDK 25+)
-```
-
-### Coverage Testing
-
-The coverage task in `tasks/coverage` parses and formats the `misc` fixtures in `tasks/coverage/misc/`, then every corpus directory given on the command line. It checks that each `pass` fixture and corpus file parses, each `fail` fixture is rejected, and formatting keeps every significant token and comment and is stable on a second pass. See [`tasks/coverage/README.md`](tasks/coverage/README.md) for selecting a tool, passing corpus roots, and `--filter`.
-
-Run it with `cargo coverage` or `just conformance`. `cargo conformance` is a separate check that compiles fix output in `tasks/conformance`.
+- **Unit/Integration tests**: Look for unit tests alongside the source and integration tests in the crate's `tests/` directory.
+- **Coverage tests**: Check the parser and formatter over [misc fixtures and Java corpora](tasks/coverage/README.md).
+- **Conformance tests**: Compile the output of [built-in fixes](tasks/conformance/README.md) with `javac` across Java releases.
+- **Snapshot tests**: Compare actual output with saved expectations
 
 ### Snapshot Testing
 
-- Uses `insta` for inline and file snapshots
-- Review and accept them as the [snapshot skill](.agents/skills/insta-snapshots/SKILL.md) describes
-- An unfiltered `cargo coverage` rewrites its reports in `tasks/coverage/snapshots/`, and formatter fixtures compare with their paired `.expected.java` files; `cargo insta` neither lists nor accepts that output
-
-### JVM Plugin Testing
-
-The Gradle and Maven plugins are tested through the Gradle build in `jvm/`:
-
-```bash
-just gradle-test   # Gradle plugin unit, functional, and validation suites
-just maven-test    # Maven plugin unit and functional suites
-```
-
-- Production sources compile with `--release 8`; tests compile against JDK 17
-- The Gradle plugin is tested on Java 8, 11, 17, 21, and 25; CI runs this on Ubuntu 24.04, the newest image that has Java 8
-- Unit tests are in `src/test`, Gradle TestKit and Maven Wrapper builds in `src/functionalTest`
-- The human diagnostic format is asserted by both the CLI integration snapshots and the Gradle functional suite
+Follow the [Insta snapshot skill](.agents/skills/insta-snapshots/SKILL.md) to review and accept only intended changes. [Coverage](tasks/coverage/README.md) writes its reports directly. Review those changes in the Git diff.
 
 ### Where to Add Tests
 
-| Crate                | Location                                                                                |
-| -------------------- | --------------------------------------------------------------------------------------- |
-| Parser               | `tasks/coverage/misc/pass/` or `fail/`; see the crate's `AGENTS.md`                     |
-| Semantic             | `crates/robusta_semantic/tests/integration/`                                            |
-| Linter               | Inline in rule files; fix fixtures in `tasks/conformance/`; see the crate's `AGENTS.md` |
-| Formatter            | Inline snapshots, or `tests/fixtures/java/`; see the crate's `AGENTS.md`                |
-| CLI                  | `apps/robusta/tests/cli/`                                                               |
-| Gradle/Maven plugins | `src/test` and `src/functionalTest`                                                     |
+| Crate                | Location                                                            |
+| -------------------- | ------------------------------------------------------------------- |
+| Parser               | `tasks/coverage/misc/pass/` or `fail/`; see the crate's `AGENTS.md` |
+| Semantic             | `crates/robusta_semantic/tests/integration/`                        |
+| Linter               | [Rules and fix fixtures](crates/robusta_linter/AGENTS.md)           |
+| Formatter            | [Inline snapshots and fixtures](crates/robusta_formatter/AGENTS.md) |
+| CLI                  | `apps/robusta/tests/cli/`                                           |
+| Gradle/Maven plugins | [Unit tests and real builds](jvm/AGENTS.md)                         |
 
 ## Notes
 
