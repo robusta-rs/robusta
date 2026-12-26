@@ -4,7 +4,7 @@ mod mentions;
 mod parser;
 mod structure;
 
-pub use builder::{JavadocFinder, Javadocs, declaration_start};
+pub use builder::{JavadocBuilder, Javadocs, declaration_start};
 pub use html::{
     HtmlBlock, block_tag_at, opens_element, preformatted_end, split_tag_name, starts_preformatted,
 };
