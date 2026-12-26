@@ -59,7 +59,7 @@ public final class RobustaPlugin implements Plugin<Project> {
                         task.getSourceDirectory().set(project.getLayout().getProjectDirectory());
                         task.getSourceRuns().set(sourceRuns);
                         task.mustRunAfter(
-                            (Callable<List<String>>) () -> enclosingTasks(project, task)
+                            (Callable<List<String>>) () -> earlierTasks(project, command)
                         );
                     }
                     tasks.add(task);
@@ -90,20 +90,49 @@ public final class RobustaPlugin implements Plugin<Project> {
             });
     }
 
+    /** The tasks that run before this project's task for {@code command} when a build runs both. */
+    private List<String> earlierTasks(Project project, RobustaFixedCommand command) {
+        List<String> paths = new ArrayList<>();
+        for (Project other : project.getRootProject().getAllprojects()) {
+            RobustaPlugin plugin = other.getPlugins().findPlugin(RobustaPlugin.class);
+            if (plugin == null) {
+                continue;
+            }
+            if (isEnclosedBy(plugin, other, project)) {
+                paths.add(other.absoluteProjectPath(command.gradleTaskName()));
+            }
+            // A fix comes before any report on the files it writes.
+            if (!command.writesSources() && (isInside(plugin) || plugin.isInside(this))) {
+                for (RobustaFixedCommand fix : RobustaFixedCommand.values()) {
+                    if (fix.writesSources()) {
+                        paths.add(other.absoluteProjectPath(fix.gradleTaskName()));
+                    }
+                }
+            }
+        }
+        return paths;
+    }
+
     private List<String> enclosingTasks(Project project, RobustaFixedCommandTask task) {
         List<String> paths = new ArrayList<>();
         for (Project other : project.getRootProject().getAllprojects()) {
             RobustaPlugin outer = other.getPlugins().findPlugin(RobustaPlugin.class);
-            if (other == project || outer == null) {
-                continue;
-            }
-            if (directory.toPath().startsWith(outer.directory.toPath())
-                    && (!directory.equals(outer.directory)
-                        || other.getPath().compareTo(project.getPath()) < 0)) {
+            if (outer != null && isEnclosedBy(outer, other, project)) {
                 paths.add(other.absoluteProjectPath(task.getName()));
             }
         }
         return paths;
+    }
+
+    private boolean isEnclosedBy(RobustaPlugin outer, Project outerProject, Project project) {
+        return outerProject != project
+            && isInside(outer)
+            && (!directory.equals(outer.directory)
+                || outerProject.getPath().compareTo(project.getPath()) < 0);
+    }
+
+    private boolean isInside(RobustaPlugin outer) {
+        return directory.toPath().startsWith(outer.directory.toPath());
     }
 
     /**

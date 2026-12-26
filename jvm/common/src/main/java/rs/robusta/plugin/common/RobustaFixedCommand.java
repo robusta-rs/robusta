@@ -143,6 +143,15 @@ public enum RobustaFixedCommand {
     }
 
     /**
+     * Returns whether this command writes its changes to the sources it reads.
+     *
+     * @return true for the fix commands
+     */
+    public boolean writesSources() {
+        return arguments.contains("--fix");
+    }
+
+    /**
      * Rejects {@code --fix} for a verification command, whose fix command writes instead.
      *
      * @param extraArguments parsed arguments appended to this command's own
