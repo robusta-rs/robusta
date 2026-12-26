@@ -1,11 +1,9 @@
-use std::borrow::Cow;
-use std::cell::OnceCell;
+use rustc_hash::FxHashMap;
 
 use robusta_ast::{AstKind, Comment, TypeDeclaration};
 use robusta_span::GetSpan;
-use robusta_syntax::identifier::identifier_name;
 
-use crate::{Javadoc, Structure};
+use crate::Javadoc;
 
 /// Source-order iterator over every traditional or grouped Markdown Javadoc
 /// document in a comment side-table.
@@ -38,46 +36,40 @@ impl<'a> Iterator for Javadocs<'a, '_> {
     }
 }
 
-/// File-local Javadoc, the documentation comments that document a
-/// declaration, with lazily cached structure.
-///
-/// Recognition happens once when the finder is built. Each document's text is
-/// then parsed at most once, even when several consumers inspect the same file.
-#[derive(Debug)]
-pub struct JavadocFinder<'a> {
-    documents: Vec<CachedJavadoc<'a>>,
+/// Attaches a file's documentation comments to the declarations they document.
+pub struct JavadocBuilder<'a> {
+    /// By the start of the token each attaches to.
+    not_attached_docs: FxHashMap<u32, Javadoc<'a>>,
+    attached_docs: Vec<Javadoc<'a>>,
 }
 
-impl<'a> JavadocFinder<'a> {
-    /// Recognize the documentation comments in a file that document one of
-    /// `nodes`, the file's AST nodes.
-    pub fn new<'n>(
-        source: &'a str,
-        comments: &[Comment],
-        nodes: impl IntoIterator<Item = AstKind<'n>>,
-    ) -> Self {
-        let mut documents = Javadocs::new(source, comments).peekable();
-        if documents.peek().is_none() {
-            return Self { documents: Vec::new() };
-        }
-        let mut starts = nodes.into_iter().filter_map(declaration_start).collect::<Vec<_>>();
-        starts.sort_unstable();
-        starts.dedup();
-        let documents = documents
-            .filter(|document| document.is_attached(comments, &starts))
-            .map(CachedJavadoc::new)
+impl<'a> JavadocBuilder<'a> {
+    pub fn new(source: &'a str, comments: &[Comment]) -> Self {
+        // javadoc reads only the last documentation comment before a declaration, so a later one
+        // replaces those before it.
+        let not_attached_docs = Javadocs::new(source, comments)
+            .map(|document| (document.attached_to, document))
             .collect();
-        Self { documents }
+        Self { not_attached_docs, attached_docs: Vec::new() }
     }
 
-    /// Whether any document [mentions](Structure::mentions) `name`.
-    ///
-    /// Only a document whose text can hold `name` is parsed.
-    pub fn mentions(&self, name: &str) -> bool {
-        let name = identifier_name(name);
-        self.documents
-            .iter()
-            .any(|document| document.may_mention(&name) && document.structure().mentions(&name))
+    /// The documents that [`Self::retrieve_attached_javadoc`] attached, in the order of its calls.
+    pub fn build(self) -> Vec<Javadoc<'a>> {
+        self.attached_docs
+    }
+
+    /// Attach the document of `kind`, when it is a declaration that has one.
+    #[inline]
+    pub fn retrieve_attached_javadoc(&mut self, kind: AstKind<'_>) {
+        // Fast path: no document is left to attach.
+        if self.not_attached_docs.is_empty() {
+            return;
+        }
+        if let Some(start) = declaration_start(kind)
+            && let Some(document) = self.not_attached_docs.remove(&start)
+        {
+            self.attached_docs.push(document);
+        }
     }
 }
 
@@ -111,35 +103,12 @@ pub fn declaration_start(kind: AstKind<'_>) -> Option<u32> {
     }
 }
 
-#[derive(Debug)]
-struct CachedJavadoc<'a> {
-    document: Javadoc<'a>,
-    structure: OnceCell<Structure<'static>>,
-}
-
-impl<'a> CachedJavadoc<'a> {
-    fn new(document: Javadoc<'a>) -> Self {
-        Self { document, structure: OnceCell::new() }
-    }
-
-    /// Whether the text holds `name`, or may spell it with an escape or an
-    /// identifier-ignorable character.
-    fn may_mention(&self, name: &str) -> bool {
-        let text = self.document.text();
-        text.contains(name) || text.contains('\\') || matches!(identifier_name(text), Cow::Owned(_))
-    }
-
-    fn structure(&self) -> &Structure<'static> {
-        self.structure.get_or_init(|| self.document.translated_structure())
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use robusta_ast::{Comment, CommentContent, CommentKind};
+    use robusta_ast::{Comment, CommentContent};
     use robusta_span::Span;
 
-    use crate::parser::tests::{comment, line};
+    use crate::parser::tests::line;
 
     use super::*;
 
@@ -176,41 +145,5 @@ mod tests {
         assert!(structure.mentions("List"));
         assert!(structure.mentions("Map"));
         assert!(structure.mentions("Entry"));
-    }
-
-    #[test]
-    fn structure_is_parsed_once() {
-        let source = "/** First List. */";
-        let comment = comment(source, CommentKind::MultiLineBlock);
-        let document =
-            CachedJavadoc::new(Javadoc::from_comment(source, &comment).expect("Javadoc"));
-
-        assert!(std::ptr::eq(document.structure(), document.structure()));
-    }
-
-    #[test]
-    fn only_a_document_that_can_hold_the_name_is_parsed() {
-        for (source, name, parsed, mentioned) in [
-            ("/** {@link Map} */", "Map", true, true),
-            ("/** Maps */", "Map", true, false),
-            ("/** {@link List}\n * é */", "Map", false, false),
-            ("/// [List]", "Map", false, false),
-            (r"/** {@link M\u0061p} */", "Map", true, true),
-            (r"/** {@link Gr\u00f6\u00dfe} */", "Größe", true, true),
-            ("/** {@link Ma\u{200c}p} */", "Map", true, true),
-            ("/** {@link Map} */", "Ma\u{200c}p", true, true),
-            (r"/// [my\_type]", "my_type", true, false),
-        ] {
-            let kind = if source.starts_with("///") {
-                CommentKind::Line
-            } else {
-                CommentKind::MultiLineBlock
-            };
-            let document = Javadoc::from_comment(source, &comment(source, kind)).expect("Javadoc");
-            let finder = JavadocFinder { documents: vec![CachedJavadoc::new(document)] };
-
-            assert_eq!(finder.mentions(name), mentioned, "{source:?}");
-            assert_eq!(finder.documents[0].structure.get().is_some(), parsed, "{source:?}");
-        }
     }
 }

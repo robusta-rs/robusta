@@ -5,7 +5,7 @@ use robusta_parser::parse;
 use crate::SemanticBuilder;
 
 /// Parse `source`, which must have no syntax errors, into `allocator`.
-fn parse_unit<'a>(allocator: &'a Allocator, source: &'a str) -> &'a CompilationUnit<'a> {
+pub fn parse_unit<'a>(allocator: &'a Allocator, source: &'a str) -> &'a CompilationUnit<'a> {
     let result = parse(allocator, source);
     assert!(result.errors.is_empty(), "Failed to parse source:\n{source}\n\n{:?}", result.errors);
     allocator.alloc(result.unit)
@@ -82,20 +82,4 @@ fn relationship_storage_survives_owner_moves_and_independent_drops() {
         assert_eq!(references.len(), 1);
         assert_eq!(references[0].symbol_id(), Some(id));
     }
-}
-
-#[test]
-fn javadocs_are_the_documentation_comments_that_document_a_declaration() {
-    let mentioned = |source: &str| {
-        let allocator = Allocator::new();
-        let semantic = SemanticBuilder::new().build(parse_unit(&allocator, source)).semantic;
-        ["List", "Map"].map(|name| semantic.javadocs().mentions(name))
-    };
-
-    assert_eq!(mentioned("/** First List. */\nclass A {}\n/// Second Map.\nclass B {}"), [true; 2]);
-    assert_eq!(mentioned("class A { int x; /// [List]\n/// [Map]\nint y; }"), [true; 2]);
-    assert_eq!(mentioned("/** List */\n/** Map */\nclass A {}"), [false, true]);
-    assert_eq!(mentioned("class A { int f() { /** List */ return 0; } /// Map\n}"), [false; 2]);
-    assert_eq!(mentioned("/** List */\npackage p;\nclass A {}"), [false; 2]);
-    assert_eq!(mentioned("/** List */\npackage p;\n"), [true, false]);
 }

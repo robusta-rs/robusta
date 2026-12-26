@@ -25,7 +25,7 @@ pub struct Javadoc<'a> {
     pub(super) span: Span,
     pub(super) kind: JavadocKind,
     /// The start of the token the comment attaches to.
-    pub(super) attached_to: u32,
+    pub(crate) attached_to: u32,
 }
 
 impl<'a> Javadoc<'a> {

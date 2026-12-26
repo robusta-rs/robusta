@@ -25,3 +25,4 @@ robusta_span = { workspace = true }
 robusta_syntax = { workspace = true }
 
 cow-utils = { workspace = true }
+rustc-hash = { workspace = true }
