@@ -273,7 +273,7 @@ impl Structure {
             .filter(|tag| tag.form() == TagForm::Block)
             .map(|tag| tag.range().start)
             .filter(|start| !ranges.iter().any(|range| range.contains(start)))
-            // A tag after an HTML comment on its line stays there, as written.
+            // A tag after an HTML comment or tag on its line stays there, as written.
             .filter(|&start| {
                 let before = content[..start].trim_end_matches(is_horizontal_whitespace_char);
                 line_start(&content, before.len())
@@ -951,10 +951,10 @@ fn intersects(left: &Range<usize>, right: Range<usize>) -> bool {
 }
 
 /// The regions of a traditional comment that are kept as written: `<pre>` and `<table>` elements,
-/// fences, HTML comments, and the literals among the tags. No element or fence starts or ends in an
-/// attribute value.
+/// fences, HTML comments, whole HTML tags, and the literals among the tags. No element or fence
+/// starts or ends in an attribute value.
 fn verbatim_ranges(content: &mut Cow<'_, str>, parts: &JavadocParts) -> Vec<Range<usize>> {
-    let mut literals = parts.html_comments.clone();
+    let mut literals = [&parts.html_comments[..], &parts.whole_html_tags].concat();
     literals.extend(parts.tags.iter().filter(|tag| tag.is_literal()).map(Tag::range));
     merge_ranges(&mut literals);
     let mut literals = literals.into_iter().peekable();

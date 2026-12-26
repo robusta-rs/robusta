@@ -2356,6 +2356,120 @@ class A {}
     assert_eq!(fmt_with_options(source, &options), source);
 }
 
+/// javadoc reads an `@` after an HTML tag with a line break as if it started the line.
+#[test]
+fn traditional_javadoc_keeps_an_html_tag_before_an_at_sign_whole() {
+    let source = "/**
+ * a <b title=\"
+ * \">   @since 1
+ * @author b
+ */
+class A {}
+
+/**
+ * a <p
+ * > @since 1
+ */
+class B {}
+
+/**
+ * a <b
+ * >@@c</b> <b
+ * title=\"d\"> @e</b> <b
+ * >f</b>
+ */
+class C {}
+
+/** Wrapping puts no line break in <a href=a.html target=_blank> @Override</a> */
+class D {}
+
+/** Wrapping puts no line break in <a href=a.html title=\"b c\"> @Override</a> */
+class E {}
+
+/** Wrapping can put a break before a quote <a href=\"a.html\"> @Override</a> */
+class F {}
+
+/** Wrapping puts no break in <h2 title=\"a {@code b} c d e\"> @Override</h2> */
+class G {}
+
+/** A block tag still starts a line <p class=a id=b> @Override */
+class H {}
+
+/**
+ * a <pre
+ * > @since 1
+ *   b   c</pre>
+ */
+class I {}
+";
+    let options = Options { line_width: line_width(60), ..settings(JavadocOptions::default()) };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    /**
+     * a
+     * <b title="
+     * ">   @since 1
+     *
+     * @author b
+     */
+    class A {}
+
+    /**
+     * a
+     * <p
+     * > @since 1
+     */
+    class B {}
+
+    /**
+     * a
+     * <b
+     * >@@c</b> <b
+     * title="d"> @e</b> <b >f</b>
+     */
+    class C {}
+
+    /**
+     * Wrapping puts no line break in
+     * <a href=a.html target=_blank> @Override</a>
+     */
+    class D {}
+
+    /**
+     * Wrapping puts no line break in
+     * <a href=a.html title="b c"> @Override</a>
+     */
+    class E {}
+
+    /**
+     * Wrapping can put a break before a quote <a
+     * href="a.html"> @Override</a>
+     */
+    class F {}
+
+    /**
+     * Wrapping puts no break in
+     * <h2 title="a {@code b} c d e"> @Override</h2>
+     */
+    class G {}
+
+    /**
+     * A block tag still starts a line
+     *
+     * <p class=a id=b>@Override
+     */
+    class H {}
+
+    /**
+     * a
+     *
+     * <pre
+     * > @since 1
+     *   b   c</pre>
+     */
+    class I {}
+    "#);
+}
+
 #[test]
 fn block_tags_with_an_unclosed_html_comment_stay_in_order() {
     let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };

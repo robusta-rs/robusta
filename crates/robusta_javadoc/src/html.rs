@@ -113,7 +113,7 @@ fn is_one_of(name: &str, names: &[&str]) -> bool {
 /// The block-level HTML tag at `start`, with its end offset.
 pub fn block_tag_at(text: &str, start: usize) -> Option<(HtmlBlock, usize)> {
     let tag = text.get(start..)?;
-    let (closing, name, after_name) = split_tag_name(tag)?;
+    let (closing, name, _) = split_tag_name(tag)?;
     let named = |names: &[&str]| is_one_of(name, names);
     let block = match closing {
         false if named(&["p"]) => HtmlBlock::Paragraph,
@@ -125,23 +125,21 @@ pub fn block_tag_at(text: &str, start: usize) -> Option<(HtmlBlock, usize)> {
         _ if named(&["blockquote"]) => HtmlBlock::Blockquote,
         _ => return None,
     };
-    let length = if closing {
-        let after = after_name.trim_ascii_start().strip_prefix('>')?;
-        tag.len() - after.len()
-    } else {
-        read_start_tag(tag)?.1
-    };
-    Some((block, start + length))
+    Some((block, start + read_tag(tag)?.1))
 }
 
-/// The attribute values, with their quotes, of the start tag at the start of `text`, and the end of
-/// the tag, or `None` where javadoc reads text.
-pub fn read_start_tag(text: &str) -> Option<(Vec<Range<usize>>, usize)> {
+/// The attribute values, with their quotes, of the opening or closing tag at the start of `text`,
+/// and the end of the tag, or `None` where javadoc reads text.
+pub fn read_tag(text: &str) -> Option<(Vec<Range<usize>>, usize)> {
     let (closing, name, mut rest) = split_tag_name(text)?;
-    if closing || !name.starts_with(char::is_alphabetic) {
+    if !name.starts_with(char::is_alphabetic) {
         return None;
     }
     let mut values = Vec::new();
+    if closing {
+        let after = rest.trim_ascii_start().strip_prefix('>')?;
+        return Some((values, text.len() - after.len()));
+    }
     loop {
         rest = rest.trim_ascii_start();
         if let Some(after) = rest.strip_prefix('/').unwrap_or(rest).strip_prefix('>') {
