@@ -1,7 +1,9 @@
-use robusta_javadoc::{Block, Flow, FlowKind, HtmlBlock, block_tag_at, has_to_start_line};
+use robusta_javadoc::{HtmlBlock, block_tag_at, opens_element, split_tag_name};
 use robusta_syntax::identifier::is_horizontal_whitespace_char;
 
+use super::blocks::Block;
 use super::is_empty_paragraph;
+use super::wrap::{Flow, FlowKind, has_to_start_line};
 
 /// The line break before a unit.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -92,19 +94,19 @@ impl Layout {
     }
 
     fn push_flow(&mut self, flow: Flow) {
-        let (kind, start, end) = (flow.kind(), flow.html_start(), flow.html_end());
-        let starts_verbatim = flow.starts_verbatim();
+        let (kind, start, end) = (flow.kind, flow.html_start, flow.html_end);
+        let starts_verbatim = flow.starts_verbatim;
         let block_element = self.paragraph_html_tags && flow.starts_with_block_element();
         let opens_tag = flow.tag_name().is_some();
         if !self.paragraph_html_tags && (opens_tag || start.is_some()) {
             self.emit_empty_paragraph();
         }
         if is_empty_paragraph(&flow) {
-            self.empty_paragraph.get_or_insert(flow.into_atoms());
+            self.empty_paragraph.get_or_insert(flow.atoms);
             return;
         }
-        let mut line_starts = flow.line_starts().to_vec();
-        let mut atoms = flow.into_atoms();
+        let mut line_starts = flow.line_starts;
+        let mut atoms = flow.atoms;
         if opens_tag {
             self.lists.clear();
             self.in_tag = true;
@@ -269,5 +271,84 @@ fn shift_line_starts(line_starts: &mut Vec<usize>) {
     line_starts.retain(|&start| start != 1);
     for start in line_starts {
         *start -= 1;
+    }
+}
+
+/// Find the first block-level tag in `text` that does not start where `is_hidden`, returning its
+/// kind and byte range.
+pub fn find_block_tag(
+    text: &str,
+    is_hidden: impl Fn(usize) -> bool,
+) -> Option<(HtmlBlock, usize, usize)> {
+    let mut from = 0;
+    while let Some(offset) = text[from..].find('<') {
+        let start = from + offset;
+        if let Some((block, end)) = block_tag_at(text, start)
+            && !is_hidden(start)
+        {
+            return Some((block, start, end));
+        }
+        from = start + 1;
+    }
+    None
+}
+
+/// The elements other than `<p>` whose start tag closes an open `<p>`.
+/// See <https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody>.
+#[rustfmt::skip]
+const BLOCK_ELEMENTS: &[&str] = &[
+    "address", "article", "aside", "blockquote", "center", "dd", "details", "dialog", "dir", "div",
+    "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5",
+    "h6", "header", "hgroup", "hr", "li", "listing", "main", "menu", "nav", "ol", "plaintext",
+    "pre", "search", "section", "summary", "table", "ul", "xmp",
+];
+
+/// Whether `text` starts with an opening or closing tag that leaves a `<p>`
+/// before it empty. With `after_paragraph_tag`, a `</p>` belongs to that `<p>`.
+pub fn starts_with_block_element(text: &str, after_paragraph_tag: bool) -> bool {
+    let Some((closing, name, after_name)) = split_tag_name(text) else {
+        return false;
+    };
+    let ends_paragraph = closing && !after_paragraph_tag && name.eq_ignore_ascii_case("p");
+    (ends_paragraph || BLOCK_ELEMENTS.iter().any(|element| name.eq_ignore_ascii_case(element)))
+        && after_name
+            .bytes()
+            .next()
+            .is_none_or(|byte| matches!(byte, b'>' | b'/') || byte.is_ascii_whitespace())
+}
+
+/// Whether `text` starts with the tag of a block-level element, next to which white space shows
+/// nothing.
+pub fn starts_with_block_element_tag(text: &str) -> bool {
+    opens_element(text, "p") || starts_with_block_element(text, false)
+}
+
+/// Whether `text` ends with such a tag.
+pub fn ends_with_block_element_tag(text: &str) -> bool {
+    text.ends_with('>')
+        && text.rfind('<').is_some_and(|start| starts_with_block_element_tag(&text[start..]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_block_tags_by_name_and_ignores_others() {
+        fn find(text: &str) -> Option<(HtmlBlock, &str)> {
+            find_block_tag(text, |_| false).map(|(block, start, end)| (block, &text[start..end]))
+        }
+
+        assert_eq!(
+            find("a <b>b</b> <P class=\"x\">c"),
+            Some((HtmlBlock::Paragraph, "<P class=\"x\">"))
+        );
+        assert_eq!(find("one</li><LI>two"), Some((HtmlBlock::ListItem, "<LI>")));
+        assert_eq!(find("x</ol>"), Some((HtmlBlock::ListEnd, "</ol>")));
+        assert_eq!(find("</h3>"), Some((HtmlBlock::HeadingEnd, "</h3>")));
+        assert_eq!(find("<blockquote>"), Some((HtmlBlock::Blockquote, "<blockquote>")));
+        for text in ["</p>", "<pre>", "<param>", "<h7>", "a < b", "<p", "<ul_x>"] {
+            assert_eq!(find(text), None, "{text}");
+        }
     }
 }

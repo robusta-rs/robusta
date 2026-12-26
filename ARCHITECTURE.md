@@ -161,9 +161,9 @@ This distinction follows how the Java Language Specification gives names their m
 
 #### robusta_javadoc
 
-- **Purpose**: Shared Javadoc recognition, structure, tags, and references
+- **Purpose**: Shared Javadoc recognition, tags, and references
 - **Key Features**:
-  - Javadoc structure and tag model
+  - Tag model, with the regions of a comment that are not prose
   - Reference parsing for downstream consumers
 - **Dependencies**: `robusta_ast`, `robusta_lexer`, `robusta_span`, `robusta_syntax`
 

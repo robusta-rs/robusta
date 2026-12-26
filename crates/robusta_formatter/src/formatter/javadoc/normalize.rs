@@ -1,9 +1,9 @@
-use robusta_javadoc::Flow;
+use super::wrap::Flow;
 
 /// Rename a block tag synonym: `@exception` -> `@throws`.
 pub fn normalize_tag_name(flow: &mut Flow) {
     if flow.tag_name() == Some("exception")
-        && let Some(first) = flow.atoms_mut().first_mut()
+        && let Some(first) = flow.atoms.first_mut()
     {
         first.replace_range(1.."@exception".len(), "throws");
     }

@@ -41,9 +41,8 @@ impl<'a> Iterator for Javadocs<'a, '_> {
 /// File-local Javadoc, the documentation comments that document a
 /// declaration, with lazily cached structure.
 ///
-/// Recognition happens once when the finder is built. Each document's prose,
-/// tags, and literal regions are then parsed at most once, even when several
-/// consumers inspect the same file.
+/// Recognition happens once when the finder is built. Each document's text is
+/// then parsed at most once, even when several consumers inspect the same file.
 #[derive(Debug)]
 pub struct JavadocFinder<'a> {
     documents: Vec<CachedJavadoc<'a>>,
@@ -115,7 +114,7 @@ pub fn declaration_start(kind: AstKind<'_>) -> Option<u32> {
 #[derive(Debug)]
 struct CachedJavadoc<'a> {
     document: Javadoc<'a>,
-    structure: OnceCell<Structure>,
+    structure: OnceCell<Structure<'static>>,
 }
 
 impl<'a> CachedJavadoc<'a> {
@@ -130,7 +129,7 @@ impl<'a> CachedJavadoc<'a> {
         text.contains(name) || text.contains('\\') || matches!(identifier_name(text), Cow::Owned(_))
     }
 
-    fn structure(&self) -> &Structure {
+    fn structure(&self) -> &Structure<'static> {
         self.structure.get_or_init(|| self.document.translated_structure())
     }
 }

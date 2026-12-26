@@ -23,79 +23,12 @@ pub enum HtmlBlock {
     Preformatted,
 }
 
-impl HtmlBlock {
-    /// Whether the tag starts a new flow.
-    pub(crate) fn starts_flow(self) -> bool {
-        self != Self::HeadingEnd
-    }
-
-    /// Whether the tag ends its flow.
-    pub(crate) fn ends_flow(self) -> bool {
-        matches!(self, Self::List | Self::ListEnd | Self::HeadingEnd | Self::Blockquote)
-    }
-}
-
-/// Find the first block-level tag in `text` that does not start where `is_hidden`, returning its
-/// kind and byte range.
-pub fn find_block_tag(
-    text: &str,
-    is_hidden: impl Fn(usize) -> bool,
-) -> Option<(HtmlBlock, usize, usize)> {
-    let mut from = 0;
-    while let Some(offset) = text[from..].find('<') {
-        let start = from + offset;
-        if let Some((block, end)) = block_tag_at(text, start)
-            && !is_hidden(start)
-        {
-            return Some((block, start, end));
-        }
-        from = start + 1;
-    }
-    None
-}
-
 const LISTS: &[&str] = &["ul", "ol", "dl"];
 const HEADINGS: &[&str] = &["h1", "h2", "h3", "h4", "h5", "h6"];
 
-/// The elements other than `<p>` whose start tag closes an open `<p>`.
-/// See <https://html.spec.whatwg.org/multipage/parsing.html#parsing-main-inbody>.
-#[rustfmt::skip]
-const BLOCK_ELEMENTS: &[&str] = &[
-    "address", "article", "aside", "blockquote", "center", "dd", "details", "dialog", "dir", "div",
-    "dl", "dt", "fieldset", "figcaption", "figure", "footer", "form", "h1", "h2", "h3", "h4", "h5",
-    "h6", "header", "hgroup", "hr", "li", "listing", "main", "menu", "nav", "ol", "plaintext",
-    "pre", "search", "section", "summary", "table", "ul", "xmp",
-];
-
-/// Whether `text` starts with an opening or closing tag that leaves a `<p>`
-/// before it empty. With `after_paragraph_tag`, a `</p>` belongs to that `<p>`.
-pub fn starts_with_block_element(text: &str, after_paragraph_tag: bool) -> bool {
-    let Some((closing, name, after_name)) = split_tag_name(text) else {
-        return false;
-    };
-    let ends_paragraph = closing && !after_paragraph_tag && is_one_of(name, &["p"]);
-    (ends_paragraph || is_one_of(name, BLOCK_ELEMENTS))
-        && after_name
-            .bytes()
-            .next()
-            .is_none_or(|byte| matches!(byte, b'>' | b'/') || byte.is_ascii_whitespace())
-}
-
-/// Whether `text` starts with the tag of a block-level element, next to which white space shows
-/// nothing.
-pub fn starts_with_block_element_tag(text: &str) -> bool {
-    opens_element(text, "p") || starts_with_block_element(text, false)
-}
-
-/// Whether `text` ends with such a tag.
-pub fn ends_with_block_element_tag(text: &str) -> bool {
-    text.ends_with('>')
-        && text.rfind('<').is_some_and(|start| starts_with_block_element_tag(&text[start..]))
-}
-
 /// Split the tag at the start of `text` into whether it is a closing tag, its
 /// name, and the text after the name.
-fn split_tag_name(text: &str) -> Option<(bool, &str, &str)> {
+pub fn split_tag_name(text: &str) -> Option<(bool, &str, &str)> {
     let rest = text.strip_prefix('<')?;
     let (closing, rest) = match rest.strip_prefix('/') {
         Some(rest) => (true, rest),
@@ -288,25 +221,6 @@ mod tests {
             for text in [text, &*text.cow_replace(' ', "\n")] {
                 assert_eq!(block_tag_at(text, 0), None, "{text}");
             }
-        }
-    }
-
-    #[test]
-    fn finds_block_tags_by_name_and_ignores_others() {
-        fn find(text: &str) -> Option<(HtmlBlock, &str)> {
-            find_block_tag(text, |_| false).map(|(block, start, end)| (block, &text[start..end]))
-        }
-
-        assert_eq!(
-            find("a <b>b</b> <P class=\"x\">c"),
-            Some((HtmlBlock::Paragraph, "<P class=\"x\">"))
-        );
-        assert_eq!(find("one</li><LI>two"), Some((HtmlBlock::ListItem, "<LI>")));
-        assert_eq!(find("x</ol>"), Some((HtmlBlock::ListEnd, "</ol>")));
-        assert_eq!(find("</h3>"), Some((HtmlBlock::HeadingEnd, "</h3>")));
-        assert_eq!(find("<blockquote>"), Some((HtmlBlock::Blockquote, "<blockquote>")));
-        for text in ["</p>", "<pre>", "<param>", "<h7>", "a < b", "<p", "<ul_x>"] {
-            assert_eq!(find(text), None, "{text}");
         }
     }
 }

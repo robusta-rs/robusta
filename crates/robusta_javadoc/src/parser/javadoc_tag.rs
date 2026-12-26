@@ -75,7 +75,7 @@ impl Tag {
     }
 
     /// Whether this is an inline tag whose text is kept as written: a literal, or an unclosed tag.
-    pub(crate) fn is_literal(&self) -> bool {
+    pub fn is_literal(&self) -> bool {
         self.form == TagForm::Inline
             && (!self.closed
                 || ["code", "literal", "snippet"]
@@ -85,7 +85,7 @@ impl Tag {
 
     /// Whether javadoc renders an inline tag as a block: a snippet, or an unclosed tag, which is
     /// an error.
-    pub(crate) fn is_block(&self) -> bool {
+    pub fn is_block(&self) -> bool {
         !self.closed || self.name == "snippet"
     }
 }

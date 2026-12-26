@@ -1,11 +1,11 @@
 use std::slice;
 
-use robusta_javadoc::{
-    Block, Flow, FlowKind, HtmlBlock, JavadocKind, JavadocParts, Tag, parse_javadoc,
-};
+use robusta_javadoc::{HtmlBlock, JavadocKind, JavadocParts, Tag, parse_javadoc};
 
+use super::blocks::Block;
 use super::is_empty_paragraph;
 use super::normalize::append_trailing_dot;
+use super::wrap::{Flow, FlowKind};
 
 /// Add a period to the summary, the text javadoc shows for the comment in
 /// summary tables, when it ends in a letter or digit.
@@ -13,7 +13,7 @@ pub fn punctuate_summary(blocks: &mut [Block], kind: JavadocKind, paragraph_html
     if let Some((index, atom, end)) = summary_end(blocks, kind, paragraph_html_tags)
         && let Block::Flow(flow) = &mut blocks[index]
     {
-        append_trailing_dot(&mut flow.atoms_mut()[atom], end);
+        append_trailing_dot(&mut flow.atoms[atom], end);
     }
 }
 
@@ -44,14 +44,14 @@ fn summary_end(
             Block::PreservedLine(_) => return None,
             Block::Flow(flow) => flow,
         };
-        let start = flow.html_start();
+        let start = flow.html_start;
         if flow.tag_name().is_some() {
             return end;
         }
-        if !flow.starts_in_inline_tag() {
+        if !flow.starts_in_inline_tag {
             text = hide_tags_and_html_comments(flow, &blocks[index + 1..], kind).into_iter();
         }
-        let atoms = text.by_ref().take(flow.atoms().len()).collect::<Vec<_>>();
+        let atoms = text.by_ref().take(flow.atoms.len()).collect::<Vec<_>>();
         let block_element = paragraph_html_tags && flow.starts_with_block_element();
         if paragraph_html_tags {
             // Layout drops an empty `<p>` and starts a paragraph after a blank line with one.
@@ -59,12 +59,12 @@ fn summary_end(
                 continue;
             }
             let starts_paragraph = start.is_none() && after_blank && after_text && !block_element;
-            if seen && starts_paragraph && !flow.starts_in_inline_tag() {
+            if seen && starts_paragraph && !flow.starts_in_inline_tag {
                 return end;
             }
         }
         let editable =
-            flow.kind() == FlowKind::Prose && matches!(start, None | Some(HtmlBlock::Paragraph));
+            flow.kind == FlowKind::Prose && matches!(start, None | Some(HtmlBlock::Paragraph));
         // Layout drops a `<p>` before block HTML.
         let dropped = usize::from(block_element && start == Some(HtmlBlock::Paragraph));
         for (atom_index, atom) in atoms.iter().enumerate().skip(dropped) {
@@ -78,7 +78,7 @@ fn summary_end(
                     }
                     let verbatim = text_end == atom.len()
                         && atom_index + 1 == atoms.len()
-                        && flow.ends_verbatim();
+                        && flow.ends_verbatim;
                     seen = true;
                     end = (editable && !verbatim).then_some((index, atom_index, text_end));
                 }
@@ -89,7 +89,7 @@ fn summary_end(
                 from = tag_end;
             }
         }
-        after_text = flow.html_end().is_none() && start != Some(HtmlBlock::Preformatted);
+        after_text = flow.html_end.is_none() && start != Some(HtmlBlock::Preformatted);
         after_blank = false;
     }
     end
@@ -104,11 +104,11 @@ fn hide_tags_and_html_comments(flow: &Flow, next: &[Block], kind: JavadocKind) -
         .map_while(|block| match block {
             Block::Blank => Some(&[][..]),
             Block::PreservedLine(line) => Some(slice::from_ref(line)),
-            Block::Flow(flow) => flow.starts_in_inline_tag().then(|| flow.atoms()),
+            Block::Flow(flow) => flow.starts_in_inline_tag.then_some(&flow.atoms[..]),
         })
         .flatten();
     let mut text =
-        flow.atoms().iter().chain(next_lines).map(String::as_str).collect::<Vec<_>>().join("\n");
+        flow.atoms.iter().chain(next_lines).map(String::as_str).collect::<Vec<_>>().join("\n");
     let JavadocParts { tags, html_comments, attribute_values, .. } = parse_javadoc(&text, kind);
     for range in tags.iter().map(Tag::range).chain(html_comments).chain(attribute_values) {
         if !is_summary_tag(&text[range.clone()]) {

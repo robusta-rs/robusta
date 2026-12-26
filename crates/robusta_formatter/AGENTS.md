@@ -19,12 +19,12 @@ The Java formatter walks a parsed `CompilationUnit` and builds the IR that `robu
 
 ### Format Javadoc (`formatter/javadoc/`)
 
-- `robusta_javadoc` parses a comment into blocks and tags; this module lays them out
+- `robusta_javadoc` finds a comment's tags; this module parses its HTML or Markdown into blocks and lays them out
 - See `tests/format/javadoc.rs` for the covered behavior, and `tests/format/javadoc/embedded.rs` for Java inside comments
 - Runs only when `Options::javadoc` is set
 - A rewrite at print time: the comment printer in `formatter/trivia.rs` hands each comment that `Comments::should_format_javadoc` accepts to `format_javadoc_comment` ([`src/formatter/javadoc/mod.rs`](src/formatter/javadoc/mod.rs))
-  - A traditional `/** */` comment starts at `format_traditional`, with its HTML structure in `html.rs`
-  - A Markdown `///` comment starts at the `JavadocKind::Markdown` arm, with its structure in `markdown/`
+  - A traditional `/** */` comment starts at `format_traditional`, with its blocks in `blocks.rs` and their HTML layout in `html.rs`
+  - A Markdown `///` comment starts at the `JavadocKind::Markdown` arm, with its blocks in `markdown/`
 - Java code inside a comment is formatted afterwards, by `format_embedded` ([`src/formatter/javadoc/embedded.rs`](src/formatter/javadoc/embedded.rs))
   - It runs on the printed output, once host layout has fixed the comment's indentation and so the snippet's width
   - It formats each snippet as Java again, keeping the snippet's imports in their order

@@ -1352,7 +1352,6 @@ name = "robusta_javadoc"
 version = "0.0.0"
 dependencies = [
  "cow-utils",
- "robusta-commonmark-java",
  "robusta_ast",
  "robusta_lexer",
  "robusta_span",

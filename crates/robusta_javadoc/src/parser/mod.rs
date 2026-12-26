@@ -1,12 +1,14 @@
 mod javadoc;
-pub mod javadoc_tag;
+mod javadoc_tag;
 mod parse;
 mod utils;
 
 pub use javadoc::{Javadoc, JavadocKind};
-pub use javadoc_tag::{Tag, TagForm};
+pub use javadoc_tag::{
+    Tag, TagForm, description_start, tag_name_character, type_parameter_tag_len,
+};
 pub use parse::{JavadocParts, parse_javadoc};
-pub use utils::{markdown_margin, run_len};
+pub use utils::{columns, markdown_margin, next_column, run_len};
 
 #[cfg(test)]
 pub mod tests {

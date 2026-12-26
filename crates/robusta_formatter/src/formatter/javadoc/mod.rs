@@ -1,3 +1,4 @@
+mod blocks;
 mod declarations;
 mod embedded;
 mod html;
@@ -9,7 +10,7 @@ mod wrap;
 
 use robusta_ast::Comment;
 use robusta_formatter_core::write;
-use robusta_javadoc::{Block, Flow, FlowKind, HtmlBlock, Javadoc, JavadocKind, Structure};
+use robusta_javadoc::{HtmlBlock, Javadoc, JavadocKind, Structure};
 use robusta_syntax::line_terminator::contains_line_terminator;
 
 use crate::formatter::prelude::*;
@@ -17,15 +18,17 @@ use crate::{
     CommentLineStrategy, DescriptionWithDot, JavadocOptions, LineWrappingStyle, SeparateTagGroups,
 };
 
+use self::blocks::{Block, traditional_blocks};
 pub use self::declarations::JavadocDeclarations;
 pub use self::embedded::format_embedded;
 use self::html::{Break, Unit, UnitContent, lay_out};
-use self::markdown::normalized_structure;
+pub use self::markdown::ends_in_code;
+use self::markdown::{markdown_blocks, normalized_structure};
 use self::normalize::{append_trailing_dot, capitalize_first, normalize_tag_name};
 pub use self::param_order::DeclaredParameters;
 use self::param_order::reorder_param_tags;
 use self::summary::punctuate_summary;
-use self::wrap::{fill, kept_lines_or_fill, single_line_or_block};
+use self::wrap::{Flow, FlowKind, fill, kept_lines_or_fill, single_line_or_block};
 
 /// What starts each line of a `/** ... */` comment after its first.
 const TRADITIONAL_MARKER: &str = " * ";
@@ -49,7 +52,7 @@ pub(super) fn format_javadoc_comment(
     let document = Javadoc::from_comment(f.source_text().as_str(), &comment)
         .expect("formatting policy accepts only Javadoc comments");
     let structure = content_structure(document, options);
-    let blocks = order_tags(structure, f.comments().declared_parameters(document));
+    let blocks = order_tags(&structure, f.comments().declared_parameters(document));
     let blocks = arrange_blocks(blocks, document.kind(), options);
     match document.kind() {
         JavadocKind::Traditional => {
@@ -77,10 +80,9 @@ fn write_markdown(blocks: Vec<Block>, options: JavadocOptions, f: &mut JavaForma
             breaks.write(f);
             match block {
                 Block::Flow(flow) => {
-                    let hang = if flow.kind() == FlowKind::Prose { 0 } else { 2 };
-                    let line_starts = flow.line_starts().to_vec();
+                    let hang = if flow.kind == FlowKind::Prose { 0 } else { 2 };
                     let style = options.line_wrapping_style;
-                    write_atoms(flow.into_atoms(), &line_starts, hang, style, f);
+                    write_atoms(flow.atoms, &flow.line_starts, hang, style, f);
                 }
                 Block::PreservedLine(line) => text(f.allocator().alloc_str(&line)).fmt(f),
                 Block::Blank => unreachable!("a blank line holds only the marker"),
@@ -95,7 +97,7 @@ fn write_markdown(blocks: Vec<Block>, options: JavadocOptions, f: &mut JavaForma
 fn is_marker_only(block: &Block) -> bool {
     match block {
         Block::Blank => true,
-        Block::Flow(flow) => flow.atoms().is_empty(),
+        Block::Flow(flow) => flow.atoms.is_empty(),
         Block::PreservedLine(line) => line.is_empty(),
     }
 }
@@ -177,11 +179,11 @@ fn write_units(units: Vec<Unit>, options: JavadocOptions, f: &mut JavaFormatter<
     );
 }
 
-fn content_structure(document: Javadoc<'_>, options: JavadocOptions) -> Structure {
+fn content_structure(document: Javadoc<'_>, options: JavadocOptions) -> Structure<'static> {
     match document.kind() {
         JavadocKind::Traditional => document.structure(),
         JavadocKind::Markdown => normalized_structure(
-            &document.literal_lines().expect("literal Javadoc delimiters").join("\n"),
+            document.literal_lines().expect("literal Javadoc delimiters").join("\n"),
             options.capitalize_descriptions,
         ),
     }
@@ -233,10 +235,11 @@ type TagSection = Vec<Block>;
 
 /// The comment's blocks, none when it has no content, with the block tags after the description in
 /// order and synonyms renamed. An empty comment is kept, as javadoc tells it apart from no comment.
-fn order_tags(structure: Structure, declared: Option<DeclaredParameters<'_>>) -> Vec<Block> {
-    let ends_in_unclosed_tag = structure.ends_in_unclosed_tag();
-    let has_unclosed_html = structure.has_unclosed_html();
-    let mut blocks = structure.into_blocks();
+fn order_tags(structure: &Structure<'_>, declared: Option<DeclaredParameters<'_>>) -> Vec<Block> {
+    let mut blocks = match structure.kind() {
+        JavadocKind::Traditional => traditional_blocks(structure),
+        JavadocKind::Markdown => markdown_blocks(structure),
+    };
     if blocks.iter().all(is_empty_block) {
         blocks.clear();
     }
@@ -259,8 +262,11 @@ fn order_tags(structure: Structure, declared: Option<DeclaredParameters<'_>>) ->
     }
     // An unclosed inline tag would hold every section put after its own, and an unclosed `<!--` or
     // attribute value everything up to a `-->` or quote put after it.
-    let sorted =
-        if has_unclosed_html { 0 } else { sections.len() - usize::from(ends_in_unclosed_tag) };
+    let sorted = if structure.parts().has_unclosed_html {
+        0
+    } else {
+        sections.len() - usize::from(structure.ends_in_unclosed_tag())
+    };
     let kept = sections.split_off(sorted);
     sections.sort_by_key(|(rank, _)| *rank);
     let mut sections: Vec<TagSection> = sections.into_iter().map(|(_, section)| section).collect();
@@ -318,7 +324,7 @@ fn tag_subject(section: &TagSection) -> Option<&str> {
     let Some(Block::Flow(flow)) = section.first() else {
         return None;
     };
-    flow.atoms().iter().flat_map(|atom| atom.split_whitespace()).nth(1)
+    flow.atoms.iter().flat_map(|atom| atom.split_whitespace()).nth(1)
 }
 
 /// Apply the content rules: trim blank edges, space the block tags, and
@@ -329,7 +335,7 @@ fn arrange_blocks(blocks: Vec<Block>, kind: JavadocKind, options: JavadocOptions
     for block in blocks {
         let tag = match &block {
             Block::Flow(flow) => {
-                flow.tag_name().map(|name| (name.to_string(), flow.ends_in_list_or_code()))
+                flow.tag_name().map(|name| (name.to_string(), flow.ends_in_list_or_code))
             }
             Block::Blank | Block::PreservedLine(_) => None,
         };
@@ -399,7 +405,7 @@ fn is_empty_paragraph(flow: &Flow) -> bool {
 fn is_empty_block(block: &Block) -> bool {
     match block {
         Block::Blank => true,
-        Block::Flow(flow) => flow.atoms().is_empty(),
+        Block::Flow(flow) => flow.atoms.is_empty(),
         Block::PreservedLine(line) => line.trim().is_empty(),
     }
 }
@@ -411,26 +417,23 @@ fn edit_description_paragraphs(blocks: &mut [Block], kind: JavadocKind, options:
         let Block::Flow(flow) = &mut blocks[index] else {
             continue;
         };
-        let paragraph = flow.html_start() == Some(HtmlBlock::Paragraph);
-        if flow.kind() != FlowKind::Prose || (flow.html_start().is_some() && !paragraph) {
+        let paragraph = flow.html_start == Some(HtmlBlock::Paragraph);
+        if flow.kind != FlowKind::Prose || (flow.html_start.is_some() && !paragraph) {
             continue;
         }
         // Skip the `<p>` atom; a `<p>` joined to its word keeps its case.
         let first = if paragraph { flow.starts_with_bare_tag().then_some(1) } else { Some(0) };
-        let starts_verbatim = flow.starts_verbatim();
-        let ends_verbatim = flow.ends_verbatim();
-        let atoms = flow.atoms_mut();
         if options.capitalize_descriptions
             && starts
-            && !starts_verbatim
-            && let Some(first) = first.and_then(|first| atoms.get_mut(first))
+            && !flow.starts_verbatim
+            && let Some(first) = first.and_then(|first| flow.atoms.get_mut(first))
         {
             capitalize_first(first);
         }
         if options.description_with_dot == DescriptionWithDot::Always
             && ends
-            && !ends_verbatim
-            && let Some(last) = atoms.last_mut()
+            && !flow.ends_verbatim
+            && let Some(last) = flow.atoms.last_mut()
         {
             let end = last.len();
             append_trailing_dot(last, end);
@@ -467,7 +470,7 @@ fn paragraph_breaks(blocks: &[Block], kind: JavadocKind, options: JavadocOptions
             }
             Block::Flow(flow) => flow,
         };
-        let start = flow.html_start();
+        let start = flow.html_start;
         if options.paragraph_html_tags && is_empty_paragraph(flow) {
             // Layout drops an empty paragraph, such as `<p>` before a list.
             continue;
@@ -476,10 +479,10 @@ fn paragraph_breaks(blocks: &[Block], kind: JavadocKind, options: JavadocOptions
         let starts_paragraph = flow.tag_name().is_some()
             || start == Some(HtmlBlock::Paragraph)
             || (after_blank && after_text && start.is_none());
-        if starts_paragraph && !flow.starts_in_inline_tag() {
+        if starts_paragraph && !flow.starts_in_inline_tag {
             breaks[content_end..=index].fill(true);
         }
-        after_text = flow.html_end().is_none() && start != Some(HtmlBlock::Preformatted);
+        after_text = flow.html_end.is_none() && start != Some(HtmlBlock::Preformatted);
         content_end = index + 1;
     }
     breaks[content_end] = true;

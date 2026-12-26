@@ -1,10 +1,10 @@
 use std::{iter, ops::Range};
 
 use robusta_commonmark_java::node::{FencedCodeBlock, IndentedCodeBlock, Node};
-use robusta_javadoc::markdown::{columns, continuation_prefix};
+use robusta_javadoc::columns;
 
 use super::super::embedded::code_lines;
-use super::{Edit, Normalizer, Scope};
+use super::{Edit, Normalizer, Scope, continuation_prefix};
 
 /// A fence of more backticks than any run inside the code `literal`.
 fn fence(literal: &str) -> String {

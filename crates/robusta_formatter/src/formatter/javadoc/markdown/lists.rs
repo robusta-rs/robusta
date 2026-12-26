@@ -1,9 +1,9 @@
 use std::{iter, ops::Range};
 
 use robusta_commonmark_java::node::Node;
-use robusta_javadoc::markdown::{children, columns, next_column};
+use robusta_javadoc::{columns, next_column};
 
-use super::{Edit, Normalizer, Scope, capitalize_first};
+use super::{Edit, Normalizer, Scope, capitalize_first, children};
 
 /// The largest number CommonMark reads as an ordered list marker.
 const MAXIMUM_ORDERED_LIST_MARKER: usize = 999_999_999;
