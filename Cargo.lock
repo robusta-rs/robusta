@@ -1208,7 +1208,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bpaf",
  "cow-utils",
@@ -1308,7 +1308,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_formatter"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cow-utils",
  "fast-glob",
@@ -1332,7 +1332,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_formatter_core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cow-utils",
  "memchr",
@@ -1386,7 +1386,7 @@ dependencies = [
 
 [[package]]
 name = "robusta_linter"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bitflags",
  "cow-utils",
