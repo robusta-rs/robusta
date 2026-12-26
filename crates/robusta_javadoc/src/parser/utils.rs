@@ -1,5 +1,8 @@
 use robusta_syntax::{
-    identifier::{is_horizontal_whitespace, is_horizontal_whitespace_char},
+    identifier::{
+        identifier_part, is_horizontal_whitespace, is_horizontal_whitespace_char,
+        is_identifier_start,
+    },
     line_terminator::split_lines,
     unicode_escape::SourceBytes,
 };
@@ -135,6 +138,72 @@ fn strip_markdown_marker(line: &str) -> &str {
     trimmed.strip_prefix("///").expect("Markdown Javadoc line starts with `///`")
 }
 
+/// Whether the `text` after `@see` starts with a reference, not with a quoted string or HTML.
+pub fn starts_reference(text: &str) -> bool {
+    text.trim_start().starts_with(|ch| ch == '#' || is_identifier_start(ch))
+}
+
+/// The length of the reference that starts `text`, whose brackets can hold white space. One that is
+/// not closed before a `}` or the next block tag has none.
+pub fn reference_len(text: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut starts_line = false;
+    let end = text.bytes().position(|byte| {
+        match byte {
+            b'(' | b'<' => depth += 1,
+            b')' | b'>' => depth -= 1,
+            b'}' => return true,
+            b'@' if starts_line => return true,
+            _ => {}
+        }
+        let is_whitespace = byte.is_ascii_whitespace();
+        starts_line = byte == b'\n' || starts_line && is_whitespace;
+        is_whitespace && depth == 0
+    });
+    (depth == 0).then(|| end.unwrap_or(text.len()))
+}
+
+/// The length of `@param <T>` at the start of `text`, indentation included.
+/// Its `<T>` names a type parameter, even one spelled like block HTML such as
+/// `<PRE>`, and may start a later line.
+pub fn type_parameter_tag_len(text: &str) -> Option<usize> {
+    let tag = text.trim_start_matches(is_horizontal_whitespace_char);
+    let body = tag
+        .strip_prefix("@param")?
+        .trim_start_matches(|ch| ch == '\n' || is_horizontal_whitespace_char(ch));
+    Some(text.len() - body.len() + type_parameter_len(body)?)
+}
+
+/// The length of the `<T>` that starts `body`, where `T` is a Java identifier.
+pub fn type_parameter_len(body: &str) -> Option<usize> {
+    let rest = body.strip_prefix('<')?;
+    let name_len = identifier_len(rest);
+    (rest.starts_with(is_identifier_start) && rest[name_len..].starts_with('>'))
+        .then_some(name_len + 2)
+}
+
+/// How many bytes at the start of `text` can be in an identifier.
+pub fn identifier_len(text: &str) -> usize {
+    text.find(|ch| identifier_part(ch).is_none()).unwrap_or(text.len())
+}
+
+pub fn balanced_inline_end(content: &str, position: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    for (offset, byte) in content.as_bytes()[position..].iter().copied().enumerate() {
+        match byte {
+            b'{' => depth += 1,
+            b'}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(position + offset + 1);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,5 +254,13 @@ mod tests {
             Some(vec![" first", " last"])
         );
         assert!(markdown_literal_lines(r"/// first\u000a\u002f// last").any(|line| line.is_none()));
+    }
+
+    #[test]
+    fn reference_keeps_spaces_inside_a_member_signature() {
+        assert_eq!(
+            reference_len("Map#put(Object, Object) label"),
+            Some("Map#put(Object, Object)".len())
+        );
     }
 }

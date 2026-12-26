@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use crate::structure::balanced_inline_end;
+use crate::parser::balanced_inline_end;
 
 /// A block-level HTML tag that starts or ends a flow.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

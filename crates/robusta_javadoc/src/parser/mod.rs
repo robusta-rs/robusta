@@ -3,12 +3,15 @@ mod javadoc_tag;
 mod parse;
 mod utils;
 
-pub use javadoc::{Javadoc, JavadocKind};
-pub use javadoc_tag::{
-    Tag, TagForm, description_start, tag_name_character, type_parameter_tag_len,
+pub use javadoc::{Javadoc, JavadocKind, Structure};
+pub use javadoc_tag::{Tag, TagForm, description_start};
+pub use parse::{
+    JavadocParts, merge_ranges, opening_fence, parse_javadoc, starts_with_escape,
+    tag_name_character,
 };
-pub use parse::{JavadocParts, parse_javadoc};
-pub use utils::{columns, markdown_margin, next_column, run_len};
+pub use utils::{
+    balanced_inline_end, columns, markdown_margin, next_column, type_parameter_tag_len,
+};
 
 #[cfg(test)]
 pub mod tests {

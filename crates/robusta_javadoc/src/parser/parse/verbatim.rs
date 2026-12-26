@@ -1,85 +1,16 @@
-use std::{borrow::Cow, iter, ops::Range};
+use std::{borrow::Cow, ops::Range};
 
 use robusta_syntax::identifier::is_horizontal_whitespace_char;
 
-use crate::html::{block_tag_at, preformatted_end};
-use crate::parser::{JavadocParts, Tag, TagForm, parse_javadoc, run_len, type_parameter_tag_len};
-use crate::{Javadoc, JavadocKind};
+use crate::{
+    html::{block_tag_at, preformatted_end},
+    parser::{
+        javadoc_tag::{Tag, TagForm},
+        utils::{run_len, type_parameter_tag_len},
+    },
+};
 
-/// The content of a comment and the parts of it that are not prose, shared by formatting and
-/// linting.
-#[derive(Debug)]
-pub struct Structure<'a> {
-    kind: JavadocKind,
-    /// The lines without their margins. In a traditional comment, a block HTML tag or an
-    /// `@param <T>` on several lines is joined into one.
-    content: Cow<'a, str>,
-    parts: JavadocParts,
-    verbatim_ranges: Vec<Range<usize>>,
-}
-
-impl<'a> Structure<'a> {
-    /// Read the `content` of a comment, its lines joined after the margins are removed.
-    pub fn new(content: impl Into<Cow<'a, str>>, kind: JavadocKind) -> Self {
-        let mut content = content.into();
-        let parts = parse_javadoc(&content, kind);
-        let verbatim_ranges = match kind {
-            JavadocKind::Traditional => verbatim_ranges(&mut content, &parts),
-            JavadocKind::Markdown => Vec::new(),
-        };
-        Self { kind, content, parts, verbatim_ranges }
-    }
-
-    pub(super) fn parse(document: Javadoc<'_>) -> Self {
-        let mut lines = document.lines();
-        if document.kind() == JavadocKind::Traditional {
-            if lines.first().is_some_and(|line| line.is_empty()) {
-                lines.remove(0);
-            }
-            if lines.last().is_some_and(|line| line.is_empty()) {
-                lines.pop();
-            }
-        }
-        Self::new(lines.join("\n"), document.kind())
-    }
-
-    pub fn kind(&self) -> JavadocKind {
-        self.kind
-    }
-
-    pub fn content(&self) -> &str {
-        &self.content
-    }
-
-    pub fn parts(&self) -> &JavadocParts {
-        &self.parts
-    }
-
-    /// The tags that javadoc finds.
-    pub fn tags(&self) -> &[Tag] {
-        &self.parts.tags
-    }
-
-    /// The regions of a traditional comment that are kept as written.
-    pub fn verbatim_ranges(&self) -> &[Range<usize>] {
-        &self.verbatim_ranges
-    }
-
-    /// Whether the last tag is an inline tag that nothing closes, which holds everything after it.
-    pub fn ends_in_unclosed_tag(&self) -> bool {
-        self.tags().last().is_some_and(|tag| !tag.is_closed())
-    }
-
-    /// Whether the tags, and the number of escapes, are those of `other`, and no fence hides a tag
-    /// that is put after them.
-    pub fn has_tags_of(&self, other: &Self) -> bool {
-        (other.parts.ends_in_fence || !self.parts.ends_in_fence)
-            && self.parts.escapes.len() == other.parts.escapes.len()
-            && self.tags().len() == other.tags().len()
-            && iter::zip(self.tags(), other.tags())
-                .all(|(tag, other)| tag.form() == other.form() && tag.name() == other.name())
-    }
-}
+use super::JavadocParts;
 
 /// Sort `ranges`, and join those that overlap.
 pub fn merge_ranges(ranges: &mut Vec<Range<usize>>) {
@@ -96,17 +27,10 @@ pub fn merge_ranges(ranges: &mut Vec<Range<usize>>) {
     ranges.truncate(write);
 }
 
-/// Whether `text`, at the start of a line, starts with `@@` or `@*`, which stand for `@` and `*`.
-///
-/// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#escape-sequences>.
-pub fn starts_with_escape(text: &str) -> bool {
-    text.starts_with("@@") || text.starts_with("@*")
-}
-
 /// The regions of a traditional comment that are kept as written: `<pre>` and `<table>` elements,
 /// fences, HTML comments, whole HTML tags, and the literals among the tags. No element or fence
 /// starts or ends in an attribute value.
-fn verbatim_ranges(content: &mut Cow<'_, str>, parts: &JavadocParts) -> Vec<Range<usize>> {
+pub fn verbatim_ranges(content: &mut Cow<'_, str>, parts: &JavadocParts) -> Vec<Range<usize>> {
     let mut literals = [&parts.html_comments[..], &parts.whole_html_tags].concat();
     literals.extend(parts.tags.iter().filter(|tag| tag.is_literal()).map(Tag::range));
     merge_ranges(&mut literals);
@@ -231,32 +155,18 @@ fn fenced_block_range(content: &str, line_start: usize) -> Option<Range<usize>> 
     Some(line_start..content.len())
 }
 
-pub fn balanced_inline_end(content: &str, position: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (offset, byte) in content.as_bytes()[position..].iter().copied().enumerate() {
-        match byte {
-            b'{' => depth += 1,
-            b'}' => {
-                depth = depth.checked_sub(1)?;
-                if depth == 0 {
-                    return Some(position + offset + 1);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 #[cfg(test)]
 mod tests {
+    use crate::{JavadocKind, Structure, parse_javadoc};
+
     use super::*;
 
     /// The verbatim ranges of a traditional comment, and its content with the joined lines.
     fn verbatim(content: &str) -> (Cow<'_, str>, Vec<Range<usize>>) {
-        let Structure { content, verbatim_ranges, .. } =
-            Structure::new(content, JavadocKind::Traditional);
-        (content, verbatim_ranges)
+        let mut content = Cow::Borrowed(content);
+        let parts = parse_javadoc(&content, JavadocKind::Traditional);
+        let ranges = verbatim_ranges(&mut content, &parts);
+        (content, ranges)
     }
 
     /// The names of the block tags of a traditional comment that are outside its verbatim ranges.
