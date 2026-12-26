@@ -1,9 +1,13 @@
+use std::{borrow::Cow, iter, ops::Range};
+
 use robusta_ast::Comment;
 use robusta_span::Span;
 
-use crate::structure::Structure;
-
-use super::utils;
+use super::{
+    javadoc_tag::Tag,
+    parse::{JavadocParts, parse_javadoc, verbatim_ranges},
+    utils,
+};
 
 /// The source form of a Java documentation comment.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -21,14 +25,20 @@ pub enum JavadocKind {
 /// is read through [`Javadoc::translated_structure`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Javadoc<'a> {
-    pub(super) text: &'a str,
-    pub(super) span: Span,
-    pub(super) kind: JavadocKind,
+    text: &'a str,
+    span: Span,
+    kind: JavadocKind,
     /// The start of the token the comment attaches to.
     pub(crate) attached_to: u32,
 }
 
 impl<'a> Javadoc<'a> {
+    /// The document at `span`, whose first or only comment is `first`.
+    pub(crate) fn new(source: &'a str, span: Span, first: &Comment) -> Self {
+        let kind = if first.is_block() { JavadocKind::Traditional } else { JavadocKind::Markdown };
+        Self { text: span.source_text(source), span, kind, attached_to: first.attached_to }
+    }
+
     /// The complete source slice. For Markdown Javadoc, this spans every `///`
     /// line in the run, including intervening line terminators and indentation.
     pub fn text(self) -> &'a str {
@@ -120,7 +130,16 @@ impl<'a> Javadoc<'a> {
 
     /// Read the block tags, inline tags, and verbatim regions.
     pub fn structure(self) -> Structure<'static> {
-        Structure::parse(self)
+        let mut lines = self.lines();
+        if self.kind == JavadocKind::Traditional {
+            if lines.first().is_some_and(|line| line.is_empty()) {
+                lines.remove(0);
+            }
+            if lines.last().is_some_and(|line| line.is_empty()) {
+                lines.pop();
+            }
+        }
+        Structure::new(lines.join("\n"), self.kind)
     }
 
     /// [`Self::structure`] of the text javadoc reads, after Unicode escape
@@ -128,6 +147,68 @@ impl<'a> Javadoc<'a> {
     pub fn translated_structure(self) -> Structure<'static> {
         let text = robusta_lexer::translate(self.text).cooked;
         Javadoc { text: &text, ..self }.structure()
+    }
+}
+
+/// The content of a comment and the parts of it that are not prose, shared by formatting and
+/// linting.
+#[derive(Debug)]
+pub struct Structure<'a> {
+    kind: JavadocKind,
+    /// The lines without their margins. In a traditional comment, a block HTML tag or an
+    /// `@param <T>` on several lines is joined into one.
+    content: Cow<'a, str>,
+    parts: JavadocParts,
+    verbatim_ranges: Vec<Range<usize>>,
+}
+
+impl<'a> Structure<'a> {
+    /// Read the `content` of a comment, its lines joined after the margins are removed.
+    pub fn new(content: impl Into<Cow<'a, str>>, kind: JavadocKind) -> Self {
+        let mut content = content.into();
+        let parts = parse_javadoc(&content, kind);
+        let verbatim_ranges = match kind {
+            JavadocKind::Traditional => verbatim_ranges(&mut content, &parts),
+            JavadocKind::Markdown => Vec::new(),
+        };
+        Self { kind, content, parts, verbatim_ranges }
+    }
+
+    pub fn kind(&self) -> JavadocKind {
+        self.kind
+    }
+
+    pub fn content(&self) -> &str {
+        &self.content
+    }
+
+    pub fn parts(&self) -> &JavadocParts {
+        &self.parts
+    }
+
+    /// The tags that javadoc finds.
+    pub fn tags(&self) -> &[Tag] {
+        &self.parts.tags
+    }
+
+    /// The regions of a traditional comment that are kept as written.
+    pub fn verbatim_ranges(&self) -> &[Range<usize>] {
+        &self.verbatim_ranges
+    }
+
+    /// Whether the last tag is an inline tag that nothing closes, which holds everything after it.
+    pub fn ends_in_unclosed_tag(&self) -> bool {
+        self.tags().last().is_some_and(|tag| !tag.is_closed())
+    }
+
+    /// Whether the tags, and the number of escapes, are those of `other`, and no fence hides a tag
+    /// that is put after them.
+    pub fn has_tags_of(&self, other: &Self) -> bool {
+        (other.parts.ends_in_fence || !self.parts.ends_in_fence)
+            && self.parts.escapes.len() == other.parts.escapes.len()
+            && self.tags().len() == other.tags().len()
+            && iter::zip(self.tags(), other.tags())
+                .all(|(tag, other)| tag.form() == other.form() && tag.name() == other.name())
     }
 }
 
