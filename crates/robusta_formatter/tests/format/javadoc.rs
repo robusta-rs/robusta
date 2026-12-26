@@ -1864,6 +1864,102 @@ class A {}
     ");
 }
 
+/// javac deprecates the declaration for a line that starts with `@deprecated` only when white space
+/// or the end of the line follows the word.
+#[test]
+fn traditional_javadoc_keeps_block_html_that_touches_deprecated() {
+    let source = "/**
+ * {@return a
+ * @deprecated<p>b
+ * <p>
+ * @deprecated<li>c
+ *
+ * @deprecated<p class=\"d e\">f
+ *
+ * @deprecated<pre>g  h</pre>
+ *
+ * @deprecated <p>i}
+ *
+ * @see<a href=\"j\">k</a>
+ * @deprecated<p> l
+ * @since<b>m</b>
+ * @deprecated<ul>
+ * <li>n
+ * </ul>
+ * @deprecated<table>
+ * <tr>
+ * </table>
+ * @since.o p
+ */
+class A {}
+";
+    let options = |paragraph_html_tags| {
+        settings(JavadocOptions { paragraph_html_tags, ..JavadocOptions::default() })
+    };
+    assert_snapshot!(fmt_with_options(source, &options(false)), @r#"
+    /**
+     * {@return a
+     * @deprecated<p>b
+     *
+     * <p>
+     * @deprecated<li>c
+     *
+     * @deprecated<p class="d e">f
+     *
+     * @deprecated<pre>g  h</pre>
+     *
+     * @deprecated
+     *
+     * <p>i}
+     *
+     * @see<a href="j">k</a>
+     * @since<b>m</b>
+     * @deprecated<p> l
+     * @deprecated<ul>
+     *     <li>n
+     *     </ul>
+     *
+     * @deprecated<table>
+     * <tr>
+     * </table>
+     * @since.o p
+     */
+    class A {}
+    "#);
+    assert_snapshot!(fmt_with_options(source, &options(true)), @r#"
+    /**
+     * {@return a
+     * @deprecated<p>b
+     *
+     * <p>
+     * @deprecated<li>c
+     *
+     * <p>
+     * @deprecated<p class="d e">f
+     *
+     * <p>
+     * @deprecated<pre>g  h</pre>
+     *
+     * @deprecated
+     *
+     * <p>i}
+     *
+     * @see<a href="j">k</a>
+     * @since<b>m</b>
+     * @deprecated<p> l
+     * @deprecated<ul>
+     *     <li>n
+     *     </ul>
+     *
+     * @deprecated<table>
+     * <tr>
+     * </table>
+     * @since.o p
+     */
+    class A {}
+    "#);
+}
+
 /// An inline tag without its `}` runs to the end of the comment, past any `@` line.
 #[test]
 fn markdown_javadoc_keeps_the_text_after_an_unclosed_inline_tag() {

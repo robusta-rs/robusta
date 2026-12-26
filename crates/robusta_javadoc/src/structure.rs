@@ -26,7 +26,7 @@ pub enum FlowKind {
 /// Atoms separated by breakable spaces; spaces inside an atom stay intact.
 ///
 /// An atom after the first starts with `@` only where it has to start a line: where it is an escape,
-/// or the `@deprecated` of an inline tag, which deprecates the declaration there.
+/// or the `@deprecated` of an inline tag, which can deprecate the declaration there.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Flow {
     kind: FlowKind,
@@ -88,7 +88,7 @@ impl Flow {
     /// The name of the block tag this flow opens, such as `param`.
     pub fn tag_name(&self) -> Option<&str> {
         let atom = self.atoms.first().filter(|_| self.opens_tag)?;
-        atom[1..].split(|ch: char| ch.is_whitespace() || ch == '{').next()
+        atom[1..].split(|ch: char| ch.is_whitespace() || matches!(ch, '{' | '<')).next()
     }
 
     /// Whether the description of the Markdown block tag this flow opens ends in a list or a
@@ -145,6 +145,11 @@ impl Flow {
     /// Whether the last atom ends with code or literal text.
     pub fn ends_verbatim(&self) -> bool {
         self.ends_verbatim
+    }
+
+    /// Whether the next text touches an `@deprecated` that starts a line.
+    fn ends_with_deprecated(&self) -> bool {
+        !self.pending_space && self.atoms.last().is_some_and(|atom| atom == "@deprecated")
     }
 
     fn append_normal(&mut self, text: &str) {
@@ -782,6 +787,11 @@ impl<'a> Builder<'a> {
     }
 
     fn begin_html(&mut self, block: HtmlBlock) {
+        // `@deprecated<p>` does not deprecate the declaration, but `@deprecated` before a line
+        // break does.
+        if self.current.as_ref().is_some_and(Flow::ends_with_deprecated) {
+            return;
+        }
         self.flush();
         let mut flow = self.new_flow();
         flow.html_start = Some(block);
@@ -917,13 +927,16 @@ pub fn starts_with_escape(text: &str) -> bool {
     text.starts_with("@@") || text.starts_with("@*")
 }
 
-/// Whether `text`, at the start of a line, has a meaning only there: an escape, or `@deprecated`,
-/// which deprecates the declaration also in an inline tag.
+/// Whether `text`, at the start of a line, has to stay there: an escape, or `@deprecated`, which
+/// can deprecate the declaration also in an inline tag, with any block HTML that touches it.
 pub fn has_to_start_line(text: &str) -> bool {
     starts_with_escape(text)
-        || text
-            .strip_prefix("@deprecated")
-            .is_some_and(|rest| rest.is_empty() || rest.starts_with(is_horizontal_whitespace_char))
+        || text.strip_prefix("@deprecated").is_some_and(|rest| {
+            rest.is_empty()
+                || rest.starts_with(is_horizontal_whitespace_char)
+                || block_tag_at(rest, 0).is_some()
+                || starts_preformatted(rest)
+        })
 }
 
 fn intersects(left: &Range<usize>, right: Range<usize>) -> bool {
