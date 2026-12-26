@@ -70,6 +70,18 @@ class RobustaFixedCommandTest {
     }
 
     @Test
+    void onlyTheFixCommandsWriteSources() {
+        Set<RobustaFixedCommand> fixing = EnumSet.of(
+            RobustaFixedCommand.CHECK_FIX,
+            RobustaFixedCommand.FORMAT_FIX,
+            RobustaFixedCommand.LINT_FIX
+        );
+        for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
+            assertEquals(fixing.contains(command), command.writesSources(), command.name());
+        }
+    }
+
+    @Test
     void onlyTheVerificationCommandsRejectTheFixOption() throws Exception {
         Set<RobustaFixedCommand> verifying = EnumSet.of(
             RobustaFixedCommand.CHECK,

@@ -19,6 +19,7 @@ import org.gradle.testkit.runner.TaskOutcome;
 import org.gradle.testkit.runner.internal.DefaultGradleRunner;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import rs.robusta.plugin.common.FakeRobusta;
 import rs.robusta.plugin.common.FakeRobusta.Invocation;
@@ -117,6 +118,32 @@ class RobustaMultiProjectFunctionalTest {
             ),
             readInvocations(record)
         );
+    }
+
+    @ParameterizedTest
+    @CsvSource({":, :", ":, :app:", ":app:, :"})
+    void fixTasksRunBeforeTheTasksThatReportOnTheSameFiles(String reporting, String fixing)
+            throws Exception {
+        Path project = project("fix-first", "");
+        Path record = recordRuns(project);
+        List<String> arguments = new ArrayList<>();
+        for (RobustaFixedCommand command : RobustaFixedCommand.values()) {
+            if (command.writesSources()) {
+                arguments.add(fixing + command.gradleTaskName());
+            } else if (command.readsSources()) {
+                arguments.add(0, reporting + command.gradleTaskName());
+            }
+        }
+
+        runner(project, arguments.toArray(String[]::new)).build();
+        assertFixesRanFirst(record);
+
+        arguments.add(CONFIGURATION_CACHE);
+        runner(project, arguments.toArray(String[]::new)).build();
+        assertFixesRanFirst(record);
+        BuildResult reused = runner(project, arguments.toArray(String[]::new)).build();
+        assertTrue(reused.getOutput().contains("Configuration cache entry reused"));
+        assertFixesRanFirst(record);
     }
 
     @Test
@@ -657,6 +684,14 @@ class RobustaMultiProjectFunctionalTest {
     }
 
     private record Piped(String output, String errors) {}
+
+    private static void assertFixesRanFirst(Path record) throws IOException {
+        List<Boolean> fixes = readInvocations(record).stream()
+            .map(run -> run.arguments().contains("--fix"))
+            .toList();
+        assertEquals(List.of(true, true, true, false, false, false, false, false, false), fixes);
+        Files.delete(record);
+    }
 
     /** Gradle may run independent tasks in either order, so compare their runs sorted by arguments. */
     private static List<Invocation> invocationsByArguments(Path record) throws IOException {
