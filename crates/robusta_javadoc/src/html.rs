@@ -101,8 +101,8 @@ fn split_tag_name(text: &str) -> Option<(bool, &str, &str)> {
         Some(rest) => (true, rest),
         None => (false, rest),
     };
-    let name_len = rest.bytes().take_while(u8::is_ascii_alphanumeric).count();
-    let (name, after_name) = rest.split_at(name_len);
+    let name_end = rest.find(|ch: char| !ch.is_alphanumeric() && ch != '_').unwrap_or(rest.len());
+    let (name, after_name) = rest.split_at(name_end);
     Some((closing, name, after_name))
 }
 
@@ -112,7 +112,8 @@ fn is_one_of(name: &str, names: &[&str]) -> bool {
 
 /// The block-level HTML tag at `start`, with its end offset.
 pub fn block_tag_at(text: &str, start: usize) -> Option<(HtmlBlock, usize)> {
-    let (closing, name, after_name) = split_tag_name(text.get(start..)?)?;
+    let tag = text.get(start..)?;
+    let (closing, name, after_name) = split_tag_name(tag)?;
     let named = |names: &[&str]| is_one_of(name, names);
     let block = match closing {
         false if named(&["p"]) => HtmlBlock::Paragraph,
@@ -124,97 +125,55 @@ pub fn block_tag_at(text: &str, start: usize) -> Option<(HtmlBlock, usize)> {
         _ if named(&["blockquote"]) => HtmlBlock::Blockquote,
         _ => return None,
     };
-    if after_name.starts_with('_') {
-        return None;
-    }
-    let mut quote = None;
-    let close = after_name.bytes().position(|byte| {
-        if matches!(byte, b'\n' | b'\r') {
-            return true;
-        }
-        if Some(byte) == quote {
-            quote = None;
-        } else if quote.is_none() && matches!(byte, b'\'' | b'"') {
-            quote = Some(byte);
-        }
-        byte == b'>' && quote.is_none()
-    })?;
-    let close = if after_name.as_bytes()[close] == b'>' {
-        // A quote or `>` in an inline tag of a value ends nothing.
-        read_attributes(after_name, |_, _, _| true).unwrap_or(close + 1)
+    let length = if closing {
+        let after = after_name.trim_ascii_start().strip_prefix('>')?;
+        tag.len() - after.len()
     } else {
-        multiline_tag_end(after_name)?
+        read_start_tag(tag)?.1
     };
-    let end = text.len() - after_name.len() + close;
-    Some((block, end))
-}
-
-// Require complete attributes before crossing a physical line.
-fn multiline_tag_end(after_name: &str) -> Option<usize> {
-    read_attributes(after_name, |_, value, _| value.is_some_and(|value| !value.is_empty()))
+    Some((block, start + length))
 }
 
 /// The attribute values, with their quotes, of the start tag at the start of `text`, and the end of
-/// the tag, or `None` where javadoc reads no tag with attributes.
-pub fn attribute_values(text: &str) -> Option<(Vec<Range<usize>>, usize)> {
-    let name = text.strip_prefix('<').filter(|name| name.starts_with(char::is_alphabetic))?;
-    let attributes = name.trim_start_matches(|ch: char| ch.is_alphanumeric() || ch == '_');
-    if attributes.starts_with('>') {
+/// the tag, or `None` where javadoc reads text.
+pub fn read_start_tag(text: &str) -> Option<(Vec<Range<usize>>, usize)> {
+    let (closing, name, mut rest) = split_tag_name(text)?;
+    if closing || !name.starts_with(char::is_alphabetic) {
         return None;
     }
-    let start = text.len() - attributes.len();
     let mut values = Vec::new();
-    let length = read_attributes(attributes, |name, value, end| {
-        let end = start + end;
-        values.extend(value.map(|value| end - value.len()..end));
-        !name.contains(':')
-    })?;
-    Some((values, start + length))
-}
-
-/// The end of the tag whose attributes `text` starts with, when `accept` takes the name, the value,
-/// and the end of each.
-fn read_attributes(
-    text: &str,
-    mut accept: impl FnMut(&str, Option<&str>, usize) -> bool,
-) -> Option<usize> {
-    let mut rest = text;
     loop {
-        rest = rest.trim_start_matches(|ch: char| ch.is_ascii_whitespace());
+        rest = rest.trim_ascii_start();
         if let Some(after) = rest.strip_prefix('/').unwrap_or(rest).strip_prefix('>') {
-            return Some(text.len() - after.len());
+            return Some((values, text.len() - after.len()));
         }
-        let (name, value, after) = split_attribute(rest)?;
-        if !accept(name, value, text.len() - after.len()) {
-            return None;
-        }
+        let (value, after) = split_attribute(rest)?;
+        let end = text.len() - after.len();
+        values.extend(value.map(|value| end - value.len()..end));
         rest = after;
     }
 }
 
-/// Split the attribute at the start of `text` into its name, its value with any quotes, and the text
-/// after it.
-fn split_attribute(text: &str) -> Option<(&str, Option<&str>, &str)> {
+/// Split the attribute at the start of `text` into its value, with any quotes, and the text after
+/// it.
+fn split_attribute(text: &str) -> Option<(Option<&str>, &str)> {
     if !text.starts_with(char::is_alphabetic) {
         return None;
     }
-    let name_end = text
-        .find(|ch: char| !ch.is_alphanumeric() && !matches!(ch, '-' | '_' | ':'))
-        .unwrap_or(text.len());
-    let (name, after_name) = text.split_at(name_end);
-    let is_space = |ch: char| ch.is_ascii_whitespace();
-    let Some(value) = after_name.trim_start_matches(is_space).strip_prefix('=') else {
-        return Some((name, None, after_name));
+    let after_name =
+        text.trim_start_matches(|ch: char| ch.is_alphanumeric() || matches!(ch, '-' | '_'));
+    let Some(value) = after_name.trim_ascii_start().strip_prefix('=') else {
+        return Some((None, after_name));
     };
-    let value = value.trim_start_matches(is_space);
+    let value = value.trim_ascii_start();
     let end = match value.chars().next()? {
         quote @ ('\'' | '"') => 1 + value_end(&value[1..], |ch| ch == quote)? + 1,
-        _ => {
-            value_end(value, |ch| is_space(ch) || matches!(ch, '"' | '\'' | '`' | '=' | '<' | '>'))?
-        }
+        _ => value_end(value, |ch| {
+            ch.is_ascii_whitespace() || matches!(ch, '"' | '\'' | '`' | '=' | '<' | '>')
+        })?,
     };
     let (value, rest) = value.split_at(end);
-    Some((name, Some(value), rest))
+    Some((Some(value), rest))
 }
 
 /// Where the first character of `text` that `is_end` takes is, outside the inline tags.
@@ -279,6 +238,8 @@ fn close_end(content: &str, from: usize, name: &str) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
+    use cow_utils::CowUtils;
+
     use super::*;
 
     #[test]
@@ -290,28 +251,37 @@ mod tests {
     }
 
     #[test]
-    fn multiline_tags_require_complete_attributes() {
+    fn a_line_break_does_not_change_where_a_tag_ends() {
         for text in [
-            "<p class=\"note\"\n>",
-            "<p\n class=\"note\"\n>",
-            "<li\n data-kind = 'note > value'\n>",
-            "<h2 class\n=\nheading\n>",
-            "<blockquote\n cite=example\n/>",
-            "</ul\n>",
-            "<p class=\"a\n\n<li> b\">",
-            "<p class='{@code '\n}'>",
+            "<p class=\"note\" >",
+            "<p prose>",
+            "<li data-kind = 'note > value' compact/>",
+            "<h2 class = heading >",
+            "<ul class= >",
+            "<blockquote cite=example />",
+            "</ul >",
+            "<p class=\"a  <li> b\">",
+            "<p class='{@code ' }'>",
         ] {
-            assert_eq!(block_tag_at(text, 0).map(|(_, end)| end), Some(text.len()), "{text}");
+            for text in [text, &*text.cow_replace(' ', "\n")] {
+                assert_eq!(block_tag_at(text, 0).map(|(_, end)| end), Some(text.len()), "{text}");
+            }
         }
         for text in [
-            "<p\n prose>",
-            "<p class=\"note\"\n @param value later >",
-            "<p class=\"unfinished\n @param value later >",
-            "<p class=note\n <li>later >",
-            "<p class=\n >",
-            "<p class=\"note\"\n data=x=y>",
+            "<p x y <b>",
+            "<p class=\"note\" @param value later >",
+            "<p class=\"unfinished @param value later >",
+            "<p class=note <li>later >",
+            "<p class=\"note\" data=x=y>",
+            "<p xml:lang=\"en\" >",
+            "<p is \"positive\" >",
+            "<p / >",
+            "<pé >",
+            "</ul compact>",
         ] {
-            assert_eq!(block_tag_at(text, 0), None, "{text}");
+            for text in [text, &*text.cow_replace(' ', "\n")] {
+                assert_eq!(block_tag_at(text, 0), None, "{text}");
+            }
         }
     }
 
@@ -330,9 +300,6 @@ mod tests {
         assert_eq!(find("</h3>"), Some((HtmlBlock::HeadingEnd, "</h3>")));
         assert_eq!(find("<blockquote>"), Some((HtmlBlock::Blockquote, "<blockquote>")));
         for text in ["</p>", "<pre>", "<param>", "<h7>", "a < b", "<p", "<ul_x>"] {
-            assert_eq!(find(text), None, "{text}");
-        }
-        for text in ["<p\nprose>```", "<p\rprose>~~~", "<p class=\"note\"\nprose>```"] {
             assert_eq!(find(text), None, "{text}");
         }
     }

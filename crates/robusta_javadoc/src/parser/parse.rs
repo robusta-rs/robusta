@@ -8,7 +8,7 @@ use robusta_syntax::{
 };
 
 use crate::{
-    html::{attribute_values, starts_html_comment},
+    html::{read_start_tag, starts_html_comment},
     markdown::columns,
     structure::{balanced_inline_end, starts_with_escape},
 };
@@ -391,7 +391,7 @@ impl<'a> Parser<'a> {
     fn html_tag(&mut self) -> bool {
         let start = self.position;
         let Some((values, length)) =
-            attribute_values(self.rest()).filter(|(values, _)| !values.is_empty())
+            read_start_tag(self.rest()).filter(|(values, _)| !values.is_empty())
         else {
             return false;
         };
