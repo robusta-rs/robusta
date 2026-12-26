@@ -5036,3 +5036,37 @@ fn nested_markdown_code_keeps_its_literal_text_and_blank_lines() {
         }
     }
 }
+
+#[test]
+fn inline_tag_in_the_html_of_a_see_tag_keeps_a_line_that_looks_like_a_block_tag() {
+    let options = settings(JavadocOptions::default());
+    for (html, expected) in [
+        ("<em>{@code x\n * @since b} c</em>", " <em>{@code x @since b} c</em>"),
+        ("<p>{@code x\n * @since b} c</p>", "\n *     <p>{@code x @since b} c</p>"),
+    ] {
+        let source = format!("/**\n * @see {html}\n * @author z\n */\nclass Example {{}}\n");
+        assert_eq!(
+            format_stable_with_options(&source, &options),
+            format!("/**\n * @author z\n * @see{expected}\n */\nclass Example {{}}\n"),
+        );
+    }
+    let source = "/// @see <em>{@code x\n/// @since b} c</em>\n/// @author z\nclass Example {}\n";
+    assert_eq!(
+        format_stable_with_options(source, &options),
+        "/// @author z\n/// @see <em>{@code x\n/// @since b} c</em>\nclass Example {}\n",
+    );
+}
+
+#[test]
+fn markdown_description_starts_after_the_type_arguments_of_a_reference() {
+    let options = settings(JavadocOptions::default());
+    for reference in ["Map<String, Integer>", "Map<String, List<Integer>>"] {
+        let source = format!("/// @see {reference}\n///     if the name\nclass Example {{}}\n");
+        assert_eq!(
+            format_stable_with_options(&source, &options),
+            format!(
+                "/// @see {reference}\n/// ```\n/// if the name\n/// ```\nclass Example {{}}\n"
+            ),
+        );
+    }
+}
