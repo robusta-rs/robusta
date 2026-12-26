@@ -2326,6 +2326,36 @@ class A {}
     "#);
 }
 
+/// javadoc reads a tag with malformed attributes as text, on one line or several.
+#[test]
+fn traditional_javadoc_keeps_a_malformed_block_html_tag_in_the_text() {
+    let source = "/**
+ * a <p x
+ * y <b>z</b> c
+ *
+ * <ul
+ * compact>
+ * <li>d</ul x>
+ * e</ul>
+ */
+class A {}
+";
+    assert_snapshot!(fmt_with_options(source, &settings(JavadocOptions::default())), @"
+    /**
+     * a <p x y <b>z</b> c
+     *
+     * <ul compact>
+     *   <li>d</ul x> e
+     * </ul>
+     */
+    class A {}
+    ");
+    let options =
+        settings(JavadocOptions { paragraph_html_tags: true, ..JavadocOptions::default() });
+    let source = "/** <p x y <b>z</b> c */\nclass A {}\n";
+    assert_eq!(fmt_with_options(source, &options), source);
+}
+
 #[test]
 fn block_tags_with_an_unclosed_html_comment_stay_in_order() {
     let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };

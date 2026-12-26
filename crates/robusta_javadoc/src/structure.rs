@@ -1298,7 +1298,7 @@ mod tests {
     #[test]
     fn html_prefixed_fences_require_complete_attributes() {
         for marker in ["```", "~~~"] {
-            for tag in ["<p", "<p class=\"note\"", "<blockquote"] {
+            for tag in ["<p x,", "<p class=\"note\" =", "<blockquote \"x\""] {
                 let content = format!("Before. {tag}\nprose>{marker}other\n@return a tag");
                 let (_, ranges) = verbatim(&content);
                 assert!(ranges.is_empty(), "{content}");
