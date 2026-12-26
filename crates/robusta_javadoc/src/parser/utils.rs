@@ -61,6 +61,16 @@ pub fn run_len(text: &str, ch: char) -> usize {
     text.len() - text.trim_start_matches(ch).len()
 }
 
+/// The column after `byte`, with a tab stop every four columns.
+pub fn next_column(column: usize, byte: u8) -> usize {
+    column + if byte == b'\t' { 4 - column % 4 } else { 1 }
+}
+
+/// The column after `text`.
+pub fn columns(text: &str) -> usize {
+    text.bytes().fold(0, next_column)
+}
+
 /// Split a Markdown documentation-comment run into physical content lines.
 ///
 /// Each lexer comment contributes one `///` margin. The source slice spanning

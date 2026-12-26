@@ -7,7 +7,9 @@ use robusta_commonmark_java::{
     parser::{IncludeSourceSpans, Parser},
 };
 
-use crate::{Tag, TagForm, parser::javadoc_tag::description_start};
+use robusta_javadoc::{
+    JavadocParts, Tag, TagForm, description_start, markdown_margin, next_column,
+};
 
 /// The parser javadoc reads Markdown comments with.
 static PARSER: LazyLock<Parser> = LazyLock::new(|| {
@@ -26,20 +28,21 @@ pub struct Replaced {
 }
 
 impl Replaced {
-    /// The inline tags in `tags` and the `escapes`, in order.
-    pub(crate) fn all(tags: &[Tag], escapes: Vec<Range<usize>>) -> Vec<Self> {
-        let mut replaced = tags
+    /// The inline tags and the escapes in `parts`, in order.
+    pub fn all(parts: &JavadocParts) -> Vec<Self> {
+        let mut replaced = parts
+            .tags
             .iter()
             .filter(|tag| tag.form() == TagForm::Inline)
             .map(|tag| Self { range: tag.range(), is_block: tag.is_block() })
-            .chain(escapes.into_iter().map(|range| Self { range, is_block: false }))
+            .chain(parts.escapes.iter().cloned().map(|range| Self { range, is_block: false }))
             .collect::<Vec<_>>();
         replaced.sort_by_key(|item| item.range.start);
         replaced
     }
 
     /// The items in `section`, relative to it.
-    pub(crate) fn within(items: &[Self], section: &Range<usize>) -> Vec<Self> {
+    pub fn within(items: &[Self], section: &Range<usize>) -> Vec<Self> {
         items
             .iter()
             .filter(|item| section.contains(&item.range.start))
@@ -238,7 +241,7 @@ pub fn continuation_prefix(content: &str, start: usize) -> String {
 /// `content` without the indentation all its lines share, which javadoc removes when it
 /// reads the comment.
 pub fn remove_margin(content: &str) -> String {
-    crate::parser::markdown_margin(content.split('\n').collect()).join("\n")
+    markdown_margin(content.split('\n').collect()).join("\n")
 }
 
 /// Skip quote markers while retaining indentation within the innermost quote.
@@ -254,16 +257,6 @@ pub fn quote_content(mut line: &str) -> &str {
 /// Whether `text` holds only the characters of a table's delimiter row, such as `| :-- |`.
 pub fn is_delimiter_row(text: &str) -> bool {
     text.bytes().all(|byte| matches!(byte, b'|' | b':' | b'-' | b' ' | b'\t'))
-}
-
-/// The column after `byte`, with a tab stop every four columns.
-pub fn next_column(column: usize, byte: u8) -> usize {
-    column + if byte == b'\t' { 4 - column % 4 } else { 1 }
-}
-
-/// The column after `text`.
-pub fn columns(text: &str) -> usize {
-    text.bytes().fold(0, next_column)
 }
 
 #[cfg(test)]

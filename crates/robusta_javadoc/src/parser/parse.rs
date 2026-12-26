@@ -9,14 +9,13 @@ use robusta_syntax::{
 
 use crate::{
     html::{MalformedTag, block_tag_at, read_tag, starts_html_comment, starts_preformatted},
-    markdown::columns,
     structure::{balanced_inline_end, starts_with_escape},
 };
 
 use super::{
     Javadoc, JavadocKind,
     javadoc_tag::{Tag, TagForm, description_start, reference_len, tag_name_character},
-    utils::run_len,
+    utils::{columns, run_len},
 };
 
 impl<'a> Javadoc<'a> {
@@ -76,7 +75,7 @@ fn markdown_lines_are_consecutive(source: &str, previous: Comment, next: Comment
 }
 
 /// The tags of a comment, in order, with the escapes and code around them.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct JavadocParts {
     pub tags: Vec<Tag>,
     /// The escapes `@@`, `@*`, and `@/`.

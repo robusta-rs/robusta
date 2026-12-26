@@ -11,40 +11,40 @@ use robusta_commonmark_java::{
 };
 
 use robusta_formatter_core::IndentWidth;
-use robusta_javadoc::markdown::{
-    Replaced, Tree, children, columns, is_delimiter_row, quote_content, remove_margin,
-    replace_tags, sections,
-};
-use robusta_javadoc::{Structure, markdown_reflow_start};
+use robusta_javadoc::{JavadocKind, Structure, columns};
 
 use super::normalize::capitalize_first;
 
+mod blocks;
 mod code;
 mod lists;
+mod tree;
+
+pub use self::blocks::{MarkdownParse, ends_in_code, markdown_blocks};
+pub use self::tree::{
+    Replaced, Tree, children, continuation_prefix, is_delimiter_row, remove_margin, replace_tags,
+    sections,
+};
+use self::{blocks::markdown_reflow_start, tree::quote_content};
 
 /// The structure of a Markdown comment's `content` after normalization.
-pub fn normalized_structure(content: &str, capitalize: bool) -> Structure {
-    let structure = Structure::from_markdown(content);
-    match normalize(content, &structure, capitalize) {
-        Some((_, normalized)) => normalized,
-        None => structure,
-    }
+pub fn normalized_structure(content: String, capitalize: bool) -> Structure<'static> {
+    let structure = Structure::new(content, JavadocKind::Markdown);
+    normalize(&structure, capitalize).unwrap_or(structure)
 }
 
 /// Normalize headings, emphasis, lists, tables, and code blocks, or return
 /// `None` when nothing changes or the edits would change where javadoc finds a tag.
-fn normalize(
-    content: &str,
-    structure: &Structure,
-    capitalize: bool,
-) -> Option<(String, Structure)> {
+fn normalize(structure: &Structure<'_>, capitalize: bool) -> Option<Structure<'static>> {
+    let content = structure.content();
     let sections = sections(content, structure.tags());
+    let replaced = Replaced::all(structure.parts());
     let mut edits = Vec::new();
     for (index, section) in sections.iter().enumerate() {
         if !has_markup(&content[section.clone()]) {
             continue;
         }
-        let tags = structure.replaced_in(section);
+        let tags = Replaced::within(&replaced, section);
         // Block tag descriptions keep their case.
         let capitalize = capitalize && index == 0;
         let found = section_edits(&content[section.clone()], tags, capitalize);
@@ -60,11 +60,8 @@ fn normalize(
     apply(content, &mut edits)
         .map(|normalized| remove_margin(&normalized))
         .filter(|normalized| normalized != content)
-        .map(|normalized| {
-            let structure = Structure::from_markdown(&normalized);
-            (normalized, structure)
-        })
-        .filter(|(_, normalized)| normalized.has_tags_of(structure))
+        .map(|normalized| Structure::new(normalized, JavadocKind::Markdown))
+        .filter(|normalized| normalized.has_tags_of(structure))
 }
 
 /// Whether any rule could apply to a section. Plain prose skips the Markdown parser.

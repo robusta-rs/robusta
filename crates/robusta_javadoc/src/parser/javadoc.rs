@@ -1,7 +1,7 @@
 use robusta_ast::Comment;
 use robusta_span::Span;
 
-use crate::structure::{self, Structure};
+use crate::structure::Structure;
 
 use super::utils;
 
@@ -16,10 +16,9 @@ pub enum JavadocKind {
 
 /// A documentation comment borrowed from a Java source file.
 ///
-/// [`Javadoc::lines`], [`Javadoc::structure`], and [`Javadoc::literal_regions`]
-/// read the delimiters and line terminators as written, so a comment that
-/// spells one with a Unicode escape is read through
-/// [`Javadoc::translated_structure`].
+/// [`Javadoc::lines`] and [`Javadoc::structure`] read the delimiters and line
+/// terminators as written, so a comment that spells one with a Unicode escape
+/// is read through [`Javadoc::translated_structure`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Javadoc<'a> {
     pub(super) text: &'a str,
@@ -119,28 +118,16 @@ impl<'a> Javadoc<'a> {
         (!superseded).then_some(self.attached_to)
     }
 
-    /// Parse the prose, block tags, inline tags, and literal regions.
-    pub fn structure(self) -> Structure {
+    /// Read the block tags, inline tags, and verbatim regions.
+    pub fn structure(self) -> Structure<'static> {
         Structure::parse(self)
     }
 
     /// [`Self::structure`] of the text javadoc reads, after Unicode escape
     /// translation (JLS §3.3).
-    pub fn translated_structure(self) -> Structure {
+    pub fn translated_structure(self) -> Structure<'static> {
         let text = robusta_lexer::translate(self.text).cooked;
         Javadoc { text: &text, ..self }.structure()
-    }
-
-    /// Code, literal, preformatted, and fenced regions kept indivisible.
-    pub fn literal_regions(self) -> Vec<String> {
-        structure::literal_regions(self)
-    }
-
-    /// Whether the last line is Markdown code, so that its trailing whitespace
-    /// is code text.
-    pub fn ends_in_code(self) -> bool {
-        self.kind == JavadocKind::Markdown
-            && self.literal_lines().is_some_and(|lines| structure::ends_in_code(&lines.join("\n")))
     }
 }
 
@@ -288,20 +275,25 @@ mod tests {
     }
 
     #[test]
-    fn exposes_literal_regions_separately_from_reflowable_prose() {
+    fn exposes_verbatim_ranges_separately_from_reflowable_prose() {
         let document =
             parse("/**\n * Before {@code Map<{A}, B>} after.\n * <pre>call(  x);</pre>\n */");
 
-        assert_eq!(document.literal_regions(), ["{@code Map<{A}, B>}", "<pre>call(  x);</pre>"]);
+        let structure = document.structure();
+        let ranges = structure.verbatim_ranges().iter();
+
+        assert_eq!(
+            ranges.map(|range| &structure.content()[range.clone()]).collect::<Vec<_>>(),
+            ["{@code Map<{A}, B>}", "<pre>call(  x);</pre>"]
+        );
     }
 
     #[test]
-    fn exposes_markdown_code_regions_without_parsing_tags_inside_them() {
+    fn finds_no_tags_in_markdown_code() {
         let source = "/// Before `{@link List}`.\n/// ```java\n/// call(  value );\n/// ```";
         let document = Javadoc::from_comment(source, &comment(source, CommentKind::Line))
             .expect("test source is Markdown Javadoc");
 
-        assert_eq!(document.literal_regions(), ["`{@link List}`", "```java\ncall(  value );\n```"]);
         assert_eq!(document.structure().tags(), []);
     }
 }

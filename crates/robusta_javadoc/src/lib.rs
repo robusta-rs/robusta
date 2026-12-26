@@ -1,12 +1,17 @@
 mod builder;
 mod html;
-pub mod markdown;
+mod mentions;
 mod parser;
 mod structure;
 
 pub use builder::{JavadocFinder, Javadocs, declaration_start};
-pub use html::{HtmlBlock, block_tag_at};
-pub use parser::{Javadoc, JavadocKind, JavadocParts, Tag, TagForm, parse_javadoc};
+pub use html::{
+    HtmlBlock, block_tag_at, opens_element, preformatted_end, split_tag_name, starts_preformatted,
+};
+pub use parser::{
+    Javadoc, JavadocKind, JavadocParts, Tag, TagForm, columns, description_start, markdown_margin,
+    next_column, parse_javadoc, tag_name_character, type_parameter_tag_len,
+};
 pub use structure::{
-    Block, Flow, FlowKind, Structure, balanced_inline_end, has_to_start_line, markdown_reflow_start,
+    Structure, balanced_inline_end, merge_ranges, opening_fence, starts_with_escape,
 };

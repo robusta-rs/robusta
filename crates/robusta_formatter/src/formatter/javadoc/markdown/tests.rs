@@ -3,8 +3,8 @@ use super::*;
 /// Normalize `content` and check that normalizing again changes nothing.
 fn normalized_with(content: &str, capitalize: bool) -> String {
     let normalize = |content: &str| {
-        normalize(content, &Structure::from_markdown(content), capitalize)
-            .map(|(normalized, _)| normalized)
+        normalize(&Structure::new(content, JavadocKind::Markdown), capitalize)
+            .map(|normalized| normalized.content().to_string())
     };
     let normalized = normalize(content).unwrap_or_else(|| content.to_string());
     assert_eq!(normalize(&normalized), None, "not idempotent: {normalized:?}");
@@ -429,7 +429,7 @@ fn edits_that_would_change_the_rendering_are_dropped() {
 #[test]
 fn the_normalized_structure_still_finds_tags_and_names() {
     let structure = normalized_structure(
-        "See {@link List}.\n* item [Map]\n\n@param value the *input*\n@see Set",
+        "See {@link List}.\n* item [Map]\n\n@param value the *input*\n@see Set".to_string(),
         false,
     );
 

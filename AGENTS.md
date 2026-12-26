@@ -42,7 +42,7 @@ Avoid editing `generated` subdirectories.
 - `robusta_macros` - Lint rule declaration macro
 - `robusta_formatter` - Java formatting
 - `robusta_formatter_core` - Language-agnostic formatting IR and printer
-- `robusta_javadoc` - Javadoc structure for the formatter and linter
+- `robusta_javadoc` - Javadoc recognition and tags for the formatter and linter
 - `robusta_config` - Configuration discovery and file selection
 - `robusta_diagnostics` - Error reporting
 - `robusta_syntax` - Operators, semantic index types, and symbol and reference kinds

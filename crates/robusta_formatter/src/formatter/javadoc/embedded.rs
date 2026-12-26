@@ -5,10 +5,7 @@ use robusta_allocator::Allocator;
 use robusta_ast::{ClassMember, Comment, CompilationUnit, CompilationUnitContent, TypeDeclaration};
 use robusta_commonmark_java::{Arena, node::Node};
 use robusta_formatter_core::{Format, SourceText, text_width};
-use robusta_javadoc::markdown::{
-    Tree, children, continuation_prefix, remove_margin, replace_tags, sections,
-};
-use robusta_javadoc::{Block, Javadoc, JavadocKind, Structure, balanced_inline_end};
+use robusta_javadoc::{Javadoc, JavadocKind, Structure, balanced_inline_end};
 
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::trivia::FormatTrailingComments;
@@ -17,7 +14,12 @@ use crate::formatter::{
 };
 use crate::{LineEnding, LineWidth, Options};
 
+use super::blocks::Block;
 use super::html::{Break, Unit, UnitContent};
+use super::markdown::{
+    MarkdownParse, Replaced, Tree, children, continuation_prefix, remove_margin, replace_tags,
+    sections,
+};
 use super::{write_markdown, write_units};
 
 /// What formatting the snippets of one comment shares.
@@ -152,17 +154,31 @@ fn indented(comment: &str, indent: &str, options: &Options) -> String {
 /// Format parsed Java regions, keeping everything outside them intact, or return `None` when
 /// nothing changes or the edits would change where javadoc finds a tag.
 fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind) -> Option<String> {
-    let structure = match kind {
-        JavadocKind::Traditional => Structure::from_traditional(content),
-        JavadocKind::Markdown => {
-            if !content.contains("{@") && !content.contains('`') {
-                return None;
-            }
-            Structure::from_markdown(content)
-        }
-    };
+    if kind == JavadocKind::Markdown && !content.contains("{@") && !content.contains('`') {
+        return None;
+    }
+    let structure = Structure::new(content, kind);
+    let mut literals = structure.verbatim_ranges().to_vec();
     let mut edits = Vec::new();
-    for range in structure.literal_ranges() {
+    if kind == JavadocKind::Markdown {
+        let items = Replaced::all(structure.parts());
+        for section in sections(content, structure.tags()) {
+            let text = &content[section.clone()];
+            let arena = Arena::new();
+            let replaced = replace_tags(text, &Replaced::within(&items, &section));
+            let tree = Tree::parse(&arena, &replaced);
+            literals
+                .extend(MarkdownParse::new(&tree, text).literal_ranges(&section, structure.tags()));
+            let mut blocks = Vec::new();
+            code_blocks(context, &tree, tree.root(), &mut blocks);
+            // A replaced tag can be in code, which then stays as written.
+            blocks.retain(|(range, _)| text[range.clone()] == replaced[range.clone()]);
+            edits.extend(blocks.into_iter().map(|(range, block)| {
+                (range.start + section.start..range.end + section.start, block)
+            }));
+        }
+    }
+    for range in literals {
         let text = &content[range.clone()];
         if let Some(body) = java_body(text) {
             let code = &text[body.clone()];
@@ -176,21 +192,6 @@ fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind)
                     format!("{}\n", code_lines(&formatted, "")),
                 ));
             }
-        }
-    }
-    if kind == JavadocKind::Markdown {
-        for section in sections(content, structure.tags()) {
-            let text = &content[section.clone()];
-            let arena = Arena::new();
-            let replaced = replace_tags(text, &structure.replaced_in(&section));
-            let tree = Tree::parse(&arena, &replaced);
-            let mut blocks = Vec::new();
-            code_blocks(context, &tree, tree.root(), &mut blocks);
-            // A replaced tag can be in code, which then stays as written.
-            blocks.retain(|(range, _)| text[range.clone()] == replaced[range.clone()]);
-            edits.extend(blocks.into_iter().map(|(range, block)| {
-                (range.start + section.start..range.end + section.start, block)
-            }));
         }
     }
     edits.retain(|(range, text)| content[range.clone()] != *text);
@@ -211,7 +212,7 @@ fn format_content(context: SnippetContext<'_>, content: &str, kind: JavadocKind)
     }
     // A code line rewritten under its fence's prefix can indent the least-indented line.
     let result = remove_margin(&result);
-    Structure::from_markdown(&result).has_tags_of(&structure).then_some(result)
+    Structure::new(&*result, kind).has_tags_of(&structure).then_some(result)
 }
 
 /// The body of a standalone snippet or a `<pre>{@code ...}</pre>`.

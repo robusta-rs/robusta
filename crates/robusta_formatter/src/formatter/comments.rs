@@ -54,7 +54,7 @@ use robusta_javadoc::{Javadoc, JavadocKind};
 use robusta_span::Span;
 use robusta_syntax::{identifier::is_horizontal_whitespace, unicode_escape};
 
-use crate::formatter::javadoc::{DeclaredParameters, JavadocDeclarations};
+use crate::formatter::javadoc::{DeclaredParameters, JavadocDeclarations, ends_in_code};
 use crate::source_text::{self, SourceTextExt as _};
 
 #[derive(Clone, Copy)]
@@ -667,7 +667,7 @@ impl<'a> Comments<'a, '_> {
             start -= 1;
         }
         Javadoc::from_comments(self.source.as_str(), &self.inner[start..end])
-            .is_some_and(|(document, _)| !self.is_rewritable(document) && document.ends_in_code())
+            .is_some_and(|(document, _)| !self.is_rewritable(document) && ends_in_code(document))
     }
 
     /// Whether `comment`, the first after a `{`, stays on the `{`'s line: a line
