@@ -29,8 +29,9 @@ impl Tag {
         let name = &text[..name_end];
         let body = text[name_end..].trim_start();
         let referenced_name = match name.cow_to_ascii_lowercase().as_ref() {
+            "see" if !starts_reference(body) => None,
             "link" | "linkplain" | "value" | "see" | "throws" | "exception" => {
-                reference_target(body)
+                reference_len(body).filter(|len| *len > 0).map(|len| &body[..len])
             }
             "param" => parameter_name(body),
             _ => None,
@@ -39,7 +40,8 @@ impl Tag {
         Self { form, name: name.to_string(), referenced_name, range, closed: true }
     }
 
-    /// The block tag at `start` with the `text` after its `@`.
+    /// The block tag at `start` with all the `text` after its `@`, as a reference can be on several
+    /// lines.
     pub(super) fn block(text: &str, start: usize) -> Self {
         let tag = Self::parse(TagForm::Block, text, start..start);
         Self { range: start..start + 1 + tag.name.len(), ..tag }
@@ -99,6 +101,7 @@ pub fn description_start(content: &str, tag: &Tag) -> usize {
         "param" => after_name(text).trim_start(),
         "serialField" => after_reference(after_name(text)).trim_start(),
         "spec" => after_word(text).trim_start(),
+        "see" if !starts_reference(text) => text.trim_start(),
         "exception" | "provides" | "see" | "throws" | "uses" => after_reference(text),
         _ => text,
     };
@@ -125,43 +128,38 @@ fn after_word(text: &str) -> &str {
     &text[text.find(char::is_whitespace).unwrap_or(text.len())..]
 }
 
-/// The rest of `text` after the reference that starts it, whose parameters can be on several lines,
-/// or from whatever else comes first.
+/// The rest of `text` after the reference that starts it, or from whatever else comes first.
 fn after_reference(text: &str) -> &str {
     let text = text.trim_start();
-    if text.starts_with(['@', '{']) {
+    if text.starts_with('@') {
         return text;
     }
-    // A reference that is not closed ends before the next block tag.
-    let end = text
-        .match_indices('\n')
-        .map(|(newline, _)| newline)
-        .find(|newline| text[newline + 1..].trim_start_matches([' ', '\t']).starts_with('@'))
-        .unwrap_or(text.len());
-    let len = reference_target(&text[..end])
-        .filter(|reference| reference.matches('(').count() == reference.matches(')').count())
-        .map_or(0, str::len);
-    &text[len..]
+    &text[reference_len(text).unwrap_or(0)..]
 }
 
-fn reference_target(body: &str) -> Option<&str> {
-    let body = body.trim_start();
-    if body.is_empty() || body.starts_with('"') || body.starts_with("<a") {
-        return None;
-    }
+/// Whether the `text` after `@see` starts with a reference, not with a quoted string or HTML.
+fn starts_reference(text: &str) -> bool {
+    text.trim_start().starts_with(|ch| ch == '#' || is_identifier_start(ch))
+}
 
-    let mut parentheses = 0usize;
-    for (index, character) in body.char_indices() {
-        match character {
-            '(' => parentheses += 1,
-            ')' => parentheses = parentheses.saturating_sub(1),
-            character if character.is_whitespace() && parentheses == 0 => {
-                return Some(&body[..index]);
-            }
+/// The length of the reference that starts `text`, whose brackets can hold white space. One that is
+/// not closed before a `}` or the next block tag has none.
+pub(super) fn reference_len(text: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut starts_line = false;
+    let end = text.bytes().position(|byte| {
+        match byte {
+            b'(' | b'<' => depth += 1,
+            b')' | b'>' => depth -= 1,
+            b'}' => return true,
+            b'@' if starts_line => return true,
             _ => {}
         }
-    }
-    Some(body)
+        let is_whitespace = byte.is_ascii_whitespace();
+        starts_line = byte == b'\n' || starts_line && is_whitespace;
+        is_whitespace && depth == 0
+    });
+    (depth == 0).then(|| end.unwrap_or(text.len()))
 }
 
 fn parameter_name(body: &str) -> Option<&str> {
@@ -206,10 +204,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reference_target_keeps_spaces_inside_a_member_signature() {
+    fn reference_keeps_spaces_inside_a_member_signature() {
         assert_eq!(
-            reference_target("Map#put(Object, Object) label"),
-            Some("Map#put(Object, Object)")
+            reference_len("Map#put(Object, Object) label"),
+            Some("Map#put(Object, Object)".len())
         );
     }
 

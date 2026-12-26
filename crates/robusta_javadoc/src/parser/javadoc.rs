@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn exposes_block_and_inline_tag_subjects() {
         let document = parse(
-            "/**\n * A {@link List#of(Object) linked list}.\n * @param value the input\n * @see Map.Entry\n * @throws IOException on failure\n */",
+            "/**\n * A {@link List#of(Object) linked list}.\n * @param value the input\n * @see Map.Entry\n * @see Map#put(Object,\n *     Object) label\n * @throws IOException on failure\n */",
         );
         let structure = document.structure();
         let tags = structure.tags();
@@ -260,6 +260,7 @@ mod tests {
                 (TagForm::Inline, "link", Some("List#of(Object)")),
                 (TagForm::Block, "param", Some("value")),
                 (TagForm::Block, "see", Some("Map.Entry")),
+                (TagForm::Block, "see", Some("Map#put(Object,\n    Object)")),
                 (TagForm::Block, "throws", Some("IOException")),
             ]
         );

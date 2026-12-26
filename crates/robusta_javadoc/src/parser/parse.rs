@@ -15,7 +15,7 @@ use crate::{
 
 use super::{
     Javadoc, JavadocKind,
-    javadoc_tag::{Tag, TagForm, description_start, tag_name_character},
+    javadoc_tag::{Tag, TagForm, description_start, reference_len, tag_name_character},
     utils::run_len,
 };
 
@@ -304,7 +304,7 @@ impl<'a> Parser<'a> {
             // The Markdown of a block tag is on its own, so nothing before it stays open.
             self.items.clear();
             self.block = OpenBlock::None;
-            let tag = Tag::block(&text[1..], self.position);
+            let tag = Tag::block(&self.rest()[1..], self.position);
             let start = description_start(self.content, &tag);
             self.parts.tags.push(tag);
             self.tag_text(start);
@@ -446,21 +446,13 @@ impl<'a> Parser<'a> {
     /// Step over what the inline tag `name` names, up to a brace in it: the reference of a link, whose
     /// brackets can hold white space, or the term of an index. It holds no HTML or code.
     fn subject(&mut self, name: &str) {
-        let has_brackets = match name {
-            "index" => false,
-            "link" | "linkplain" => true,
-            _ => return,
+        let text = self.rest();
+        let text = &text[..text.find(['{', '}']).unwrap_or(text.len())];
+        self.position += match name {
+            "index" => text.find(|ch: char| ch.is_ascii_whitespace()).unwrap_or(text.len()),
+            "link" | "linkplain" => reference_len(text).unwrap_or(text.len()),
+            _ => 0,
         };
-        let mut depth = 0i32;
-        let length = self.rest().bytes().position(|byte| {
-            match byte {
-                b'(' | b'<' if has_brackets => depth += 1,
-                b')' | b'>' if has_brackets => depth -= 1,
-                _ => {}
-            }
-            matches!(byte, b'{' | b'}') || depth == 0 && byte.is_ascii_whitespace()
-        });
-        self.position = length.map_or(self.content.len(), |length| self.position + length);
     }
 
     /// Step over the two characters of an escape.
@@ -700,6 +692,12 @@ mod tests {
             ("@see A#b(\n@since 1)", &["@see", "@since"]),
             ("@see A#b( {@code x}", &["@see", "{@code x}"]),
             ("@throws\n@see A", &["@throws", "@see"]),
+            ("@see Map<A,\n    B>\n    {@code x}", &["@see"]),
+            // `@see` can hold HTML in place of a reference.
+            ("@see <em>{@code x\n@since b} c</em>", &["@see", "{@code x\n@since b}"]),
+            ("@see <p>{@return </ul>\n@since b}", &["@see", "{@return </ul>\n@since b}"]),
+            ("@throws <em>{@code x\n@since b} c</em>", &["@throws", "@since"]),
+            ("@throws {@code x\n@since b} c", &["@throws", "@since"]),
             // All whitespace after the name of a parameter is skipped.
             ("@param a\n\n    {@code x}", &["@param", "{@code x}"]),
             ("@param a- b\n\n      {@code x}", &["@param"]),
