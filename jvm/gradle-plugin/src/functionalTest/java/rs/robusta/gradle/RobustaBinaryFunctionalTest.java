@@ -25,7 +25,9 @@ import rs.robusta.plugin.common.RobustaPlatform;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static rs.robusta.gradle.FunctionalTestSupport.PLUGIN_BUILD;
 import static rs.robusta.gradle.FunctionalTestSupport.createPluginProject;
+import static rs.robusta.gradle.FunctionalTestSupport.createProject;
 import static rs.robusta.gradle.FunctionalTestSupport.kotlinString;
 import static rs.robusta.gradle.FunctionalTestSupport.newTestKitDirectory;
 import static rs.robusta.gradle.FunctionalTestSupport.pluginVersion;
@@ -44,7 +46,7 @@ class RobustaBinaryFunctionalTest {
         assertTrue(first.getOutput().contains("fake robusta stdout"));
         assertTrue(first.getOutput().contains("Configuration cache entry stored"));
 
-        Path extracted = extracted(testKitDirectory);
+        Path extracted = extracted(testKitDirectory.resolve("caches/robusta"));
         assertTrue(Files.isRegularFile(extracted));
         FileTime sentinel = FileTime.fromMillis(1_700_000_000_000L);
         Files.setLastModifiedTime(extracted, sentinel);
@@ -74,7 +76,7 @@ class RobustaBinaryFunctionalTest {
 
         assertTrue(failure.getOutput().contains("Robusta checksum mismatch"), failure.getOutput());
         assertTrue(failure.getOutput().contains("expected " + "0".repeat(64)));
-        assertTrue(Files.notExists(extracted(testKitDirectory)));
+        assertTrue(Files.notExists(extracted(testKitDirectory.resolve("caches/robusta"))));
     }
 
     @Test
@@ -104,7 +106,7 @@ class RobustaBinaryFunctionalTest {
             failure.getOutput().contains("rs.robusta:robusta-binary:" + pluginVersion()),
             failure.getOutput()
         );
-        assertTrue(Files.notExists(extracted(testKitDirectory)));
+        assertTrue(Files.notExists(extracted(testKitDirectory.resolve("caches/robusta"))));
     }
 
     @Test
@@ -168,20 +170,16 @@ class RobustaBinaryFunctionalTest {
         assertTrue(result.getOutput().contains("fake robusta stdout"), result.getOutput());
     }
 
+    // Builds that share a Gradle home also wait on Gradle's own locks, so each has its own home.
     @Test
     void concurrentBuildsShareOneAtomicExtraction() throws Exception {
-        Path firstProject = createPluginProject(temporaryDirectory, "concurrent-a");
-        Path secondProject = createPluginProject(temporaryDirectory, "concurrent-b");
-        Path testKitDirectory = newTestKitDirectory("concurrent");
-        Path initScript = fakeRepository(testKitDirectory, true);
+        Path cacheRoot = temporaryDirectory.resolve("cache");
         ExecutorService executor = Executors.newFixedThreadPool(2);
         try {
-            Future<BuildResult> first = executor.submit(
-                () -> runner(firstProject, initScript, testKitDirectory, arguments(false)).build()
-            );
-            Future<BuildResult> second = executor.submit(
-                () -> runner(secondProject, initScript, testKitDirectory, arguments(false)).build()
-            );
+            Future<BuildResult> first =
+                executor.submit(() -> buildSharing(cacheRoot, "concurrent-a", "concurrent-b"));
+            Future<BuildResult> second =
+                executor.submit(() -> buildSharing(cacheRoot, "concurrent-b", "concurrent-a"));
 
             assertTrue(first.get(2, TimeUnit.MINUTES).getOutput().contains("fake robusta stdout"));
             assertTrue(second.get(2, TimeUnit.MINUTES).getOutput().contains("fake robusta stdout"));
@@ -189,9 +187,36 @@ class RobustaBinaryFunctionalTest {
             executor.shutdownNow();
         }
 
-        Path extracted = extracted(testKitDirectory);
-        assertTrue(Files.isRegularFile(extracted));
-        assertTrue(Files.size(extracted) > 0);
+        assertArrayEquals(
+            Files.readAllBytes(FunctionalTestSupport.fakeExecutable()),
+            Files.readAllBytes(extracted(cacheRoot))
+        );
+    }
+
+    /** Builds {@code name}, which extracts to {@code cacheRoot} once {@code other} is ready to. */
+    private BuildResult buildSharing(Path cacheRoot, String name, String other) throws Exception {
+        Path project = createProject(
+            temporaryDirectory,
+            name,
+            PLUGIN_BUILD
+                + """
+                    tasks.withType<rs.robusta.gradle.AbstractRobustaTask>().configureEach {
+                        cacheRoot = file("%s")
+                        doFirst {
+                            file("ready").createNewFile()
+                            val deadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(1)
+                            while (!file("../%s/ready").exists()) {
+                                check(System.nanoTime() < deadline) { "The other build is late" }
+                                Thread.sleep(1)
+                            }
+                        }
+                    }
+                    """
+                    .formatted(kotlinString(cacheRoot), other)
+        );
+        Path testKitDirectory = newTestKitDirectory(name);
+        Path initScript = fakeRepository(testKitDirectory, true);
+        return runner(project, initScript, testKitDirectory, arguments(false)).build();
     }
 
     private static Path fakeRepository(Path testKitDirectory, boolean validChecksum)
@@ -205,10 +230,9 @@ class RobustaBinaryFunctionalTest {
         );
     }
 
-    private static Path extracted(Path testKitDirectory) {
+    private static Path extracted(Path cacheRoot) {
         RobustaPlatform platform = BinaryRepository.hostPlatform();
-        return testKitDirectory
-            .resolve("caches/robusta")
+        return cacheRoot
             .resolve(pluginVersion())
             .resolve(platform.triple())
             .resolve(platform.extractedBinaryName());
