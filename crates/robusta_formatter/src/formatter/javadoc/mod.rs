@@ -424,7 +424,7 @@ fn edit_description_paragraphs(blocks: &mut [Block], kind: JavadocKind, options:
         let ends_verbatim = flow.ends_verbatim();
         let atoms = flow.atoms_mut();
         if options.capitalize_descriptions
-            && (starts || paragraph)
+            && starts
             && !starts_verbatim
             && let Some(first) = first.and_then(|first| atoms.get_mut(first))
         {
@@ -444,7 +444,7 @@ fn edit_description_paragraphs(blocks: &mut [Block], kind: JavadocKind, options:
 /// Whether a paragraph boundary lies before each block, with a final entry
 /// for the end. A traditional paragraph starts at `<p>`, at a block tag, or at
 /// text after a blank line that follows paragraph text. Text next to other
-/// block HTML stays in the paragraph around it.
+/// block HTML stays in the paragraph around it, as does all text in an inline tag.
 fn paragraph_breaks(blocks: &[Block], kind: JavadocKind, options: JavadocOptions) -> Vec<bool> {
     let mut breaks = vec![false; blocks.len() + 1];
     breaks[0] = true;
@@ -476,10 +476,10 @@ fn paragraph_breaks(blocks: &[Block], kind: JavadocKind, options: JavadocOptions
             continue;
         }
         let after_blank = content_end < index;
-        if flow.tag_name().is_some()
+        let starts_paragraph = flow.tag_name().is_some()
             || start == Some(HtmlBlock::Paragraph)
-            || (after_blank && after_text && start.is_none())
-        {
+            || (after_blank && after_text && start.is_none());
+        if starts_paragraph && !flow.starts_in_inline_tag() {
             breaks[content_end..=index].fill(true);
         }
         after_text = flow.html_end().is_none() && start != Some(HtmlBlock::Preformatted);
