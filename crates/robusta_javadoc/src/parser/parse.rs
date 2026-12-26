@@ -8,7 +8,7 @@ use robusta_syntax::{
 };
 
 use crate::{
-    html::starts_html_comment,
+    html::{attribute_values, starts_html_comment},
     markdown::columns,
     structure::{balanced_inline_end, starts_with_escape},
 };
@@ -85,16 +85,26 @@ pub struct JavadocParts {
     pub code: Vec<Range<usize>>,
     /// The HTML comments of a traditional comment.
     pub html_comments: Vec<Range<usize>>,
+    /// The attribute values of the HTML tags of a traditional comment, with their quotes.
+    pub attribute_values: Vec<Range<usize>>,
     /// Whether a `<!--` in a traditional comment is text because every `-->` is before it.
     pub has_unclosed_html_comment: bool,
     /// Whether the last code block has no closing fence.
     pub ends_in_fence: bool,
 }
 
+impl JavadocParts {
+    /// Whether the character at `position` is in an attribute value.
+    pub fn is_attribute_value(&self, position: usize) -> bool {
+        self.attribute_values.iter().any(|value| value.contains(&position))
+    }
+}
+
 /// Find the tags and escapes in the `content` of a comment, stepping over the code in Markdown.
 ///
 /// As in javadoc, this comes before the Markdown is parsed, and HTML and tables are text here,
-/// apart from the HTML comments of a traditional comment, which hold no tags.
+/// apart from the HTML comments of a traditional comment, which hold no tags, and its attribute
+/// values, which hold only inline tags.
 ///
 /// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#inline-tags-and-block-tags>.
 pub fn parse_javadoc(content: &str, kind: JavadocKind) -> JavadocParts {
@@ -173,6 +183,11 @@ impl<'a> Parser<'a> {
                 }
                 b'<' if !self.is_markdown() && starts_html_comment(self.rest()) => {
                     if self.html_comment(form) {
+                        continue;
+                    }
+                }
+                b'<' if !self.is_markdown() => {
+                    if self.html_tag() {
                         continue;
                     }
                 }
@@ -371,6 +386,35 @@ impl<'a> Parser<'a> {
         true
     }
 
+    /// Step over an HTML tag with attribute values, reading the inline tags in them, and return
+    /// whether there is one.
+    fn html_tag(&mut self) -> bool {
+        let start = self.position;
+        let Some((values, length)) =
+            attribute_values(self.rest()).filter(|(values, _)| !values.is_empty())
+        else {
+            return false;
+        };
+        for value in values {
+            let value = start + value.start..start + value.end;
+            // Before the values in its inline tags, which start after it.
+            self.parts.attribute_values.push(value.clone());
+            self.position = self.position.max(value.start);
+            while let Some(text) = self.content.get(self.position..value.end)
+                && let Some(offset) = text.find("{@")
+            {
+                self.position += offset;
+                if self.tag_name_len() == 0 {
+                    self.position += 1;
+                } else {
+                    self.inline_tag();
+                }
+            }
+        }
+        self.position = self.position.max(start + length);
+        true
+    }
+
     /// Read an inline tag, and return whether it is closed. One that is not runs to the end.
     fn inline_tag(&mut self) -> bool {
         let start = self.position;
@@ -379,8 +423,9 @@ impl<'a> Parser<'a> {
         self.position = name.end;
         let closed = match &self.content[name.clone()] {
             // The tags that hold Markdown. The braces in the text of another only have to balance.
-            "index" | "link" | "linkplain" | "return" | "summary" => {
+            name @ ("index" | "link" | "linkplain" | "return" | "summary") => {
                 self.tag_text(self.content.len() - self.rest().trim_start().len());
+                self.subject(name);
                 self.text(TagForm::Inline)
             }
             _ => balanced_inline_end(self.content, start)
@@ -396,6 +441,26 @@ impl<'a> Parser<'a> {
             Tag::parse(TagForm::Inline, &self.content[name.start..body_end], start..self.position);
         self.parts.tags.insert(index, tag.with_closed(closed));
         closed
+    }
+
+    /// Step over what the inline tag `name` names, up to a brace in it: the reference of a link, whose
+    /// brackets can hold white space, or the term of an index. It holds no HTML or code.
+    fn subject(&mut self, name: &str) {
+        let has_brackets = match name {
+            "index" => false,
+            "link" | "linkplain" => true,
+            _ => return,
+        };
+        let mut depth = 0i32;
+        let length = self.rest().bytes().position(|byte| {
+            match byte {
+                b'(' | b'<' if has_brackets => depth += 1,
+                b')' | b'>' if has_brackets => depth -= 1,
+                _ => {}
+            }
+            matches!(byte, b'{' | b'}') || depth == 0 && byte.is_ascii_whitespace()
+        });
+        self.position = length.map_or(self.content.len(), |length| self.position + length);
     }
 
     /// Step over the two characters of an escape.
@@ -699,6 +764,14 @@ mod tests {
             ("a <!-->\n@since 1\n-->\n@see A", &["@see"]),
             ("{@link A <!-- } --> b} c", &["{@link A <!-- } --> b}"]),
             ("{@code <!--}\n@since 1\n-->", &["{@code <!--}", "@since"]),
+            ("a <b c=\"<!--\"> --> {@code d}\n@since 1", &["{@code d}", "@since"]),
+            ("a <b c='\n@since 1\n{@code '}'>\n@see A", &["{@code '}", "@see"]),
+            ("{@link A <b c=\"}\"> d} e", &["{@link A <b c=\"}\"> d}"]),
+            ("{@link A<b c=\"} d\"> e}", &["{@link A<b c=\"}"]),
+            ("{@link A#b(C <b c=\"} d\"> e}", &["{@link A#b(C <b c=\"}"]),
+            ("{@index a<b c=\"} d\"> e}", &["{@index a<b c=\"}"]),
+            ("a <b c=\"\n@since 1\n\" \"d\">", &["@since"]),
+            ("a <b c:d=\"\n@since 1\n\">", &["@since"]),
         ] {
             let found = tags_and_escapes(content, JavadocKind::Traditional);
             assert_eq!(found, expected, "{content}");
