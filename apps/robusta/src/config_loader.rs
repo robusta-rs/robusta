@@ -1,5 +1,4 @@
-use std::fmt;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use robusta_config::IgnorePatterns;
 use robusta_formatter::Options;
@@ -21,7 +20,6 @@ pub struct Config {
 
 #[derive(Debug)]
 pub struct LoadedConfig {
-    pub path: PathBuf,
     pub config: Config,
     /// The format section as written, for `.editorconfig` to fill.
     pub(crate) format: FormatConfig,
@@ -29,64 +27,7 @@ pub struct LoadedConfig {
     pub(crate) run_option: Option<&'static str>,
 }
 
-#[derive(Debug)]
-pub enum ConfigError {
-    Read { path: PathBuf, source: std::io::Error },
-    Parse { path: Option<PathBuf>, source: serde_saphyr::Error },
-    ImportGroup { path: Option<PathBuf>, message: String },
-    ImportSectionOrder { path: Option<PathBuf>, message: String },
-    OptionValue { path: Option<PathBuf>, key: &'static str, message: String },
-    Lint { path: Option<PathBuf>, message: String },
-}
-
-impl fmt::Display for ConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Read { path, source } => {
-                write!(f, "{}: failed to read config: {source}", path.display())
-            }
-            Self::Parse { path: Some(path), source } => {
-                write!(f, "{}: failed to parse config: {source}", path.display())
-            }
-            Self::Parse { path: None, source } => write!(f, "failed to parse config: {source}"),
-            Self::ImportGroup { path: Some(path), message } => {
-                write!(f, "{}: {message}", path.display())
-            }
-            Self::ImportGroup { path: None, message } => write!(f, "{message}"),
-            Self::ImportSectionOrder { path: Some(path), message } => {
-                write!(f, "{}: invalid format.import-order.sections: {message}", path.display())
-            }
-            Self::ImportSectionOrder { path: None, message } => {
-                write!(f, "invalid format.import-order.sections: {message}")
-            }
-            Self::OptionValue { path: Some(path), key, message } => {
-                write!(f, "{}: invalid format.{key}: {message}", path.display())
-            }
-            Self::OptionValue { path: None, key, message } => {
-                write!(f, "invalid format.{key}: {message}")
-            }
-            Self::Lint { path: Some(path), message } => {
-                write!(f, "{}: invalid lint config: {message}", path.display())
-            }
-            Self::Lint { path: None, message } => write!(f, "invalid lint config: {message}"),
-        }
-    }
-}
-
-impl std::error::Error for ConfigError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Read { source, .. } => Some(source),
-            Self::Parse { source, .. } => Some(source),
-            Self::ImportGroup { .. }
-            | Self::ImportSectionOrder { .. }
-            | Self::OptionValue { .. }
-            | Self::Lint { .. } => None,
-        }
-    }
-}
-
-fn into_config(config: ConfigFile, path: Option<&Path>) -> Result<Config, ConfigError> {
+fn into_config(config: ConfigFile) -> Result<Config, String> {
     // Destructure exhaustively so a new schema field cannot be added without
     // forcing this projection to consume it.
     let ConfigFile { format, ignore_patterns, lint } = config;
@@ -96,10 +37,10 @@ fn into_config(config: ConfigFile, path: Option<&Path>) -> Result<Config, Config
         overrides: format_overrides,
         ignore_patterns: format_ignore_patterns,
     } = format.unwrap_or_default();
-    let options = to_robusta_formatter(&format, validate(&format, path)?);
+    let options = to_robusta_formatter(&format, validate(&format)?);
     let format_overrides = format_overrides.unwrap_or_default();
     for r#override in &format_overrides {
-        validate(&r#override.options, path)?;
+        validate(&r#override.options)?;
     }
     let mut lint = lint.unwrap_or_default();
     let lint_ignore_patterns = lint.ignore_patterns.take();
@@ -110,10 +51,8 @@ fn into_config(config: ConfigFile, path: Option<&Path>) -> Result<Config, Config
         format_ignore_patterns: format_ignore_patterns.unwrap_or_default(),
         lint_ignore_patterns: lint_ignore_patterns.unwrap_or_default(),
         format_overrides,
-        lint: ConfigStoreBuilder::from_config(lint).map_err(|error| ConfigError::Lint {
-            path: path.map(Path::to_path_buf),
-            message: error.to_string(),
-        })?,
+        lint: ConfigStoreBuilder::from_config(lint)
+            .map_err(|err| format!("invalid lint config: {err}"))?,
     })
 }
 
@@ -121,11 +60,11 @@ fn into_config(config: ConfigFile, path: Option<&Path>) -> Result<Config, Config
 ///
 /// Returns an error when the YAML is malformed or an option value is invalid.
 #[cfg(test)]
-pub fn parse_config(source: &str) -> Result<Config, ConfigError> {
-    into_config(parse_config_file(source, None)?, None)
+pub fn parse_config(source: &str) -> Result<Config, String> {
+    into_config(parse_config_file(source)?)
 }
 
-fn parse_config_file(source: &str, path: Option<&Path>) -> Result<ConfigFile, ConfigError> {
+fn parse_config_file(source: &str) -> Result<ConfigFile, String> {
     Ok(serde_saphyr::from_str_with_options::<Option<ConfigFile>>(
         source,
         serde_saphyr::options! {
@@ -135,16 +74,16 @@ fn parse_config_file(source: &str, path: Option<&Path>) -> Result<ConfigFile, Co
             ignore_binary_tag_for_string: true,
         },
     )
-    .map_err(|source| ConfigError::Parse { path: path.map(Path::to_path_buf), source })?
+    .map_err(|err| format!("failed to parse config: {err}"))?
     .unwrap_or_default())
 }
 
-fn load_config_with_path(source: &str, path: &Path) -> Result<LoadedConfig, ConfigError> {
-    let config = parse_config_file(source, Some(path))?;
+fn load_config(source: &str) -> Result<LoadedConfig, String> {
+    let config = parse_config_file(source)?;
     let format = config.format.as_ref().map_or_default(|format| format.format_config.clone());
     let run_option = config.lint.as_ref().and_then(|lint| first_run_option(&lint.options));
-    let config = into_config(config, Some(path))?;
-    Ok(LoadedConfig { path: path.to_path_buf(), config, format, run_option })
+    let config = into_config(config)?;
+    Ok(LoadedConfig { config, format, run_option })
 }
 
 fn first_run_option(options: &OptionsConfig) -> Option<&'static str> {
@@ -160,19 +99,20 @@ fn first_run_option(options: &OptionsConfig) -> Option<&'static str> {
 
 /// # Errors
 ///
-/// Returns an error when the file cannot be read, its YAML is malformed, or
-/// an option value is invalid.
-pub fn load_path(path: &Path) -> Result<LoadedConfig, ConfigError> {
-    let source = std::fs::read_to_string(path)
-        .map_err(|source| ConfigError::Read { path: path.to_path_buf(), source })?;
-    load_config_with_path(&source, path)
+/// Returns an error that names `path` when the file cannot be read, its YAML
+/// is malformed, or an option value is invalid.
+pub fn load_path(path: &Path) -> Result<LoadedConfig, String> {
+    std::fs::read_to_string(path)
+        .map_err(|err| format!("failed to read config: {err}"))
+        .and_then(|source| load_config(&source))
+        .map_err(|message| format!("{}: {message}", path.display()))
 }
 
 #[cfg(test)]
 mod tests {
     use std::path::Path;
 
-    use super::{Config, ConfigError, load_config_with_path, load_path, parse_config};
+    use super::{Config, load_config, load_path, parse_config};
     use crate::mode::to_yaml;
     use robusta_allocator::Allocator;
     use robusta_config::{IgnorePatterns, discover_config_path};
@@ -187,7 +127,7 @@ mod tests {
     };
     use robusta_semantic::SemanticBuilder;
 
-    fn parse_options(source: &str) -> Result<Options, ConfigError> {
+    fn parse_options(source: &str) -> Result<Options, String> {
         parse_config(source).map(|config| config.options)
     }
 
@@ -348,20 +288,18 @@ format:
             let error = parse_options(&format!("format:\n  javadoc: {mode}\n"))
                 .expect_err("old javadoc modes should fail");
             assert!(
-                error
-                    .to_string()
-                    .contains("expected true, false, or a mapping of Javadoc settings"),
+                error.contains("expected true, false, or a mapping of Javadoc settings"),
                 "{error}"
             );
         }
 
         let error = parse_options("format:\n  javadoc:\n    prefer-code-fences: true\n")
             .expect_err("unknown javadoc settings should fail");
-        assert!(error.to_string().contains("unknown field `prefer-code-fences`"), "{error}");
+        assert!(error.contains("unknown field `prefer-code-fences`"), "{error}");
 
         let error = parse_options("format:\n  javadoc:\n    line-wrapping-style: balance\n")
             .expect_err("unknown wrapping styles should fail");
-        assert!(error.to_string().contains("unknown variant `balance`"), "{error}");
+        assert!(error.contains("unknown variant `balance`"), "{error}");
     }
 
     #[test]
@@ -395,7 +333,7 @@ format:
 
         let error =
             parse_options("format:\n  text-blocks: google\n").expect_err("a string should fail");
-        assert!(error.to_string().contains("invalid type"), "{error}");
+        assert!(error.contains("invalid type"), "{error}");
     }
 
     #[test]
@@ -418,7 +356,7 @@ format:
             let error = parse_options(&format!("format:\n  chain-break-after: [{name:?}]\n"))
                 .expect_err("a name no method has should fail");
             assert_eq!(
-                error.to_string(),
+                error,
                 format!("invalid format.chain-break-after: {name:?} matches no method name")
             );
         }
@@ -429,7 +367,7 @@ format:
         let error = parse_options("format:\n  after-closing-brace: next-line\n")
             .expect_err("unknown placement should fail");
 
-        assert!(error.to_string().contains("unknown variant `next-line`"), "{error}");
+        assert!(error.contains("unknown variant `next-line`"), "{error}");
     }
 
     #[test]
@@ -450,7 +388,7 @@ format:
         let error = parse_options("format:\n  line-ending: platform\n")
             .expect_err("unknown line ending should fail");
 
-        assert!(error.to_string().contains("platform"), "{error}");
+        assert!(error.contains("platform"), "{error}");
     }
 
     #[test]
@@ -462,7 +400,7 @@ format:
             let expected = format!(
                 "unknown field `{key}`, expected one of `format`, `ignore-patterns`, `lint`"
             );
-            assert!(error.to_string().contains(&expected), "{error}");
+            assert!(error.contains(&expected), "{error}");
         }
     }
 
@@ -571,7 +509,6 @@ lint:
 
     #[test]
     fn a_loaded_config_names_its_first_run_wide_option() {
-        let path = std::path::Path::new("robusta.yaml");
         for (source, expected) in [
             ("", None),
             ("lint:\n  options: {}\n", None),
@@ -593,7 +530,7 @@ lint:
                 Some("lint.options.max-warnings"),
             ),
         ] {
-            let loaded = load_config_with_path(source, path).expect("config should load");
+            let loaded = load_config(source).expect("config should load");
             assert_eq!(loaded.run_option, expected, "{source}");
         }
     }
@@ -685,7 +622,7 @@ lint:
         )
         .expect_err("unknown rule should fail");
 
-        assert!(error.to_string().contains("unknown rule \"redundant-semicolon\""));
+        assert!(error.contains("unknown rule \"redundant-semicolon\""));
     }
 
     const SPARE: &str = "local variable `spare` is never read";
@@ -815,10 +752,7 @@ lint:
             ("unused-local-variable: [warn, {}, {}]", "invalid length 3"),
         ] {
             let source = format!("lint:\n  rules:\n    {rule}\n");
-            let error = load_config_with_path(&source, std::path::Path::new("robusta.yaml"))
-                .expect_err("invalid rule value should fail");
-            let error = error.to_string();
-            assert!(error.starts_with("robusta.yaml: "), "{error}");
+            let error = parse_config(&source).expect_err("invalid rule value should fail");
             assert!(error.contains(message), "{error}");
         }
     }
@@ -842,8 +776,8 @@ lint:
         )
         .expect_err("unknown lint severity should fail");
 
-        assert!(unknown_key.to_string().contains("unknown field `rule`"));
-        assert!(unknown_severity.to_string().contains("warning"));
+        assert!(unknown_key.contains("unknown field `rule`"));
+        assert!(unknown_severity.contains("warning"));
     }
 
     #[test]
@@ -856,7 +790,7 @@ format:
         )
         .expect_err("unknown format keys should fail");
 
-        assert!(error.to_string().contains("line_widht"));
+        assert!(error.contains("line_widht"));
     }
 
     #[test]
@@ -869,7 +803,6 @@ format:
         )
         .expect_err("zero line width should fail");
 
-        let error = error.to_string();
         assert!(error.contains("format.line-width"));
         assert!(error.contains("between 1 and 320; got 0"));
     }
@@ -906,8 +839,7 @@ format:
         {
             let source = format!("format:\n  {key}: {value}\n");
             let error = parse_options(&source)
-                .expect_err("the first value beyond each width range should fail")
-                .to_string();
+                .expect_err("the first value beyond each width range should fail");
             assert!(error.contains(&format!("format.{key}")), "{error}");
             assert!(error.contains(&format!("between {range}; got {value}")), "{error}");
         }
@@ -1032,8 +964,8 @@ format:
         )
         .expect_err("unknown import section should fail");
 
-        assert!(duplicate.to_string().contains("static is duplicated"));
-        assert!(unknown.to_string().contains("unknown variant `unknown`"));
+        assert!(duplicate.contains("static is duplicated"));
+        assert!(unknown.contains("unknown variant `unknown`"));
     }
 
     #[test]
@@ -1056,9 +988,8 @@ format:
             let error =
                 parse_options(&format!("format:\n  import-order:\n    groups: [{group:?}]\n"))
                     .expect_err("a group that is no name should fail");
-            let message = error.to_string();
             let expected = format!("import group {group:?} is not a dotted package prefix or `*`");
-            assert!(message.contains(&expected), "{message}");
+            assert!(error.contains(&expected), "{error}");
         }
     }
 
@@ -1088,7 +1019,7 @@ format:
         )
         .expect_err("duplicate import matchers should fail");
 
-        assert!(error.to_string().contains("import group \"java\" is duplicated"));
+        assert!(error.contains("import group \"java\" is duplicated"));
     }
 
     #[test]
@@ -1134,7 +1065,7 @@ format:
         let error = parse_options("format:\n  import-order:\n    groups: [[]]\n")
             .expect_err("an empty nested import group should fail");
 
-        assert!(error.to_string().contains("import group must not be empty"));
+        assert!(error.contains("import group must not be empty"));
     }
 
     #[test]
@@ -1199,7 +1130,7 @@ lint:
         let error = parse_config("files:\n  exclude:\n    - \"build/**\"\n")
             .expect_err("`files` is not a config key");
 
-        assert!(error.to_string().contains("unknown field `files`"), "{error}");
+        assert!(error.contains("unknown field `files`"), "{error}");
     }
 
     #[test]
@@ -1214,10 +1145,9 @@ lint:
                     parse_config(&format!("{section}{indent}ignore-patterns: [{pattern:?}]\n"))
                         .expect_err("invalid pattern should fail the config");
 
-                let message = error.to_string();
-                assert!(message.contains(&format!("{pattern:?}")), "{message}");
-                assert!(message.contains(reason), "{message}");
-                assert!(message.contains(&format!("line {line} column")), "{message}");
+                assert!(error.contains(&format!("{pattern:?}")), "{error}");
+                assert!(error.contains(reason), "{error}");
+                assert!(error.contains(&format!("line {line} column")), "{error}");
             }
         }
     }
@@ -1243,7 +1173,7 @@ ignore-patterns: ["generated/"]
             .expect("config should be discovered");
         let loaded = load_path(&discovered).expect("loading should not fail");
 
-        assert_eq!(loaded.path, config_path);
+        assert_eq!(discovered, config_path);
         assert_eq!(loaded.config.options.line_width.value(), 88);
         assert_eq!(loaded.config.options.indent_width.value(), 2);
         assert_eq!(loaded.config.ignore_patterns, IgnorePatterns::new(["generated/"]));

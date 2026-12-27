@@ -182,9 +182,8 @@ pub fn config_for_input(
     let input = normalize_path(working_directory.join(input));
     let config_path = single_config_path(options, &working_directory, &input);
     let (mut config, format) = if let Some(config_path) = config_path {
-        let loaded = config_loader::load_path(&config_path).map_err(|err| {
-            out.stderr_line(&err.to_string());
-        })?;
+        let loaded =
+            config_loader::load_path(&config_path).map_err(|message| out.stderr_line(&message))?;
         (loaded.config, loaded.format)
     } else {
         (config_loader::Config::default(), FormatConfig::default())
@@ -192,9 +191,8 @@ pub fn config_for_input(
     if !features.resolves_format() {
         return Ok(config);
     }
-    let editorconfig_resolver = editorconfig::Resolver::for_input(&input).map_err(|err| {
-        out.stderr_line(&err.to_string());
-    })?;
+    let editorconfig_resolver =
+        editorconfig::Resolver::for_input(&input).map_err(|message| out.stderr_line(&message))?;
     let mut policy = FormatPolicy::new(format, config.options, FormatOverrides::default());
     let options = policy
         .resolve(editorconfig_resolver.as_ref(), &input)
@@ -263,8 +261,8 @@ impl ConfigCache<editorconfig::Resolver> {
         out: &mut Output,
         path: &Path,
     ) -> Result<editorconfig::Resolver, ()> {
-        let file = editorconfig::ConfigFile::load(path)
-            .map_err(|err| out.stderr_line(&err.to_string()))?;
+        let file =
+            editorconfig::ConfigFile::load(path).map_err(|message| out.stderr_line(&message))?;
         // Discovery starts in the parent of the directory given here.
         let parent = match path.parent() {
             Some(directory) if !file.is_root() => self.resolve_editorconfig(out, directory)?,
@@ -583,17 +581,12 @@ pub fn load_selection(
     features: SelectionFeatures,
     filters: &[LintFilter],
 ) -> Result<LoadedSelection, ()> {
-    let loaded = match config_loader::load_path(config_path) {
-        Ok(loaded) => loaded,
-        Err(err) => {
-            out.stderr_line(&err.to_string());
-            return Err(());
-        }
-    };
-    let root = loaded.path.parent().unwrap_or_else(|| Path::new(""));
+    let loaded =
+        config_loader::load_path(config_path).map_err(|message| out.stderr_line(&message))?;
+    let root = config_path.parent().unwrap_or_else(|| Path::new(""));
     let compile = |out: &mut Output, patterns: &robusta_config::IgnorePatterns| {
         IgnoreMatcher::new(&[], patterns.as_slice(), root).map_err(|err| {
-            out.stderr_line(&format!("{}: {err}", loaded.path.display()));
+            out.stderr_line(&format!("{}: {err}", config_path.display()));
         })
     };
     let ignore_patterns = compile(out, &loaded.config.ignore_patterns)?;

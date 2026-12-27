@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use robusta_formatter::{
     AfterClosingBrace, CommentLineStrategy, DescriptionWithDot, ImportGroup, ImportMatcher,
     ImportOrder, ImportSection, IndentStyle, JavadocOptions, LineEnding, LineWrappingStyle,
@@ -13,7 +11,6 @@ use super::super::format_config::{
 };
 use super::ValidatedOptions;
 use super::validate::is_identifier;
-use crate::config_loader::ConfigError;
 
 /// Convert `FormatConfig` into `Options` for `robusta_formatter`.
 ///
@@ -115,14 +112,11 @@ fn to_javadoc(config: &JavadocConfig) -> Option<JavadocOptions> {
 /// # Errors
 ///
 /// Returns an error if a section or matcher is duplicated or a matcher is malformed.
-pub(super) fn to_import_order(
-    config: &FormatConfig,
-    path: Option<&Path>,
-) -> Result<Option<ImportOrder>, ConfigError> {
+pub(super) fn to_import_order(config: &FormatConfig) -> Result<Option<ImportOrder>, String> {
     let Some(ImportOrderConfig { sections, groups }) = &config.import_order else {
         return Ok(None);
     };
-    let sections = to_import_sections(sections.as_deref(), path)?;
+    let sections = to_import_sections(sections.as_deref())?;
     let Some(groups) = groups else {
         return Ok(Some(ImportOrder { sections, ..ImportOrder::default() }));
     };
@@ -131,17 +125,14 @@ pub(super) fn to_import_order(
     for group in groups {
         let raw_matchers = import_group_matchers(group);
         if raw_matchers.is_empty() {
-            return Err(import_group_error(path, "import group must not be empty"));
+            return Err("import group must not be empty".to_string());
         }
 
         let mut matchers = Vec::new();
         for raw in raw_matchers {
-            let matcher = parse_import_matcher(raw, path)?;
+            let matcher = parse_import_matcher(raw)?;
             if seen.contains(&matcher) {
-                return Err(import_group_error(
-                    path,
-                    format!("import group {raw:?} is duplicated"),
-                ));
+                return Err(format!("import group {raw:?} is duplicated"));
             }
 
             seen.push(matcher.clone());
@@ -157,8 +148,7 @@ pub(super) fn to_import_order(
 
 fn to_import_sections(
     config: Option<&[ImportSectionConfig]>,
-    path: Option<&Path>,
-) -> Result<Vec<ImportSection>, ConfigError> {
+) -> Result<Vec<ImportSection>, String> {
     let Some(config) = config else {
         return Ok(ImportOrder::default().sections);
     };
@@ -170,9 +160,9 @@ fn to_import_sections(
             ImportSectionConfig::Type => ImportSection::Type,
         };
         if sections.contains(&section) {
-            return Err(import_section_error(
-                path,
-                format!("{} is duplicated", import_section_name(section)),
+            return Err(format!(
+                "invalid format.import-order.sections: {} is duplicated",
+                import_section_name(section)
             ));
         }
         sections.push(section);
@@ -200,16 +190,13 @@ fn import_group_matchers(config: &ImportGroupConfig) -> &[String] {
     }
 }
 
-fn parse_import_matcher(raw: &str, path: Option<&Path>) -> Result<ImportMatcher, ConfigError> {
+fn parse_import_matcher(raw: &str) -> Result<ImportMatcher, String> {
     if raw == "*" {
         return Ok(ImportMatcher::All);
     }
 
     if !raw.split('.').all(is_identifier) {
-        return Err(import_group_error(
-            path,
-            format!("import group {raw:?} is not a dotted package prefix or `*`"),
-        ));
+        return Err(format!("import group {raw:?} is not a dotted package prefix or `*`"));
     }
 
     Ok(ImportMatcher::Prefix(raw.to_string()))
@@ -224,12 +211,4 @@ fn append_missing_default_group(
         return;
     }
     groups.push(ImportGroup { matchers: vec![matcher] });
-}
-
-fn import_group_error(path: Option<&Path>, message: impl Into<String>) -> ConfigError {
-    ConfigError::ImportGroup { path: path.map(Path::to_path_buf), message: message.into() }
-}
-
-fn import_section_error(path: Option<&Path>, message: impl Into<String>) -> ConfigError {
-    ConfigError::ImportSectionOrder { path: path.map(Path::to_path_buf), message: message.into() }
 }

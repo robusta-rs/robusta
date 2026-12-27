@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use cow_utils::CowUtils;
 use robusta_formatter::{ImportOrder, IndentWidth, LineWidth};
 use robusta_lexer::TokenKind;
@@ -7,7 +5,6 @@ use robusta_syntax::identifier::{IdentifierPart, identifier_part, is_identifier_
 
 use super::super::format_config::FormatConfig;
 use super::to_robusta_formatter::to_import_order;
-use crate::config_loader::ConfigError;
 
 /// Every value whose derivation can fail, derived once. `None` keeps the default.
 #[derive(Debug)]
@@ -24,12 +21,8 @@ pub struct ValidatedOptions {
 ///
 /// Returns an error if a width is out of range, a `chain-break-after` entry
 /// matches no method name, or the import order is invalid.
-pub fn validate(
-    config: &FormatConfig,
-    path: Option<&Path>,
-) -> Result<ValidatedOptions, ConfigError> {
-    let invalid =
-        |key, message| ConfigError::OptionValue { path: path.map(Path::to_path_buf), key, message };
+pub fn validate(config: &FormatConfig) -> Result<ValidatedOptions, String> {
+    let invalid = |key: &str, message: String| format!("invalid format.{key}: {message}");
     Ok(ValidatedOptions {
         line_width: config
             .line_width
@@ -47,7 +40,7 @@ pub fn validate(
             .map(chain_break_after)
             .transpose()
             .map_err(|message| invalid("chain-break-after", message))?,
-        import_order: to_import_order(config, path)?,
+        import_order: to_import_order(config)?,
     })
 }
 
