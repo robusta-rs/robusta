@@ -9,9 +9,7 @@ pub const fn is_horizontal_whitespace(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | 0x0c)
 }
 
-/// [`is_horizontal_whitespace`] for call sites that match on `char`, such as
-/// [`str::trim_start_matches`]. The set is the byte form's, so the two cannot
-/// drift apart.
+/// [`is_horizontal_whitespace`] for a `char`.
 #[inline]
 pub const fn is_horizontal_whitespace_char(character: char) -> bool {
     character.is_ascii() && is_horizontal_whitespace(character as u8)

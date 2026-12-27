@@ -1,10 +1,4 @@
-//! Java syntax vocabulary that sits *beneath* the AST.
-//!
-//! Operators, the semantic index types, and the kinds of symbols and references
-//! are facts about Java, not about any one representation of it. Keeping them
-//! here means a consumer can name an operator without depending on the tree, and
-//! name a symbol without depending on the analyser that populates the symbol
-//! table.
+//! Common code for Java syntax.
 
 use std::num::NonZeroU32;
 

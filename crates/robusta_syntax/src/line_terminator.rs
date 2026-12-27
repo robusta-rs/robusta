@@ -1,17 +1,12 @@
 //! Java line terminators: LF, CR, and CRLF (JLS §3.4).
 
-/// Whether `byte` starts a line terminator: `\n`, or the `\r` of `\r` /
-/// `\r\n`.
+/// Whether `byte` starts a line terminator.
 #[inline]
 pub const fn is_line_terminator(byte: u8) -> bool {
     matches!(byte, b'\n' | b'\r')
 }
 
-/// Byte length of the line terminator starting at `index`: 2 for `\r\n`,
-/// 1 for `\n` or a lone `\r`, and 0 when `index` is not at a terminator.
-///
-/// `source[index..index + terminator_len(source, index)]` therefore always
-/// steps over exactly one logical line break, or stays in place.
+/// Byte length of the line terminator at `index`, or 0 if there is none.
 #[inline]
 pub fn terminator_len(source: &str, index: usize) -> usize {
     match source.as_bytes().get(index) {
@@ -27,14 +22,12 @@ pub fn contains_line_terminator(text: &str) -> bool {
     text.bytes().any(is_line_terminator)
 }
 
-/// Split `text` into lines on `\n`, `\r`, and `\r\n`, yielding each line
-/// without its terminator.
+/// Like [`split_lines_with_endings`], without the terminators.
 pub fn split_lines(text: &str) -> impl Iterator<Item = &str> {
     split_lines_with_endings(text).map(|line| line.trim_end_matches(['\r', '\n']))
 }
 
-/// Split `text` into lines on `\n`, `\r`, and `\r\n`, retaining each line's
-/// terminator.
+/// Split `text` into lines, each with its terminator.
 ///
 /// Empty input and text ending in a terminator yield no empty last line.
 pub fn split_lines_with_endings(text: &str) -> SplitLinesWithEndings<'_> {

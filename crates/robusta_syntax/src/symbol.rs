@@ -4,7 +4,6 @@ use robusta_ast_macros::ast;
 use crate::reference::ReferenceKind;
 
 define_nonmax_u32_index_type! {
-    /// Stable index of one declared symbol in a compilation unit's symbol table.
     #[ast]
     #[content_eq(skip)]
     pub struct SymbolId;
@@ -62,13 +61,11 @@ impl SymbolKind {
         self.is_local_variable() || matches!(self, Self::Parameter | Self::CatchParameter)
     }
 
-    /// A field, including an enum constant or a record component's field.
     #[inline]
     const fn is_field(self) -> bool {
         matches!(self, Self::Field | Self::RecordComponent | Self::EnumConstant)
     }
 
-    /// A class or interface, or a single-type import of one.
     #[inline]
     const fn is_type_name(self) -> bool {
         matches!(self, Self::Type | Self::TypeImport)
@@ -95,7 +92,7 @@ impl SymbolKind {
         matches!(self, Self::TypeImport | Self::StaticImport)
     }
 
-    /// Whether a reference of kind `reference` can name a symbol of this kind.
+    /// Whether `reference` can name a symbol of this kind.
     #[inline]
     pub const fn can_be_referenced_by(self, reference: ReferenceKind) -> bool {
         match reference {

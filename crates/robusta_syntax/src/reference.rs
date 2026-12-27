@@ -8,7 +8,6 @@ use robusta_str::Ident;
 use crate::{node::NodeId, scope::ScopeId, symbol::SymbolId};
 
 define_nonmax_u32_index_type! {
-    /// Stable index of one resolved name reference in a compilation unit.
     #[ast]
     #[content_eq(skip)]
     pub struct ReferenceId;
@@ -65,7 +64,7 @@ impl<'a> Reference<'a> {
         self.name.as_str()
     }
 
-    /// The name with its precomputed hash, to look up a scope's symbols by.
+    /// The name with its hash, for symbol lookups.
     #[inline]
     pub const fn ident(&self) -> Ident<'a> {
         self.name

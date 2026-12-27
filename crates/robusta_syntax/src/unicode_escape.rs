@@ -13,7 +13,7 @@ impl<'a> SourceBytes<'a> {
         Self { bytes: source.as_bytes(), position: 0, eligible: true }
     }
 
-    /// Like iteration, with a caller-selected set of escapes to decode.
+    /// Like `next`, decoding only the escapes `decode_escape` accepts.
     pub fn next_with_escapes(
         &mut self,
         decode_escape: impl FnOnce(u8) -> bool,
@@ -38,7 +38,7 @@ impl<'a> SourceBytes<'a> {
     }
 }
 
-/// The value of the Unicode escape at `start`, and where it ends.
+/// Value and end offset of the Unicode escape at `start`.
 pub fn unicode_escape(bytes: &[u8], start: usize) -> Option<(u32, usize)> {
     if !bytes.get(start..)?.starts_with(b"\\u") {
         return None;
@@ -64,7 +64,7 @@ pub fn scan_code_unit(bytes: &[u8], mut pos: usize) -> (Option<u32>, usize) {
     (Some(value), pos)
 }
 
-/// Where the whitespace `is_whitespace` accepts, escaped or not, ends after `from`.
+/// End of the whitespace after `from`, escaped or not.
 #[expect(clippy::cast_possible_truncation, reason = "parsed source spans fit u32")]
 pub fn skip_whitespace(source: &str, from: u32, is_whitespace: impl Fn(u8) -> bool) -> u32 {
     let mut position = 0;
