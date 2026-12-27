@@ -11,7 +11,8 @@ use robusta_parser::{ParserReturn, Source};
 use robusta_semantic::SemanticBuilder;
 
 use crate::baseline::{self, Baseline};
-use crate::lint::{Execution, FixExecution, PreviewOutput};
+use crate::command::PreviewOutput;
+use crate::lint::{Execution, FixExecution};
 use crate::output_formatter::{self, OutputFormat, ReportStream};
 use crate::result::CliRunResult;
 use crate::walk::SelectedFile;

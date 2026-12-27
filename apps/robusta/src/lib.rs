@@ -43,7 +43,6 @@ pub fn run_cli() -> ExitCode {
         Ok(command) => command,
         Err(result) => return out.finish(result.report()),
     };
-    let color = output_formatter::ColorPolicy::resolve(command.color());
-    let result = run::run(command, &mut out, color);
+    let result = run::run(command, &mut out);
     out.finish(result.report())
 }
