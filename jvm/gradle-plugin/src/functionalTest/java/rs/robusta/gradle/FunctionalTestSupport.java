@@ -9,7 +9,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -31,10 +30,6 @@ final class FunctionalTestSupport {
     private static final String REAL_BINARY_PROPERTY = "robusta.real.binary";
     private static final String TEST_KIT_ROOT_PROPERTY = "robusta.testkit.root";
     static final String PLUGIN_BUILD = "plugins { id(\"rs.robusta\") }\n";
-
-    static {
-        Runtime.getRuntime().addShutdownHook(new Thread(FunctionalTestSupport::awaitDaemons));
-    }
 
     private FunctionalTestSupport() {}
 
@@ -150,7 +145,7 @@ final class FunctionalTestSupport {
         return value;
     }
 
-    /** Creates an empty Gradle home, which the build deletes once the test process has exited. */
+    /** Creates an empty Gradle home, which the next build that runs tests deletes. */
     static Path newTestKitDirectory(String name) throws IOException {
         String configuredRoot = System.getProperty(TEST_KIT_ROOT_PROPERTY);
         Path root = configuredRoot == null
@@ -158,28 +153,6 @@ final class FunctionalTestSupport {
             : Path.of(configuredRoot);
         Files.createDirectories(root);
         return Files.createTempDirectory(root, "robusta-" + name + "-");
-    }
-
-    /**
-     * Keeps the test process alive until its daemons, which TestKit's own shutdown hook stops, have
-     * exited, since a daemon writes to its Gradle home until then.
-     */
-    private static void awaitDaemons() {
-        ProcessHandle.current()
-            .children()
-            .filter(FunctionalTestSupport::isJava)
-            .map(ProcessHandle::onExit)
-            .toList()
-            .forEach(exit -> exit.orTimeout(30, TimeUnit.SECONDS).join());
-    }
-
-    /** On Windows, the console host is also a child and exits only after the test process. */
-    private static boolean isJava(ProcessHandle process) {
-        return process
-            .info()
-            .command()
-            .map(command -> Path.of(command).getFileName().toString().startsWith("java"))
-            .orElse(false);
     }
 
     static void assumeRealBinary() {
