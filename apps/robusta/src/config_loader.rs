@@ -18,7 +18,7 @@ pub struct Config {
     pub lint: ConfigStoreBuilder,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct LoadedConfig {
     pub config: Config,
     /// The format section as written, for `.editorconfig` to fill.
