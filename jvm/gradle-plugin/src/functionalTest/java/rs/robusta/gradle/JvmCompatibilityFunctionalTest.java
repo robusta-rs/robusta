@@ -4,16 +4,14 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
-import java.util.stream.Stream;
 
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.gradle.util.GradleVersion;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import rs.robusta.plugin.common.ConsumerJvm;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -23,14 +21,8 @@ import static rs.robusta.gradle.FunctionalTestSupport.recordRuns;
 import static rs.robusta.gradle.FunctionalTestSupport.recordedArguments;
 import static rs.robusta.gradle.FunctionalTestSupport.runner;
 
-/**
- * Runs the published plugin classes on each supported consumer JVM.
- *
- * <p>The build passes {@code <java version>|<gradle version>|<java home>} for each installed
- * JDK, so a missing one means fewer cases. Without entries, the current JVM and Gradle run.
- */
+/** Runs the published plugin classes on each supported consumer JVM. */
 class JvmCompatibilityFunctionalTest {
-    private static final String TARGETS_PROPERTY = "robusta.test.jvmTargets";
     // A daemon that ignored the requested Java home fails the test.
     private static final String REPORTED_JVM = "robusta-consumer-jvm=";
     private static final String BUILD_SCRIPT = PLUGIN_BUILD
@@ -40,54 +32,36 @@ class JvmCompatibilityFunctionalTest {
 
     @TestKitTempDir Path temporaryDirectory;
 
-    @ParameterizedTest(name = "Java {0} on Gradle {1}")
-    @MethodSource("targets")
-    void loadsAndExecutesOnConsumerJvm(String javaVersion, String gradleVersion, String javaHome)
-            throws Exception {
-        Path project = createProject(temporaryDirectory, "jvm-" + javaVersion, BUILD_SCRIPT);
+    @ParameterizedTest
+    @MethodSource("rs.robusta.plugin.common.ConsumerJvm#all")
+    void loadsAndExecutesOnConsumerJvm(ConsumerJvm jvm) throws Exception {
+        Path project = createProject(temporaryDirectory, "jvm-" + jvm.version(), BUILD_SCRIPT);
         Path record = recordRuns(project);
-        writeDaemonJavaHome(project, javaHome);
+        writeDaemonJavaHome(project, jvm.home());
 
         BuildResult result =
-            runner(project, "robustaCheck").withGradleVersion(gradleVersion).build();
+            runner(project, "robustaCheck").withGradleVersion(gradleVersion(jvm)).build();
 
         assertEquals(TaskOutcome.SUCCESS, result.task(":robustaCheck").getOutcome());
         assertEquals(List.of(List.of("check")), recordedArguments(record));
         assertTrue(
-            result.getOutput().contains(REPORTED_JVM + specificationVersion(javaVersion)),
+            result.getOutput().contains(REPORTED_JVM + jvm.specificationVersion()),
             result.getOutput()
         );
     }
 
-    private static String specificationVersion(String javaVersion) {
-        return "8".equals(javaVersion) ? "1.8" : javaVersion;
+    // Gradle 9 daemons require Java 17.
+    private static String gradleVersion(ConsumerJvm jvm) {
+        return jvm.version() >= 17
+            ? GradleVersion.current().getVersion()
+            : System.getProperty("robusta.test.latestGradle8Version");
     }
 
-    private static void writeDaemonJavaHome(Path project, String javaHome) throws IOException {
+    private static void writeDaemonJavaHome(Path project, Path javaHome) throws IOException {
         Files.writeString(
             project.resolve("gradle.properties"),
-            "org.gradle.java.home=" + javaHome.replace("\\", "\\\\") + "\n",
+            "org.gradle.java.home=" + javaHome.toString().replace("\\", "\\\\") + "\n",
             StandardCharsets.UTF_8
-        );
-    }
-
-    private static Stream<Arguments> targets() {
-        List<Arguments> configured =
-            Arrays.stream(System.getProperty(TARGETS_PROPERTY, "").split(","))
-                .map(String::trim)
-                .filter(target -> !target.isEmpty())
-                .map(target -> target.split("\\|", 3))
-                .map(fields -> Arguments.of(fields[0], fields[1], fields[2]))
-                .toList();
-        if (!configured.isEmpty()) {
-            return configured.stream();
-        }
-        return Stream.of(
-            Arguments.of(
-                System.getProperty("java.specification.version"),
-                GradleVersion.current().getVersion(),
-                System.getProperty("java.home")
-            )
         );
     }
 }

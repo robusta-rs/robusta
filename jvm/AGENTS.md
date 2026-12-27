@@ -13,6 +13,6 @@ just maven-test
 
 Both rebuild the native executable first, so the tests exercise the updated Rust code. `just ready` runs neither.
 
-Production sources compile with `--release 8`, and tests with Java 17. `just gradle-test` leaves out `:gradle-plugin:jvmCompatibilityTest`, which runs the plugin on Java 8, 11, 17, 21 and 25 in [CI](../.github/workflows/ci.yml).
+Production sources compile with `--release 8`, and tests with Java 17. Both commands leave out the `jvmCompatibilityTest` tasks, which run each plugin on Java 8, 11, 17, 21 and 25 in [CI](../.github/workflows/ci.yml).
 
 The CLI's snapshots and the Gradle functional tests both assert the format of printed diagnostics. Update both when it changes.

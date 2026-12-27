@@ -51,6 +51,11 @@ tasks.named<Test>("functionalTest") {
     systemProperty("robusta.functionalTest.cliVersion", robustaVersion)
 }
 
+tasks.named<Test>("jvmCompatibilityTest") {
+    dependsOn("publishMavenPublicationToFunctionalTestRepository")
+    useFunctionalTestRepository()
+}
+
 tasks.named("prepareMavenCentralPublishing") {
     dependsOn(":verifyReleaseVersion", ":validateMavenCentralSigning")
 }
