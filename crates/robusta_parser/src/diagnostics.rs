@@ -298,6 +298,14 @@ parser_diagnostics! {
             .with_label(span)
     };
 
+    switch_multiple_default(first_default: Span, other_default: Span) @ other_default => {
+        RobustaDiagnostic::error("a `default` label cannot appear more than once in a `switch`")
+            .with_labels([
+                other_default.primary_label("Another `default` label cannot appear here"),
+                first_default.label("First `default` label is here"),
+            ])
+    };
+
     expected_case_pattern(span: Span) @ span => {
         RobustaDiagnostic::error("expected a pattern after `,` in the switch label")
             .with_label(span)

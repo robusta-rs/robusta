@@ -84,6 +84,25 @@ impl Statement<'_> {
     }
 }
 
+impl<'a> SwitchItem<'a> {
+    /// The label, `None` for `default`.
+    pub fn label(&self) -> Option<&SwitchLabel<'a>> {
+        match self {
+            Self::Rule(rule) => rule.label.as_ref(),
+            Self::Case(case) => case.label.as_ref(),
+        }
+    }
+
+    /// `true` for `default` and `case null, default`.
+    pub fn is_default(&self) -> bool {
+        match self.label() {
+            None => true,
+            Some(SwitchLabel::Case(label)) => label.has_default,
+            Some(SwitchLabel::Pattern(_)) => false,
+        }
+    }
+}
+
 impl<'a> Expression<'a> {
     /// Whether this is a literal (JLS §3.10), a text block included.
     pub fn is_literal(&self) -> bool {
