@@ -33,7 +33,7 @@ use crate::utils::format_node_without_trailing_comments::format_content_without_
 use crate::utils::small_expression::is_small_expression;
 use crate::utils::{is_header_condition, starts_header_condition, starts_line};
 use fast_glob::glob_match;
-use groups::{Group, TailLines, will_break, write_group};
+use groups::{Group, TailGroup, TailLines, will_break, write_group};
 use moved_in::{MovedIn, write_moved_in, write_moved_in_chain};
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{GroupId, IndentWidth, LabelId, best_fitting, text_width, write};
@@ -62,8 +62,8 @@ pub struct MemberChain<'p, 'a> {
     head: AstNode<'p, 'a, Expression<'a>>,
     /// The members after the head, in source order.
     segments: SmallVec<[MemberChainSegment<'p, 'a>; 4]>,
-    /// Where each group after the head's group starts in `segments`.
-    tail: SmallVec<[usize; 4]>,
+    /// The groups after the head's group, in source order.
+    tail: SmallVec<[TailGroup; 4]>,
     layout: MemberChainLayout,
     /// Whether a comment sits between a member and the code before it.
     has_comment: bool,
@@ -132,19 +132,18 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         }
         segments.reverse();
 
+        let first_has_comment = segments.first().is_some_and(|first| first.has_comment(f));
         let mut has_comment = head_has_member_comment(head.inner(), f.comments());
         let one_call =
             segments.len() == 1 && head_takes_member_accesses(head.inner()) && !has_comment;
         let merges_where = |starts_line: bool| {
-            segments.first().is_some_and(|first| {
-                merges_first_group(
-                    head.inner(),
-                    one_call,
-                    first.has_comment(f),
-                    starts_line.then(|| (f.options().indent_width, indents())),
-                    f.source_text().as_str(),
-                )
-            })
+            merges_first_group(
+                head.inner(),
+                one_call,
+                first_has_comment,
+                starts_line.then(|| (f.options().indent_width, indents())),
+                f.source_text().as_str(),
+            )
         };
         let (merges, merges_where_broken) = match layout {
             Some(AssignmentLikeLayout::FirstThatFits(id))
@@ -159,11 +158,11 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         };
         let mut groups = MemberGroups::default();
         let mut tail = SmallVec::new();
-        for (index, segment) in segments.iter().enumerate() {
-            let comment = segment.has_comment(f);
+        for (start, segment) in segments.iter().enumerate() {
+            let comment = if start == 0 { first_has_comment } else { segment.has_comment(f) };
             has_comment |= comment;
             if groups.push(segment.kind(f), comment).is_some_and(|group| group > 0 || !merges) {
-                tail.push(index);
+                tail.push(TailGroup { start, has_comment: comment });
             }
         }
         let layout = MemberChainLayout::new(head.inner(), &groups, merges);
@@ -242,10 +241,10 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         tail.iter().rev().skip(1).any(will_break)
     }
 
-    /// Whether the group starting at `segments[start]` follows a blank line.
-    fn needs_empty_line(&self, start: usize, f: &JavaFormatter<'_, 'a>) -> bool {
-        let segment = self.segments[start];
-        if matches!(segment, MemberChainSegment::Array(_)) || segment.has_comment(f) {
+    /// Whether `group` follows a blank line.
+    fn needs_empty_line(&self, group: TailGroup, f: &JavaFormatter<'_, 'a>) -> bool {
+        let segment = self.segments[group.start];
+        if matches!(segment, MemberChainSegment::Array(_)) || group.has_comment {
             // A comment keeps its own blank lines.
             return false;
         }
@@ -399,7 +398,7 @@ pub fn follows_blank_line(target: &Expression<'_>, gap: &str) -> bool {
 impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
     fn fmt(&self, f: &mut JavaFormatter<'_, 'a>) {
         let empty_lines: SmallVec<[bool; 4]> =
-            self.tail.iter().map(|&start| self.needs_empty_line(start, f)).collect();
+            self.tail.iter().map(|&group| self.needs_empty_line(group, f)).collect();
         if !self.layout.can_break(self.is_separated(&empty_lines)) {
             // One line is the only layout. Nothing in it breaks outside its
             // own groups, so it needs neither interning nor a group, but for
@@ -414,9 +413,10 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {
                 // and the head and the call print once each, so they need no
                 // interning but where an operator's brackets move in.
                 let previous = f.context_mut().moved_in_brackets.take();
-                let head = format_with(|f| self.format_head(f, self.tail[0]));
+                let head = format_with(|f| self.format_head(f, self.tail[0].start));
                 let head = format_with(|f| format_before_arguments(self.root().span, &head, f));
-                let call = format_with(|f| self.format_group(f, self.tail[0], self.segments.len()));
+                let call =
+                    format_with(|f| self.format_group(f, self.tail[0].start, self.segments.len()));
                 self.write_one_call(&head, &call, f);
                 f.context_mut().moved_in_brackets = previous;
                 return;
@@ -464,7 +464,7 @@ impl<'a> MemberChain<'_, 'a> {
     /// Whether a comment or a blank line separates the members, as
     /// [`Self::is_separated`] tells from the blank lines it is given.
     fn separates_members(&self, f: &JavaFormatter<'_, 'a>) -> bool {
-        self.has_comment || self.tail.iter().any(|&start| self.needs_empty_line(start, f))
+        self.has_comment || self.tail.iter().any(|&group| self.needs_empty_line(group, f))
     }
 
     /// Whether the chain takes a header condition's double indent.
@@ -516,14 +516,14 @@ impl<'a> MemberChain<'_, 'a> {
             Some(MovedIn::Head | MovedIn::Assignment) | None => None,
         };
         let previous = std::mem::replace(&mut f.context_mut().moved_in_brackets, moved_in_brackets);
-        let head = format_once(|f| self.format_head(f, self.tail[0]));
+        let head = format_once(|f| self.format_head(f, self.tail[0].start));
         let head = Group::new(&format_once(|f| self.write_head(&head, moved_in, f)), f);
-        let ends = self.tail.iter().copied().skip(1).chain([self.segments.len()]);
+        let ends = self.tail.iter().skip(1).map(|group| group.start).chain([self.segments.len()]);
         let tail = self
             .tail
             .iter()
             .zip(ends)
-            .map(|(&start, end)| {
+            .map(|(&TailGroup { start, .. }, end)| {
                 let first = self.segments[start];
                 let comments = f.intern(&format_once(|f| first.format_leading_comments(f)));
                 let members = format_once(|f| self.format_group(f, start, end));
@@ -761,10 +761,8 @@ impl<'a> MemberChain<'_, 'a> {
         let call = self.segments.iter().position(|segment| {
             matches!(segment, MemberChainSegment::Method(_, member) if is_named(member.name.name))
         })?;
-        let end = self.tail.partition_point(|&start| start <= call).checked_sub(1)?;
-        let next = *self.tail.get(end + 1)?;
-        let separated =
-            self.segments[self.tail[0]..=next].iter().any(|segment| segment.has_comment(f));
+        let end = self.tail.partition_point(|group| group.start <= call).checked_sub(1)?;
+        let separated = self.tail.get(..=end + 1)?.iter().any(|group| group.has_comment);
         (!separated).then_some(end)
     }
 
