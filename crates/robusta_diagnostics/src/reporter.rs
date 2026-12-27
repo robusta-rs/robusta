@@ -197,7 +197,7 @@ mod test {
         let error: Error = RobustaDiagnostic::error("problem")
             .with_labels([
                 Span::new(14, 20).label("problem here"),
-                Span::new(0, 5).label("related"),
+                Span::new(0, 5).primary_label("related"),
             ])
             .with_error_code("demo")
             .with_source_code(NamedSource::new("A.java", source.to_owned()));

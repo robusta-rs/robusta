@@ -16,6 +16,7 @@
 //! - [`label`] — the underlines and labels drawn under the source text.
 //! - [`mod@line`] — the [`Line`](line::Line) model, line splitting, and width math.
 //! - [`span`] — [`FancySpan`](span::FancySpan), a styled labelled span.
+//! - [`text`] — code points in place of invisible characters.
 
 mod gutter;
 mod handler;
