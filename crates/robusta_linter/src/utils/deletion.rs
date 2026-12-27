@@ -1,9 +1,10 @@
 use robusta_span::Span;
 use robusta_syntax::{
     identifier::is_horizontal_whitespace,
-    line_terminator::{contains_line_terminator, line_content_end, line_start, terminator_len},
+    line_terminator::{contains_line_terminator, terminator_len},
 };
 
+use super::line::{line_content_end, line_start};
 use crate::Fix;
 
 /// The span deleting `item`, with its lines when nothing else is on them,

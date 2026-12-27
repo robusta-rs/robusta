@@ -2,10 +2,7 @@ use rustc_hash::FxHashMap;
 
 use robusta_ast::{AstKind, Comment, TypeDeclaration};
 use robusta_span::{GetSpan, Span};
-use robusta_syntax::{
-    identifier::is_horizontal_whitespace,
-    line_terminator::{is_line_terminator, terminator_count},
-};
+use robusta_syntax::identifier::is_horizontal_whitespace_char;
 
 use crate::Javadoc;
 
@@ -56,8 +53,7 @@ fn markdown_lines_are_consecutive(source: &str, previous: Comment, next: Comment
     let gap =
         robusta_lexer::translate(&source[previous.span.end as usize..next.span.start as usize])
             .cooked;
-    terminator_count(&gap) == 1
-        && gap.bytes().all(|byte| is_horizontal_whitespace(byte) || is_line_terminator(byte))
+    matches!(gap.trim_matches(is_horizontal_whitespace_char), "\n" | "\r" | "\r\n")
 }
 
 /// Source-order iterator over every traditional or grouped Markdown Javadoc

@@ -9,16 +9,18 @@ use robusta_syntax::{
 
 use super::JavadocKind;
 
-/// Split a traditional comment interior into physical lines and strip its
-/// conventional star margin.
+/// Split the traditional comment `text` after its `/**` into physical lines
+/// and strip its `*/` and conventional star margin.
 ///
 /// As in the javadoc tool, a line after the first that has no leading `*`
 /// keeps its indentation, so code pasted into `<pre>` without stars keeps its
 /// shape.
-pub fn traditional_lines(inner: &str) -> Vec<&str> {
-    split_lines(inner)
+pub fn traditional_lines(text: &str) -> Vec<&str> {
+    split_lines(text)
         .enumerate()
-        .map(|(index, line)| strip_traditional_margin(line, index == 0))
+        .map(|(index, line)| {
+            strip_traditional_margin(line.strip_suffix("*/").unwrap_or(line), index == 0)
+        })
         .collect()
 }
 

@@ -59,10 +59,7 @@ impl<'a> Javadoc<'a> {
     /// removed.
     pub fn lines(self) -> Vec<&'a str> {
         match self.kind {
-            JavadocKind::Traditional => {
-                let inner = &self.text[3..];
-                utils::traditional_lines(inner.strip_suffix("*/").unwrap_or(inner))
-            }
+            JavadocKind::Traditional => utils::traditional_lines(&self.text[3..]),
             JavadocKind::Markdown => utils::markdown_lines(self.text),
         }
     }
@@ -226,6 +223,7 @@ mod tests {
         let document = parse("/**\r\n * first\r *   second\n */");
 
         assert_eq!(document.lines(), ["", "first", "  second", ""]);
+        assert_eq!(parse("/**\n * first\n\n*/").lines(), ["", "first", "", ""]);
     }
 
     #[test]
