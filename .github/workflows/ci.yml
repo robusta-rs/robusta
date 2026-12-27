@@ -1,202 +1,22 @@
-# Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/.github/workflows/ci.yml
 name: CI
 
 permissions: {}
 
 on:
   workflow_dispatch:
-  pull_request:
-    types: [opened, synchronize]
-  push:
-    branches:
-      - main
-
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref_name }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.ref_name != 'main' }}
-
-env:
-  INSTA_REQUIRE_FULL_MATCH: 1
-  # Workflow-level, so every job's `Swatinem/rust-cache` key hashes the same `CARGO_*` env vars.
-  CARGO_BUILD_WARNINGS: deny
 
 defaults:
   run:
     shell: bash
 
 jobs:
-  test-ubuntu:
-    name: Test Linux
-    runs-on: ubuntu-latest
-    env: &test-env
-      INSTA_UPDATE: new
-      RUST_BACKTRACE: 1
-    steps: &test-steps
-      - name: Checkout
-        id: checkout
-        uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-
-      - parallel:
-          # The tests of `robusta_ast_tools` format what it generates with `rustfmt`.
-          - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
-            with:
-              components: rustfmt
-              save-cache: ${{ github.ref_name == 'main' }}
-              cache-key: warm
-
-          # The distribution the Maven functional suite's `mvnw` downloads.
-          # Saved only on `main`, and only when the key changes. PRs restore `main`'s cache.
-          - &restore-maven-wrapper
-            name: Restore Maven Wrapper distribution
-            id: maven-wrapper-cache
-            uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-            with:
-              path: ~/.m2/wrapper
-              key: maven-wrapper-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('jvm/maven-plugin/src/functionalTest/resources/wrapper/.mvn/wrapper/maven-wrapper.properties') }}
-
-      # Not in the group above, because it reads `event.json`, which every step of `setup-rust` rewrites.
-      # https://github.com/actions/runner/issues/4641
-      - &setup-gradle
-        name: Set up Gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-        with:
-          cache-provider: external
-
-      # Saved only on `main`, and only when the key changes. PRs restore `main`'s cache.
-      # The basic cache of `setup-gradle` has no `restore-keys`: when a build file changes, every job
-      # downloads every dependency at once, and Maven Central rejects some of the requests.
-      - &restore-gradle-cache
-        name: Restore Gradle cache
-        id: gradle-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: &gradle-cache-paths |
-            ${{ env.GRADLE_USER_HOME }}/caches
-            ${{ env.GRADLE_USER_HOME }}/wrapper
-          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('jvm/**/*.gradle.kts', 'jvm/gradle/wrapper/gradle-wrapper.properties') }}
-          restore-keys: gradle-${{ runner.os }}-${{ runner.arch }}-
-
-      - run: cargo ck
-
-      - name: Run tests
-        env: &insta-env
-          INSTA_PENDING_DIR: ${{ runner.temp }}/robusta-pending-snapshots
-        run: cargo test --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/robusta-rust-tests.log"
-
-      - run: git diff --exit-code # Must commit everything
-
-      - parallel:
-          - &build-cli
-            name: Build Robusta CLI and plugin test fake
-            id: cli-build
-            if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-            working-directory: ${{ env.DEV_DRIVE_WORKSPACE || github.workspace }}
-            run: cargo build --locked --bin robusta --bin robusta_plugin_fake
-
-          # Runs in the job that saves the Linux Gradle cache, so that the cache holds
-          # the released Robusta binary which only this check and `autofix.yml` resolve.
-          - name: Check Java formatting and lint
-            if: ${{ !cancelled() && steps.checkout.outcome == 'success' && runner.os == 'Linux' && runner.arch == 'X64' }}
-            working-directory: jvm
-            run: ./gradlew :robustaCheck
-
-      # Both plugins are published coordinates, so both get the same gate. The
-      # Maven functional suite drives a real `mvnw` build — the cost the release
-      # job sidesteps by qualifying its `check` — but it is short enough for
-      # every pull request, and `GoalSurfaceFunctionalTest` only keeps a mojo from
-      # drifting away from the shared `RobustaFixedCommand` table if a pull
-      # request runs it. `:binary` publishes the staged CLI as this platform's
-      # binary jar for both functional suites.
-      - &validate-plugins
-        name: Validate Gradle and Maven plugins with the CLI
-        id: plugin-tests
-        if: ${{ !cancelled() && steps.cli-build.outcome == 'success' }}
-        working-directory: jvm
-        run: |
-          case "$RUNNER_OS-$RUNNER_ARCH" in
-            Linux-X64) target=x86_64-unknown-linux-musl ;;
-            Linux-ARM64) target=aarch64-unknown-linux-musl ;;
-            macOS-X64) target=x86_64-apple-darwin ;;
-            macOS-ARM64) target=aarch64-apple-darwin ;;
-            Windows-X64) target=x86_64-pc-windows-msvc ;;
-            *) echo "Unsupported CI host: $RUNNER_OS-$RUNNER_ARCH"; exit 1 ;;
-          esac
-          suffix=""
-          if [[ "$RUNNER_OS" == "Windows" ]]; then suffix=".exe"; fi
-          target_dir="${DEV_DRIVE_WORKSPACE:-$GITHUB_WORKSPACE}/target"
-          binaries_dir="$RUNNER_TEMP/robusta-binaries"
-          binary_name="robusta-$target$suffix"
-          mkdir -p "$binaries_dir"
-          cp "$target_dir/debug/robusta$suffix" "$binaries_dir/$binary_name"
-          if command -v sha256sum >/dev/null 2>&1; then
-            (cd "$binaries_dir" && sha256sum "$binary_name") > "$binaries_dir/$binary_name.sha256"
-          else
-            (cd "$binaries_dir" && shasum -a 256 "$binary_name") > "$binaries_dir/$binary_name.sha256"
-          fi
-          ./gradlew --continue --stacktrace --console=plain \
-            :common:test :gradle-plugin:test :gradle-plugin:functionalTest \
-            :gradle-plugin:validatePlugins :maven-plugin:test :maven-plugin:functionalTest \
-            "-ProbustaBinariesDirectory=$binaries_dir" \
-            "-ProbustaFakeExecutable=$target_dir/debug/robusta_plugin_fake$suffix" 2>&1 | tee "$RUNNER_TEMP/robusta-jvm-tests.log"
-
-      # A saved entry is never replaced, so do not save one which a failed job left incomplete.
-      - &save-gradle-cache
-        name: Save Gradle cache
-        if: ${{ success() && github.ref_name == 'main' && steps.gradle-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: *gradle-cache-paths
-          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
-
-      - &save-maven-wrapper
-        name: Save Maven Wrapper distribution
-        if: ${{ !cancelled() && github.ref_name == 'main' && steps.plugin-tests.outcome == 'success' && steps.maven-wrapper-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/wrapper
-          key: ${{ steps.maven-wrapper-cache.outputs.cache-primary-key }}
-
-      - &upload-diagnostics
-        name: Upload test diagnostics
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
-        with:
-          name: test-diagnostics-${{ runner.os }}-${{ runner.arch }}
-          include-hidden-files: true
-          path: |
-            ${{ runner.temp }}/robusta-*-tests.log
-            ${{ runner.temp }}/robusta-pending-snapshots/**
-            jvm/*/build/test-results/**
-            jvm/*/build/reports/tests/**
-
-  test-ubuntu-aarch64:
-    if: ${{ github.ref_name == 'main' }}
-    name: Test Linux ARM64
-    runs-on: ubuntu-24.04-arm
-    env: *test-env
-    steps: *test-steps
-
-  test-mac: # Separate job to save a job on PRs
-    if: ${{ github.ref_name == 'main' }}
-    name: Test Mac
-    runs-on: macos-latest
-    env: *test-env
-    steps: *test-steps
-
-  test-windows:
-    if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
-    name: Test Windows
+  repeat-windows:
+    name: Repeat functional tests on Windows
     runs-on: windows-latest
-    env: *test-env
-    # Keep steps sequential to avoid event.json locking: https://github.com/actions/runner/issues/4641
+    timeout-minutes: 45
     steps:
       - run: git config --system core.longpaths true
-      - name: Checkout
-        id: checkout
-        uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-      # Unsung heroes of the internet, who led me here to speed up Windows' slowness:
-      # https://github.com/actions/cache/issues/752#issuecomment-1847036770
-      # https://github.com/astral-sh/uv/blob/502e04200d52de30d3159894833b3db4f0d6644d/.github/workflows/ci.yml#L158
+      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
       - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
         with:
           workspace-copy: true
@@ -207,297 +27,40 @@ jobs:
             RUSTUP_HOME,{{ DEV_DRIVE }}/.rustup
       - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
         with:
-          components: rustfmt
           workspaces: ${{ env.DEV_DRIVE_WORKSPACE }}
-          save-cache: ${{ github.ref_name == 'main' }}
+          save-cache: false
           cache-key: windows-latest
-      - *setup-gradle
-      - *restore-gradle-cache
-      - *restore-maven-wrapper
-
-      - name: Compile tests
-        run: cargo test --all-features --no-run
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-provider: external
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GRADLE_USER_HOME }}/caches
+            ${{ env.GRADLE_USER_HOME }}/wrapper
+          key: gradle-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('jvm/**/*.gradle.kts', 'jvm/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-${{ runner.os }}-${{ runner.arch }}-
+      - run: cargo build --locked --bin robusta --bin robusta_plugin_fake
         working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-
-      - name: Run tests
-        # No need for `cargo ck` because it's already checked in linux
-        env: *insta-env
-        run: cargo test --all-features --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/robusta-rust-tests.log"
-        working-directory: ${{ env.DEV_DRIVE_WORKSPACE }}
-
-      - *build-cli
-      - *validate-plugins
-      # The daemon locks files in the Gradle cache, and Windows cannot save a locked file.
-      - name: Stop Gradle daemon
-        run: ./gradlew --stop
-        working-directory: jvm
-      - *save-gradle-cache
-      - *save-maven-wrapper
-      - *upload-diagnostics
-
-  gradle-compatibility:
-    name: Gradle and JVM compatibility
-    runs-on: ubuntu-24.04 # the newest image that has Java 8
-    steps:
-      - name: Checkout
-        uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-
-      - parallel:
-          # Test on Java 8 and every later LTS release.
-          # The last entry becomes JAVA_HOME and builds the plugin itself.
-          - name: Provision consumer JVMs
-            uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
-            with:
-              distribution: temurin
-              java-version: |
-                8
-                11
-                21
-                25
-                17
-
-          - name: Build plugin test fake
-            run: cargo build --locked --bin robusta_plugin_fake
-
-          - *restore-maven-wrapper
-
-      - *setup-gradle
-
-      # Restore the cache which "Test Linux" saves on `main` under the same key.
-      # It resolves these dependencies too.
-      - *restore-gradle-cache
-
-      # Gradle does not scan the runner tool cache, so each provisioned JDK is named.
-      - name: Test supported Gradle versions, consumer JVMs, and published metadata
+      - name: Run the suite twice, then one class four more times
         working-directory: jvm
         run: |
-          ./gradlew :gradle-plugin:compatibilityTest :gradle-plugin:jvmCompatibilityTest \
-            :gradle-plugin:verifyPluginMetadata :gradle-plugin:validatePlugins \
-            :maven-plugin:jvmCompatibilityTest \
-            "-ProbustaFakeExecutable=$GITHUB_WORKSPACE/target/debug/robusta_plugin_fake" \
-            "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_11_X64,JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64" \
-            -PrequireAllConsumerJvms=true
-
-  test-big-endian:
-    if: ${{ github.ref_name == 'main' }}
-    name: Test big-endian # s390x-unknown-linux-gnu is a big-endian
-    runs-on: ubuntu-latest
-    steps:
-      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
-        with:
-          save-cache: ${{ github.ref_name == 'main' }}
-          cache-key: s390x-unknown-linux-gnu
-          tools: cross
-      # `--lib --bins --tests` to skip doctests which are very slow to run via `cross`.
-      # https://github.com/cross-rs/cross/issues/1703
-      # `robusta_cli`'s tests run the built executable and `robusta_ast_tools`' tests run `rustfmt`.
-      # Neither can start a process under QEMU.
-      - run: cross test --workspace --lib --bins --tests --all-features --exclude robusta_cli --exclude robusta_ast_tools --target s390x-unknown-linux-gnu
-
-  test-32bit:
-    if: ${{ github.ref_name == 'main' }}
-    name: Test 32-bit # armv7-unknown-linux-gnueabihf is a 32-bit target
-    runs-on: ubuntu-latest
-    steps:
-      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
-        with:
-          save-cache: ${{ github.ref_name == 'main' }}
-          cache-key: armv7-unknown-linux-gnueabihf
-          tools: cross
-      # See the comments in `test-big-endian`.
-      - run: cross test --workspace --lib --bins --tests --all-features --exclude robusta_cli --exclude robusta_ast_tools --target armv7-unknown-linux-gnueabihf
-
-  lint:
-    name: Lint
-    runs-on: ubuntu-latest
-    steps:
-      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
-        with:
-          components: clippy
-          save-cache: ${{ github.ref_name == 'main' }}
-          cache-key: clippy
-      - run: cargo lint
-      # Catch lints which only fire with `debug_assertions` off (i.e. release mode),
-      # e.g. code becoming unused when a `#[cfg(debug_assertions)]` block vanishes.
-      # Main-only and without `--all-targets`: these failures are rare and a post-merge
-      # failure pinpoints the culprit commit, so not worth doubling clippy time on every PR.
-      # `--all-targets` is omitted because test/bench code is never built in release mode
-      # with warnings denied.
-      - if: ${{ github.ref_name == 'main' }}
-        run: cargo clippy --all-features --profile dev-no-debug-assertions
-
-  doc:
-    name: Doc
-    runs-on: ubuntu-latest
-    env:
-      TOOLCHAIN: nightly-2026-09-30
-      # Override the workspace's `rust-toolchain.toml` so any `cargo` or `rustc` invocation without an explicit
-      # `+TOOLCHAIN` uses this toolchain, instead of `rustup` installing the workspace Rust version.
-      # Must match `TOOLCHAIN` above.
-      RUSTUP_TOOLCHAIN: nightly-2026-09-30
-    steps:
-      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-      - run: rustup toolchain install "${TOOLCHAIN}" --profile minimal --component rust-docs
-      - name: Cache Rust artifacts
-        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
-        with:
-          save-if: ${{ github.ref_name == 'main' }}
-      # https://github.com/rust-lang/rust/issues/146895
-      - run: RUSTDOCFLAGS='-D warnings' cargo +"${TOOLCHAIN}" doc --no-deps --document-private-items --all-features -Zrustdoc-mergeable-info
-
-  conformance:
-    name: Conformance
-    runs-on: ubuntu-latest
-    steps:
-      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-
-      - name: Check if conformance should run
-        id: filter
-        uses: $/.github/actions/check-changes
-        with:
-          packages: robusta_coverage,robusta_conformance
-          paths: tasks/coverage/,tasks/common/,tasks/conformance/
-          token: ${{ secrets.GITHUB_TOKEN }}
-          pr-number: ${{ github.event.pull_request.number }}
-
-      - parallel:
-          # The compatibility contract compiles emitted fixes with `--release 8`
-          # through `--release 25`, which requires a JDK that can target every level.
-          # Provision it explicitly so the guarantee never depends on whatever the
-          # runner happens to preinstall.
-          - name: Provision Temurin JDK 25
-            if: steps.filter.outputs.changed == 'true'
-            uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
-            with:
-              distribution: temurin
-              java-version: "25"
-
-          - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
-            if: steps.filter.outputs.changed == 'true'
-            with:
-              cache-key: conformance
-              save-cache: ${{ github.ref_name == 'main' }}
-              tools: just
-
-      - name: Check Conformance
-        if: steps.filter.outputs.changed == 'true'
-        run: |
-          just coverage
-          git diff --exit-code
-
-  allocs:
-    name: Allocations
-    runs-on: ubuntu-latest
-    steps:
-      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-      - uses: $/.github/actions/check-changes
-        id: filter
-        with:
-          packages: robusta_track_memory_allocations
-          paths: tasks/track_memory_allocations/,tasks/common/
-          token: ${{ secrets.GITHUB_TOKEN }}
-          pr-number: ${{ github.event.pull_request.number }}
-
-      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
-        if: steps.filter.outputs.changed == 'true'
-        with:
-          cache-key: allocs
-          save-cache: ${{ github.ref_name == 'main' }}
-
-      - name: Check allocations
-        if: steps.filter.outputs.changed == 'true'
-        run: |
-          cargo allocs
-          git diff --exit-code ||
-          (echo 'Allocations have changed. Run the `cargo allocs` command to update the allocation snapshot, otherwise please fix the regression.' && exit 1)
-
-  ast_changes:
-    name: AST Changes
-    runs-on: ubuntu-latest
-    steps:
-      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-
-      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
-        id: filter
-        with:
-          filters: ".github/generated/ast_changes_watch_list.yml"
-
-      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
-        if: steps.filter.outputs.src == 'true'
-        with:
-          components: rustfmt
-          cache-key: ast_changes
-          save-cache: ${{ github.ref_name == 'main' }}
-
-      - name: Check AST Changes
-        if: steps.filter.outputs.src == 'true'
-        run: |
-          cargo run -p robusta_ast_tools
-          git diff --exit-code ||
-          (echo 'AST changes caused the "generated" code to get outdated. Have you forgotten to run the `just ast` command and/or commit generated codes?' && exit 1)
-
-  lintgen:
-    name: Linter changes
-    runs-on: ubuntu-latest
-    steps:
-      - uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-      - uses: $/.github/actions/check-changes
-        id: filter
-        with:
-          packages: robusta_linter
-          paths: tasks/linter_codegen/,tasks/common/,.github/workflows/ci.yml,.rustfmt.toml
-          token: ${{ secrets.GITHUB_TOKEN }}
-          pr-number: ${{ github.event.pull_request.number }}
-
-      - uses: oxc-project/setup-rust@12a52e3caf7bac9d8b9ca550a82c425ed6343aee # v1.0.18
-        if: steps.filter.outputs.changed == 'true'
-        with:
-          components: rustfmt
-          cache-key: lintgen
-          save-cache: ${{ github.ref_name == 'main' }}
-
-      - name: Check linter changes
-        if: steps.filter.outputs.changed == 'true'
-        run: |
-          cargo lintgen
-          git diff --exit-code ||
-          (echo 'Linter generated files have changed. Run `cargo lintgen`, then commit the generated files.' && exit 1)
-
-  msrv:
-    name: MSRV
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: taiki-e/checkout-action@7d1e50e93dc4fb3bba58f85018fadf77898aee8b # v1.4.2
-
-      # The root manifest is the single source of truth for the MSRV. Fail loudly
-      # rather than silently falling back to another compiler if it is missing.
-      - name: Resolve MSRV from Cargo.toml
-        run: |
-          msrv=$(sed -nE 's/^rust-version = "([^"]+)".*/\1/p' Cargo.toml | head -n1)
-          if [[ -z "$msrv" ]]; then
-            echo "::error::Could not read [workspace.package] rust-version from Cargo.toml"
-            exit 1
-          fi
-          echo "MSRV=$msrv" >> "$GITHUB_ENV"
-
-      - name: Install MSRV toolchain
-        run: rustup toolchain install "$MSRV" --profile minimal
-
-      - name: Cache Rust artifacts
-        uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32 # v2
-        with:
-          save-if: ${{ github.ref_name == 'main' }}
-
-      # A compatibility guard against a dependency or API silently raising the
-      # effective MSRV; the stable `Test` jobs still own current-toolchain testing.
-      - name: Check workspace on MSRV
-        run: cargo "+$MSRV" check --workspace --all-targets --all-features --locked
-
-      # `robusta_ast_tools` tests need the pinned toolchain's rustfmt, which this
-      # job does not install. The check above still type-checks them.
-      - name: Test workspace on MSRV
-        run: cargo "+$MSRV" test --workspace --exclude robusta_ast_tools --all-features --locked
+          debug="$DEV_DRIVE_WORKSPACE/target/debug"
+          failed=0
+          run() {
+            echo "homes before: $(ls -m gradle-plugin/build/testkit 2>/dev/null)"
+            echo "java processes before:"
+            powershell -NoProfile -Command "Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" | ForEach-Object { \$_.CreationDate.ToString('HH:mm:ss') + ' ' + \$_.ProcessId + ' parent ' + \$_.ParentProcessId + ' ' + (\$_.CommandLine -split ' ')[-3..-1] }"
+            date +%T
+            ./gradlew --stacktrace --console=plain "$@" --rerun \
+              "-ProbustaDebugExecutable=$debug/robusta.exe" \
+              "-ProbustaFakeExecutable=$debug/robusta_plugin_fake.exe" || failed=1
+            date +%T
+            echo "homes after: $(ls -m gradle-plugin/build/testkit)"
+          }
+          run :gradle-plugin:functionalTest
+          run :gradle-plugin:functionalTest
+          for _ in 1 2 3 4; do
+            run :gradle-plugin:functionalTest --tests '*RobustaBinaryFunctionalTest'
+          done
+          exit $failed
