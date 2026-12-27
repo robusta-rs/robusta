@@ -1,8 +1,6 @@
-use std::cell::Cell;
-
 use robusta_ast::{AssignmentTarget, AstKind, Expression, IdentifierReference};
 use robusta_semantic::{NodeId, Reference, Semantic, SymbolId};
-use robusta_span::{GetSpan, Span};
+use robusta_span::GetSpan;
 use robusta_syntax::operator::AssignOp;
 
 use super::value::Value;
@@ -10,14 +8,6 @@ use super::value::Value;
 pub(super) struct Local<'a, 's> {
     pub semantic: &'s Semantic<'a>,
     pub symbol_id: SymbolId,
-    pub effect_cache: Cell<Option<CachedValue>>,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct CachedValue {
-    owner: NodeId,
-    span: Span,
-    value: Value,
 }
 
 impl Local<'_, '_> {
@@ -34,13 +24,6 @@ impl Local<'_, '_> {
     }
 
     pub fn update(&self, reference: &Reference<'_>) -> Option<NodeId> {
-        if let Some(cached) = self.effect_cache.get()
-            && !cached.value.effect
-            && !cached.value.target_dependent
-            && cached.span.contains_inclusive(reference.span())
-        {
-            return Some(cached.owner);
-        }
         let nodes = self.semantic.nodes();
         for (id, node) in nodes.ancestors_enumerated(reference.node_id()) {
             match node.kind() {
@@ -51,7 +34,7 @@ impl Local<'_, '_> {
                                 .then_some(id);
                         }
                         if self.is_discarded(id)
-                            && !self.value_has_effect(id, assignment.value.span())
+                            && !Value::inspect(nodes, id, assignment.value.span()).effect
                         {
                             return Some(id);
                         }
@@ -76,17 +59,6 @@ impl Local<'_, '_> {
 
     fn is_reference(&self, name: &IdentifierReference<'_>) -> bool {
         self.semantic.scoping().reference(name.reference_id()).symbol_id() == Some(self.symbol_id)
-    }
-
-    fn value_has_effect(&self, id: NodeId, span: Span) -> bool {
-        if let Some(cached) = self.effect_cache.get()
-            && cached.owner == id
-        {
-            return cached.value.effect;
-        }
-        let value = Value::inspect(self.semantic.nodes(), id, span);
-        self.effect_cache.set(Some(CachedValue { owner: id, span, value }));
-        value.effect
     }
 
     pub fn retained_value<'e, 'ast>(

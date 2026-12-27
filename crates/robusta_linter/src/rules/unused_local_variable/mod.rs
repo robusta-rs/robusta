@@ -66,12 +66,12 @@ impl Rule for UnusedLocalVariable {
                 return;
             }
         }
-        let local = Local { semantic, symbol_id, effect_cache: std::cell::Cell::new(None) };
+        let local = Local { semantic, symbol_id };
         if local.is_read() {
             return;
         }
         let diagnostic = unused_local_variable_diagnostic(symbol.name(), symbol.name_span());
-        let (kind, fixes) = local.fix(node.kind(), context.source_text());
-        context.diagnostic_with_fix_of_kind(diagnostic, kind, |fixer| fixer.noop().extend(fixes));
+        let fix = local.fix(declarator);
+        context.diagnostic_with_fix(diagnostic, |_| fix);
     }
 }
