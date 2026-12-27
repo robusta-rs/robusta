@@ -25,7 +25,7 @@ fn written_type_names_use_decoded_segments_and_retain_array_dimensions() {
         let source = format!("class C {{ {written} field; }}");
         let allocator = Allocator::new();
         let parsed = parse(&allocator, &source);
-        assert!(parsed.errors.is_empty(), "{source}: {:?}", parsed.errors);
+        assert!(parsed.diagnostics.is_empty(), "{source}: {:?}", parsed.diagnostics);
         let TypeDeclaration::Class(class) = &parsed.unit.types()[0] else { panic!("class") };
         let ClassMember::Field(field) = &class.body.members[0] else { panic!("field") };
         let (ty, found) = match &field.ty {
@@ -51,7 +51,7 @@ fn array_types_hold_their_dimensions_in_source_order() {
     let allocator = Allocator::new();
     let source = "class C { int @A [] @B [] x; }";
     let parsed = parse(&allocator, source);
-    assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     let TypeDeclaration::Class(class) = &parsed.unit.types()[0] else { panic!("class") };
     let ClassMember::Field(field) = &class.body.members[0] else { panic!("field") };
     let Type::Array(array) = &field.ty else { panic!("array type") };
@@ -78,7 +78,7 @@ fn parses_type_use_annotations() {
                           void f(Object @Nullable ... args) {}\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -165,7 +165,7 @@ fn parses_qualified_inner_type_segments() {
                       AbstractMultiset<E>.EntrySet g; \
                       java.util.@Nullable Optional<T> h; }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -260,7 +260,7 @@ fn parses_dimensions_after_declarator_names() {
                       }\
                   }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let TypeDeclaration::Class(class) = &result.unit.types()[0] else { panic!("class") };
 
     let ClassMember::Field(field) = &class.body.members[0] else { panic!("field") };
@@ -292,7 +292,7 @@ fn parses_dimensions_after_method_parameter_lists() {
     let allocator = Allocator::new();
     let source = "interface I { int f()[]; <X> X g() @T [] [] throws E; }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let TypeDeclaration::Interface(interface) = &result.unit.types()[0] else {
         panic!("interface")
     };
@@ -310,7 +310,7 @@ fn parses_class_extends_and_implements_clauses() {
     let source = "public class Service<T, H extends api.Handler<? super Event> & java.io.Closeable> \
                       extends base.AbstractService<T> implements api.Registry<H> {}";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -356,7 +356,7 @@ fn parses_generic_wildcard_and_array_types() {
                           }\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -528,7 +528,7 @@ fn parses_unnamed_variables_in_declarator_id_positions() {
                       } \
                   }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");

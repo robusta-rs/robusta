@@ -156,7 +156,7 @@ This distinction follows how the Java Language Specification gives names their m
   - Hand-written recursive descent parser
   - Finalized Java syntax through Java 27
   - Contextual keywords resolved by position
-  - `Clean`, `Recovered`, and `Fatal` outcomes
+  - Recovery from some syntax errors; fatal errors return an empty compilation unit
 - **Dependencies**: `robusta_lexer`, `robusta_ast`, `robusta_allocator`, `robusta_diagnostics`, `robusta_span`, `robusta_syntax`
 
 #### robusta_javadoc
@@ -357,7 +357,7 @@ Source Text → Arena Allocator → AST Nodes → Visitors → Results
 
 - The whole file is tokenized first, so lookahead and backtracking are index moves over a flat token buffer
 - Contextual keywords such as `record`, `sealed`, and `yield` are tokens that still count as identifiers; the parser decides their role from the tokens around them
-- Each grammar site states its own recovery: a malformed item is reported and skipped to the next separator or boundary, so a file with errors still yields a `Recovered` tree, or `Fatal` when no valid compilation unit can be parsed
+- Each grammar site states its own recovery: a malformed item is reported and skipped to the next separator or boundary, so a file with errors still yields a tree, or an empty one when no valid compilation unit can be parsed
 
 **Trade-offs**:
 

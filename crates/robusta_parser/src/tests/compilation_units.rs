@@ -6,7 +6,7 @@ fn parses_package_imports_and_class_with_fields() {
     let source = "package a.b;\nimport java.util.List;\nimport static x.Y.z;\nimport a.*;\n\
                       public final class Foo { private int x = 5; String s = \"hi\", t; }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
 
     let package = unit.package().unwrap();
@@ -43,7 +43,7 @@ fn parses_module_import_declarations() {
                   import module.foo.Bar;\n\
                   import static module.foo.Bar.baz;";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
 
     let imports = unit.imports().collect::<std::vec::Vec<_>>();
@@ -65,7 +65,7 @@ fn parses_compact_source_files() {
                   void main() { IO.println(answer); }\
                   class Helper {}";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
 
     assert!(unit.package().is_none());
@@ -92,7 +92,7 @@ fn compact_source_files_can_start_with_helper_types() {
     let allocator = Allocator::new();
     let source = "class Helper {} void main() {}";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
 
     assert!(unit.types().is_empty());
@@ -107,7 +107,7 @@ fn compact_source_files_can_use_module_words_as_field_declarations() {
     let allocator = Allocator::new();
     let source = "@A module value; open module; void main() {}";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
 
     assert!(unit.module().is_none());
@@ -142,7 +142,7 @@ fn parses_annotated_package_declaration() {
     // annotations; the leading run belongs to the package, not a type.
     let source = "@CheckReturnValue\n@NullMarked\npackage com.google.common.net;";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
 
     let package = unit.package().unwrap();
@@ -160,7 +160,7 @@ fn leading_annotations_without_package_belong_to_the_type() {
     // `package`: the annotations must flow into the type's modifiers.
     let source = "@Deprecated\npublic class Foo {}";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     assert!(unit.package().is_none());
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
@@ -183,7 +183,7 @@ fn parses_module_declaration_directives() {
                           provides com.example.Service with com.example.impl.ServiceImpl, com.example.impl.OtherService;\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     assert!(unit.package().is_none());
     assert_eq!(unit.imports().count(), 1);
@@ -237,7 +237,7 @@ fn parses_module_declaration_directives() {
 fn requires_modifiers_keep_source_order() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "module m { requires transitive static a; }");
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let ModuleDirective::Requires(requires) = &result.unit.module().unwrap().directives[0] else {
         panic!("expected a requires directive");
     };
@@ -251,7 +251,7 @@ fn module_words_remain_identifiers_outside_module_declarations() {
     let allocator = Allocator::new();
     let result =
         parse(&allocator, "class module { int requires; void open() { int exports = 1; } }");
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     assert!(unit.module().is_none());
     let TypeDeclaration::Class(class) = &unit.types()[0] else {

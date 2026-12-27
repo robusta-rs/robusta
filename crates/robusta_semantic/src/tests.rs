@@ -7,7 +7,11 @@ use crate::SemanticBuilder;
 /// Parse `source`, which must have no syntax errors, into `allocator`.
 pub fn parse_unit<'a>(allocator: &'a Allocator, source: &'a str) -> &'a CompilationUnit<'a> {
     let result = parse(allocator, source);
-    assert!(result.errors.is_empty(), "Failed to parse source:\n{source}\n\n{:?}", result.errors);
+    assert!(
+        result.diagnostics.is_empty(),
+        "Failed to parse source:\n{source}\n\n{:?}",
+        result.diagnostics
+    );
     allocator.alloc(result.unit)
 }
 

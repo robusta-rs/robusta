@@ -1,7 +1,7 @@
 use robusta_allocator::Allocator;
 use robusta_ast::{AstKind, CompilationUnit, CompilationUnitContent};
 use robusta_ast_visit::Visit;
-use robusta_parser::{ParseStatus, parse};
+use robusta_parser::parse;
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::node::NodeId;
 
@@ -66,7 +66,7 @@ fn every_unit_form_has_its_root_id_and_its_spans() {
     ] {
         let allocator = Allocator::new();
         let result = parse(&allocator, source);
-        assert_eq!(result.status, ParseStatus::Clean, "{source}: {:?}", result.errors);
+        assert!(result.diagnostics.is_empty(), "{source}: {:?}", result.diagnostics);
         let unit = result.unit;
         assert!(is_form(&unit.content), "{source}: {:?}", unit.content);
         assert_eq!(unit.node_id(), NodeId::ROOT, "{source}");
@@ -80,7 +80,7 @@ fn every_unit_form_has_its_root_id_and_its_spans() {
 fn a_fatal_empty_unit_has_ids_too() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "import ;\n}");
-    assert_eq!(result.status, ParseStatus::Fatal, "{:?}", result.errors);
+    assert!(result.fatal_error, "{:?}", result.diagnostics);
     assert_eq!(node_ids(&result.unit), [NodeId::ROOT, NodeId::new(1)]);
     assert_eq!(result.unit.content.node_id(), NodeId::new(1));
     assert_eq!(result.unit.span, Span::new(0, 0));

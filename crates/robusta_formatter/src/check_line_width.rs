@@ -226,7 +226,7 @@ fn closed_selectors(audit: &WidthAudit<'_>, indent_width: IndentWidth) -> FxHash
         seen: FxHashSet::default(),
         closed: FxHashSet::default(),
     };
-    if parsed.errors.is_empty() {
+    if parsed.diagnostics.is_empty() {
         selectors.visit_compilation_unit(&parsed.unit);
     }
     selectors.closed

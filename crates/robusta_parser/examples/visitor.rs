@@ -27,7 +27,7 @@ fn main() -> std::io::Result<()> {
     let ret = parse(&allocator, &source_text);
 
     // Report any parsing errors
-    for error in ret.errors {
+    for error in ret.diagnostics {
         println!("{}", error.render_with_source_code(source_text.as_str()));
     }
 

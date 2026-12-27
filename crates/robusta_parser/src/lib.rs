@@ -64,56 +64,69 @@ use context::{Context, StatementContext};
 use diagnostics::ParserDiagnostic;
 use error_handler::FatalError;
 
-pub struct ParseResult<'a> {
-    /// Whether parsing was clean, recovered, or fatal.
-    pub status: ParseStatus,
-    /// The tree, owning comments in source order. Fatal results carry an
-    /// empty unit. Check `status` and `errors` before using it.
+/// Return value of [`parse`], consisting of AST, errors and comments.
+///
+/// ## Errors
+///
+/// The parser is able to recover from some syntax errors and continue parsing.
+/// When this happens:
+///
+/// 1. [`diagnostics`] will be non-empty
+/// 2. [`unit`] will contain what could be parsed
+/// 3. [`fatal_error`] will be `false`
+///
+/// When the parser cannot recover, [`unit`] will be empty and [`fatal_error`]
+/// will be `true`.
+///
+/// [`unit`]: ParserReturn::unit
+/// [`diagnostics`]: ParserReturn::diagnostics
+/// [`fatal_error`]: ParserReturn::fatal_error
+#[non_exhaustive]
+pub struct ParserReturn<'a> {
+    /// The parsed AST, owning comments in source order.
+    ///
+    /// Will be empty, with span `0..0`, if the parser encountered a fatal error.
     pub unit: CompilationUnit<'a>,
-    /// Lexical and syntax errors, in source order.
-    pub errors: std::vec::Vec<RobustaDiagnostic>,
-}
 
-/// Parser outcome.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ParseStatus {
-    /// A complete tree without errors.
-    Clean,
-    /// A structurally valid tree retained after errors.
-    Recovered,
-    /// No structurally valid compilation unit could be parsed.
-    Fatal,
+    /// Lexical and syntax errors, in source order.
+    pub diagnostics: std::vec::Vec<RobustaDiagnostic>,
+
+    /// Whether the parser could not recover from an error.
+    ///
+    /// If `false`, [`diagnostics`](ParserReturn::diagnostics) may still contain
+    /// errors. If `true`, it contains at least one.
+    pub fatal_error: bool,
 }
 
 /// Parse into an arena-allocated unit owning its comments.
 ///
-/// Sources exceeding [`robusta_lexer::MAX_LEN`] return a fatal result with
-/// an empty unit and lexer diagnostic. Reject results with errors
-/// before formatting or linting. A fatal unit has span `0..0`.
+/// Returns an empty unit on an unrecoverable error, such as a source exceeding
+/// [`robusta_lexer::MAX_LEN`]. Recoverable errors are stored inside
+/// [`ParserReturn::diagnostics`]. Reject results with diagnostics before
+/// formatting or linting.
 ///
 /// # Example
 ///
 /// ```
 /// use robusta_allocator::Allocator;
 /// use robusta_ast::CompilationUnitContent;
-/// use robusta_parser::{ParseStatus, parse};
+/// use robusta_parser::parse;
 ///
 /// let allocator = Allocator::default();
 /// let ret = parse(&allocator, "class Example {}");
-/// assert_eq!(ret.status, ParseStatus::Clean);
-/// assert!(ret.errors.is_empty());
+/// assert!(ret.diagnostics.is_empty());
 /// let CompilationUnitContent::Ordinary(unit) = &ret.unit.content else {
 ///     panic!("expected an ordinary compilation unit");
 /// };
 /// assert_eq!(unit.types.len(), 1);
 /// ```
-pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> ParseResult<'a> {
+pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
     let lexed = robusta_lexer::tokenize(source);
     if source.len() > robusta_lexer::MAX_LEN {
-        return ParseResult {
-            status: ParseStatus::Fatal,
+        return ParserReturn {
             unit: empty_unit(allocator, source, &lexed.comments),
-            errors: lexed.errors,
+            diagnostics: lexed.errors,
+            fatal_error: true,
         };
     }
     let lexical_error_spans = lexed.errors.iter().map(RobustaDiagnostic::primary_span).collect();
@@ -134,10 +147,12 @@ pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> ParseResult<'a> {
         ctx: Context::empty(),
         fatal_error: None,
     };
-    let mut unit = Some(parser.compilation_unit());
+    let mut unit = parser.compilation_unit();
+    let mut has_fatal_error = false;
     if let Some(fatal_error) = parser.fatal_error.take() {
+        has_fatal_error = true;
         parser.record_error(fatal_error.error);
-        unit = None;
+        unit = empty_unit(allocator, source, &parser.comments);
     }
     // Recording an error at a merge conflict makes the conflict the fatal error.
     if let Some(conflict) = parser.fatal_error.take() {
@@ -146,21 +161,15 @@ pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> ParseResult<'a> {
         parser.errors.retain(|error| error.primary_span().start < stop);
         parser.errors.push(conflict.error);
     }
-    let mut errors = std::mem::take(&mut parser.errors)
+    let mut diagnostics = std::mem::take(&mut parser.errors)
         .into_iter()
         .map(ParserDiagnostic::into_diagnostic)
         .collect::<std::vec::Vec<_>>();
-    errors.sort_by_key(|error| {
+    diagnostics.sort_by_key(|error| {
         let span = error.primary_span();
         (span.start, span.end)
     });
-    let status = match (unit.is_some(), errors.is_empty()) {
-        (true, true) => ParseStatus::Clean,
-        (true, false) => ParseStatus::Recovered,
-        (false, _) => ParseStatus::Fatal,
-    };
-    let unit = unit.unwrap_or_else(|| empty_unit(allocator, source, &parser.comments));
-    ParseResult { status, unit, errors }
+    ParserReturn { unit, diagnostics, fatal_error: has_fatal_error }
 }
 
 /// Build an empty fatal unit retaining the source text and lexed comments.

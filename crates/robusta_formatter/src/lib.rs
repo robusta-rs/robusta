@@ -66,7 +66,7 @@ impl Label for JavaLabels {
 pub fn format(source: &str, options: &Options) -> Result<String, RobustaDiagnostic> {
     let allocator = Allocator::new();
     let result = robusta_parser::parse(&allocator, source);
-    if let Some(error) = result.errors.into_iter().next() {
+    if let Some(error) = result.diagnostics.into_iter().next() {
         return Err(error);
     }
     Ok(format_compilation_unit(&allocator, &result.unit, options))
