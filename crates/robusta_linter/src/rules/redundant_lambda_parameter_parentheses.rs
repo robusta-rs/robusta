@@ -31,7 +31,7 @@ declare_robusta_lint!(
 );
 
 impl Rule for RedundantLambdaParameterParentheses {
-    fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &AstNode<'_>, context: &LintContext<'_, '_>) {
         let AstKind::LambdaExpression(lambda) = node.kind() else {
             return;
         };

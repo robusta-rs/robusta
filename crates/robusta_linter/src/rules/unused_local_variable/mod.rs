@@ -45,7 +45,7 @@ impl Rule for UnusedLocalVariable {
         Some(serde_json::to_value(&self.0).expect("rule settings should serialize"))
     }
 
-    fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &AstNode<'_>, context: &LintContext<'_, '_>) {
         let AstKind::VariableDeclarator(declarator) = node.kind() else {
             return;
         };

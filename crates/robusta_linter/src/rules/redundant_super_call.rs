@@ -43,7 +43,7 @@ declare_robusta_lint!(
 );
 
 impl Rule for RedundantSuperCall {
-    fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &AstNode<'_>, context: &LintContext<'_, '_>) {
         let AstKind::ConstructorDeclaration(constructor) = node.kind() else {
             return;
         };

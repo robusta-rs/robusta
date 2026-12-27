@@ -12,17 +12,18 @@ use crate::utils::deletes_comment;
 mod host;
 pub use host::ContextHost;
 
-/// Read-only file and tree state plus the diagnostic sink for one rule visit.
-pub struct LintContext<'ast, 'nodes, 'diagnostics> {
-    pub(crate) host: ContextHost<'ast, 'nodes, 'diagnostics>,
-    pub(crate) rule_name: &'static str,
+/// The state of the file being linted and the metadata of one rule that runs on it.
+pub struct LintContext<'ast, 'nodes> {
+    /// Shared context independent of the rule being linted.
+    host: &'nodes ContextHost<'ast, 'nodes>,
+    rule_name: &'static str,
     /// What the running rule declared it can fix. Every edit reported through
     /// this context is checked against it.
-    pub(crate) fix_capabilities: RuleFixMeta,
-    pub(crate) severity: Severity,
+    fix_capabilities: RuleFixMeta,
+    severity: Severity,
 }
 
-impl<'ast> Deref for LintContext<'ast, '_, '_> {
+impl<'ast> Deref for LintContext<'ast, '_> {
     type Target = Semantic<'ast>;
 
     #[inline]
@@ -31,7 +32,7 @@ impl<'ast> Deref for LintContext<'ast, '_, '_> {
     }
 }
 
-impl<'ast> LintContext<'ast, '_, '_> {
+impl<'ast> LintContext<'ast, '_> {
     pub const fn semantic(&self) -> &Semantic<'ast> {
         self.host.semantic
     }
@@ -39,7 +40,7 @@ impl<'ast> LintContext<'ast, '_, '_> {
     /// Report a lint rule violation at the configured severity.
     #[cold]
     #[inline(never)]
-    pub fn diagnostic(&mut self, diagnostic: RobustaDiagnostic) {
+    pub fn diagnostic(&self, diagnostic: RobustaDiagnostic) {
         self.push(diagnostic, None);
     }
 
@@ -47,7 +48,7 @@ impl<'ast> LintContext<'ast, '_, '_> {
     ///
     /// The closure takes a `RuleFixer` and returns the fix, or an empty one
     /// to report without a fix.
-    pub fn diagnostic_with_fix<C, F>(&mut self, diagnostic: RobustaDiagnostic, fix: F)
+    pub fn diagnostic_with_fix<C, F>(&self, diagnostic: RobustaDiagnostic, fix: F)
     where
         C: Into<RuleFix>,
         F: FnOnce(RuleFixer<'ast>) -> C,
@@ -62,7 +63,7 @@ impl<'ast> LintContext<'ast, '_, '_> {
     /// In debug builds, when the kind is empty or is not one the rule
     /// declared.
     pub fn diagnostic_with_fix_of_kind<C, F>(
-        &mut self,
+        &self,
         diagnostic: RobustaDiagnostic,
         fix_kind: FixKind,
         fix: F,
@@ -76,7 +77,7 @@ impl<'ast> LintContext<'ast, '_, '_> {
 
     /// Non-generic tail of the `diagnostic_with_fix*` family, compiled once.
     /// A fix that deletes a comment is unsafe.
-    fn finish_create_fix(&mut self, rule_fix: RuleFix, diagnostic: RobustaDiagnostic) {
+    fn finish_create_fix(&self, rule_fix: RuleFix, diagnostic: RobustaDiagnostic) {
         let rule_fix = if rule_fix.kind() == FixKind::SAFE_FIX
             && deletes_comment(self.comments(), self.source_text(), rule_fix.edits(), &[])
         {
@@ -102,7 +103,7 @@ impl<'ast> LintContext<'ast, '_, '_> {
         self.push(diagnostic, fix);
     }
 
-    fn push(&mut self, diagnostic: RobustaDiagnostic, fix: Option<Fix>) {
+    fn push(&self, diagnostic: RobustaDiagnostic, fix: Option<Fix>) {
         let span = diagnostic.primary_span();
         if self.host.suppressions.contains(self.rule_name, span.start) {
             return;
@@ -111,7 +112,7 @@ impl<'ast> LintContext<'ast, '_, '_> {
             .with_severity(self.severity)
             .with_error_code(self.rule_name)
             .with_url(format!("{WEBSITE_BASE_RULES_URL}/{}", self.rule_name));
-        self.host.diagnostics.push(LintDiagnostic { diagnostic, span, fix });
+        self.host.push_diagnostic(LintDiagnostic { diagnostic, span, fix });
     }
 }
 
@@ -132,13 +133,9 @@ mod tests {
         let parsed = robusta_parser::Source::from_str(SOURCE, &allocator).parse();
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         let suppressions = Suppressions::new(&semantic);
-        let mut diagnostics = Vec::new();
-        let mut context = LintContext {
-            host: ContextHost {
-                semantic: &semantic,
-                suppressions: &suppressions,
-                diagnostics: &mut diagnostics,
-            },
+        let host = ContextHost::new(&semantic, &suppressions);
+        let context = LintContext {
+            host: &host,
             rule_name: "test-rule",
             fix_capabilities: declared,
             severity: Severity::Warning,
@@ -148,7 +145,7 @@ mod tests {
             kind,
             |fixer| fixer.delete_range(Span::new(0, 1)),
         );
-        diagnostics
+        host.into_diagnostics()
     }
 
     #[test]

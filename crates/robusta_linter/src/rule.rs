@@ -224,7 +224,7 @@ pub trait Rule: Sized + Default + fmt::Debug {
         None
     }
 
-    fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>);
+    fn run(&self, node: &AstNode<'_>, context: &LintContext<'_, '_>);
 }
 
 /// The part of a rule that `cargo lintgen` generates from its `run`.

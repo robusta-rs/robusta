@@ -40,7 +40,7 @@ declare_robusta_lint!(
 const LINEAR_SEARCH_LIMIT: usize = 8;
 
 impl Rule for DuplicateImport {
-    fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &AstNode<'_>, context: &LintContext<'_, '_>) {
         let AstKind::CompilationUnit(unit) = node.kind() else {
             return;
         };

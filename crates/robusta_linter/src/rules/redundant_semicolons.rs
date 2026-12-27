@@ -30,7 +30,7 @@ declare_robusta_lint!(
 );
 
 impl Rule for RedundantSemicolons {
-    fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &LintContext<'_, '_>) {
         let AstKind::EmptyStatement(statement) = node.kind() else { return };
         // Outside a list of statements or declarations, a `;` is a statement's body.
         if !matches!(
