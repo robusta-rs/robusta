@@ -452,7 +452,12 @@ impl CliRunner {
             Ok(stdin) => stdin,
             Err(result) => return result,
         };
-        let report_no_files = |out: &mut Output, finished: Option<String>| {
+        // Without files, only a run that prunes the baseline has work left.
+        if files.is_empty() && execution.baseline() != Some(baseline::Mode::Prune) {
+            // An excluded document passes through unchanged.
+            if writes_stdin && let Some(source) = stdin {
+                out.stdout(source);
+            }
             let summary = ExecutionSummary {
                 elapsed: started.elapsed(),
                 files: 0,
@@ -460,19 +465,10 @@ impl CliRunner {
                 threads: rayon::current_num_threads(),
                 rule_timings: None,
             };
-            for end in [finished, output_formatter.execution_summary(&summary)].iter().flatten() {
-                report_stream.write(out, end);
+            if let Some(end) = output_formatter.execution_summary(&summary) {
+                report_stream.write(out, &end);
             }
-        };
-        if files.is_empty() {
-            // An excluded document passes through unchanged.
-            if writes_stdin && let Some(source) = stdin {
-                out.stdout(source);
-            }
-            if stdin.is_some() || execution.baseline() != Some(baseline::Mode::Prune) {
-                report_no_files(out, None);
-                return CliRunResult::NoFilesSelected;
-            }
+            return CliRunResult::NoFilesSelected;
         }
         // Validate the baseline before any source is written.
         let baseline = match execution.baseline().map(Baseline::load).transpose() {
@@ -536,11 +532,8 @@ impl CliRunner {
         out.flush();
         let RunReport { mut service, fault, .. } = totals;
         let (diagnostics, finished) = service.finish();
-        if files.is_empty() {
-            // Such a run has a report only for the deleted files' allowances.
-            report_no_files(out, finished.filter(|_| diagnostics.errors_count() > 0));
-            return completed_result(&diagnostics, warning_options, fault);
-        }
+        // A run without files has a report only for the deleted files' allowances.
+        let finished = finished.filter(|_| !files.is_empty() || diagnostics.errors_count() > 0);
         let summary = ExecutionSummary {
             elapsed: started.elapsed(),
             files: files.len(),
@@ -551,18 +544,9 @@ impl CliRunner {
         for end in [finished, output_formatter.execution_summary(&summary)].iter().flatten() {
             report_stream.write(out, end);
         }
-        completed_result(&diagnostics, warning_options, fault)
+        // A processing fault outranks the totals.
+        fault.map_or_else(|| finish_diagnostics(&diagnostics, warning_options), Fault::result)
     }
-}
-
-/// The run's outcome: a processing fault outranks the totals.
-fn completed_result(
-    diagnostics: &DiagnosticResult,
-    options: &command::WarningOptions,
-    fault: Option<Fault>,
-) -> CliRunResult {
-    let completed = finish_diagnostics(diagnostics, options);
-    fault.map_or(completed, Fault::result)
 }
 
 /// The rule count, unless the run lints no file or nested configs disagree.

@@ -106,6 +106,7 @@ pub struct FileRun<'run> {
 
 struct ProcessedFile<'a> {
     original: &'a str,
+    /// The file after its fixes and formatting, owned when they changed it.
     candidate: Cow<'a, str>,
     /// The diagnostics of the candidate in a run that writes it, and otherwise
     /// of the original.
@@ -134,9 +135,11 @@ fn processed_outcome(file: &SelectedFile, run: &FileRun<'_>) -> Result<FileOutco
     // Holds the file's source and its first tree.
     let allocator = run.allocator_pool.get();
     let mut processed = process_file(file, run, &allocator)?;
-    let changed = processed.candidate != processed.original;
-    if execution.is_write() && run.stdin.is_none() && changed {
-        std::fs::write(&file.path, processed.candidate.as_ref())
+    if execution.is_write()
+        && run.stdin.is_none()
+        && let Cow::Owned(candidate) = &processed.candidate
+    {
+        std::fs::write(&file.path, candidate)
             .map_err(|error| FileFailure::tool(&file.display_path, &error))?;
     }
     // Filter after fixing, so an allowance never blocks a fix. A file the run
@@ -146,7 +149,7 @@ fn processed_outcome(file: &SelectedFile, run: &FileRun<'_>) -> Result<FileOutco
         .filter(|_| file.linter().is_some())
         .and_then(|baseline| baseline.apply(&file.path, &mut processed.diagnostics));
 
-    let output = processed_output(file, run, &processed, changed);
+    let output = processed_output(file, run, &processed);
     let report = processed_report(file, run, processed);
     Ok(FileOutcome { output, report, fault: None, baseline })
 }
@@ -198,31 +201,33 @@ fn process_file<'a>(
         None => Source::read_from_file(&file.path, allocator).map_err(failure)?,
     };
     let original = source_text(&mut source).map_err(failure)?;
-    // Every file under `format`, and a file `check` formats but does not lint.
-    let (Execution::Check(fix, _) | Execution::Lint(fix, _), Some(linter)) =
-        (run.execution, file.linter())
-    else {
-        let options = file.format_options().expect("selection drops a file no tool processes");
-        let candidate = format_source(source, options)?;
+    let options = file.format_options();
+    let lint = match run.execution {
+        Execution::Check(fix, _) | Execution::Lint(fix, _) => file.linter().map(|linter| {
+            let allocator_pool = &run.allocator_pool;
+            (fix, LintPass { linter, options: run.lint_options, allocator_pool })
+        }),
+        Execution::Format(_) => None,
+    };
+    // `check` only formats a file that no rule runs on, without analyzing it.
+    let Some((fix, pass)) = lint.filter(|(_, pass)| options.is_none() || !pass.is_empty()) else {
+        let options = options.expect("selection drops a file no tool processes");
+        let formatted = Some(format_source(source, options)?).filter(|text| text != original);
         return Ok(ProcessedFile {
-            unformatted: candidate != original,
             original,
-            candidate: Cow::Owned(candidate),
+            unformatted: formatted.is_some(),
+            candidate: formatted.map_or(Cow::Borrowed(original), Cow::Owned),
             diagnostics: Vec::new(),
         });
     };
-    let pass = LintPass { linter, options: run.lint_options, allocator_pool: &run.allocator_pool };
-    let options = file.format_options();
     // The original as the run without fixes sees it: its findings and, where
-    // the run formats, its formatted form.
-    let (found, formatted) = match options {
-        Some(options) => {
-            let Analysis { formatted, diagnostics } = analyze_source(source, options, pass)?;
-            (diagnostics, Some(formatted))
-        }
-        None => (lint_source(source, pass)?, None),
-    };
-    let unformatted = formatted.as_ref().is_some_and(|formatted| *formatted != original);
+    // formatting changes it, its formatted form.
+    let result = parse_source(source)?;
+    let found = pass.run(&result)?;
+    let formatted = options
+        .map(|options| format_parsed(allocator, &result, options))
+        .filter(|text| text != original);
+    let unformatted = formatted.is_some();
     let fixed = match fix {
         FixExecution::Verify => None,
         FixExecution::Preview { fix_kind, .. } | FixExecution::Write { fix_kind } => {
@@ -233,21 +238,21 @@ fn process_file<'a>(
         (Some(fixed), Some(options)) => {
             let allocator = pass.allocator_pool.get();
             Some(format_source(Source::from_str(&fixed.code, &allocator), options)?)
+                .filter(|text| *text != fixed.code)
         }
         _ => formatted,
     };
-    let (candidate, diagnostics) = if run.execution.is_write() {
-        let fixed =
-            fixed.unwrap_or_else(|| Fixed { code: original.to_owned(), diagnostics: found });
-        let Fixed { code, diagnostics } = match formatted {
-            Some(formatted) => relint_formatted_source(fixed, formatted, pass)?,
-            None => fixed,
-        };
-        (Cow::Owned(code), diagnostics)
-    } else {
-        let candidate = formatted.or_else(|| fixed.map(|fixed| fixed.code));
-        (candidate.map_or(Cow::Borrowed(original), Cow::Owned), found)
+    let (fixed, remaining) = fixed.map(|fixed| (fixed.code, fixed.diagnostics)).unzip();
+    // A run that writes the file reports what remains in the text it writes.
+    let diagnostics = match &formatted {
+        _ if !run.execution.is_write() => found,
+        Some(formatted) => lint_text(formatted, pass)?,
+        None => remaining.unwrap_or(found),
     };
+    let candidate = formatted
+        .or(fixed)
+        .filter(|text| text != original)
+        .map_or(Cow::Borrowed(original), Cow::Owned);
     Ok(ProcessedFile { original, candidate, diagnostics, unformatted })
 }
 
@@ -256,20 +261,21 @@ fn processed_output(
     file: &SelectedFile,
     run: &FileRun<'_>,
     processed: &ProcessedFile<'_>,
-    changed: bool,
 ) -> String {
-    match run.execution.preview_output() {
-        Some(PreviewOutput::Diff) if changed => output_formatter::unified_diff(
+    match (run.execution.preview_output(), &processed.candidate) {
+        (Some(PreviewOutput::Diff), Cow::Owned(candidate)) => output_formatter::unified_diff(
             &file.display_path,
             processed.original,
-            &processed.candidate,
+            candidate,
             ReportStream::Stdout.color(&run.color),
         ),
-        Some(PreviewOutput::ListDifferent) if changed => {
+        (Some(PreviewOutput::ListDifferent), Cow::Owned(_)) => {
             format!("{}\n", file.display_path.display())
         }
         // A stdin document goes to stdout even when unchanged.
-        None if run.stdin.is_some() && run.execution.is_write() => processed.candidate.to_string(),
+        (None, candidate) if run.stdin.is_some() && run.execution.is_write() => {
+            candidate.to_string()
+        }
         _ => String::new(),
     }
 }
@@ -311,36 +317,6 @@ fn transform_lint_source(
         last = Some(Fixed { code, diagnostics });
     }
     Ok(last)
-}
-
-/// Replace a fixed source with its `formatted` form, linted again where
-/// formatting changed it.
-fn relint_formatted_source(
-    fixed: Fixed,
-    formatted: String,
-    pass: LintPass<'_>,
-) -> Result<Fixed, FileFailure> {
-    if formatted == fixed.code {
-        return Ok(fixed);
-    }
-    let diagnostics = if pass.is_empty() { Vec::new() } else { lint_text(&formatted, pass)? };
-    Ok(Fixed { code: formatted, diagnostics })
-}
-
-struct Analysis {
-    formatted: String,
-    diagnostics: Vec<LintDiagnostic>,
-}
-
-fn analyze_source(
-    source: Source<'_>,
-    options: &Options,
-    pass: LintPass<'_>,
-) -> Result<Analysis, FileFailure> {
-    let allocator = source.allocator();
-    let result = parse_source(source)?;
-    let diagnostics = if pass.is_empty() { Vec::new() } else { pass.run(&result)? };
-    Ok(Analysis { formatted: format_parsed(allocator, &result, options), diagnostics })
 }
 
 /// Parse `source`, failing unless the parser accepted it whole, as formatting
@@ -413,8 +389,7 @@ struct LintPass<'run> {
 }
 
 impl LintPass<'_> {
-    /// Whether the pass runs no rule and audits no suppression, so `check`
-    /// formats the file without analyzing it.
+    /// Whether the pass runs no rule and audits no suppression.
     fn is_empty(&self) -> bool {
         self.linter.is_empty() && self.options.report_unused_suppressions.is_none()
     }
@@ -430,12 +405,8 @@ impl LintPass<'_> {
     }
 }
 
-fn lint_source(source: Source<'_>, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
-    pass.run(&parse_source(source)?)
-}
-
 /// Lint a text that fixing or formatting produced, in an arena of its own.
 fn lint_text(text: &str, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
     let allocator = pass.allocator_pool.get();
-    lint_source(Source::from_str(text, &allocator), pass)
+    pass.run(&parse_source(Source::from_str(text, &allocator))?)
 }

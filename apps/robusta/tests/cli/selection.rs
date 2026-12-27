@@ -259,6 +259,12 @@ fn unmatched_opt_out_prints_an_empty_document_or_nothing_per_reporter() {
     for command in ["check", "format", "lint"] {
         for reporter in ["checkstyle", "stylish"] {
             assert_eq!(run(&[command, "--reporter", reporter]), "", "{command} {reporter}");
+            // `check` and `lint` prune the baseline, and report no more for it.
+            assert_eq!(
+                run(&[command, "--fix", "--reporter", reporter]),
+                "",
+                "{command} {reporter}"
+            );
         }
         for flags in [&["--reporter", "github"][..], &["--silent"][..]] {
             let summary = run(&[&[command][..], flags].concat());
