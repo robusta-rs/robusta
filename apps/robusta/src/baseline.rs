@@ -14,6 +14,7 @@ use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
 use crate::output_formatter::OutputFormat;
+use crate::utils::working_directory;
 use crate::walk::SelectedFile;
 
 pub const FILE_NAME: &str = "robusta-suppressions.json";
@@ -49,8 +50,7 @@ impl Baseline {
     ///
     /// Returns a message when the file cannot be read or is malformed.
     pub fn load(mode: Mode) -> Result<Option<Self>, String> {
-        let root = std::env::current_dir()
-            .map_err(|error| format!("failed to read the working directory: {error}"))?;
+        let root = working_directory()?;
         let contents = match std::fs::read(root.join(FILE_NAME)) {
             Ok(bytes) => Some(bytes),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,

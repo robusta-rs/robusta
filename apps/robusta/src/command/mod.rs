@@ -77,6 +77,14 @@ pub struct ConfigOptions {
     pub no_nested_config: bool,
 }
 
+impl ConfigOptions {
+    /// Whether each file uses its nearest configuration: off with
+    /// `--no-nested-config` and with an explicit `--config`.
+    pub fn use_nested_configs(&self) -> bool {
+        !self.no_nested_config && self.config.is_none()
+    }
+}
+
 /// Runtime options:
 #[derive(Debug, Clone, Bpaf)]
 pub struct RuntimeOptions {

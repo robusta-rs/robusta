@@ -1,19 +1,23 @@
-use std::path::Path;
-
 use robusta_linter::LintConfigFile;
 
 use crate::command::ConfigOptions;
 use crate::config_file::{ConfigFile, FormatSection};
 use crate::config_loader::Config;
+use crate::core::config::{SelectionFeatures, resolve_config};
 use crate::core::options::to_format_config;
 use crate::output::Output;
 use crate::result::CliRunResult;
-use crate::walk::{SelectionFeatures, config_for_input};
+use crate::utils::working_directory;
 
 pub fn run_print_config(out: &mut Output, options: &ConfigOptions) -> CliRunResult {
-    let Ok(resolved) = config_for_input(out, options, Path::new("."), SelectionFeatures::CHECK)
-    else {
-        return CliRunResult::ConfigResolutionFailed;
+    let resolved = match working_directory()
+        .and_then(|cwd| resolve_config(&cwd, options.config.as_deref(), SelectionFeatures::CHECK))
+    {
+        Ok(resolved) => resolved,
+        Err(message) => {
+            out.stderr_line(&message);
+            return CliRunResult::ConfigResolutionFailed;
+        }
     };
     match to_yaml(&resolved) {
         Ok(yaml) => {
