@@ -1,14 +1,7 @@
-import rs.robusta.gradle.RobustaFixedCommandTask
-
 // Loads the publishing plugin once, since the modules share its build service.
 plugins {
     id("robusta.publish") apply false
     id("rs.robusta") version "0.2.0"
-}
-
-// Keeps nested fixture configs from applying.
-tasks.withType<RobustaFixedCommandTask>().configureEach {
-    arguments.convention(sourceDirectory.map { listOf("--config", "robusta.yaml") }.orElse(emptyList()))
 }
 
 tasks.register("verifyReleaseVersion") {

@@ -3,9 +3,6 @@ crates/robusta_formatter/tests/fixtures/** text=auto eol=lf
 # This input deliberately exercises formatter normalization of blank lines at EOF.
 crates/robusta_formatter/tests/fixtures/java/comments-and-trivia/blank-line-normalization.java whitespace=-blank-at-eof
 
-# Gradle acceptance fixtures are byte-exact product inputs.
-jvm/gradle-plugin/src/functionalTest/resources/fixtures/** text=auto eol=lf
-
 # Use 'ours' merge strategy to avoid conflicts.
 # After merging, run `cargo lintgen` to regenerate with the combined rules.
 crates/robusta_linter/src/generated/rules_enum.rs linguist-generated=true merge=ours

@@ -2,8 +2,6 @@ package rs.robusta.gradle;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
-import java.net.URISyntaxException;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -53,32 +51,6 @@ final class FunctionalTestSupport {
         );
         Files.writeString(project.resolve("build.gradle.kts"), buildScript, StandardCharsets.UTF_8);
         return project;
-    }
-
-    static void copyFixture(Class<?> resourceOwner, String fixture, Path project)
-            throws IOException {
-        URL resource = resourceOwner.getResource("/fixtures/" + fixture);
-        if (resource == null) {
-            throw new IOException("Missing functional-test fixture " + fixture);
-        }
-
-        Path source;
-        try {
-            source = Path.of(resource.toURI());
-        } catch (URISyntaxException error) {
-            throw new IOException("Invalid fixture URI for " + fixture, error);
-        }
-
-        try (Stream<Path> paths = Files.walk(source)) {
-            for (Path path : paths.toList()) {
-                Path destination = project.resolve(source.relativize(path));
-                if (Files.isDirectory(path)) {
-                    Files.createDirectories(destination);
-                } else {
-                    Files.copy(path, destination);
-                }
-            }
-        }
     }
 
     /** Runs the plugin with the native fake as its binary. */
