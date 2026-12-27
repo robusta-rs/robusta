@@ -59,8 +59,6 @@ AI agents write most of Robusta's changes under the maintainer's direction. A se
 
 ## 📚 Other Resources
 
-- [Architecture and roadmap](./ARCHITECTURE.md)
-- [Maintenance](./MAINTENANCE.md)
 - [Releases](https://github.com/robusta-rs/robusta/releases)
 
 ## 📖 License
