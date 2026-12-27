@@ -216,15 +216,16 @@ impl<T> Default for ConfigCache<T> {
 }
 
 impl<T> ConfigCache<T> {
-    /// The config nearest `path`, loaded on first use. `load` receives the
-    /// cache, so a config can build on the cached configs above it.
+    /// The config nearest `path`, loaded on first use. `find` looks for it
+    /// directly inside one directory. `load` receives the cache, so a config can
+    /// build on the cached configs above it.
     fn resolve(
         &mut self,
         path: &Path,
-        file_name: &str,
+        find: fn(&Path) -> Option<PathBuf>,
         load: impl FnOnce(&mut Self, &Path) -> Result<T, ()>,
     ) -> Result<Option<&mut T>, ()> {
-        let Some(config_path) = discover_file_config_path(path, file_name, &mut self.scopes) else {
+        let Some(config_path) = discover_file_config_path(path, find, &mut self.scopes) else {
             return Ok(None);
         };
         if !self.configs.contains_key(&config_path) {
@@ -246,7 +247,7 @@ impl ConfigCache<editorconfig::Resolver> {
         out: &mut Output,
         path: &Path,
     ) -> Result<Option<&mut editorconfig::Resolver>, ()> {
-        self.resolve(path, editorconfig::FILE_NAME, |cache, path| {
+        self.resolve(path, editorconfig::find_editorconfig, |cache, path| {
             cache.load_editorconfig(out, path)
         })
     }
@@ -321,7 +322,7 @@ impl ConfigResolver {
         let loaded = match &mut self.mode {
             ConfigResolution::Single(loaded) => loaded.as_deref_mut(),
             ConfigResolution::PerFile(cache) => {
-                cache.resolve(path, robusta_config::CONFIG_FILE_NAME, |_, path| {
+                cache.resolve(path, robusta_config::find_config, |_, path| {
                     let loaded = load_selection(out, path, features, filters)?;
                     if let Some(option) = loaded.run_option {
                         out.stderr_line(&format!(
@@ -379,7 +380,7 @@ impl ConfigResolver {
 /// what lets a closer nested config win.
 fn discover_file_config_path(
     path: &Path,
-    file_name: &str,
+    find: fn(&Path) -> Option<PathBuf>,
     scopes: &mut FxHashMap<PathBuf, Option<PathBuf>>,
 ) -> Option<PathBuf> {
     debug_assert!(path.is_absolute(), "selected paths are normalized before config discovery");
@@ -392,9 +393,8 @@ fn discover_file_config_path(
         }
 
         probed.push(directory.to_path_buf());
-        let candidate = directory.join(file_name);
-        if candidate.is_file() {
-            resolved = Some(candidate);
+        resolved = find(directory);
+        if resolved.is_some() {
             break;
         }
     }
@@ -848,13 +848,13 @@ mod tests {
 
         let mut scopes = FxHashMap::default();
         assert_eq!(
-            discover_file_config_path(&first, robusta_config::CONFIG_FILE_NAME, &mut scopes),
+            discover_file_config_path(&first, robusta_config::find_config, &mut scopes),
             Some(config.clone())
         );
         std::fs::remove_file(&config).expect("remove config after its scope is confirmed");
 
         assert_eq!(
-            discover_file_config_path(&sibling, robusta_config::CONFIG_FILE_NAME, &mut scopes),
+            discover_file_config_path(&sibling, robusta_config::find_config, &mut scopes),
             Some(config)
         );
     }
