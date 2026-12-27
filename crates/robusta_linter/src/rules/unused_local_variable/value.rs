@@ -7,7 +7,7 @@ use crate::FixKind;
 #[derive(Clone, Copy, Default)]
 pub(super) struct Value {
     pub effect: bool,
-    pub target_dependent: bool,
+    target_dependent: bool,
 }
 
 impl Value {

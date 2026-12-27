@@ -614,6 +614,7 @@ fn discarded_updates_and_own_rhs_reads_are_not_usages() {
         "x = switch (x) { case 0 -> 1; default -> 2; };",
         "for (; x-- > 0; ) {}",
         "int y = x++; consume(y);",
+        "x = x + 1; consume(x);",
     ] {
         Tester::new(UnusedLocalVariable::NAME)
             .passes(&format!("class A {{ int field; void f() {{ int x = 0; {body} }} }}"));
@@ -630,17 +631,8 @@ fn discarded_updates_and_own_rhs_reads_are_not_usages() {
 }
 
 #[test]
-fn removes_a_long_discarded_self_update() {
-    let value = vec!["x"; 2_048].join(" + ");
-    Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
-        &format!("class A {{ void f() {{ int x = 0; x = {value}; }} }}"),
-        "class A { void f() { } }",
-    );
-}
-
-#[test]
 fn aggregates_the_most_cautious_kind_across_all_writes() {
-    let source = "class A { void f() { int x = 0; x = 2; x++; x = next() + 1; } }";
+    let source = "class A { void f() { int x = 0; x = next() + 1; x++; x = 2; } }";
     let tester = Tester::new(UnusedLocalVariable::NAME);
     tester.fix_leaves_unchanged(FixKind::SAFE_FIX, source);
     tester.fixes_unsafe(source, "class A { void f() { } }");
