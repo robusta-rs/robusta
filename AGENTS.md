@@ -137,7 +137,7 @@ Follow the [Insta snapshot skill](.agents/skills/insta-snapshots/SKILL.md) to re
 | Crate                | Location                                                            |
 | -------------------- | ------------------------------------------------------------------- |
 | Parser and lexer     | [Coverage fixtures](crates/robusta_parser/AGENTS.md)                |
-| Semantic             | `crates/robusta_semantic/tests/integration/`                        |
+| Semantic             | [API tests](crates/robusta_semantic/AGENTS.md)                      |
 | Linter               | [Rules and fix fixtures](crates/robusta_linter/AGENTS.md)           |
 | Formatter            | [Inline snapshots and fixtures](crates/robusta_formatter/AGENTS.md) |
 | CLI                  | `apps/robusta/tests/cli/`                                           |
