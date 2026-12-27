@@ -40,10 +40,4 @@ impl StandardAllocatorPool {
         let mut allocators = self.allocators.lock().unwrap();
         allocators.push(allocator);
     }
-
-    /// The number of allocators currently in the pool.
-    #[cfg(test)]
-    pub fn len(&self) -> usize {
-        self.allocators.lock().unwrap().len()
-    }
 }
