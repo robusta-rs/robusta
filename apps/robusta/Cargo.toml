@@ -42,6 +42,7 @@ robusta_syntax = { workspace = true }
 bpaf = { workspace = true }
 cow-utils = { workspace = true }
 editorconfig-parser = { workspace = true }
+ignore = { workspace = true }
 percent-encoding = { workspace = true }
 rayon = { workspace = true }
 rustc-hash = { workspace = true }

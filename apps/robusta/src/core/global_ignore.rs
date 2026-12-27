@@ -5,8 +5,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use robusta_config::gitignore;
 
-use crate::{gitignore, normalize_path};
+use crate::utils::normalize_path;
 
 /// The run's `--ignore-path` files and `--ignore-pattern` arguments.
 ///

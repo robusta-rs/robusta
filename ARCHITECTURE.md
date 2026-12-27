@@ -133,7 +133,7 @@ This distinction follows how the Java Language Specification gives names their m
 
 #### robusta_config
 
-- **Purpose**: Configuration discovery, file selection, and directory walking
+- **Purpose**: Configuration discovery and Git ignore rules
 - **Key Features**:
   - Nearest `robusta.yaml` per Java file, covering formatting and linting
   - Glob patterns for `overrides` and gitignore patterns for `ignore-patterns`
@@ -215,6 +215,7 @@ This distinction follows how the Java Language Specification gives names their m
 - **Key Features**:
   - Verbs `check`, `format`, `lint`, `init`, and `config`
   - Command-specific execution variants
+  - Java file discovery below the given paths
   - Parallel processing with input-order results
   - Fallible stdout and stderr writers
   - `.editorconfig` fallback for omitted formatter values

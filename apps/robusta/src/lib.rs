@@ -14,12 +14,14 @@ mod parallel;
 mod result;
 mod run;
 mod service;
+mod utils;
 mod walk;
 
 use output::Output;
 
 pub use config_file::ConfigFile;
 pub use output_formatter::get_all_rules_json;
+pub use walk::PRUNED_TRAVERSAL_DIRS;
 
 /// The command surface, for generated documentation and plugin policy.
 ///
