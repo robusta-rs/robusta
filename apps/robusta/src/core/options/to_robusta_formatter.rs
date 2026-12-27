@@ -203,3 +203,311 @@ fn parse_import_matcher(raw: &str) -> Result<ImportMatcher, String> {
 
     Ok(ImportMatcher::Prefix(raw.to_string()))
 }
+
+#[cfg(test)]
+mod tests {
+    use robusta_formatter::{
+        AfterClosingBrace, CommentLineStrategy, DescriptionWithDot, ImportGroup, ImportMatcher,
+        ImportOrder,
+        ImportSection::{Module, Static, Type},
+        IndentStyle, JavadocOptions, LineEnding, LineWrappingStyle, Options, SeparateTagGroups,
+    };
+    use serde_json::json;
+
+    use super::super::validate::validate;
+    use super::{FormatConfig, to_robusta_formatter};
+
+    fn format_config(json: serde_json::Value) -> FormatConfig {
+        serde_json::from_value(json).unwrap()
+    }
+
+    /// Validate `config`, then build its options, as loading a configuration does.
+    fn build(config: &FormatConfig) -> Result<Options, String> {
+        Ok(to_robusta_formatter(config, validate(config)?))
+    }
+
+    fn prefixes(names: &[&str]) -> ImportGroup {
+        ImportGroup {
+            matchers: names.iter().map(|name| ImportMatcher::Prefix((*name).to_string())).collect(),
+        }
+    }
+
+    fn catch_all() -> ImportGroup {
+        ImportGroup { matchers: vec![ImportMatcher::All] }
+    }
+
+    #[test]
+    fn widths_accept_exactly_their_ranges() {
+        for (line_width, indent_width) in [(1, 0), (320, 24)] {
+            let config =
+                format_config(json!({ "line-width": line_width, "indent-width": indent_width }));
+            let options = build(&config).unwrap();
+            assert_eq!(options.line_width.value(), line_width);
+            assert_eq!(options.indent_width.value(), indent_width);
+        }
+
+        for (key, value, range) in [
+            ("line-width", 0, "1 and 320"),
+            ("line-width", 321, "1 and 320"),
+            ("indent-width", 25, "0 and 24"),
+        ] {
+            assert_eq!(
+                build(&format_config(json!({ key: value }))).unwrap_err(),
+                format!("invalid format.{key}: must be between {range}; got {value}")
+            );
+        }
+    }
+
+    #[test]
+    fn indent_style_defaults_to_space_and_final_newline_to_true() {
+        for (config, indent_style, insert_final_newline) in [
+            (json!({}), IndentStyle::Space, true),
+            (json!({ "indent-style": "space" }), IndentStyle::Space, true),
+            (
+                json!({ "indent-style": "tab", "insert-final-newline": false }),
+                IndentStyle::Tab,
+                false,
+            ),
+        ] {
+            let options = build(&format_config(config)).unwrap();
+            assert_eq!(options.indent_style, indent_style);
+            assert_eq!(options.insert_final_newline, insert_final_newline);
+        }
+    }
+
+    #[test]
+    fn javadoc_defaults_to_disabled_and_takes_settings() {
+        for (config, expected) in [
+            (json!({}), None),
+            (json!({ "javadoc": false }), None),
+            (json!({ "javadoc": true }), Some(JavadocOptions::default())),
+            (
+                json!({
+                    "javadoc": { "comment-line-strategy": "keep", "separate-tag-groups": "always" }
+                }),
+                Some(JavadocOptions {
+                    comment_line_strategy: CommentLineStrategy::Keep,
+                    separate_tag_groups: SeparateTagGroups::Always,
+                    ..JavadocOptions::default()
+                }),
+            ),
+            (
+                json!({
+                    "javadoc": {
+                        "capitalize-descriptions": true,
+                        "description-with-dot": "always",
+                        "comment-line-strategy": "multiline",
+                        "line-wrapping-style": "keep",
+                        "separate-tag-groups": "before-return",
+                        "paragraph-html-tags": true,
+                    }
+                }),
+                Some(JavadocOptions {
+                    capitalize_descriptions: true,
+                    description_with_dot: DescriptionWithDot::Always,
+                    comment_line_strategy: CommentLineStrategy::Multiline,
+                    line_wrapping_style: LineWrappingStyle::Keep,
+                    separate_tag_groups: SeparateTagGroups::BeforeReturn,
+                    paragraph_html_tags: true,
+                }),
+            ),
+        ] {
+            assert_eq!(build(&format_config(config)).unwrap().javadoc, expected);
+        }
+    }
+
+    #[test]
+    fn after_closing_brace_defaults_to_same_line() {
+        for (config, expected) in [
+            (json!({}), AfterClosingBrace::SameLine),
+            (json!({ "after-closing-brace": null }), AfterClosingBrace::SameLine),
+            (json!({ "after-closing-brace": "same-line" }), AfterClosingBrace::SameLine),
+            (json!({ "after-closing-brace": "new-line" }), AfterClosingBrace::NewLine),
+        ] {
+            assert_eq!(build(&format_config(config)).unwrap().after_closing_brace, expected);
+        }
+    }
+
+    #[test]
+    fn text_blocks_defaults_to_false() {
+        for (config, expected) in [
+            (json!({}), false),
+            (json!({ "text-blocks": null }), false),
+            (json!({ "text-blocks": false }), false),
+            (json!({ "text-blocks": true }), true),
+        ] {
+            assert_eq!(build(&format_config(config)).unwrap().text_blocks, expected);
+        }
+    }
+
+    #[test]
+    fn line_ending_defaults_to_lf() {
+        for (config, expected) in [
+            (json!({}), LineEnding::Lf),
+            (json!({ "line-ending": "lf" }), LineEnding::Lf),
+            (json!({ "line-ending": "crlf" }), LineEnding::Crlf),
+            (json!({ "line-ending": "cr" }), LineEnding::Cr),
+        ] {
+            assert_eq!(build(&format_config(config)).unwrap().line_ending, expected);
+        }
+    }
+
+    #[test]
+    fn chain_break_after_rejects_names_no_method_has() {
+        let defaults = ["stream", "parallelStream"];
+        let names = ["*", "to*", "*1", "record", "$", "_"];
+        for (config, expected) in [
+            (json!({}), &defaults[..]),
+            (json!({ "chain-break-after": null }), &defaults),
+            (json!({ "chain-break-after": [] }), &[]),
+            (json!({ "chain-break-after": names }), &names),
+        ] {
+            assert_eq!(build(&format_config(config)).unwrap().chain_break_after, expected);
+        }
+
+        for name in ["", "stream()", "str?am", "1*", "class", "true"] {
+            assert_eq!(
+                build(&format_config(json!({ "chain-break-after": [name] }))).unwrap_err(),
+                format!("invalid format.chain-break-after: {name:?} matches no method name")
+            );
+        }
+    }
+
+    #[test]
+    fn import_order_reads_groups_and_sections() {
+        for (import_order, expected) in [
+            (
+                json!({ "groups": [["java", "javax"], "org"] }),
+                ImportOrder {
+                    groups: vec![prefixes(&["java", "javax"]), prefixes(&["org"]), catch_all()],
+                    ..ImportOrder::default()
+                },
+            ),
+            (
+                json!({
+                    "groups": [
+                        ["java", "javax"],
+                        "*",
+                        ["com.example.platform", "com.example.billing"],
+                    ],
+                    "sections": ["static", "type", "module"],
+                }),
+                ImportOrder {
+                    groups: vec![
+                        prefixes(&["java", "javax"]),
+                        catch_all(),
+                        prefixes(&["com.example.platform", "com.example.billing"]),
+                    ],
+                    sections: vec![Static, Type, Module],
+                },
+            ),
+            (
+                json!({ "groups": [] }),
+                ImportOrder { groups: vec![catch_all()], ..ImportOrder::default() },
+            ),
+        ] {
+            let config = format_config(json!({ "import-order": import_order }));
+            assert_eq!(build(&config).unwrap().import_order, expected);
+        }
+    }
+
+    #[test]
+    fn unlisted_import_sections_follow_in_default_order() {
+        for (sections, expected) in [
+            (json!(["static"]), [Static, Module, Type]),
+            (json!(["static", "module"]), [Static, Module, Type]),
+            (json!([]), [Module, Type, Static]),
+            (json!(["type"]), [Type, Module, Static]),
+            (json!(["module"]), [Module, Type, Static]),
+        ] {
+            let config = format_config(json!({ "import-order": { "sections": sections } }));
+            assert_eq!(build(&config).unwrap().import_order.sections, expected, "{config:?}");
+        }
+    }
+
+    #[test]
+    fn import_groups_accept_contextual_keywords_and_non_ascii_names() {
+        for name in ["com.record", "com.module.x", "com.sealed", "com.é"] {
+            let config = format_config(json!({ "import-order": { "groups": [name] } }));
+            assert_eq!(build(&config).unwrap().import_order.groups[0], prefixes(&[name]));
+        }
+    }
+
+    #[test]
+    fn import_groups_accept_overlapping_prefixes_and_the_catch_all_anywhere() {
+        for (groups, expected) in [
+            (json!(["*", "com.example"]), vec![catch_all(), prefixes(&["com.example"])]),
+            (
+                json!(["com", "com.example"]),
+                vec![prefixes(&["com"]), prefixes(&["com.example"]), catch_all()],
+            ),
+            (
+                json!(["com.example", "*", "com"]),
+                vec![prefixes(&["com.example"]), catch_all(), prefixes(&["com"])],
+            ),
+            (
+                json!([["*", "com"], "com.example"]),
+                vec![
+                    ImportGroup {
+                        matchers: vec![
+                            ImportMatcher::All,
+                            ImportMatcher::Prefix("com".to_string()),
+                        ],
+                    },
+                    prefixes(&["com.example"]),
+                ],
+            ),
+            // The names share only text, not a dotted prefix.
+            (
+                json!(["java", "javax"]),
+                vec![prefixes(&["java"]), prefixes(&["javax"]), catch_all()],
+            ),
+        ] {
+            let config = format_config(json!({ "import-order": { "groups": groups } }));
+            assert_eq!(build(&config).unwrap().import_order.groups, expected);
+        }
+    }
+
+    #[test]
+    fn import_order_rejects_duplicates_and_empty_groups() {
+        for (import_order, message) in [
+            (
+                json!({ "sections": ["static", "static"] }),
+                "invalid format.import-order.sections: static is duplicated",
+            ),
+            (
+                json!({ "groups": ["java", ["javax", "java"]] }),
+                "import group \"java\" is duplicated",
+            ),
+            (json!({ "groups": [[]] }), "import group must not be empty"),
+        ] {
+            let config = format_config(json!({ "import-order": import_order }));
+            assert_eq!(build(&config).unwrap_err(), message);
+        }
+    }
+
+    #[test]
+    fn import_groups_reject_names_no_import_has() {
+        for group in [
+            "",
+            "<module>",
+            "<static>",
+            "java.**",
+            "com/acme",
+            "com.",
+            "com..acme",
+            "com. acme",
+            "com.my-app",
+            "com.a;",
+            "1a",
+            "com.class",
+            "com.enum",
+        ] {
+            let config = format_config(json!({ "import-order": { "groups": [group] } }));
+            assert_eq!(
+                build(&config).unwrap_err(),
+                format!("import group {group:?} is not a dotted package prefix or `*`")
+            );
+        }
+    }
+}

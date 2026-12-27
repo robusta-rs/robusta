@@ -273,6 +273,8 @@ pub enum ImportGroupConfig {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::FormatConfig;
 
     fn format_config(json: serde_json::Value) -> FormatConfig {
@@ -281,13 +283,13 @@ mod tests {
 
     #[test]
     fn merge_replaces_each_named_setting() {
-        let mut config = format_config(serde_json::json!({
+        let mut config = format_config(json!({
             "line-width": 100,
             "indent-width": 2,
             "import-order": { "sections": ["static"], "groups": ["java"] },
             "javadoc": { "capitalize-descriptions": true },
         }));
-        config.merge(&format_config(serde_json::json!({
+        config.merge(&format_config(json!({
             "line-width": 120,
             "import-order": { "groups": ["com"] },
             "javadoc": { "paragraph-html-tags": true },
@@ -295,7 +297,7 @@ mod tests {
 
         assert_eq!(
             config,
-            format_config(serde_json::json!({
+            format_config(json!({
                 "line-width": 120,
                 "indent-width": 2,
                 "import-order": { "sections": ["static"], "groups": ["com"] },
@@ -303,7 +305,34 @@ mod tests {
             }))
         );
 
-        config.merge(&format_config(serde_json::json!({ "javadoc": false })));
-        assert_eq!(config.javadoc, format_config(serde_json::json!({ "javadoc": false })).javadoc);
+        config.merge(&format_config(json!({ "javadoc": false })));
+        assert_eq!(config.javadoc, format_config(json!({ "javadoc": false })).javadoc);
+    }
+
+    #[test]
+    fn rejects_unknown_settings_and_values() {
+        for (config, message) in [
+            (json!({ "line_widht": 120 }), "unknown field `line_widht`"),
+            (json!({ "after-closing-brace": "next-line" }), "unknown variant `next-line`"),
+            (json!({ "line-ending": "platform" }), "unknown variant `platform`"),
+            (json!({ "import-order": { "sections": ["unknown"] } }), "unknown variant `unknown`"),
+            (
+                json!({ "javadoc": "always" }),
+                "expected true, false, or a mapping of Javadoc settings",
+            ),
+            (
+                json!({ "javadoc": { "prefer-code-fences": true } }),
+                "unknown field `prefer-code-fences`",
+            ),
+            (
+                json!({ "javadoc": { "line-wrapping-style": "balance" } }),
+                "unknown variant `balance`",
+            ),
+        ] {
+            let error = serde_json::from_value::<FormatConfig>(config)
+                .expect_err("an unknown setting or value should fail")
+                .to_string();
+            assert!(error.contains(message), "{error}");
+        }
     }
 }

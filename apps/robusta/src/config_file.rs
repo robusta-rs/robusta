@@ -147,3 +147,24 @@ pub struct FormatOverrideConfig {
     #[serde(default, deserialize_with = "deserialize_null_as_default")]
     pub options: FormatConfig,
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::ConfigFile;
+
+    #[test]
+    fn rejects_unknown_root_keys() {
+        for key in ["foramt", "fmt", "options", "overrides"] {
+            let error = serde_json::from_value::<ConfigFile>(json!({ key: { "line-width": 120 } }))
+                .expect_err("unknown root keys should fail")
+                .to_string();
+
+            let expected = format!(
+                "unknown field `{key}`, expected one of `format`, `ignore-patterns`, `lint`"
+            );
+            assert!(error.contains(&expected), "{error}");
+        }
+    }
+}

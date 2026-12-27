@@ -270,7 +270,11 @@ impl std::error::Error for ConfigBuilderError {
 
 #[cfg(test)]
 mod tests {
+    use std::{collections::BTreeMap, path::Path};
+
+    use robusta_allocator::Allocator;
     use robusta_diagnostics::Severity;
+    use robusta_semantic::SemanticBuilder;
     use serde_json::json;
 
     use super::ConfigStoreBuilder;
@@ -292,7 +296,7 @@ mod tests {
     ) -> Vec<(&'static str, Severity)> {
         lint.clone()
             .with_filters(filters)
-            .build(std::path::Path::new(""))
+            .build(Path::new(""))
             .rules()
             .iter()
             .map(|configured| (configured.rule().name(), configured.severity()))
@@ -398,5 +402,165 @@ mod tests {
 
         assert_eq!(forward.iter().map(|(id, _)| *id).collect::<Vec<_>>(), registry);
         assert_eq!(piecemeal, forward);
+    }
+
+    #[test]
+    fn only_correctness_rules_run_by_default_and_allow_turns_them_off() {
+        let lint = builder(json!({}));
+        assert_eq!(lint, ConfigStoreBuilder::default());
+
+        let correctness = RULES
+            .iter()
+            .filter(|rule| rule.category() == RuleCategory::Correctness)
+            .map(RuleEnum::name)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            filtered(&lint, &[]),
+            correctness.iter().map(|rule| (*rule, Severity::Warning)).collect::<Vec<_>>()
+        );
+
+        let allowed = correctness.iter().map(|rule| (*rule, "allow")).collect::<BTreeMap<_, _>>();
+        assert_eq!(filtered(&builder(json!({ "rules": allowed })), &[]), []);
+    }
+
+    #[test]
+    fn categories_set_the_severity_of_their_rules() {
+        let lint = builder(json!({
+            "categories": { "correctness": "deny", "pedantic": "warn", "style": "warn" },
+        }));
+        let expected = RULES
+            .iter()
+            .filter_map(|rule| match rule.category() {
+                RuleCategory::Correctness => Some((rule.name(), Severity::Error)),
+                RuleCategory::Pedantic | RuleCategory::Style => {
+                    Some((rule.name(), Severity::Warning))
+                }
+                RuleCategory::Suspicious => None,
+            })
+            .collect::<Vec<_>>();
+
+        assert_eq!(filtered(&lint, &[]), expected);
+    }
+
+    #[test]
+    fn rejects_unknown_names_and_invalid_settings() {
+        for (lint, message) in [
+            (json!({ "categories": { "correctnes": "warn" } }), "unknown category \"correctnes\""),
+            (
+                json!({ "rules": { "redundant-semicolon": "warn" } }),
+                "unknown rule \"redundant-semicolon\"",
+            ),
+            (
+                json!({ "rules": { "unused-local-variable": ["warn", { "ignore_pattern": "x" }] } }),
+                "rule \"unused-local-variable\": unknown field `ignore_pattern`",
+            ),
+            (
+                json!({ "rules": { "unused-local-variable": ["warn", { "ignore-pattern": "(" }] } }),
+                "regex parse error",
+            ),
+            (
+                json!({ "rules": { "unused-import": ["warn", { "ignore-pattern": "x" }] } }),
+                "rule \"unused-import\" has no settings",
+            ),
+            (
+                json!({ "rules": { "unused-import": ["warn", {}] } }),
+                "rule \"unused-import\" has no settings",
+            ),
+        ] {
+            let lint = serde_json::from_value(lint).expect("lint config should deserialize");
+            let error = ConfigStoreBuilder::from_config(lint)
+                .expect_err("an unknown name or invalid settings should fail")
+                .to_string();
+            assert!(error.contains(message), "{error}");
+        }
+    }
+
+    const UNUSED: &str = "local variable `unused` is never read";
+    const SPARE: &str = "local variable `spare` is never read";
+
+    /// What `lint` reports in `A.java` for two unread locals, `unused` and `spare`.
+    fn reported(lint: &ConfigStoreBuilder) -> Vec<String> {
+        let source = "class A { void f() { String unused = g(); String spare = g(); } }";
+        let allocator = Allocator::new();
+        let parsed = robusta_parser::Source::from_str(source, &allocator).parse();
+        let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
+        lint.clone()
+            .build(Path::new(""))
+            .apply_overrides(Path::new("A.java"))
+            .lint(&semantic)
+            .iter()
+            .map(|diagnostic| diagnostic.diagnostic().message.to_string())
+            .collect()
+    }
+
+    /// The printed value of `rule`, after checking that the printed config builds `lint` again.
+    fn printed(lint: &ConfigStoreBuilder, rule: &str) -> serde_json::Value {
+        let config = serde_json::to_value(lint.resolve_final_config_file())
+            .expect("lint config should serialize");
+        assert_eq!(&builder(config.clone()), lint);
+        config["rules"][rule].clone()
+    }
+
+    #[test]
+    fn rules_set_severities_and_settings() {
+        let lint = builder(json!({
+            "rules": {
+                "unused-import": "deny",
+                "modifier-order": "warn",
+                "unused-local-variable": ["warn", { "ignore-pattern": "^unused" }],
+            },
+        }));
+
+        assert_eq!(
+            filtered(&lint, &[]),
+            [
+                ("broken-null-check", Severity::Warning),
+                ("duplicate-import", Severity::Warning),
+                ("modifier-order", Severity::Warning),
+                ("redundant-semicolons", Severity::Warning),
+                ("unused-import", Severity::Error),
+                ("unused-local-variable", Severity::Warning),
+            ]
+        );
+        assert_eq!(reported(&lint), [SPARE]);
+        let empty = builder(json!({ "rules": { "unused-local-variable": ["warn", {}] } }));
+        assert_eq!(empty, builder(json!({ "rules": { "unused-local-variable": "warn" } })));
+    }
+
+    /// `-W` and `-D` keep the settings a rule was given, also at `allow`, and
+    /// `-A` drops them.
+    #[test]
+    fn filters_keep_rule_settings_until_one_allows_the_rule() {
+        let settings = json!({ "ignore-pattern": "^unused" });
+        let [allowed, warned] = ["allow", "warn"].map(|severity| {
+            builder(json!({ "rules": { "unused-local-variable": [severity, settings] } }))
+        });
+        let [allow, warn, deny] = [allow, warn, deny].map(|filter| filter("unused-local-variable"));
+
+        for (lint, filters, severity, messages) in [
+            (&warned, vec![], "warn", vec![SPARE]),
+            (&warned, vec![deny], "deny", vec![SPARE]),
+            (&allowed, vec![], "allow", vec![]),
+            (&allowed, vec![warn], "warn", vec![SPARE]),
+            (&allowed, vec![deny], "deny", vec![SPARE]),
+        ] {
+            let lint = lint.clone().with_filters(&filters);
+            assert_eq!(reported(&lint), messages, "{severity} {filters:?}");
+            assert_eq!(printed(&lint, "unused-local-variable"), json!([severity, settings]));
+        }
+
+        let reset = warned.with_filters(&[allow, deny]);
+        assert_eq!(reported(&reset), [UNUSED, SPARE]);
+        assert_eq!(printed(&reset, "unused-local-variable"), "deny");
+    }
+
+    #[test]
+    fn an_allow_rule_with_settings_stays_off_in_files_an_override_matches() {
+        let lint = builder(json!({
+            "rules": { "unused-local-variable": ["allow", { "ignore-pattern": "^unused" }] },
+            "overrides": [{ "files": ["A.java"], "rules": { "unused-import": "deny" } }],
+        }));
+
+        assert_eq!(reported(&lint), Vec::<String>::new());
     }
 }
