@@ -1,7 +1,7 @@
 use crate::{Error, Severity};
 
 /// Everything a reporter needs to know about one processed file.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct FileReport {
     /// The file's diagnostics, each carrying the source its labels point into.
     diagnostics: Vec<Error>,

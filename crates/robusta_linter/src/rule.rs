@@ -33,6 +33,12 @@ impl LintDiagnostic {
     }
 }
 
+impl From<LintDiagnostic> for RobustaDiagnostic {
+    fn from(diagnostic: LintDiagnostic) -> Self {
+        diagnostic.diagnostic
+    }
+}
+
 /// Broad grouping of a rule's concern. Each rule takes the first category that
 /// fits every finding it reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
