@@ -6,7 +6,7 @@ use super::*;
 fn transitive_is_not_a_declaration_modifier() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "class C { transitive t; }");
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let TypeDeclaration::Class(class) = &result.unit.types()[0] else {
         panic!("expected a class");
     };
@@ -27,7 +27,7 @@ fn non_sealed_is_a_modifier_but_non_minus_sealed_is_subtraction() {
     let source = "non-sealed class FreeShape extends Shape {}\
                   class C { int f() { int non = 10, sealed = 3; return non-sealed; } }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
 
     let TypeDeclaration::Class(free_shape) = &result.unit.types()[0] else {
         panic!("expected a non-sealed class");
@@ -58,7 +58,7 @@ fn an_escaped_record_declares_a_record_not_a_method() {
     let allocator = Allocator::new();
     let source = r"rec\u006frd Point(int x) {}";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     assert!(result.unit.compact().is_none(), "this is a record, not a compact source file");
     let TypeDeclaration::Record(point) = &result.unit.types()[0] else {
         panic!("expected a record declaration");
@@ -72,7 +72,7 @@ fn an_escaped_sealed_header_keeps_its_modifier_and_permits_clause() {
     let allocator = Allocator::new();
     let source = r"s\u0065aled interface A p\u0065rmits B {}";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let TypeDeclaration::Interface(a) = &result.unit.types()[0] else {
         panic!("expected an interface declaration");
     };
@@ -86,7 +86,7 @@ fn an_escaped_module_declaration_parses_with_its_directives() {
     let allocator = Allocator::new();
     let source = r"m\u006fdule a.b { r\u0065quires c.d; \u0065xports p; \u006fpens q; }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let module = result.unit.module().expect("expected a module declaration");
     let [
         ModuleDirective::Requires(_),

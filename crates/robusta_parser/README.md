@@ -18,7 +18,7 @@ This crate provides a parser for Java that produces a complete Abstract Syntax T
 ### Parser Design
 
 - **Recursive descent**: Hand-written recursive descent parser architecture
-- **Error recovery**: Recovers at declaration, member, statement, and selected-list boundaries, and reports a `Clean`, `Recovered`, or `Fatal` outcome
+- **Error recovery**: Recovers at declaration, member, statement, and selected-list boundaries
 - **Memory efficient**: Allocates the AST in an arena
 - **Source input**: Tokenizes a complete UTF-8 source string, then parses with token lookahead where needed
 

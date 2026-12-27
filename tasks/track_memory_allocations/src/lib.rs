@@ -306,7 +306,7 @@ pub fn run() -> Result<(), io::Error> {
     for file in files.files() {
         allocator.reset();
         let parsed = robusta_parser::parse(&allocator, file.source_text);
-        assert!(parsed.errors.is_empty(), "{} must parse", file.file_name);
+        assert!(parsed.diagnostics.is_empty(), "{} must parse", file.file_name);
         let _ = SemanticBuilder::new().build(&parsed.unit);
         let _ = robusta_formatter::format_compilation_unit(&allocator, &parsed.unit, &options);
     }
@@ -317,7 +317,7 @@ pub fn run() -> Result<(), io::Error> {
 
         let (parsed, parser_stats) = record_stats_in(&allocator, || {
             let parsed = robusta_parser::parse(&allocator, file.source_text);
-            assert!(parsed.errors.is_empty(), "{} must parse", file.file_name);
+            assert!(parsed.diagnostics.is_empty(), "{} must parse", file.file_name);
             parsed
         });
 

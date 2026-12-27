@@ -21,8 +21,8 @@ pub struct FixOutput {
 pub fn lint(source: &str) -> Result<Vec<LintDiagnostic>, String> {
     let allocator = Allocator::new();
     let result = robusta_parser::parse(&allocator, source);
-    if result.status != robusta_parser::ParseStatus::Clean {
-        return Err(format!("source did not parse cleanly ({} errors)", result.errors.len()));
+    if !result.diagnostics.is_empty() {
+        return Err(format!("source did not parse cleanly ({} errors)", result.diagnostics.len()));
     }
 
     let ret = SemanticBuilder::new().build(&result.unit);

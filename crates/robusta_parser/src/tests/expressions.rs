@@ -14,7 +14,7 @@ fn parses_text_block_as_raw_string_literal() {
     let allocator = Allocator::new();
     let source = "class Texts { String body = \"\"\"\nhello\n\"\"\"; }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -68,7 +68,7 @@ fn constructor_field_assignment() {
     let allocator = Allocator::new();
     let source = "class A { A(int x) { this.x = x; } }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -1529,7 +1529,7 @@ fn identifier_nodes_hold_names_without_ignorable_characters_up_to_u_ffff() {
         );
         let allocator = Allocator::new();
         let result = parse(&allocator, &source);
-        assert!(result.errors.is_empty(), "{:?}", result.errors);
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
         let mut names = Names::default();
         robusta_ast_visit::Visit::visit_compilation_unit(&mut names, &result.unit);
         let spelled: std::vec::Vec<_> = names

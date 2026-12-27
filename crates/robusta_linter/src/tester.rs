@@ -156,7 +156,7 @@ fn find_rule(name: &str) -> &'static RuleEnum {
 fn lint_source(rules: impl IntoIterator<Item = RuleEnum>, source: &str) -> Vec<LintDiagnostic> {
     let allocator = Allocator::new();
     let parsed = robusta_parser::parse(&allocator, source);
-    assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
     let ret = SemanticBuilder::new().build(&parsed.unit);
     assert!(ret.diagnostics.is_empty(), "{:?}", ret.diagnostics);
     Linter::new(rules.into_iter().map(|rule| RuleConfiguration::new(rule, Severity::Warning)))

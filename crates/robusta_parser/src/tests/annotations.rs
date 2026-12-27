@@ -7,7 +7,7 @@ fn annotations_interleave_with_keyword_modifiers_in_source_order() {
         &allocator,
         "@Entity public @Deprecated final class A { @Override public void f() {} }",
     );
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -23,7 +23,7 @@ fn annotations_interleave_with_keyword_modifiers_in_source_order() {
 fn marker_and_empty_argument_annotations_stay_distinct() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "class A { @Foo int x; @Bar() int y; }");
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -47,7 +47,7 @@ fn normal_annotation_parses_pairs_nested_annotations_and_arrays() {
         &allocator,
         "@Named(value = \"x\", scopes = {@Scope(SINGLETON), @Scope(REQUEST),}) class A {}",
     );
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -78,7 +78,7 @@ fn annotation_value_is_the_single_element_or_the_value_pair() {
     let allocator = Allocator::new();
     let source = "@A(1) @B(x = 2, value = 3) @C(x = 4) @D() @E class F {}";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let TypeDeclaration::Class(class) = &result.unit.types()[0] else {
         panic!("expected a class");
     };
@@ -97,7 +97,7 @@ fn annotation_value_is_the_single_element_or_the_value_pair() {
 fn annotation_arrays_accept_a_comma_without_values() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "@A({,}) class C {}");
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let TypeDeclaration::Class(class) = &result.unit.types()[0] else {
         panic!("expected a class");
     };

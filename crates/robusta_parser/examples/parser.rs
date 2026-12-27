@@ -20,7 +20,7 @@ use std::fs;
 
 use pico_args::Arguments;
 use robusta_allocator::Allocator;
-use robusta_parser::{ParseStatus, parse};
+use robusta_parser::parse;
 
 /// Parse and display information about a Java file
 fn main() -> Result<(), String> {
@@ -55,13 +55,13 @@ fn main() -> Result<(), String> {
     }
 
     // Report parsing results
-    for error in ret.errors {
-        println!("{}", error.render_with_source_code(source_text.as_str()));
-    }
-    match ret.status {
-        ParseStatus::Clean => println!("Parsed Successfully."),
-        ParseStatus::Recovered => println!("Parsed with Errors."),
-        ParseStatus::Fatal => println!("Failed to Parse."),
+    if ret.diagnostics.is_empty() {
+        println!("Parsed Successfully.");
+    } else {
+        for error in ret.diagnostics {
+            println!("{}", error.render_with_source_code(source_text.as_str()));
+        }
+        println!("Parsed with Errors.");
     }
 
     Ok(())

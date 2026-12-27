@@ -645,7 +645,7 @@ mod tests {
     fn lint_with_options(source: &str, options: LintOptions<'_>) -> Vec<crate::LintDiagnostic> {
         let allocator = Allocator::new();
         let parsed = robusta_parser::parse(&allocator, source);
-        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         Linter::new(RULES.map(|rule| RuleConfiguration::new(rule, Severity::Warning)))
             .lint_with_options(&semantic, options)
@@ -661,7 +661,7 @@ mod tests {
     fn audit(source: &str, rules: &[RuleEnum]) -> Vec<crate::LintDiagnostic> {
         let allocator = Allocator::new();
         let parsed = robusta_parser::parse(&allocator, source);
-        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         Linter::new(
             rules.iter().cloned().map(|rule| RuleConfiguration::new(rule, Severity::Warning)),

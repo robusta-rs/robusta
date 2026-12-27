@@ -37,7 +37,7 @@ pub fn format_embedded(allocator: &Allocator, code: String, options: &Options) -
         return code;
     }
     let parsed = robusta_parser::parse(allocator, &code);
-    if !parsed.errors.is_empty() {
+    if !parsed.diagnostics.is_empty() {
         return code;
     }
     let comments = Comments::new(SourceText::new(parsed.unit.source_text), &parsed.unit.comments)
@@ -358,7 +358,7 @@ fn format_snippet(context: SnippetContext<'_>, code: &str, margin: usize) -> Opt
     ] {
         let source = format!("{prefix}{code}\n{suffix}");
         let parsed = robusta_parser::parse(allocator, &source);
-        if !parsed.errors.is_empty() {
+        if !parsed.diagnostics.is_empty() {
             continue;
         }
         let root = AstNode::new(&parsed.unit, AstNodes::Dummy);

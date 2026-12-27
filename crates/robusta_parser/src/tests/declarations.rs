@@ -8,7 +8,7 @@ fn parses_sealed_class_and_interface_headers() {
                   non-sealed class FreeShape extends Shape {}\
                   class Uses { sealed value; void f() { sealed = sealed - 1; } }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     assert_eq!(unit.types().len(), 4);
 
@@ -58,7 +58,7 @@ fn parses_record_declarations() {
                       record Meta(int code) {}\
                   }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
 
     let TypeDeclaration::Record(record) = &unit.types()[0] else {
@@ -109,7 +109,7 @@ fn record_remains_a_plain_identifier_outside_declaration_starts() {
         &allocator,
         "class record { record value; int record; void f() { record local = value; record = record + 1; } }",
     );
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -131,7 +131,7 @@ fn parses_compact_record_constructors() {
         &allocator,
         "record Point(int x, int y) { @Deprecated public Point { if (x < 0) { throw bad(); } } }",
     );
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Record(record) = &unit.types()[0] else {
         panic!("expected a record");
@@ -158,7 +158,7 @@ fn parses_methods_constructors_and_fields() {
                           abstract void reset();\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -233,7 +233,7 @@ fn throws_types_carry_annotations_and_qualified_names() {
     let source =
         "class C { void f() throws @Critical IOException, java.io.@Nullable IOException {} }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -275,7 +275,7 @@ fn parses_instance_and_static_initializer_blocks() {
                           { count = 0; log(); }\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -309,7 +309,7 @@ fn parses_interface_declaration() {
                           @interface Tag { String value(); }\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Interface(interface) = &unit.types()[0] else {
         panic!("expected an interface");
@@ -359,7 +359,7 @@ fn parses_enum_declaration() {
                           int code() { return code; }\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Enum(enum_decl) = &unit.types()[0] else {
         panic!("expected an enum");
@@ -393,7 +393,7 @@ fn enum_body_comma_does_not_require_constants() {
     ] {
         let allocator = Allocator::new();
         let result = parse(&allocator, source);
-        assert!(result.errors.is_empty(), "{source}: {:?}", result.errors);
+        assert!(result.diagnostics.is_empty(), "{source}: {:?}", result.diagnostics);
         let TypeDeclaration::Enum(enum_decl) = &result.unit.types()[0] else {
             panic!("expected an enum");
         };
@@ -415,7 +415,7 @@ fn parses_annotation_interface_declaration() {
                           enum Mode { GET, POST }\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::AnnotationInterface(annotation_interface) = &unit.types()[0] else {
         panic!("expected an annotation interface");
@@ -458,7 +458,7 @@ fn parses_post_paren_annotation_element_dimensions() {
                           String tags() @Dim [] @Other [] default {\"a\",};\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::AnnotationInterface(annotation_interface) = &unit.types()[0] else {
         panic!("expected an annotation interface");
@@ -496,7 +496,7 @@ fn parses_enum_constant_class_bodies() {
                           abstract int apply(int a, int b);\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Enum(enum_decl) = &unit.types()[0] else {
         panic!("expected an enum");
@@ -536,7 +536,7 @@ fn parses_nested_member_types() {
                           Outer() {}\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(outer) = &unit.types()[0] else {
         panic!("expected a class");
@@ -578,7 +578,7 @@ fn parses_varargs_formal_parameters() {
                           void f(final String prefix, int[]... counts) {}\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -612,7 +612,7 @@ fn parses_receiver_parameters() {
                       }\
                   }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let TypeDeclaration::Class(class) = &result.unit.types()[0] else {
         panic!("expected a class");
     };
@@ -651,7 +651,7 @@ fn generic_members_start_at_their_type_parameter_list() {
     let allocator = Allocator::new();
     let source = "class A { <T> void f() {} <T> A() {} interface I { <T> void g(); } }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let TypeDeclaration::Class(class) = &result.unit.types()[0] else {
         panic!("expected a class");
     };
@@ -671,7 +671,7 @@ fn generic_members_start_at_their_type_parameter_list() {
 
     let source = "<T> void f() {}";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let compact = result.unit.compact().expect("expected a compact unit");
     let ClassMember::Method(method) = &compact.members[0] else { panic!("expected a method") };
     assert_eq!(method.span.source_text(source), "<T> void f() {}");
@@ -682,7 +682,7 @@ fn tolerates_stray_semicolons() {
     let allocator = Allocator::new();
     let source = ";;\nclass A { ; int x; ; }\n;";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     assert_eq!(unit.types().len(), 4);
     let TypeDeclaration::Empty(first_empty) = &unit.types()[0] else {
@@ -708,7 +708,7 @@ fn tolerates_stray_semicolons() {
 fn annotation_interface_empty_member_declarations_are_preserved() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "@interface A { ; String value(); ; }");
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::AnnotationInterface(annotation_interface) = &unit.types()[0] else {
         panic!("expected an annotation interface");
@@ -723,7 +723,7 @@ fn annotation_interface_empty_member_declarations_are_preserved() {
 fn record_body_empty_member_declarations_are_preserved() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "record R(int x) { ; void f() {} ; }");
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Record(record) = &unit.types()[0] else {
         panic!("expected a record");
@@ -738,7 +738,7 @@ fn record_body_empty_member_declarations_are_preserved() {
 fn enum_body_empty_member_declarations_are_preserved() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "enum E { A;; ; int x; }");
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Enum(enum_decl) = &unit.types()[0] else {
         panic!("expected an enum");
@@ -758,7 +758,7 @@ fn parses_core_keyword_modifiers() {
         &allocator,
         "strictfp class A { transient volatile int flags; native synchronized void ping(); }",
     );
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");

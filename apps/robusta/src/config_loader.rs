@@ -494,7 +494,7 @@ lint:
         let source = "class A { ;; static public long value = 10l; }";
         let allocator = Allocator::new();
         let parsed = robusta_parser::parse(&allocator, source);
-        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         let diagnostics = Linter::new(configured.iter().cloned()).lint(&semantic);
 

@@ -8,7 +8,7 @@ fn parses_explicit_constructor_invocation_type_arguments() {
                           A(String value, int count) { <java.util.List<String>, Integer>super(value); }\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -45,7 +45,7 @@ fn parses_qualified_explicit_constructor_invocations() {
                           Child() { factory().<String>super(name()); }\
                       }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -83,7 +83,7 @@ fn parses_flexible_constructor_bodies() {
         &allocator,
         "class A { A(int x) { int y = x + 1; this(y); check(); } A() { before(); super(); after(); } }",
     );
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -826,7 +826,7 @@ fn yield_is_a_name_outside_a_switch_expression() {
                       yield a; \
                   } }";
     let result = parse(&allocator, source);
-    assert!(result.errors.is_empty(), "parse errors: {:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "parse errors: {:?}", result.diagnostics);
     let TypeDeclaration::Class(class) = &result.unit.types()[0] else {
         panic!("expected a class");
     };
@@ -874,7 +874,7 @@ fn yield_identifier_can_start_statement_expressions() {
              yield >>>= 1; \
          } }",
     );
-    assert!(result.errors.is_empty(), "parse errors: {:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "parse errors: {:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");
@@ -1004,7 +1004,7 @@ fn empty_statements_in_blocks_are_preserved() {
 fn empty_constructor_body_statements_are_preserved() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "class A { A() { ; this(1); ; } A(int x) {} }");
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
+    assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Class(class) = &unit.types()[0] else {
         panic!("expected a class");

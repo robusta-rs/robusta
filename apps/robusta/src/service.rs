@@ -375,12 +375,12 @@ fn analyze_source(
 fn with_parsed_source<T>(
     allocator_pool: &AllocatorPool,
     source: &str,
-    operation: impl FnOnce(&Allocator, &robusta_parser::ParseResult<'_>) -> T,
+    operation: impl FnOnce(&Allocator, &robusta_parser::ParserReturn<'_>) -> T,
 ) -> Result<T, FileFailure> {
     let allocator = allocator_pool.get();
     let result = robusta_parser::parse(&allocator, source);
-    if result.status != robusta_parser::ParseStatus::Clean {
-        return Err(FileFailure::rejected(source, result.errors));
+    if !result.diagnostics.is_empty() {
+        return Err(FileFailure::rejected(source, result.diagnostics));
     }
     Ok(operation(&allocator, &result))
 }
@@ -458,7 +458,7 @@ impl LintPass<'_> {
     /// finds, without running any rule.
     fn run(
         self,
-        result: &robusta_parser::ParseResult<'_>,
+        result: &robusta_parser::ParserReturn<'_>,
     ) -> Result<Vec<LintDiagnostic>, FileFailure> {
         let ret = SemanticBuilder::new().build(&result.unit);
         if !ret.diagnostics.is_empty() {

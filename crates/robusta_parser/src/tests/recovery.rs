@@ -7,19 +7,20 @@ use super::*;
 fn parser_distinguishes_clean_recovered_and_fatal_results() {
     let allocator = Allocator::new();
     let clean = parse(&allocator, "class Clean {}");
-    assert_eq!(clean.status, ParseStatus::Clean);
+    assert!(!clean.fatal_error);
+    assert!(clean.diagnostics.is_empty(), "{:?}", clean.diagnostics);
 
     let allocator = Allocator::new();
     let recovered =
         parse(&allocator, "class A { int ; void f() { int ; call(); int ; } long ; } class B {}");
-    assert_eq!(recovered.status, ParseStatus::Recovered);
-    assert_eq!(recovered.errors.len(), 4, "{:?}", recovered.errors);
+    assert!(!recovered.fatal_error);
+    assert_eq!(recovered.diagnostics.len(), 4, "{:?}", recovered.diagnostics);
 
     let allocator = Allocator::new();
     let fatal = parse(&allocator, "class A { void f() { call(");
-    assert_eq!(fatal.status, ParseStatus::Fatal);
+    assert!(fatal.fatal_error);
     assert!(fatal.unit.types().is_empty(), "a fatal result carries an empty unit");
-    assert_ne!(fatal.errors.len(), 0);
+    assert_ne!(fatal.diagnostics.len(), 0);
 }
 
 #[test]
@@ -27,17 +28,17 @@ fn recovered_diagnostics_are_ordered_and_lexer_errors_suppress_parser_cascades()
     let allocator = Allocator::new();
     let result = parse(&allocator, "class A { int ; }\nclass # {}\nclass B { long ; }");
 
-    assert_eq!(result.status, ParseStatus::Recovered);
-    assert_eq!(result.errors.len(), 3, "{:?}", result.errors);
+    assert!(!result.fatal_error);
+    assert_eq!(result.diagnostics.len(), 3, "{:?}", result.diagnostics);
     assert!(
         result
-            .errors
+            .diagnostics
             .windows(2)
             .all(|errors| errors[0].primary_span().start <= errors[1].primary_span().start)
     );
     assert_eq!(
         result
-            .errors
+            .diagnostics
             .iter()
             .filter(|error| error
                 .primary_span()
@@ -52,8 +53,8 @@ fn recovered_diagnostics_are_ordered_and_lexer_errors_suppress_parser_cascades()
 fn separated_list_recovery_keeps_valid_siblings() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "interface A extends Good, int, Better {}");
-    assert_eq!(result.status, ParseStatus::Recovered);
-    assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+    assert!(!result.fatal_error);
+    assert_eq!(result.diagnostics.len(), 1, "{:?}", result.diagnostics);
     let unit = result.unit;
     let TypeDeclaration::Interface(interface) = &unit.types()[0] else {
         panic!("expected an interface");
@@ -73,8 +74,8 @@ fn fatal_units_are_empty_ordinary_forms_keeping_the_text_and_comments_in_order()
     ] {
         let allocator = Allocator::new();
         let result = parse(&allocator, source);
-        assert_eq!(result.status, ParseStatus::Fatal, "{source}");
-        assert!(!result.errors.is_empty(), "{source}");
+        assert!(result.fatal_error, "{source}");
+        assert!(!result.diagnostics.is_empty(), "{source}");
         let unit = result.unit;
         assert_eq!(unit.source_text, source);
         let texts = unit.comments.iter().map(|comment| comment.span.source_text(source));
@@ -93,8 +94,8 @@ fn fatal_units_are_empty_ordinary_forms_keeping_the_text_and_comments_in_order()
 fn compact_source_stray_closing_brace_is_skipped() {
     let allocator = Allocator::new();
     let result = parse(&allocator, "void main() {}\n}\nvoid next() {}");
-    assert_eq!(result.status, ParseStatus::Recovered);
-    assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
+    assert!(!result.fatal_error);
+    assert_eq!(result.diagnostics.len(), 1, "{:?}", result.diagnostics);
     let compact = result.unit.compact().expect("expected a compact unit");
     assert_eq!(compact.members.len(), 2);
 }
@@ -110,7 +111,7 @@ fn overlong_source_yields_a_fatal_empty_unit() {
     let source = unsafe { std::str::from_utf8_unchecked(&bytes) };
     let allocator = Allocator::new();
     let result = parse(&allocator, source);
-    assert_eq!(result.status, ParseStatus::Fatal);
+    assert!(result.fatal_error);
     assert!(result.unit.types().is_empty());
     assert!(std::ptr::eq(result.unit.source_text, source));
     assert!(result.unit.comments.is_empty());
@@ -118,8 +119,8 @@ fn overlong_source_yields_a_fatal_empty_unit() {
     assert_ne!(result.unit.content.node_id(), NodeId::ROOT);
     // The placeholder's lists stay empty without taking arena space.
     assert_eq!(allocator.used_bytes(), 0);
-    assert_eq!(result.errors.len(), 1);
-    assert_eq!(result.errors[0].message, "source length exceeds 4 GiB limit");
+    assert_eq!(result.diagnostics.len(), 1);
+    assert_eq!(result.diagnostics[0].message, "source length exceeds 4 GiB limit");
 }
 
 /// The lines that the single error parsing `lines` reports label.
@@ -127,9 +128,9 @@ fn conflict_marker_lines(lines: &[&str]) -> std::vec::Vec<usize> {
     let source = lines.join("\n");
     let allocator = Allocator::new();
     let result = parse(&allocator, &source);
-    assert_eq!(result.status, ParseStatus::Fatal);
-    assert_eq!(result.errors.len(), 1, "{:?}", result.errors);
-    let error = &result.errors[0];
+    assert!(result.fatal_error);
+    assert_eq!(result.diagnostics.len(), 1, "{:?}", result.diagnostics);
+    let error = &result.diagnostics[0];
     assert_eq!(error.message, "encountered a Git conflict marker");
     error
         .labels

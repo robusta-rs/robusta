@@ -11,7 +11,6 @@ use rayon::prelude::*;
 use robusta_allocator::Allocator;
 use robusta_diagnostics::{GraphicalReportHandler, GraphicalTheme, NamedSource, RobustaDiagnostic};
 use robusta_formatter::Options;
-use robusta_parser::ParseStatus;
 use robusta_tasks_common::normalize_path;
 
 use crate::{CoverageResult, SourceFile, TestResult, line_width::Layout};
@@ -23,11 +22,11 @@ use crate::{CoverageResult, SourceFile, TestResult, line_width::Layout};
 fn run_parser(path: &Path, source: &str) -> TestResult {
     let allocator = Allocator::new();
     let parsed = robusta_parser::parse(&allocator, source);
-    if parsed.errors.is_empty() {
+    if parsed.diagnostics.is_empty() {
         TestResult::Passed
     } else {
-        let errors = render_errors(path, source, &parsed.errors);
-        TestResult::ParseError(errors, parsed.status == ParseStatus::Fatal)
+        let errors = render_errors(path, source, &parsed.diagnostics);
+        TestResult::ParseError(errors, parsed.fatal_error)
     }
 }
 
