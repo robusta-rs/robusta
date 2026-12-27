@@ -46,10 +46,6 @@ mavenPublishing {
     }
 }
 
-tasks.test {
-    useFakeRobusta()
-}
-
 tasks.named<Test>("functionalTest") {
     dependsOn("publishMavenPublicationToFunctionalTestRepository")
     systemProperty("robusta.functionalTest.cliVersion", robustaVersion)

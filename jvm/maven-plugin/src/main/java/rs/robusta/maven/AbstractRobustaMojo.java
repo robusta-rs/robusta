@@ -5,7 +5,6 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.locks.ReentrantLock;
 import javax.inject.Inject;
 
 import org.apache.maven.execution.MavenSession;
@@ -115,44 +114,37 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
 
     private void execute(List<String> arguments, File workingDirectory)
             throws MojoExecutionException, MojoFailureException {
-        ReentrantLock slot = processLock();
-        Path executable = executable(slot);
-        List<String> command = new ArrayList<>(arguments.size() + 1);
-        command.add(executable.toAbsolutePath().toString());
-        command.addAll(arguments);
-
         int exitCode;
-        try {
-            exitCode = RobustaProcess.run(
-                new ProcessBuilder(command).directory(workingDirectory).inheritIO(),
-                slot
-            );
-        } catch (IOException error) {
-            throw new MojoExecutionException(
-                "Could not run the Robusta executable: " + executable,
-                error
-            );
-        } catch (InterruptedException error) {
-            Thread.currentThread().interrupt();
-            throw new MojoExecutionException(
-                "Interrupted while running the Robusta executable",
-                error
-            );
+        synchronized (processLock()) {
+            // Maven may rewrite a snapshot's jar in place on Windows, so no other goal reads it
+            // meanwhile.
+            Path executable = executable();
+            List<String> command = new ArrayList<>(arguments.size() + 1);
+            command.add(executable.toAbsolutePath().toString());
+            command.addAll(arguments);
+            try {
+                exitCode = new ProcessBuilder(command)
+                    .directory(workingDirectory)
+                    .inheritIO()
+                    .start()
+                    .waitFor();
+            } catch (IOException error) {
+                throw new MojoExecutionException(
+                    "Could not run the Robusta executable: " + executable,
+                    error
+                );
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new MojoExecutionException(
+                    "Interrupted while running the Robusta executable",
+                    error
+                );
+            }
         }
         failOnNonZeroExit(exitCode);
     }
 
-    // Maven may rewrite a snapshot's jar in place on Windows, so no other goal reads it meanwhile.
-    private Path executable(ReentrantLock slot) throws MojoExecutionException {
-        try {
-            slot.lockInterruptibly();
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
-            throw new MojoExecutionException(
-                "Interrupted while resolving the Robusta binary",
-                interrupted
-            );
-        }
+    private Path executable() throws MojoExecutionException {
         try {
             RobustaPlatform platform = RobustaPlatform.current();
             DefaultArtifact artifact = new DefaultArtifact(
@@ -171,18 +163,16 @@ abstract class AbstractRobustaMojo extends AbstractMojo {
             return RobustaBinary.obtain(jar, platform, cacheRoot(), pluginDescriptor.getVersion());
         } catch (RobustaPluginException | ArtifactResolutionException failure) {
             throw new MojoExecutionException(failure.getMessage(), failure);
-        } finally {
-            slot.unlock();
         }
     }
 
-    private ReentrantLock processLock() {
+    private Object processLock() {
         MavenProject owner = session.getTopLevelProject();
         synchronized (owner) {
             String key = AbstractRobustaMojo.class.getName() + ".processLock";
-            ReentrantLock lock = (ReentrantLock) owner.getContextValue(key);
+            Object lock = owner.getContextValue(key);
             if (lock == null) {
-                lock = new ReentrantLock();
+                lock = new Object();
                 owner.setContextValue(key, lock);
             }
             return lock;
