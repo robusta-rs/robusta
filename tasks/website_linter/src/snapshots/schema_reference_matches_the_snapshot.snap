@@ -283,7 +283,8 @@ type: `string[]`
 
 Glob patterns for the files this override leaves out.
 
-Glob patterns relative to the directory containing `robusta.yaml`. `*` does not cross `/`, `**` does, and a pattern without `/` matches a name at any depth.
+Glob patterns relative to the directory containing `robusta.yaml`. `*` does
+not cross `/`, `**` does, and a pattern without `/` matches a name at any depth.
 
 
 ##### format.overrides[n].files
@@ -293,7 +294,8 @@ type: `string[]`
 
 Glob patterns for the files this override applies to.
 
-Glob patterns relative to the directory containing `robusta.yaml`. `*` does not cross `/`, `**` does, and a pattern without `/` matches a name at any depth.
+Glob patterns relative to the directory containing `robusta.yaml`. `*` does
+not cross `/`, `**` does, and a pattern without `/` matches a name at any depth.
 
 
 ##### format.overrides[n].options
@@ -469,7 +471,8 @@ type: `string[]`
 
 Glob patterns for the files this override leaves out.
 
-Glob patterns relative to the directory containing `robusta.yaml`. `*` does not cross `/`, `**` does, and a pattern without `/` matches a name at any depth.
+Glob patterns relative to the directory containing `robusta.yaml`. `*` does
+not cross `/`, `**` does, and a pattern without `/` matches a name at any depth.
 
 
 ##### lint.overrides[n].files
@@ -479,7 +482,8 @@ type: `string[]`
 
 Glob patterns for the files this override applies to.
 
-Glob patterns relative to the directory containing `robusta.yaml`. `*` does not cross `/`, `**` does, and a pattern without `/` matches a name at any depth.
+Glob patterns relative to the directory containing `robusta.yaml`. `*` does
+not cross `/`, `**` does, and a pattern without `/` matches a name at any depth.
 
 
 ##### lint.overrides[n].rules

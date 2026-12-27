@@ -294,12 +294,12 @@
       "markdownDescription": "Java formatter settings, their overrides, and the Java files to skip when\nformatting. Omitted settings use `.editorconfig` fallbacks and then\nRobusta's built-in defaults."
     },
     "GlobSet": {
-      "description": "Glob patterns relative to the directory containing `robusta.yaml`. `*` does not cross `/`, `**` does, and a pattern without `/` matches a name at any depth.",
+      "description": "Glob patterns relative to the directory containing `robusta.yaml`. `*` does\nnot cross `/`, `**` does, and a pattern without `/` matches a name at any depth.",
       "type": "array",
       "items": {
         "type": "string"
       },
-      "markdownDescription": "Glob patterns relative to the directory containing `robusta.yaml`. `*` does not cross `/`, `**` does, and a pattern without `/` matches a name at any depth."
+      "markdownDescription": "Glob patterns relative to the directory containing `robusta.yaml`. `*` does\nnot cross `/`, `**` does, and a pattern without `/` matches a name at any depth."
     },
     "IgnorePatterns": {
       "description": "Gitignore patterns relative to the directory containing `robusta.yaml`.\nA pattern with a `..` segment, or one the gitignore syntax cannot express,\nis rejected when the file is read.",
