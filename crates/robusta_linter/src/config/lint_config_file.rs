@@ -73,3 +73,26 @@ impl OptionsConfig {
         deny_warnings.is_none() && max_warnings.is_none() && report_unused_suppressions.is_none()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::LintConfigFile;
+
+    #[test]
+    fn rejects_unknown_keys_and_severities() {
+        for (config, message) in [
+            (json!({ "rule": { "redundant-semicolons": "warn" } }), "unknown field `rule`"),
+            (
+                json!({ "rules": { "redundant-semicolons": "warning" } }),
+                "unknown variant `warning`",
+            ),
+        ] {
+            let error = serde_json::from_value::<LintConfigFile>(config)
+                .expect_err("an unknown key or severity should fail")
+                .to_string();
+            assert!(error.contains(message), "{error}");
+        }
+    }
+}

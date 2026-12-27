@@ -139,9 +139,9 @@ impl<'de> Deserialize<'de> for RuleConfig {
 mod tests {
     use std::collections::BTreeSet;
 
-    use serde_json::Value;
+    use serde_json::{Value, json};
 
-    use super::LintRules;
+    use super::{LintRules, RuleConfig};
     use crate::rules::{RULES, RuleEnum};
 
     fn schema() -> Value {
@@ -182,7 +182,20 @@ mod tests {
         let properties = settings["properties"].as_object().unwrap();
         assert_eq!(properties.len(), 1);
         let pattern = &properties["ignore-pattern"];
-        assert_eq!(pattern["type"], serde_json::json!(["string", "null"]));
+        assert_eq!(pattern["type"], json!(["string", "null"]));
         assert!(pattern["description"].as_str().is_some_and(|description| !description.is_empty()));
+    }
+
+    #[test]
+    fn a_rule_list_is_a_severity_and_settings() {
+        for (value, length) in [(json!(["warn"]), 1), (json!(["warn", {}, {}]), 3)] {
+            let error = serde_json::from_value::<RuleConfig>(value)
+                .expect_err("a list of another length should fail")
+                .to_string();
+            let expected = format!(
+                "invalid length {length}, expected `allow`, `warn`, `deny`, or `[severity, settings]`"
+            );
+            assert_eq!(error, expected);
+        }
     }
 }
