@@ -3,7 +3,11 @@ import org.gradle.api.Project
 import org.gradle.api.file.Directory
 import org.gradle.api.provider.Provider
 import org.gradle.api.tasks.PathSensitivity
+import org.gradle.api.tasks.SourceSetContainer
 import org.gradle.api.tasks.testing.Test
+import org.gradle.kotlin.dsl.get
+import org.gradle.kotlin.dsl.getByType
+import org.gradle.language.base.plugins.LifecycleBasePlugin
 
 const val BUILD_JAVA_VERSION = 17
 
@@ -44,6 +48,27 @@ fun Project.localRepository(name: String): Provider<Directory> =
     rootProject.layout.buildDirectory.dir("repositories/$name")
 
 fun String.capitalized(): String = replaceFirstChar(Char::uppercase)
+
+fun Test.useFunctionalTests(className: String) {
+    val functionalTest = project.extensions.getByType<SourceSetContainer>()["functionalTest"]
+    group = LifecycleBasePlugin.VERIFICATION_GROUP
+    testClassesDirs = functionalTest.output.classesDirs
+    classpath = functionalTest.runtimeClasspath
+    filter {
+        includeTestsMatching("rs.robusta.*.$className")
+    }
+}
+
+fun Test.useFunctionalTestRepository() {
+    // Without a real binary, the tests that need it are skipped.
+    dependsOn(":binary:publishAllPublicationsToFunctionalTestRepository")
+    // The published files can change without the classpath.
+    val repository = project.localRepository("functionalTest")
+    inputs.dir(repository)
+        .withPropertyName("repository")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    systemProperty("robusta.functionalTest.repository", repository.get().asFile.absolutePath)
+}
 
 // The fake is built from `tasks/plugin_fake`.
 fun Test.useFakeRobusta() {

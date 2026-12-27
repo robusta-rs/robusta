@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
@@ -207,14 +208,18 @@ final class FunctionalTestSupport {
     // A local artifact without a recorded origin wins over the published one.
     private static void installFakeBinary(Path localRepository) throws IOException {
         RobustaPlatform platform = hostPlatform();
-        Path directory = Files.createDirectories(
-            localRepository.resolve("rs/robusta/robusta-binary").resolve(pluginVersion())
-        );
-        Path jar = directory.resolve(
-            published("robusta-binary", "-" + platform.triple() + ".jar").getFileName()
-        );
+        Path directory =
+            localRepository.resolve("rs/robusta/robusta-binary").resolve(pluginVersion());
+        String suffix = "-" + platform.triple() + ".jar";
         byte[] binary = Files.readAllBytes(Path.of(System.getProperty("robusta.fake.executable")));
-        FakeRobusta.writeBinaryJar(jar, platform, binary, FakeRobusta.sha256(binary));
+        String checksum = FakeRobusta.sha256(binary);
+        // Maven looks for a snapshot's timestamped name only if the build published a binary.
+        for (String name : List.of(
+            published("robusta-binary", suffix).getFileName().toString(),
+            "robusta-binary-" + pluginVersion() + suffix
+        )) {
+            FakeRobusta.writeBinaryJar(directory.resolve(name), platform, binary, checksum);
+        }
     }
 
     /**

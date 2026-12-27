@@ -6,7 +6,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.StringJoiner;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -15,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 final class MavenRunner {
     private final Path project;
     private final Path localRepository;
+    private final Map<String, String> environment = new HashMap<>();
     private Path wrapperProject;
     private String input;
     private List<String> arguments = List.of();
@@ -42,6 +45,11 @@ final class MavenRunner {
         return this;
     }
 
+    MavenRunner withEnvironment(String name, String value) {
+        environment.put(name, value);
+        return this;
+    }
+
     /** Runs Maven, which must succeed. */
     Result runNoError() throws IOException, InterruptedException {
         return run(0);
@@ -60,6 +68,7 @@ final class MavenRunner {
             .directory(project.toRealPath().toFile())
             .redirectErrorStream(input == null);
         builder.environment().put("MAVEN_BASEDIR", wrapperProject.toAbsolutePath().toString());
+        builder.environment().putAll(environment);
         Path errors = input == null ? null : Files.createTempFile("maven", ".err");
         try {
             if (errors != null) {

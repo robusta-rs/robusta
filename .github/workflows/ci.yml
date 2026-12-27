@@ -259,6 +259,8 @@ jobs:
           - name: Build plugin test fake
             run: cargo build --locked --bin robusta_plugin_fake
 
+          - *restore-maven-wrapper
+
       - *setup-gradle
 
       # Restore the cache which "Test Linux" saves on `main` under the same key.
@@ -271,6 +273,7 @@ jobs:
         run: |
           ./gradlew :gradle-plugin:compatibilityTest :gradle-plugin:jvmCompatibilityTest \
             :gradle-plugin:verifyPluginMetadata :gradle-plugin:validatePlugins \
+            :maven-plugin:jvmCompatibilityTest \
             "-ProbustaFakeExecutable=$GITHUB_WORKSPACE/target/debug/robusta_plugin_fake" \
             "-Porg.gradle.java.installations.fromEnv=JAVA_HOME_8_X64,JAVA_HOME_11_X64,JAVA_HOME_17_X64,JAVA_HOME_21_X64,JAVA_HOME_25_X64" \
             -PrequireAllConsumerJvms=true

@@ -18,7 +18,6 @@ val compatibilityGradleVersions = listOf(
     latestGradle8Version,
     gradle.gradleVersion,
 ).distinct()
-val consumerJvmVersions = listOf(PLUGIN_JAVA_VERSION, 11, BUILD_JAVA_VERSION, 21, 25)
 
 base {
     archivesName = publishedArtifactId
@@ -144,15 +143,6 @@ tasks.withType<Test>().configureEach {
 
 val functionalTest = tasks.named<Test>("functionalTest")
 
-fun Test.useFunctionalTests(className: String) {
-    group = LifecycleBasePlugin.VERIFICATION_GROUP
-    testClassesDirs = sourceSets["functionalTest"].output.classesDirs
-    classpath = sourceSets["functionalTest"].runtimeClasspath
-    filter {
-        includeTestsMatching("rs.robusta.gradle.$className")
-    }
-}
-
 val compatibilityTest = tasks.register<Test>("compatibilityTest") {
     description = "Runs focused TestKit checks across supported Gradle versions."
     useFunctionalTests("GradleCompatibilityFunctionalTest")
@@ -165,38 +155,8 @@ val compatibilityTest = tasks.register<Test>("compatibilityTest") {
     shouldRunAfter(functionalTest)
 }
 
-// Gradle 9 daemons require Java 17.
-fun consumerGradleVersion(javaVersion: Int): String =
-    if (javaVersion >= 17) gradle.gradleVersion else latestGradle8Version
-
-// CI sets this, so a missing JDK fails.
-val requireAllConsumerJvms = providers.gradleProperty("requireAllConsumerJvms")
-
-fun consumerJvmTargets(toolchains: JavaToolchainService): String =
-    consumerJvmVersions.mapNotNull { javaVersion ->
-        val installation = try {
-            toolchains.launcherFor {
-                languageVersion = JavaLanguageVersion.of(javaVersion)
-            }.get().metadata.installationPath.asFile.absolutePath
-        } catch (error: GradleException) {
-            require(!requireAllConsumerJvms.orNull.toBoolean()) {
-                "No Java $javaVersion installation found for the consumer JVM check"
-            }
-            logger.lifecycle("No Java $javaVersion installation found; skipping its consumer check")
-            null
-        }
-        installation?.let { "$javaVersion|${consumerGradleVersion(javaVersion)}|$it" }
-    }.joinToString(",")
-
-val jvmCompatibilityTest = tasks.register<Test>("jvmCompatibilityTest") {
-    description = "Runs the plugin on every supported consumer JVM that is installed."
-    useFunctionalTests("JvmCompatibilityFunctionalTest")
-    useFakeRobusta()
-    systemProperty("robusta.functionalTest.pluginVersion", version.toString())
-    systemProperty(
-        "robusta.test.jvmTargets",
-        consumerJvmTargets(project.extensions.getByType<JavaToolchainService>()),
-    )
+tasks.named<Test>("jvmCompatibilityTest") {
+    systemProperty("robusta.test.latestGradle8Version", latestGradle8Version)
     shouldRunAfter(compatibilityTest)
 }
 
@@ -243,7 +203,6 @@ tasks.jar {
 tasks.check {
     dependsOn(
         compatibilityTest,
-        jvmCompatibilityTest,
         verifyDistributionLicenses,
         verifyPluginMetadata,
     )
