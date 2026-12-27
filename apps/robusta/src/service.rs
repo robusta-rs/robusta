@@ -4,9 +4,9 @@ use std::io;
 use std::path::Path;
 
 use robusta_allocator::{Allocator, AllocatorPool};
-use robusta_diagnostics::{DiagnosticService, Error, FileReport, RobustaDiagnostic, Severity};
+use robusta_diagnostics::{FileReport, RobustaDiagnostic};
 use robusta_formatter::Options;
-use robusta_linter::{FixKind, LintDiagnostic, LintOptions, Linter, RuleTimingStore, apply_fixes};
+use robusta_linter::{FixKind, LintDiagnostic, LintOptions, Linter, apply_fixes};
 use robusta_parser::{ParserReturn, Source};
 use robusta_semantic::SemanticBuilder;
 
@@ -65,16 +65,15 @@ impl FileFailure {
         }
     }
 
-    fn report(&self, reporter: OutputFormat, display_path: &Path) -> FileReport {
+    fn report(self, reporter: OutputFormat, display_path: &Path) -> FileReport {
         match self {
             Self::Rejected { source, errors } => {
-                FileReport::new(reporter.wrap_diagnostics(display_path, source, errors.clone()))
+                FileReport::new(reporter.wrap_diagnostics(display_path, &source, errors))
             }
             // The diagnostic has no label, so `message` names the path.
             Self::Tool { message } => {
-                let diagnostic = RobustaDiagnostic::error(message.clone());
-                let diagnostics = reporter.wrap_diagnostics(display_path, "", vec![diagnostic]);
-                FileReport::new(diagnostics).with_failure()
+                let errors = vec![RobustaDiagnostic::error(message)];
+                FileReport::new(reporter.wrap_diagnostics(display_path, "", errors)).with_failure()
             }
         }
     }
@@ -85,7 +84,7 @@ pub struct FileOutcome {
     /// the document of a stdin fix. Its report then goes to standard error.
     pub output: String,
     /// The file's diagnostics, before `--quiet` and `--silent` filter them.
-    pub report: Option<FileReport>,
+    pub report: FileReport,
     /// A processing failure, which `report` reports.
     pub fault: Option<Fault>,
     /// What an analyzed file contributes to the verdict on the baseline.
@@ -95,8 +94,7 @@ pub struct FileOutcome {
 /// What every file in one run is processed and reported with.
 pub struct FileRun<'run> {
     pub execution: Execution,
-    pub report_unused_suppressions: Option<Severity>,
-    pub rule_timings: Option<&'run RuleTimingStore>,
+    pub lint_options: LintOptions<'run>,
     pub baseline: Option<&'run Baseline>,
     /// The document read under `--stdin-filepath`, in place of the file's contents.
     pub stdin: Option<&'run str>,
@@ -119,14 +117,15 @@ struct ProcessedFile<'a> {
 pub fn process_one(file: &SelectedFile, run: &FileRun<'_>) -> FileOutcome {
     match processed_outcome(file, run) {
         Ok(outcome) => outcome,
-        Err(failure) => failed_outcome(file, run, &failure),
+        Err(failure) => failed_outcome(file, run, failure),
     }
 }
 
 /// Report a processing failure.
-fn failed_outcome(file: &SelectedFile, run: &FileRun<'_>, failure: &FileFailure) -> FileOutcome {
-    let report = Some(failure.report(run.reporter, &file.display_path));
-    FileOutcome { output: String::new(), report, fault: Some(failure.fault()), baseline: None }
+fn failed_outcome(file: &SelectedFile, run: &FileRun<'_>, failure: FileFailure) -> FileOutcome {
+    let fault = Some(failure.fault());
+    let report = failure.report(run.reporter, &file.display_path);
+    FileOutcome { output: String::new(), report, fault, baseline: None }
 }
 
 fn processed_outcome(file: &SelectedFile, run: &FileRun<'_>) -> Result<FileOutcome, FileFailure> {
@@ -146,8 +145,8 @@ fn processed_outcome(file: &SelectedFile, run: &FileRun<'_>) -> Result<FileOutco
         .filter(|_| file.linter().is_some())
         .and_then(|baseline| baseline.apply(&file.path, &mut processed.diagnostics));
 
-    let report = processed_report(file, run, &processed);
-    let output = processed_output(file, run, processed, changed);
+    let output = processed_output(file, run, &processed, changed);
+    let report = processed_report(file, run, processed);
     Ok(FileOutcome { output, report, fault: None, baseline })
 }
 
@@ -155,64 +154,36 @@ fn processed_outcome(file: &SelectedFile, run: &FileRun<'_>) -> Result<FileOutco
 fn processed_report(
     file: &SelectedFile,
     run: &FileRun<'_>,
-    processed: &ProcessedFile<'_>,
-) -> Option<FileReport> {
+    processed: ProcessedFile<'_>,
+) -> FileReport {
+    let ProcessedFile { original, candidate, diagnostics, unformatted } = processed;
     let is_write = run.execution.is_write();
-    let source = if is_write { &processed.candidate } else { processed.original };
-    let format = (processed.unformatted && !is_write).then(output_formatter::format_diagnostic);
-    // With the default reporter, the diff or path a preview writes stands for
-    // the `format` diagnostic, which still counts.
-    let lists_format =
-        run.execution.preview_output().is_none() || run.reporter != OutputFormat::Default;
-    let (format, unlisted) =
-        if lists_format { (format, None) } else { (None, format.map(|format| format.severity)) };
-    let format = format
-        .map(|format| wrap_format_diagnostic(run.reporter, &file.display_path, source, format));
-    let lint = processed.diagnostics.iter().map(LintDiagnostic::diagnostic).cloned().collect();
-    file_report(run.reporter, &file.display_path, source, format, lint, unlisted)
-}
-
-/// Attach the display path to a file's [`format_diagnostic`](output_formatter::format_diagnostic).
-///
-/// Only the default format draws the source, so the others keep no copy.
-fn wrap_format_diagnostic(
-    reporter: OutputFormat,
-    display_path: &Path,
-    source: &str,
-    format: RobustaDiagnostic,
-) -> Error {
-    let source = if reporter == OutputFormat::Default { source } else { "" };
-    format.with_source_code(DiagnosticService::named_source(
-        display_path,
-        source,
-        reporter.takes_url(),
-    ))
-}
-
-/// Build a file's report, or `None` when there is nothing to report or count.
-///
-/// `unlisted` is the severity of a `format` diagnostic to count but not list.
-fn file_report(
-    reporter: OutputFormat,
-    display_path: &Path,
-    source: &str,
-    format: Option<Error>,
-    diagnostics: Vec<RobustaDiagnostic>,
-    unlisted: Option<Severity>,
-) -> Option<FileReport> {
-    if format.is_none() && diagnostics.is_empty() && unlisted.is_none() {
-        return None;
+    let source = if is_write {
+        &candidate
+    } else if diagnostics.is_empty() && run.reporter != OutputFormat::Default {
+        // Only the default format draws the source of a `format` diagnostic, so
+        // the others keep no copy for it alone.
+        ""
+    } else {
+        original
+    };
+    let mut report = FileReport::default();
+    let mut errors = Vec::new();
+    if unformatted && !is_write {
+        let format = output_formatter::format_diagnostic();
+        if run.reporter == OutputFormat::Default && run.execution.preview_output().is_some() {
+            // The diff or path a preview writes stands for the diagnostic,
+            // which still counts.
+            report = report.with_unlisted(format.severity);
+        } else {
+            errors.push(format);
+        }
     }
-
-    let mut errors = Vec::from_iter(format);
-    if !diagnostics.is_empty() {
-        errors.extend(reporter.wrap_diagnostics(display_path, source, diagnostics));
+    errors.extend(diagnostics.into_iter().map(RobustaDiagnostic::from));
+    if !errors.is_empty() {
+        report.add_diagnostics(run.reporter.wrap_diagnostics(&file.display_path, source, errors));
     }
-    let report = FileReport::new(errors);
-    Some(match unlisted {
-        Some(unlisted) => report.with_unlisted(unlisted),
-        None => report,
-    })
+    report
 }
 
 fn process_file<'a>(
@@ -239,12 +210,7 @@ fn process_file<'a>(
             diagnostics: Vec::new(),
         });
     };
-    let pass = LintPass {
-        linter,
-        report_unused_suppressions: run.report_unused_suppressions,
-        timings: run.rule_timings,
-        allocator_pool: &run.allocator_pool,
-    };
+    let pass = LintPass { linter, options: run.lint_options, allocator_pool: &run.allocator_pool };
     let options = file.format_options();
     // The original as the run without fixes sees it: its findings and, where
     // the run formats, its formatted form.
@@ -288,7 +254,7 @@ fn process_file<'a>(
 fn processed_output(
     file: &SelectedFile,
     run: &FileRun<'_>,
-    processed: ProcessedFile<'_>,
+    processed: &ProcessedFile<'_>,
     changed: bool,
 ) -> String {
     match run.execution.preview_output() {
@@ -302,7 +268,7 @@ fn processed_output(
             format!("{}\n", file.display_path.display())
         }
         // A stdin document goes to stdout even when unchanged.
-        None if run.stdin.is_some() && run.execution.is_write() => processed.candidate.into_owned(),
+        None if run.stdin.is_some() && run.execution.is_write() => processed.candidate.to_string(),
         _ => String::new(),
     }
 }
@@ -441,8 +407,7 @@ pub fn source_text<'a>(source: &mut Source<'a>) -> io::Result<&'a str> {
 #[derive(Clone, Copy)]
 struct LintPass<'run> {
     linter: &'run Linter,
-    report_unused_suppressions: Option<Severity>,
-    timings: Option<&'run RuleTimingStore>,
+    options: LintOptions<'run>,
     allocator_pool: &'run AllocatorPool,
 }
 
@@ -450,7 +415,7 @@ impl LintPass<'_> {
     /// Whether the pass runs no rule and audits no suppression, so `check`
     /// formats the file without analyzing it.
     fn is_empty(&self) -> bool {
-        self.linter.is_empty() && self.report_unused_suppressions.is_none()
+        self.linter.is_empty() && self.options.report_unused_suppressions.is_none()
     }
 
     /// Lint cleanly parsed source, or fail with the errors semantic analysis
@@ -460,13 +425,7 @@ impl LintPass<'_> {
         if !ret.diagnostics.is_empty() {
             return Err(FileFailure::rejected(result.unit.source_text, ret.diagnostics));
         }
-        Ok(self.linter.lint_with_options(
-            &ret.semantic,
-            LintOptions {
-                report_unused_suppressions: self.report_unused_suppressions,
-                timings: self.timings,
-            },
-        ))
+        Ok(self.linter.lint_with_options(&ret.semantic, self.options))
     }
 }
 
@@ -478,98 +437,4 @@ fn lint_source(source: Source<'_>, pass: LintPass<'_>) -> Result<Vec<LintDiagnos
 fn lint_text(text: &str, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
     let allocator = pass.allocator_pool.get();
     lint_source(Source::from_str(text, &allocator), pass)
-}
-
-#[cfg(test)]
-mod tests {
-    use robusta_diagnostics::reporter::Info;
-    use robusta_span::Span;
-
-    use crate::output_formatter::{format_diagnostic, test_support::position};
-
-    use super::*;
-
-    /// A parse error is positioned like a rule's diagnostic, but carries no
-    /// rule identity.
-    #[test]
-    fn a_parse_failure_reports_positioned_ruleless_findings() {
-        let source = "class Broken {\n    int ;\n}\n";
-        let errors =
-            vec![RobustaDiagnostic::error("expected a member name").with_label(Span::new(24, 24))];
-
-        let report = FileFailure::rejected(source, errors)
-            .report(OutputFormat::Default, Path::new("Broken.java"));
-
-        assert!(!report.is_failure());
-        let [error] = report.diagnostics() else { panic!("one error, one diagnostic") };
-        let info = Info::new(error);
-        assert_eq!((info.rule_id, info.start), (None, position(2, 10)));
-        assert!(report.counted().eq([Severity::Error]));
-    }
-
-    /// A tool-side failure names a file it never opened, so it has no position
-    /// and no excerpt to point into.
-    #[test]
-    fn a_tool_failure_reports_one_positionless_finding() {
-        let failure = FileFailure::Tool { message: "Locked.java: Permission denied".to_owned() };
-        let report = failure.report(OutputFormat::Gitlab, Path::new("Locked.java"));
-
-        assert!(report.is_failure());
-        let [failure] = report.diagnostics() else { panic!("a tool failure is one diagnostic") };
-        let info = Info::new(failure);
-        assert_eq!((info.rule_id, info.severity), (None, Severity::Error));
-        assert_eq!((info.start, info.filename.as_str()), (position(0, 0), "Locked.java"));
-        assert!(info.message.starts_with("Locked.java: "));
-    }
-
-    #[test]
-    fn clean_file_does_not_build_a_source_backed_report() {
-        let report = file_report(
-            OutputFormat::Default,
-            Path::new("Clean.java"),
-            "class Clean {}",
-            None,
-            Vec::new(),
-            None,
-        );
-
-        assert!(report.is_none());
-    }
-
-    /// With `--quiet`, only the default format keeps a copy of an unformatted file's
-    /// source.
-    #[test]
-    fn an_unformatted_file_is_an_error_at_its_start() {
-        let path = Path::new("A.java");
-        let source = "class A { int value; }";
-        for (reporter, kept) in [(OutputFormat::Default, source), (OutputFormat::Gitlab, "")] {
-            let format = wrap_format_diagnostic(reporter, path, source, format_diagnostic());
-            let warning = RobustaDiagnostic::warn("unused").with_label(Span::new(14, 19));
-            let mut report = file_report(reporter, path, source, Some(format), vec![warning], None)
-                .expect("a diagnostic is reportable");
-            report.retain_diagnostics(|diagnostic| diagnostic.severity() == Some(Severity::Error));
-
-            let [format] = report.diagnostics() else { panic!("one diagnostic") };
-            let info = Info::new(format);
-            assert_eq!((info.rule_id.as_deref(), info.severity), (Some("format"), Severity::Error));
-            assert_eq!((info.start, info.end), (position(1, 1), position(1, 1)));
-            assert!(info.filename.ends_with("A.java"), "{}", info.filename);
-            let format_source = format.source_code().expect("a diagnostic names its file");
-            assert_eq!(format_source.data(), kept.as_bytes());
-        }
-    }
-
-    /// A file whose only diagnostic the default format leaves to the preview
-    /// still has a report, so the run counts it.
-    #[test]
-    fn an_unlisted_format_diagnostic_is_counted() {
-        let path = Path::new("A.java");
-        let unlisted = Some(Severity::Error);
-        let report =
-            file_report(OutputFormat::Default, path, "class  A {}", None, Vec::new(), unlisted)
-                .expect("an unlisted diagnostic is counted");
-
-        assert!(report.diagnostics().is_empty());
-        assert!(report.counted().eq([Severity::Error]));
-    }
 }

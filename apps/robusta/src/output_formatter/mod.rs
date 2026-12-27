@@ -348,7 +348,7 @@ mod tests {
 }
 
 #[cfg(test)]
-pub mod test_support {
+mod test_support {
     use std::path::Path;
     use std::sync::Arc;
 
@@ -390,7 +390,7 @@ pub mod test_support {
         output
     }
 
-    pub fn position(line: usize, column: usize) -> InfoPosition {
+    pub(super) fn position(line: usize, column: usize) -> InfoPosition {
         InfoPosition { line, column }
     }
 

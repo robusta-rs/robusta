@@ -7,7 +7,7 @@ use std::vec;
 
 use robusta_allocator::{Allocator, AllocatorPool};
 use robusta_diagnostics::{DiagnosticService, FileReport, reporter::DiagnosticResult};
-use robusta_linter::{FixKind, Linter, RuleTimingStore};
+use robusta_linter::{FixKind, LintOptions, Linter, RuleTimingStore};
 use robusta_parser::Source;
 
 use crate::baseline::{self, Baseline};
@@ -232,7 +232,7 @@ impl RunReport {
         {
             let outcome = FileOutcome {
                 output: String::new(),
-                report: None,
+                report: FileReport::default(),
                 fault: None,
                 baseline: Some(record),
             };
@@ -270,27 +270,22 @@ impl RunReport {
             && record.is_obsolete()
             && !self.will_update_baseline()
         {
-            report
-                .get_or_insert_with(|| FileReport::new(Vec::new()))
-                .add_diagnostics(record.diagnostics(self.reporter));
+            report.add_diagnostics(record.diagnostics(self.reporter));
         }
         // A failure goes to standard error: rendered there by the default
         // reporter, and as a line beside any other report on standard output.
-        let failure = report.as_ref().filter(|report| report.is_failure());
-        let stream = match failure {
-            Some(_) if self.reporter == OutputFormat::Default => ReportStream::Stderr,
-            _ => self.report_stream,
+        let stream = if report.is_failure() && self.reporter == OutputFormat::Default {
+            ReportStream::Stderr
+        } else {
+            self.report_stream
         };
         let mut failure_lines = String::new();
-        if let Some(failure) = failure
-            && stream == ReportStream::Stdout
-            && !self.silent
-        {
-            for error in failure.diagnostics() {
+        if report.is_failure() && stream == ReportStream::Stdout && !self.silent {
+            for error in report.diagnostics() {
                 writeln!(failure_lines, "Error: {error}").expect("writing to a String");
             }
         }
-        let rendered = report.and_then(|report| self.service.report(report));
+        let rendered = self.service.report(report);
         let rendered = rendered.as_deref().unwrap_or_default();
         match stream {
             ReportStream::Stdout => {
@@ -504,9 +499,11 @@ impl CliRunner {
         let rule_timings = debug.contains(command::DebugOption::Timings).then(RuleTimingStore::new);
         let run = FileRun {
             execution,
-            report_unused_suppressions: report_unused_suppressions
-                .severity(run_options.report_unused_suppressions),
-            rule_timings: rule_timings.as_ref(),
+            lint_options: LintOptions {
+                report_unused_suppressions: report_unused_suppressions
+                    .severity(run_options.report_unused_suppressions),
+                timings: rule_timings.as_ref(),
+            },
             baseline: baseline.as_ref(),
             stdin,
             reporter,
