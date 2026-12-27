@@ -1213,6 +1213,7 @@ dependencies = [
  "bpaf",
  "cow-utils",
  "editorconfig-parser",
+ "ignore",
  "insta",
  "mimalloc-safe",
  "oxc-schemars",
@@ -1366,7 +1367,6 @@ dependencies = [
  "bpaf",
  "cow-utils",
  "robusta_cli",
- "robusta_config",
  "robusta_tasks_common",
  "serde_json",
 ]

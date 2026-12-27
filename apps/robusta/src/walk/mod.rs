@@ -1,9 +1,10 @@
+mod java_files;
+
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use cow_utils::CowUtils;
-use robusta_config::normalize_path;
 use robusta_formatter::Options;
 use robusta_linter::{ConfigStoreBuilder, LintFilter, Linter, RunOptions};
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -14,9 +15,14 @@ use crate::{
     core::{
         config::{FormatOverrides, FormatPolicy, editorconfig},
         format_config::FormatConfig,
+        global_ignore::IgnoreMatcher,
     },
     output::Output,
+    utils::normalize_path,
 };
+
+pub use java_files::PRUNED_TRAVERSAL_DIRS;
+use java_files::{WalkRoot, collect_java_files, is_java_path};
 
 /// A file selected for processing, with only the command features resolved
 /// from its governing config.
@@ -53,8 +59,8 @@ pub struct Selection {
 
 /// Input roots and resolved exclusions, retained for deleted baseline paths.
 pub struct SelectionScope {
-    roots: Vec<robusta_config::WalkRoot>,
-    ignore_matcher: robusta_config::IgnoreMatcher,
+    roots: Vec<WalkRoot>,
+    ignore_matcher: IgnoreMatcher,
     resolver: ConfigResolver,
 }
 
@@ -102,9 +108,9 @@ pub struct LoadedSelection {
     /// Compiled once per config, like the run's command-line patterns, and
     /// consulted per selected file rather than during the walk: this scope's
     /// own nested configs are only discovered as their files are reached.
-    ignore_patterns: robusta_config::IgnoreMatcher,
-    format_ignore_patterns: robusta_config::IgnoreMatcher,
-    lint_ignore_patterns: robusta_config::IgnoreMatcher,
+    ignore_patterns: IgnoreMatcher,
+    format_ignore_patterns: IgnoreMatcher,
+    lint_ignore_patterns: IgnoreMatcher,
 }
 
 /// The tools one command runs, and whether selection resolves their policies.
@@ -336,8 +342,7 @@ impl ConfigResolver {
             }
         };
         // A tool's list cannot re-include a path the shared list skips.
-        let skips =
-            |patterns: &robusta_config::IgnoreMatcher| patterns.is_ignored(path, false, true);
+        let skips = |patterns: &IgnoreMatcher| patterns.is_ignored(path, false, true);
         let (formats, lints) = match &loaded {
             Some(loaded) if skips(&loaded.ignore_patterns) => return Ok(None),
             Some(loaded) => (
@@ -411,9 +416,9 @@ fn discover_file_config_path(
 pub fn ignore_matcher(
     out: &mut Output,
     ignore_options: &IgnoreOptions,
-) -> Result<robusta_config::IgnoreMatcher, ()> {
+) -> Result<IgnoreMatcher, ()> {
     let invocation_root = working_directory(out)?;
-    robusta_config::IgnoreMatcher::new(
+    IgnoreMatcher::new(
         &ignore_options.ignore_path,
         &ignore_options.ignore_pattern,
         &invocation_root,
@@ -427,7 +432,7 @@ pub fn selected_files(
     out: &mut Output,
     paths: &[PathBuf],
     config_options: &ConfigOptions,
-    ignore_matcher: &robusta_config::IgnoreMatcher,
+    ignore_matcher: &IgnoreMatcher,
     no_error_on_unmatched_pattern: bool,
     features: SelectionFeatures,
     filters: &[LintFilter],
@@ -479,7 +484,7 @@ pub fn selected_files(
             files,
             run_options: resolver.run_options,
             scope: SelectionScope {
-                roots: roots.into_iter().map(robusta_config::WalkRoot::new).collect(),
+                roots: roots.into_iter().map(WalkRoot::new).collect(),
                 ignore_matcher: ignore_matcher.clone(),
                 resolver,
             },
@@ -508,8 +513,8 @@ pub fn stdin_file(
         files,
         run_options: resolver.run_options,
         scope: SelectionScope {
-            roots: vec![robusta_config::WalkRoot::new(absolute)],
-            ignore_matcher: robusta_config::IgnoreMatcher::default(),
+            roots: vec![WalkRoot::new(absolute)],
+            ignore_matcher: IgnoreMatcher::default(),
             resolver,
         },
     })
@@ -517,19 +522,19 @@ pub fn stdin_file(
 
 fn collect_candidate_files(
     path: &Path,
-    ignore_matcher: &robusta_config::IgnoreMatcher,
+    ignore_matcher: &IgnoreMatcher,
 ) -> io::Result<Vec<PathBuf>> {
     let metadata = std::fs::metadata(path)?;
     if ignore_matcher.is_ignored(path, metadata.is_dir(), true) {
         return Ok(Vec::new());
     }
-    if metadata.is_file() && robusta_config::is_java_path(path) {
+    if metadata.is_file() && is_java_path(path) {
         return Ok(vec![path.to_path_buf()]);
     }
     if metadata.is_dir() {
         // Use the same thread count as rayon (controlled by `--threads`)
         let threads = rayon::current_num_threads();
-        return robusta_config::collect_java_files(path, ignore_matcher, threads);
+        return collect_java_files(path, ignore_matcher, threads);
     }
     Ok(Vec::new())
 }
@@ -587,7 +592,7 @@ pub fn load_selection(
     };
     let root = loaded.path.parent().unwrap_or_else(|| Path::new(""));
     let compile = |out: &mut Output, patterns: &robusta_config::IgnorePatterns| {
-        robusta_config::IgnoreMatcher::new(&[], patterns.as_slice(), root).map_err(|err| {
+        IgnoreMatcher::new(&[], patterns.as_slice(), root).map_err(|err| {
             out.stderr_line(&format!("{}: {err}", loaded.path.display()));
         })
     };

@@ -28,7 +28,7 @@ struct DirectoryRules {
 impl RepositoryRules {
     /// The rules for a walk from `root`. The rules above a symlinked root are
     /// those of the directory it names.
-    pub fn new(root: &Path) -> Self {
+    pub(crate) fn new(root: &Path) -> Self {
         let resolved = root.canonicalize().ok().filter(|resolved| resolved != root);
         Self {
             directories: RwLock::default(),

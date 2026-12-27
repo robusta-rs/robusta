@@ -43,7 +43,7 @@ Avoid editing `generated` subdirectories.
 - `robusta_formatter` - Java formatting
 - `robusta_formatter_core` - Language-agnostic formatting IR and printer
 - `robusta_javadoc` - Javadoc recognition and tags for the formatter and linter
-- `robusta_config` - Configuration discovery and file selection
+- `robusta_config` - Configuration discovery, glob lists, and Git ignore rules
 - `robusta_diagnostics` - Error reporting
 - `robusta_syntax` - Operators, semantic index types, and symbol and reference kinds
 - `robusta_span` - Source spans
@@ -71,7 +71,7 @@ just ready           # Optional broad checkpoint
 # Crate-specific updates
 just ast             # Update generated files (robusta_ast changes)
 just config-schema   # Update robusta.schema.json (config or rule changes)
-just jvmgen          # Update the JVM policy (robusta_config traversal or CLI option changes)
+just jvmgen          # Update the JVM policy (CLI traversal or option changes)
 just allocs          # Update allocation snapshots (parser, semantic, or formatter changes)
 
 # Useful shortcuts

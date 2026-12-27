@@ -1,8 +1,10 @@
 use std::{collections::BTreeMap, fmt::Write as _, fs, io};
 
 use bpaf::Parser;
-use robusta_cli::cli::{Command, check_command, format_command, lint_command, robusta};
-use robusta_config::PRUNED_TRAVERSAL_DIRS;
+use robusta_cli::{
+    PRUNED_TRAVERSAL_DIRS,
+    cli::{Command, check_command, format_command, lint_command, robusta},
+};
 use robusta_tasks_common::project_root;
 
 const OUTPUT_DIR: &str = "jvm/common/src/main/generated/rs/robusta/plugin/common";
