@@ -643,20 +643,55 @@ pub fn prefix_align<'a, 'ast, C, Content>(
 where
     Content: Format<'ast, C>,
 {
-    PrefixAlign { prefix: tag::Prefix::new(prefix), content: Argument::new(content) }
+    PrefixAlign {
+        prefix: PrefixKind::Token(tag::Prefix::new(prefix)),
+        content: Argument::new(content),
+    }
+}
+
+/// Aligns `content` by `count` spaces that stay spaces under tabs.
+///
+/// Unlike [align], whose spaces become a tab when an `indent` or a prefix follows them in tab mode,
+/// these columns are syntax:
+/// a Markdown container's content column, whose width the next parse counts.
+/// An `indent` inside adds to the right of them (`␣␣\t`), like [prefix_align].
+/// `0` aligns nothing.
+pub fn space_align<'a, 'ast, C, Content>(
+    count: usize,
+    content: &'a Content,
+) -> PrefixAlign<'a, 'ast, C>
+where
+    Content: Format<'ast, C>,
+{
+    PrefixAlign { prefix: PrefixKind::Spaces(count), content: Argument::new(content) }
+}
+
+#[derive(Copy, Clone, Debug)]
+enum PrefixKind {
+    Token(tag::Prefix),
+    Spaces(usize),
 }
 
 #[derive(Copy, Clone)]
 pub struct PrefixAlign<'a, 'ast, C> {
-    prefix: tag::Prefix,
+    prefix: PrefixKind,
     content: Argument<'a, 'ast, C>,
 }
 
 impl<'ast, C> Format<'ast, C> for PrefixAlign<'_, 'ast, C> {
     fn fmt(&self, f: &mut Formatter<'_, 'ast, C>) {
-        f.write_element(FormatElement::Tag(StartPrefix(self.prefix)));
+        let prefixes: &mut dyn ExactSizeIterator<Item = tag::Prefix> = match self.prefix {
+            PrefixKind::Token(prefix) => &mut std::iter::once(prefix),
+            PrefixKind::Spaces(count) => &mut tag::Prefix::spaces(count),
+        };
+        let depth = prefixes.len();
+        for prefix in prefixes {
+            f.write_element(FormatElement::Tag(StartPrefix(prefix)));
+        }
         Arguments::from(&self.content).fmt(f);
-        f.write_element(FormatElement::Tag(EndPrefix));
+        for _ in 0..depth {
+            f.write_element(FormatElement::Tag(EndPrefix));
+        }
     }
 }
 

@@ -5,8 +5,8 @@ use robusta_commonmark_java::{
     node::{Node, NodeData},
 };
 use robusta_javadoc::{
-    Javadoc, JavadocKind, JavadocParts, Structure, Tag, TagForm, merge_ranges, opens_element,
-    parse_javadoc, preformatted_end,
+    Javadoc, JavadocKind, JavadocParts, Structure, Tag, TagForm, columns, merge_ranges,
+    opens_element, parse_javadoc, preformatted_end,
 };
 use robusta_syntax::identifier::is_horizontal_whitespace_char;
 
@@ -15,7 +15,9 @@ use crate::formatter::javadoc::{
     wrap::is_line_start_hazard,
 };
 
-use super::tree::{Replaced, Tree, children, is_delimiter_row, replace_tags, sections};
+use super::tree::{
+    Replaced, Tree, children, continuation_prefix, is_delimiter_row, replace_tags, sections,
+};
 
 /// Build Markdown blocks from the reflowable and preserved source ranges.
 ///
@@ -30,8 +32,7 @@ pub fn markdown_blocks(structure: &Structure<'_>) -> Vec<Block> {
         .map(|(tag_start, section)| {
             let mut markdown = parse_section(content, &section, &replaced);
             let literals = markdown.literal_ranges(&section, tags);
-            markdown.ranges.reflowable.retain(|paragraph| {
-                let paragraph = paragraph.start + section.start..paragraph.end + section.start;
+            let reflows = |paragraph: Range<usize>| {
                 // The spacing in a `<pre>` is text, and a fence that javadoc finds has to stay at
                 // the start of its line.
                 !structure.parts().code.iter().any(|code| intersects(code, paragraph.clone()))
@@ -39,6 +40,22 @@ pub fn markdown_blocks(structure: &Structure<'_>) -> Vec<Block> {
                         range.contains(&paragraph.start)
                             && opens_element(&content[range.start..], "pre")
                     })
+            };
+            markdown.ranges.reflowable.retain(|paragraph| {
+                reflows(paragraph.start + section.start..paragraph.end + section.start)
+            });
+            markdown.quoted.retain(|lines| {
+                let start = section.start + lines[0].start;
+                let paragraph = start..section.start + lines[lines.len() - 1].end;
+                let escapes = &structure.parts().escapes;
+                let line_start = content[..start].rfind('\n').map_or(0, |newline| newline + 1);
+                // javadoc ends the summary before a line that starts with a quote marker, so the
+                // paragraph that opens the comment keeps its lines, as does one on a tag's line.
+                // After a marker, an escape that starts a lazy line would be text.
+                !content[..line_start].trim().is_empty()
+                    && line_start >= section.start
+                    && !escapes.iter().any(|escape| intersects(escape, paragraph.clone()))
+                    && reflows(paragraph)
             });
             // Whitespace after the last text is text only in code.
             let text = content[section.clone()]
@@ -70,8 +87,24 @@ pub fn markdown_blocks(structure: &Structure<'_>) -> Vec<Block> {
         // What a block tag names can be on lines of its own, before the description.
         let names = line_start < section.start;
         let only_names = names && line_end <= section.start;
+        let quoted = markdown
+            .quoted
+            .iter()
+            .flat_map(|lines| lines.iter().enumerate())
+            .find(|(_, text)| start <= text.start && text.end <= end);
         if only_names && blank || !only_names && line_start > section.end {
             builder.blank();
+        } else if let Some((index, text)) = quoted {
+            section_end = None;
+            let text = section.start + text.start..section.start + text.end;
+            if index == 0 {
+                let prefix = continuation_prefix(content, text.start);
+                let quotes =
+                    prefix.match_indices('>').map(|(quote, _)| columns(&prefix[..quote])).collect();
+                builder.begin_quote(&content[line_start..text.start], quotes);
+            }
+            builder.append_normal(&content[text]);
+            builder.physical_space();
         } else if only_names || range_contains_line(&markdown.ranges.reflowable, start, end) {
             section_end = None;
             builder.append_normal(line);
@@ -132,6 +165,8 @@ struct MarkdownRanges {
 #[derive(Default)]
 pub struct MarkdownParse {
     ranges: MarkdownRanges,
+    /// The text on each line of the paragraphs directly in a block quote that reflow.
+    quoted: Vec<Vec<Range<usize>>>,
     /// The code spans and code blocks.
     code: Vec<Range<usize>>,
     /// The lines holding each code block's text.
@@ -153,7 +188,7 @@ impl MarkdownParse {
             ..Self::default()
         };
         for node in children(tree.root()) {
-            collect_code(tree, node, &mut markdown);
+            collect_nested(tree, node, source, &mut markdown);
             // Text whose lines the definition before it holds is preserved with it, as a new line
             // break could make its start the definition's title.
             let Some(range) = tree.span(node) else { continue };
@@ -247,7 +282,8 @@ fn indented_marker_prefix_len(source: &str) -> usize {
     source.len()
 }
 
-fn collect_code(tree: &Tree<'_>, node: &Node<'_>, markdown: &mut MarkdownParse) {
+/// Collect the code and the quoted paragraphs in `node`.
+fn collect_nested(tree: &Tree<'_>, node: &Node<'_>, source: &str, markdown: &mut MarkdownParse) {
     if matches!(
         node.data(),
         NodeData::Code(_) | NodeData::FencedCodeBlock(_) | NodeData::IndentedCodeBlock(_)
@@ -256,8 +292,28 @@ fn collect_code(tree: &Tree<'_>, node: &Node<'_>, markdown: &mut MarkdownParse) 
         markdown.code_text.extend(tree.code_text(node));
     }
     for child in children(node) {
-        collect_code(tree, child, markdown);
+        if node.as_block_quote().is_some()
+            && let Some(lines) = text_lines(tree, child)
+        {
+            let text = lines.iter().map(|line| &source[line.clone()]).collect::<Vec<_>>();
+            if markdown_reflow_start(child, &text.join("\n")) == Some(0) {
+                markdown.quoted.push(lines);
+            }
+        }
+        collect_nested(tree, child, source, markdown);
     }
+}
+
+/// The text on each line of `paragraph`, or `None` when something has no position.
+///
+/// The position of the paragraph itself can hold the marker of a quote around it on a line that
+/// leaves out another.
+fn text_lines(tree: &Tree<'_>, paragraph: &Node<'_>) -> Option<Vec<Range<usize>>> {
+    children(paragraph)
+        .collect::<Vec<_>>()
+        .split(|child| child.as_soft_line_break().is_some())
+        .map(|line| Some(tree.span(line.first()?)?.start..tree.span(line.last()?)?.end))
+        .collect()
 }
 
 fn range_contains_line(ranges: &[Range<usize>], line_start: usize, line_end: usize) -> bool {

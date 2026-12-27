@@ -33,7 +33,7 @@ pub enum Tag {
     EndIndentFromLine,
 
     /// Prints a string after the indention on every line break inside the content
-    /// (Prettier's string `align("> ", doc)`), see [crate::builders::prefix_align].
+    /// (Prettier's string `align("> ", doc)`), see [crate::builders::prefix_align] / [crate::builders::space_align].
     StartPrefix(Prefix),
     EndPrefix,
 

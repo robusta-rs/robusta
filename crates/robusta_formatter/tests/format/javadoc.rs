@@ -6,8 +6,8 @@ mod embedded;
 use cow_utils::CowUtils;
 use insta::assert_snapshot;
 use robusta_formatter::{
-    CommentLineStrategy, DescriptionWithDot, JavadocOptions, LineEnding, LineWrappingStyle,
-    Options, SeparateTagGroups,
+    CommentLineStrategy, DescriptionWithDot, IndentStyle, JavadocOptions, LineEnding,
+    LineWrappingStyle, Options, SeparateTagGroups,
 };
 
 use crate::fixtures::{
@@ -5117,6 +5117,173 @@ fn markdown_javadoc_normalizes_quoted_blocks_and_block_boundaries() {
     ///   int x = 1;
     ///   ```
     public class Probe {}
+    ");
+}
+
+#[test]
+fn markdown_javadoc_wraps_the_paragraphs_of_a_block_quote() {
+    let source = concat!(
+        "class A {\n",
+        "/// Opens the file.\n",
+        "/// > The first quote has more words than one line of\n",
+        "/// > the comment\n",
+        "/// holds.\n",
+        "/// >\n",
+        "/// > > The quote inside it is wrapped with both of its markers.\n",
+        "/// >\n",
+        "/// > ```text\n",
+        "/// > kept   text\n",
+        "/// > ```\n",
+        "/// >= after the code block a marker without a space stays.\n",
+        "///\n",
+        "/// - An item\n",
+        "///\n",
+        "///   > with a quote of its own that is too long for the line.\n",
+        "/// - > An item that starts with a quote, which is too long.\n",
+        "///\n",
+        "/// @apiNote\n",
+        "/// > A block tag can start with a quote on the line after it.\n",
+        "void open() {}\n",
+        "}\n",
+    );
+    let options = |line_wrapping_style, indent_style| Options {
+        line_width: line_width(40),
+        indent_style,
+        javadoc: Some(JavadocOptions { line_wrapping_style, ..JavadocOptions::default() }),
+        ..Options::default()
+    };
+
+    let greedy = options(LineWrappingStyle::Greedy, IndentStyle::Space);
+    let formatted = format_stable_with_options(source, &greedy);
+    assert_snapshot!(formatted, @"
+    class A {
+      /// Opens the file.
+      /// > The first quote has more words
+      /// > than one line of the comment
+      /// > holds.
+      /// >
+      /// > > The quote inside it is wrapped
+      /// > > with both of its markers.
+      /// >
+      /// > ```text
+      /// > kept   text
+      /// > ```
+      /// >
+      /// >= after the code block a marker
+      /// > without a space stays.
+      ///
+      /// - An item
+      ///
+      ///   > with a quote of its own that
+      ///   > is too long for the line.
+      /// - > An item that starts with a
+      ///   > quote, which is too long.
+      ///
+      /// @apiNote
+      /// > A block tag can start with a
+      /// > quote on the line after it.
+      void open() {}
+    }
+    ");
+    // `@@` stands for `@` only where it starts the line.
+    let lazy_escape = "/// Text.\n///\n/// > a quote\n/// @@Override\nclass A {}\n";
+    assert_eq!(format_stable_with_options(lazy_escape, &greedy), lazy_escape);
+
+    // The columns of a list item stay spaces.
+    let tabs = options(LineWrappingStyle::Greedy, IndentStyle::Tab);
+    assert_eq!(format_stable_with_options(source, &tabs), formatted.cow_replace("\n  ", "\n\t"));
+
+    let kept = concat!(
+        "/// Text.\n",
+        "///\n",
+        "/// > Lines that all fit\n",
+        "/// > stay as they are.\n",
+        "class A {}\n",
+    );
+    let keep = options(LineWrappingStyle::Keep, IndentStyle::Space);
+    assert_eq!(format_stable_with_options(kept, &keep), kept);
+}
+
+#[test]
+fn markdown_javadoc_keeps_the_lines_of_a_quote_that_opens_the_comment() {
+    // javadoc ends the summary at the second line.
+    let source = concat!(
+        "/// > The summary is the first line, however long it is,\n",
+        "/// > without the second.\n",
+        "/// >\n",
+        "/// > A later paragraph\n",
+        "/// > is wrapped.\n",
+        "class A {}\n",
+    );
+    let options = Options { line_width: line_width(40), ..settings(JavadocOptions::default()) };
+
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    /// > The summary is the first line, however long it is,
+    /// > without the second.
+    /// >
+    /// > A later paragraph is wrapped.
+    class A {}
+    ");
+}
+
+#[test]
+fn markdown_block_quote_paragraphs_get_the_capitals_and_periods_of_the_description() {
+    let source = concat!(
+        "class A {\n",
+        "/// > quoted words\n",
+        "void a() {}\n",
+        "/// reads the file\n",
+        "/// > quoted words with `code`, and\n",
+        "/// > a second line\n",
+        "/// >\n",
+        "/// > `code` before a trailing space \n",
+        "/// >\n",
+        "/// > - an item\n",
+        "/// >\n",
+        "/// >   > a quote in it\n",
+        "///\n",
+        "/// @return the text\n",
+        "///\n",
+        "/// > as written\n",
+        "int b() {}\n",
+        "}\n",
+    );
+    let options = settings(JavadocOptions {
+        capitalize_descriptions: true,
+        description_with_dot: DescriptionWithDot::Always,
+        ..Default::default()
+    });
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      /// > Quoted words.
+      void a() {}
+
+      /// Reads the file.
+      /// > Quoted words with `code`, and
+      /// > a second line.
+      /// >
+      /// > `code` before a trailing space. 
+      /// >
+      /// > - An item
+      /// >
+      /// >   > A quote in it.
+      ///
+      /// @return the text
+      ///
+      /// > as written
+      int b() {}
+    }
+    ");
+
+    // The summary ends before the quote.
+    let summary = settings(JavadocOptions {
+        description_with_dot: DescriptionWithDot::Summary,
+        ..Default::default()
+    });
+    assert_snapshot!(format_stable_with_options("/// Reads the file\n/// > quoted\nclass A {}\n", &summary), @"
+    /// Reads the file.
+    /// > quoted
+    class A {}
     ");
 }
 

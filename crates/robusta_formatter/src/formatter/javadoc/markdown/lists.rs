@@ -3,7 +3,7 @@ use std::{iter, ops::Range};
 use robusta_commonmark_java::node::Node;
 use robusta_javadoc::{columns, next_column};
 
-use super::{Edit, Normalizer, Scope, capitalize_first, children};
+use super::{Edit, Normalizer, Scope, children};
 
 /// The largest number CommonMark reads as an ordered list marker.
 const MAXIMUM_ORDERED_LIST_MARKER: usize = 999_999_999;
@@ -75,8 +75,10 @@ impl<'a> Normalizer<'_, 'a> {
             } else if marker.starts_with(['-', '*', '+']) && !marker.starts_with(bullet) {
                 group.push(Edit::new(start..start + 1, bullet));
             }
-            if self.capitalize {
-                self.capitalize_item(item);
+            if let Some(paragraph) =
+                item.get_first_child().filter(|child| child.as_paragraph().is_some())
+            {
+                self.capitalize(paragraph);
             }
         }
         let reindented = renumber
@@ -96,27 +98,6 @@ impl<'a> Normalizer<'_, 'a> {
             self.push(vec![Edit::new(line_start..line_start, "\n")]);
         }
         Scope { reindented, ..scope }
-    }
-
-    fn capitalize_item(&mut self, item: &Node<'a>) {
-        let Some(range) = item
-            .get_first_child()
-            .filter(|child| child.as_paragraph().is_some())
-            .and_then(Node::get_first_child)
-            .filter(|child| child.as_text().is_some())
-            .and_then(|text| self.tree.span(text))
-        else {
-            return;
-        };
-        let source = &self.content[range.clone()];
-        // Text can start with Unicode whitespace, such as a no-break space.
-        let mut word = source.split(char::is_whitespace).next().unwrap_or_default().to_string();
-        capitalize_first(&mut word);
-        if let Some(first) = word.get(..1)
-            && !source.starts_with(first)
-        {
-            self.capitals.push(Edit::new(range.start..range.start + 1, first.to_string()));
-        }
     }
 
     /// Move the item's continuation prefix by the change in marker width.

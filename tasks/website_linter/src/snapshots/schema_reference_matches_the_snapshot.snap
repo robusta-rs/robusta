@@ -184,7 +184,8 @@ settings.
 type: `boolean`
 
 
-Capitalize the first word of each description paragraph. Default: `false`.
+Capitalize the first word of each description paragraph and Markdown list
+item. Default: `false`.
 
 
 #### format.javadoc.comment-line-strategy

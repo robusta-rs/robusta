@@ -80,9 +80,11 @@ fn write_markdown(blocks: Vec<Block>, options: JavadocOptions, f: &mut JavaForma
             breaks.write(f);
             match block {
                 Block::Flow(flow) => {
-                    let hang = if flow.kind == FlowKind::Prose { 0 } else { 2 };
+                    let Flow { kind, atoms, line_starts, quotes, .. } = flow;
+                    let hang = if kind == FlowKind::Prose || !quotes.is_empty() { 0 } else { 2 };
                     let style = options.line_wrapping_style;
-                    write_atoms(flow.atoms, &flow.line_starts, hang, style, f);
+                    let text = format_once(|f| write_atoms(atoms, &line_starts, hang, style, f));
+                    write_quoted(&quotes, 0, &text, f);
                 }
                 Block::PreservedLine(line) => text(f.allocator().alloc_str(&line)).fmt(f),
                 Block::Blank => unreachable!("a blank line holds only the marker"),
@@ -91,6 +93,22 @@ fn write_markdown(blocks: Vec<Block>, options: JavadocOptions, f: &mut JavaForma
         breaks.finish(f);
     });
     prefix_align(&MARKDOWN_MARKER, &body).fmt(f);
+}
+
+/// Write `text`, with a quote marker at each of the columns `quotes`, relative to `start`, before
+/// the lines it wraps onto.
+fn write_quoted<'ast>(
+    quotes: &[usize],
+    start: usize,
+    text: &dyn Format<'ast, JavaFormatContext<'ast>>,
+    f: &mut JavaFormatter<'_, 'ast>,
+) {
+    let Some((&column, inner)) = quotes.split_first() else {
+        return text.fmt(f);
+    };
+    let marker = if inner.first() == Some(&(column + 1)) { &">" } else { &"> " };
+    let quoted = format_with(|f| write_quoted(inner, column + marker.len(), text, f));
+    space_align(column - start, &prefix_align(marker, &quoted)).fmt(f);
 }
 
 /// Whether `block` prints as a line with only the marker.
@@ -184,7 +202,7 @@ fn content_structure(document: Javadoc<'_>, options: JavadocOptions) -> Structur
         JavadocKind::Traditional => document.structure(),
         JavadocKind::Markdown => normalized_structure(
             document.literal_lines().expect("literal Javadoc delimiters").join("\n"),
-            options.capitalize_descriptions,
+            options,
         ),
     }
 }
@@ -452,7 +470,7 @@ fn paragraph_breaks(blocks: &[Block], kind: JavadocKind, options: JavadocOptions
     if kind == JavadocKind::Markdown {
         let boundary = |block: &Block| match block {
             Block::Blank | Block::PreservedLine(_) => true,
-            Block::Flow(flow) => flow.tag_name().is_some(),
+            Block::Flow(flow) => flow.tag_name().is_some() || !flow.quotes.is_empty(),
         };
         for index in 1..blocks.len() {
             breaks[index] = boundary(&blocks[index - 1]) || boundary(&blocks[index]);

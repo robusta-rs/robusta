@@ -42,6 +42,8 @@ fn summary_end(
             }
             // The summary runs on into literal text kept as written.
             Block::PreservedLine(_) => return None,
+            // A quote marker ends the paragraph before it.
+            Block::Flow(flow) if !flow.quotes.is_empty() => return end,
             Block::Flow(flow) => flow,
         };
         let start = flow.html_start;
