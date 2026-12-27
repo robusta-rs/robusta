@@ -236,6 +236,11 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
             &["field or pattern 0"],
         ),
         (
+            "interface K { boolean T = true; default void g(Object o) { \
+             if (!(o instanceof String s)) { while (T) {} } use(s); } }",
+            &["pattern 0"],
+        ),
+        (
             "class L { void g(Object o) { \
              if (!(o instanceof String s)) { while (c) {} } use(s); } }",
             &["field"],
@@ -512,6 +517,16 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
             })
             .collect();
         assert_eq!(resolved, expected, "{body}");
+        // A name that may refer to either of two bindings is a use of both.
+        for reference in scoping.references() {
+            for id in [reference.symbol_id(), reference.possible_symbol_id()].into_iter().flatten()
+            {
+                assert!(
+                    scoping.references_for_symbol(id).any(|it| it.span() == reference.span()),
+                    "{body}"
+                );
+            }
+        }
     }
 }
 
