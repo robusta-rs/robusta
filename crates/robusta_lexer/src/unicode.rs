@@ -10,7 +10,6 @@ use robusta_syntax::{
 
 use crate::{Lexer, TokenKind, diagnostics, offset32, span32};
 
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/lexer/unicode.rs
 impl Lexer<'_> {
     pub(super) fn unicode_char_handler(&mut self) -> TokenKind {
         if is_identifier_start(self.peek_char().unwrap()) {

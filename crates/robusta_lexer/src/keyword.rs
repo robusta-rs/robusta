@@ -1,4 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_parser/src/lexer/keyword.rs
 //! Classify a scanned identifier as a keyword or [`TokenKind::Identifier`].
 //!
 //! All keywords but `_` and `synchronized` are 2 to 11 bytes long. For those lengths, in-bounds

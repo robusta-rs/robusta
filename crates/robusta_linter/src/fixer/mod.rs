@@ -1,3 +1,4 @@
+// Directory adapted from https://github.com/oxc-project/oxc/tree/0e6498f7e218420153910074d5a55bbef7c1c1d4/crates/oxc_linter/src/fixer
 use std::{borrow::Cow, fmt};
 
 use robusta_span::Span;
@@ -7,7 +8,6 @@ use crate::LintDiagnostic;
 mod fix;
 pub use fix::{CompositeFix, Fix, FixKind, RuleFix};
 
-// Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/crates/oxc_linter/src/fixer/mod.rs
 /// Produces [`RuleFix`] instances.
 #[derive(Clone, Copy)]
 #[must_use]

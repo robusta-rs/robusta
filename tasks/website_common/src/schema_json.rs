@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/tasks/website_common/src/schema_json.rs
-
 use schemars::JsonSchema;
 use schemars::r#gen::SchemaSettings;
 use schemars::schema::RootSchema;

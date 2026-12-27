@@ -1,4 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/crates/oxc_parser/src/lexer/comment.rs
 use memchr::{memchr2, memchr3, memmem::Finder};
 use robusta_ast::CommentKind;
 
