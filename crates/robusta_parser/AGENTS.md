@@ -1,10 +1,10 @@
-<!-- Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/AGENTS.md -->
+<!-- Adapted from https://github.com/oxc-project/oxc/blob/95e947e85dee8def50648c3328eb4680d8ebdc16/crates/oxc_parser/AGENTS.md -->
 
 # Coding agent guides for `crates/robusta_parser`
 
 ## Testing parser behavior
 
-Parser syntax regressions should usually be tested through coverage fixtures, not Rust unit tests in this crate.
+Check grammar changes against the Java Language Specification. Update `robusta_ast` if needed, then run `just ast`. Cover new syntax and diagnostic regressions with coverage fixtures, and every new printable AST shape with a [formatter test](../robusta_formatter/AGENTS.md#verification) too.
 
 Before adding a `misc` fixture, check whether the case is already covered by an existing fixture.
 
@@ -25,21 +25,20 @@ tasks/coverage/misc/pass/var-as-identifier.java
 tasks/coverage/misc/fail/method-without-body.java
 ```
 
-Run a focused parser coverage case with:
+From the repository root, run a single fixture. Check that `parser_misc` reports one positive or one negative case passing:
 
 ```sh
 cargo coverage parser --filter misc/pass/var-as-identifier.java
 cargo coverage parser --filter misc/fail/method-without-body.java
 ```
 
-Run all parser coverage with:
+For parser changes, run full parser coverage and check the allocation snapshots:
 
 ```sh
 cargo coverage parser
+just allocs
 ```
 
 ## When to use crate tests
 
-Use Rust tests in `crates/robusta_parser` only for parser API behavior or focused implementation details that cannot be represented as a source fixture, such as node IDs or the tree kept after recovery.
-
-Do not add ordinary syntax or diagnostic regressions there when a `tasks/coverage/misc` fixture can cover the behavior.
+Do not add parser or lexer unit tests unless the user explicitly requests them. Reserve those tests for parser API behavior, lexer internals, or implementation details that cannot be represented as a source fixture, such as node IDs or the tree kept after recovery.
