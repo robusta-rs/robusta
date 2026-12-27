@@ -117,18 +117,9 @@ See `crates/robusta_parser/examples/` for the example programs.
 - Performance-critical: avoid unnecessary allocations
 - Don't add comments that restate the code or describe a test case
 
-## Common Tasks
-
-### Parser Changes
-
-1. Research and test grammar changes against the Java Language Specification
-2. Update AST definitions in `robusta_ast` if needed, then run `just ast`
-3. Ensure existing tests pass
-4. Add parser tests, and formatter tests for every new printable AST shape
-
 ## Testing
 
-Use the affected area's existing test harness for regressions and new features. Add cases or fixtures to it instead of adding standalone unit tests or new test infrastructure. Follow the guidance below and any guide the area's row names under [Where to Add Tests](#where-to-add-tests).
+Use the affected area's existing test harness for regressions and new features. Add cases or fixtures to it instead of adding standalone unit tests or new test infrastructure. Follow the guidance below and any guide the area's row links under [Where to Add Tests](#where-to-add-tests).
 
 Robusta uses several testing approaches:
 
@@ -145,7 +136,7 @@ Follow the [Insta snapshot skill](.agents/skills/insta-snapshots/SKILL.md) to re
 
 | Crate                | Location                                                            |
 | -------------------- | ------------------------------------------------------------------- |
-| Parser               | `tasks/coverage/misc/pass/` or `fail/`; see the crate's `AGENTS.md` |
+| Parser and lexer     | [Coverage fixtures](crates/robusta_parser/AGENTS.md)                |
 | Semantic             | `crates/robusta_semantic/tests/integration/`                        |
 | Linter               | [Rules and fix fixtures](crates/robusta_linter/AGENTS.md)           |
 | Formatter            | [Inline snapshots and fixtures](crates/robusta_formatter/AGENTS.md) |
