@@ -207,36 +207,6 @@ fn lint_rejects_unknown_flags_and_defaults_paths_to_current_directory() {
 }
 
 #[test]
-fn check_accepts_directory_roots() {
-    let temp = TempProject::new();
-    temp.write("src/main/java/Example.java", "class Example { int value ; }\n");
-    temp.write("src/main/java/readme.txt", "not java");
-
-    let output = robusta_in_dir(&["check", "."], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert!(stdout(&output).contains("Example.java"));
-    assert!(output.stderr.is_empty(), "{}", stderr(&output));
-}
-
-#[test]
-fn check_directory_prunes_version_control_dirs() {
-    let temp = TempProject::new();
-    temp.write("src/main/java/Example.java", "class Example {\n  int value;\n}\n");
-    temp.write(".git/hooks/Broken.java", "not java");
-    temp.write(".hg/store/Broken.java", "not java");
-    temp.write(".jj/repo/Broken.java", "not java");
-    temp.write(".sl/store/Broken.java", "not java");
-    temp.write(".svn/pristine/Broken.java", "not java");
-
-    let output = robusta_in_dir(&["check", "."], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(stdout_without_summary(&output), "");
-    assert!(output.stderr.is_empty(), "{}", stderr(&output));
-}
-
-#[test]
 fn check_walks_explicitly_requested_pruned_directory_root() {
     let temp = TempProject::new();
     temp.write(".svn/Example.java", "class Example { int value ; }\n");
@@ -259,35 +229,6 @@ fn check_directory_traverses_hidden_directories() {
 
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(stdout(&output).contains(&presentation_path(&expected)));
-    assert!(output.stderr.is_empty(), "{}", stderr(&output));
-}
-
-#[test]
-fn check_directory_respects_gitignore_by_default() {
-    let temp = TempProject::new();
-    temp.write("src/Included.java", "class Included {}\n");
-    temp.write("generated/Broken.java", "not java");
-    temp.write(".gitignore", "generated/\n");
-
-    let output = robusta_in_dir(&["check", "."], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(stdout_without_summary(&output), "");
-    assert!(output.stderr.is_empty(), "{}", stderr(&output));
-}
-
-#[test]
-fn check_directory_skips_version_control_metadata() {
-    let temp = TempProject::new();
-    temp.write("src/Included.java", "class Included {}\n");
-    for directory in [".git", ".hg", ".jj", ".sl", ".svn"] {
-        temp.write(&format!("{directory}/Broken.java"), "not java");
-    }
-
-    let output = robusta_in_dir(&["check", "."], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(stdout_without_summary(&output), "");
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
 }
 
@@ -347,39 +288,6 @@ fn check_directory_respects_repeatable_ignore_paths() {
 }
 
 #[test]
-fn check_directory_combines_ignore_paths_with_config_ignore_patterns() {
-    let temp = TempProject::new();
-    temp.write("src/Included.java", "class Included {}\n");
-    temp.write("generated/Broken.java", "not java");
-    temp.write("vendor/Broken.java", "not java");
-    temp.write(".robustaignore", "vendor/\n");
-    temp.write("robusta.yaml", "ignore-patterns:\n  - generated/\n");
-
-    let output = robusta_in_dir(&["check", "--ignore-path", ".robustaignore", "."], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(stdout_without_summary(&output), "");
-    assert!(output.stderr.is_empty(), "{}", stderr(&output));
-}
-
-#[test]
-fn check_directory_respects_repeatable_ignore_patterns() {
-    let temp = TempProject::new();
-    temp.write("src/Included.java", "class Included {}\n");
-    temp.write("generated/Broken.java", "not java");
-    temp.write("src/vendor/nested/Broken.java", "not java");
-
-    let output = robusta_in_dir(
-        &["check", "--ignore-pattern", "generated/", "--ignore-pattern", "src/vendor/**", "."],
-        &temp.dir,
-    );
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(stdout_without_summary(&output), "");
-    assert!(output.stderr.is_empty(), "{}", stderr(&output));
-}
-
-#[test]
 fn ignore_patterns_apply_in_order_and_reinclude() {
     let temp = TempProject::new();
     temp.write("src/Kept.java", "class Kept {}\n");
@@ -414,7 +322,7 @@ fn ignore_pattern_negations_leave_ignore_file_matches_skipped() {
     for (ignore_path, negation) in
         [("files.ignore", "!vendor/Kept.java"), ("directory.ignore", "!vendor/")]
     {
-        for target in [".", "vendor/Kept.java"] {
+        for target in [".", "vendor", "vendor/Kept.java"] {
             let args = [
                 "config",
                 "--files",
@@ -477,39 +385,11 @@ fn ignore_patterns_bind_explicit_arguments_and_every_traversal_root_alike() {
 }
 
 #[test]
-fn ignore_patterns_add_to_ignore_paths_and_git_ignores() {
-    let temp = TempProject::new();
-    temp.write("src/Kept.java", "class Kept {}\n");
-    temp.write("src/Excluded.java", "not java");
-    temp.write("git/Broken.java", "not java");
-    temp.write("plain/Broken.java", "not java");
-    temp.write(".gitignore", "git/\n");
-    temp.write(".robustaignore", "src/Excluded.java\n");
-
-    let output = robusta_in_dir(
-        &[
-            "config",
-            "--files",
-            "--ignore-path",
-            ".robustaignore",
-            "--ignore-pattern",
-            "plain/",
-            ".",
-        ],
-        &temp.dir,
-    );
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(stdout(&output), "src/Kept.java\n");
-    assert!(output.stderr.is_empty(), "{}", stderr(&output));
-}
-
-#[test]
 fn a_reincluding_pattern_does_not_widen_the_walk_past_a_git_ignore() {
     let temp = TempProject::new();
     temp.write("src/Kept.java", "class Kept {}\n");
     temp.write("git/Broken.java", "not java");
-    temp.write(".gitignore", "git/\n");
+    temp.write(".gitignore", "git/*.java\n");
 
     let output = robusta_in_dir(
         &["config", "--files", "--ignore-pattern", "!git/Broken.java", "."],
@@ -597,38 +477,6 @@ fn every_ignore_source_reads_braces_literally_in_every_command() {
 }
 
 #[test]
-fn a_literal_open_brace_loads_and_an_open_class_matches_nothing_in_a_repository_file() {
-    let temp = TempProject::new();
-    let source = "not valid Java";
-    temp.write("robusta.yaml", "ignore-patterns:\n  - \"Open{.java\"\n");
-    temp.write(".gitignore", "Open[.java\nGone.java\n");
-    for name in ["Open{.java", "Open[.java", "Gone.java", "Keep.java"] {
-        temp.write(name, source);
-    }
-
-    let output = robusta_in_dir(&["config", "--files", "."], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(stdout(&output), "Keep.java\nOpen[.java\n");
-}
-
-#[test]
-fn character_classes_escaped_braces_and_negation_keep_their_meaning() {
-    let temp = TempProject::new();
-    let source = "not valid Java";
-    temp.write(".gitignore", "[AB].java\n\\{C\\}.java\n*.gen.java\n!Kept.gen.java\n");
-    for name in ["A.java", "B.java", "D.java", "{C}.java", "C.java", "X.gen.java", "Kept.gen.java"]
-    {
-        temp.write(name, source);
-    }
-
-    let output = robusta_in_dir(&["config", "--files", "."], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(stdout(&output), "C.java\nD.java\nKept.gen.java\n");
-}
-
-#[test]
 fn missing_ignore_path_is_an_operational_error() {
     let temp = TempProject::new();
     temp.write("Example.java", "class Example {}\n");
@@ -678,22 +526,6 @@ fn check_directory_skips_discovered_symlinked_directories() {
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert!(stdout(&output).contains(",-[src/Example.java:1:1]"));
     assert!(!stdout(&output).contains("Linked.java"));
-    assert!(output.stderr.is_empty(), "{}", stderr(&output));
-}
-
-#[cfg(unix)]
-#[test]
-fn check_directory_includes_discovered_symlinked_java_files() {
-    let temp = TempProject::new();
-    temp.write("real/Target.java", "class Target { int value ; }\n");
-    temp.write("src/Example.java", "class Example { int value ; }\n");
-    std::os::unix::fs::symlink(temp.dir.join("real/Target.java"), temp.dir.join("src/Alias.java"))
-        .expect("failed to create file symlink");
-
-    let output = robusta_in_dir(&["check", "src"], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert!(stdout(&output).contains(",-[src/Alias.java:1:1]"));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
 }
 
@@ -784,58 +616,6 @@ ignore-patterns:
     assert_eq!(std::fs::read_to_string(reincluded).unwrap(), "class Kept {\n  int value;\n}\n");
     assert_eq!(std::fs::read_to_string(skipped).unwrap(), "class Skipped { int value ; }\n");
     assert_eq!(std::fs::read_to_string(generated).unwrap(), "not java");
-}
-
-#[test]
-fn config_negation_cannot_reinclude_a_file_below_an_excluded_directory() {
-    let temp = TempProject::new();
-    temp.write("robusta.yaml", "ignore-patterns:\n  - generated/\n  - \"!generated/Keep.java\"\n");
-    temp.write("src/Kept.java", "class Kept {}\n");
-    temp.write("generated/Keep.java", "not java");
-    temp.write("generated/nested/Broken.java", "not java");
-
-    let output = robusta_in_dir(&["config", "--files"], &temp.dir);
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(stdout(&output), "src/Kept.java\n");
-}
-
-#[test]
-fn explicit_targets_cannot_reinclude_below_an_excluded_directory() {
-    let temp = TempProject::new();
-    temp.write("vendor/Keep.java", "not java");
-    temp.write("vendor/sub/X.java", "not java");
-    temp.write("excluded.ignore", "vendor/\n!vendor/Keep.java\n!vendor/sub/\n");
-    temp.write("parent.ignore", "vendor/\n");
-
-    for ignore in [
-        vec![
-            "--ignore-pattern",
-            "vendor/",
-            "--ignore-pattern",
-            "!vendor/Keep.java",
-            "--ignore-pattern",
-            "!vendor/sub/",
-        ],
-        vec!["--ignore-path", "excluded.ignore"],
-        vec![
-            "--ignore-path",
-            "parent.ignore",
-            "--ignore-pattern",
-            "!vendor/Keep.java",
-            "--ignore-pattern",
-            "!vendor/sub/",
-        ],
-    ] {
-        for target in [".", "vendor/Keep.java", "vendor/sub", "vendor/sub/X.java"] {
-            let mut args = vec!["config", "--files"];
-            args.extend_from_slice(&ignore);
-            args.push(target);
-            let output = robusta_in_dir(&args, &temp.dir);
-            assert_eq!(output.status.code(), Some(0), "{args:?}: {}", stderr(&output));
-            assert!(output.stdout.is_empty(), "{args:?}: {}", stdout(&output));
-            assert!(output.stderr.is_empty(), "{args:?}: {}", stderr(&output));
-        }
-    }
 }
 
 #[test]

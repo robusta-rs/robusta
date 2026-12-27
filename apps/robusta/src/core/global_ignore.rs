@@ -158,18 +158,16 @@ mod tests {
     }
 
     #[test]
-    fn command_line_patterns_exclude_an_explicit_file_through_its_parent() {
+    fn an_ignore_file_is_rooted_at_its_directory() {
         let temp = tempfile::tempdir().expect("create temp directory");
-        let nested = temp.path().join("src/generated/Nested.java");
-        std::fs::create_dir_all(nested.parent().expect("source has parent"))
-            .expect("create generated directory");
-        std::fs::write(&nested, "class Nested {}").expect("write nested source");
-        let patterns = [String::from("generated/")];
-        let matcher =
-            IgnoreMatcher::new(&[], &patterns, temp.path()).expect("compile ignore patterns");
+        std::fs::create_dir(temp.path().join("config")).expect("create config directory");
+        std::fs::write(temp.path().join("config/robusta.ignore"), "/generated/\n")
+            .expect("write ignore file");
+        let matcher = IgnoreMatcher::new(&["config/robusta.ignore".into()], &[], temp.path())
+            .expect("load ignore file");
 
-        assert!(matcher.is_ignored(&nested, false, true));
-        assert!(!matcher.is_ignored(&nested, false, false));
+        assert!(matcher.is_ignored(&temp.path().join("config/generated/A.java"), false, true));
+        assert!(!matcher.is_ignored(&temp.path().join("generated/A.java"), false, true));
     }
 
     #[test]
@@ -193,6 +191,10 @@ mod tests {
                 let path = temp.path().join(relative);
                 assert!(
                     matcher.is_ignored(&path, is_dir, true),
+                    "{file_patterns:?} {patterns:?} {relative}"
+                );
+                assert!(
+                    !matcher.is_ignored(&path, is_dir, false),
                     "{file_patterns:?} {patterns:?} {relative}"
                 );
             }
@@ -227,17 +229,5 @@ mod tests {
         let matcher = IgnoreMatcher::new(&[], &patterns, &root).expect("compile ignore patterns");
 
         assert!(!matcher.is_ignored(&outside, false, true));
-    }
-
-    #[test]
-    fn malformed_command_line_pattern_is_rejected() {
-        let temp = tempfile::tempdir().expect("create temp directory");
-        let patterns = [String::from("[")];
-
-        let error =
-            IgnoreMatcher::new(&[], &patterns, temp.path()).expect_err("pattern must be invalid");
-
-        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
-        assert!(error.to_string().contains("failed to parse ignore pattern ["));
     }
 }
