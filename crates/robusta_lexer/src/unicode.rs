@@ -86,14 +86,16 @@ impl Translated<'_> {
     }
 
     pub(crate) fn ordered_span_mapper(&self) -> OrderedSpanMapper<'_> {
-        OrderedSpanMapper { map: &self.map, anchor_idx: 0, previous_end: 0 }
+        OrderedSpanMapper { anchors: &self.map, delta: 0, previous_end: 0 }
     }
 }
 
 /// A forward cursor over the translation anchors for one ordered collection.
 pub struct OrderedSpanMapper<'a> {
-    map: &'a [(u32, u32)],
-    anchor_idx: usize,
+    /// The anchors after the current one.
+    anchors: &'a [(u32, u32)],
+    /// How far the current anchor's original offset is past its cooked one.
+    delta: u32,
     previous_end: u32,
 }
 
@@ -105,19 +107,18 @@ impl OrderedSpanMapper<'_> {
         );
         debug_assert!(cooked.start <= cooked.end, "span endpoints must be ordered");
         self.previous_end = cooked.end;
-        if self.map.is_empty() {
-            return cooked;
-        }
         Span::new(self.map_offset(cooked.start), self.map_offset(cooked.end))
     }
 
     #[inline]
     fn map_offset(&mut self, cooked: u32) -> u32 {
-        while self.anchor_idx + 1 < self.map.len() && self.map[self.anchor_idx + 1].0 <= cooked {
-            self.anchor_idx += 1;
+        while let [(anchor_cooked, anchor_original), rest @ ..] = self.anchors
+            && *anchor_cooked <= cooked
+        {
+            self.delta = anchor_original - anchor_cooked;
+            self.anchors = rest;
         }
-        let (anchor_cooked, anchor_original) = self.map[self.anchor_idx];
-        anchor_original + (cooked - anchor_cooked)
+        cooked + self.delta
     }
 }
 
