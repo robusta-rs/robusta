@@ -72,8 +72,7 @@ struct MovedComment {
 
 pub struct Comments<'a, 'c> {
     source: SourceText<'a>,
-    /// The lexer's table before grouping rewritable `///` runs.
-    lexed: &'c [Comment],
+    /// The lexer's table, with each rewritable `///` run as one comment.
     inner: &'c [Comment],
     printed_count: usize,
     view_limit: usize,
@@ -86,7 +85,6 @@ impl<'a, 'c> Comments<'a, 'c> {
     pub(crate) fn new(source: SourceText<'a>, comments: &'c [Comment]) -> Self {
         Self {
             source,
-            lexed: comments,
             inner: comments,
             printed_count: 0,
             view_limit: comments.len(),
@@ -105,8 +103,8 @@ impl<'a, 'c> Comments<'a, 'c> {
     /// Make each `///` run that may be rewritten one comment, so it prints
     /// whole.
     pub(crate) fn with_markdown_javadoc_runs(mut self, allocator: &'c Allocator) -> Self {
-        let mut grouped = Vec::with_capacity(self.lexed.len());
-        let mut rest = self.lexed;
+        let mut grouped = Vec::with_capacity(self.inner.len());
+        let mut rest = self.inner;
         while let Some(&first) = rest.first() {
             let (span, consumed) = self
                 .rewritable_markdown_javadoc(rest)
@@ -114,7 +112,7 @@ impl<'a, 'c> Comments<'a, 'c> {
             grouped.push(Comment { span, ..first });
             rest = &rest[consumed..];
         }
-        if grouped.len() < self.lexed.len() {
+        if grouped.len() < self.inner.len() {
             self.inner = ArenaVec::from_iter_in(grouped, &allocator).into_arena_slice();
             self.view_limit = self.inner.len();
         }
@@ -619,18 +617,13 @@ impl<'a> Comments<'a, '_> {
             .is_some_and(|document| self.is_rewritable(document))
     }
 
-    fn is_rewritable(&self, document: Javadoc<'_>) -> bool {
-        let first =
-            self.lexed.partition_point(|comment| comment.span.start < document.span().start);
-        let continues = document.kind() == JavadocKind::Markdown
-            && first > 0
-            && self.is_next_markdown_line(self.lexed[first - 1], self.lexed[first]);
+    /// Whether formatter policy may rewrite `document`.
+    pub(crate) fn is_rewritable(&self, document: Javadoc<'_>) -> bool {
         // The compact `/**/` shares its star between delimiters, so it is kept as written.
-        !continues
-            && document.text() != "/**/"
+        document.text() != "/**/"
             && document.has_literal_delimiters()
             && document.has_literal_markup()
-            && document.is_attached(self.lexed, self.declarations.starts())
+            && self.declarations.is_attached(document)
     }
 
     /// The Markdown Javadoc run beginning at the front of `comments`, if it
@@ -646,7 +639,7 @@ impl<'a> Comments<'a, '_> {
         &self,
         document: Javadoc<'_>,
     ) -> Option<DeclaredParameters<'_>> {
-        self.declarations.parameters(document, self.lexed)
+        self.declarations.parameters(document)
     }
 
     /// Whether `next` is the line after `comment` in one `///` comment.
@@ -824,12 +817,19 @@ fn is_end_of_line_gap_byte(byte: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use robusta_ast::CommentKind;
+    use robusta_ast::{CommentKind, CompilationUnit};
 
     use super::*;
 
-    fn starts(starts: Vec<u32>) -> JavadocDeclarations<'static> {
-        JavadocDeclarations::with_starts(starts)
+    fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> CompilationUnit<'a> {
+        let parsed = robusta_parser::Source::from_str(source, allocator).parse();
+        assert!(parsed.diagnostics.is_empty(), "{source:?}");
+        parsed.unit
+    }
+
+    fn unit_comments<'a>(unit: &'a CompilationUnit<'a>) -> Comments<'a, 'a> {
+        Comments::new(SourceText::new(unit.source_text), &unit.comments)
+            .with_declarations(JavadocDeclarations::collect(unit))
     }
 
     fn block_comment(source: &str, text: &str) -> Comment {
@@ -927,33 +927,27 @@ mod tests {
     #[test]
     fn markdown_runs_make_a_rewritable_run_one_comment() {
         let allocator = Allocator::new();
-        let source = "/// first\n/// second\nclass A {}";
-        let lexed = robusta_lexer::tokenize(source).comments;
-        let comments = Comments::new(SourceText::new(source), &lexed)
-            .with_declarations(starts(vec![21]))
-            .with_markdown_javadoc_runs(&allocator);
+        let unit = parse(&allocator, "/// first\n/// second\nclass A {}");
+        let comments = unit_comments(&unit).with_markdown_javadoc_runs(&allocator);
 
-        assert_eq!(comments.unprinted_comments(), [Comment { span: Span::new(0, 20), ..lexed[0] }]);
+        let run = Comment { span: Span::new(0, 20), ..unit.comments[0] };
+        assert_eq!(comments.unprinted_comments(), [run]);
     }
 
     #[test]
     fn markdown_runs_join_a_run_starting_after_code_only_when_it_is_rewritten() {
         let allocator = Allocator::new();
-        let source = "int x = 1; /// foo\n/// bar\nint y = 2;";
-        let declarations = vec![u32::try_from(source.find("int y").unwrap()).unwrap()];
-        let lexed = robusta_lexer::tokenize(source).comments;
-        let cursor = |declarations| {
-            Comments::new(SourceText::new(source), &lexed).with_declarations(starts(declarations))
-        };
+        let unit = parse(&allocator, "class A { int x = 1; /// foo\n/// bar\nint y = 2; }");
+        let lexed = &unit.comments;
 
-        let rewritten = cursor(declarations.clone()).with_markdown_javadoc_runs(&allocator);
+        let rewritten = unit_comments(&unit).with_markdown_javadoc_runs(&allocator);
         assert!(!rewritten.should_format_javadoc(lexed[1]));
         let run = Span::new(lexed[0].span.start, lexed[1].span.end);
         assert_eq!(rewritten.unprinted_comments(), [Comment { span: run, ..lexed[0] }]);
 
-        for separate in
-            [cursor(declarations), cursor(Vec::new()).with_markdown_javadoc_runs(&allocator)]
-        {
+        let without_declarations = Comments::new(SourceText::new(unit.source_text), lexed)
+            .with_markdown_javadoc_runs(&allocator);
+        for separate in [unit_comments(&unit), without_declarations] {
             assert_eq!(separate.unprinted_comments(), lexed.as_slice());
         }
     }
@@ -1069,20 +1063,19 @@ mod tests {
 
     #[test]
     fn javadoc_formatting_policy_rewrites_attached_comments_wherever_they_sit() {
-        // `judged` is judged among the comments of `source`, where the last
-        // `int` starts the only declaration.
-        let policy = |source: &str, judged: &str| {
-            let comments = robusta_lexer::tokenize(source).comments;
-            let judged = *comments
+        // `judged` is judged among the comments of `members`.
+        let policy = |members: &str, judged: &str| {
+            let allocator = Allocator::new();
+            let source = format!("class A {{\n{members}\n}}");
+            let unit = parse(&allocator, &source);
+            let judged = *unit
+                .comments
                 .iter()
-                .find(|comment| comment.span.source_text(source) == judged)
+                .find(|comment| comment.span.source_text(unit.source_text) == judged)
                 .expect("test comment exists");
-            let declaration = source.rfind("int").map(|start| u32::try_from(start).unwrap());
-            Comments::new(SourceText::new(source), &comments)
-                .with_declarations(starts(declaration.into_iter().collect()))
-                .should_format_javadoc(judged)
+            unit_comments(&unit).should_format_javadoc(judged)
         };
-        let one_line = |source| policy(source, "/** one line */");
+        let one_line = |members| policy(members, "/** one line */");
 
         assert!(policy("int x; /**\n * x\n */\nint y;", "/**\n * x\n */"));
         assert!(one_line("  /** one line */  \nint x;"));
@@ -1090,7 +1083,7 @@ mod tests {
         assert!(one_line("  /** one line */ int x;"));
         assert!(one_line("int x; /* a */ /** one line */\nint y;"));
         assert!(!one_line("int x; /** one line */ /** later */\nint y;"));
-        assert!(!one_line("  /** one line */  \ndoThing();"));
-        assert!(!policy("/**\n * x\n */\ndoThing();", "/**\n * x\n */"));
+        assert!(!one_line("{  /** one line */  \ndoThing(); }"));
+        assert!(!policy("{ /**\n * x\n */\ndoThing(); }", "/**\n * x\n */"));
     }
 }

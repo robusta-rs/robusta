@@ -5,9 +5,7 @@ use robusta_ast::StringLiteral;
 use robusta_lexer::{TokenKind, tokenize, translate};
 use robusta_syntax::line_terminator::split_lines_with_endings;
 
-use documentation::{
-    Documented, declaration_starts, documented_declarations, is_before_declaration,
-};
+use documentation::Declarations;
 use normalize::normalize_tokens;
 
 use crate::print::text_block::{is_blank, spelled_offset, split_closing_line, text_block_lines};
@@ -20,7 +18,8 @@ struct SourceSnapshot {
     block_comments: usize,
     /// Every line comment but a `///` comment before a declaration, in source order.
     line_comments: Vec<String>,
-    documented: Vec<Documented>,
+    /// The place of the declaration after each documentation comment before one.
+    documented: Vec<usize>,
 }
 
 impl SourceSnapshot {
@@ -37,17 +36,17 @@ impl SourceSnapshot {
                     .then(|| spelling(token.kind, token.span.source_text(source))),
             })
             .collect();
-        let starts = declaration_starts(source, &lexed.comments);
+        let declarations = Declarations::new(source, &lexed.comments);
         Self {
             tokens: normalize_tokens(&tokens),
             block_comments: lexed.comments.iter().filter(|comment| comment.is_block()).count(),
             line_comments: lexed
                 .comments
                 .iter()
-                .filter(|comment| comment.is_line() && !is_before_declaration(comment, &starts))
+                .filter(|comment| comment.is_line() && !declarations.is_before_declaration(comment))
                 .map(|comment| comment.span.source_text(source).to_string())
                 .collect(),
-            documented: documented_declarations(source, &lexed.comments, &starts),
+            documented: declarations.documented(source, &lexed.comments),
         }
     }
 
@@ -135,7 +134,7 @@ fn token_mismatch_message(before: &[TokenFingerprint], after: &[TokenFingerprint
     }
 }
 
-fn documented_mismatch_message(before: &[Documented], after: &[Documented]) -> String {
+fn documented_mismatch_message(before: &[usize], after: &[usize]) -> String {
     let first = before
         .iter()
         .zip(after)

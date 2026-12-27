@@ -2,10 +2,10 @@ use std::borrow::Cow;
 use std::ops::Range;
 
 use robusta_allocator::Allocator;
-use robusta_ast::{ClassMember, Comment, CompilationUnit, CompilationUnitContent, TypeDeclaration};
+use robusta_ast::{ClassMember, CompilationUnit, CompilationUnitContent, TypeDeclaration};
 use robusta_commonmark_java::{Arena, node::Node};
 use robusta_formatter_core::{Format, SourceText, text_width};
-use robusta_javadoc::{Javadoc, JavadocKind, Structure, balanced_inline_end};
+use robusta_javadoc::{Javadoc, JavadocKind, Javadocs, Structure, balanced_inline_end};
 
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::trivia::FormatTrailingComments;
@@ -43,18 +43,10 @@ pub fn format_embedded(allocator: &Allocator, code: String, options: &Options) -
     let comments = Comments::new(SourceText::new(parsed.unit.source_text), &parsed.unit.comments)
         .with_declarations(JavadocDeclarations::collect(&parsed.unit));
     let mut edits = Vec::new();
-    let mut pending = &parsed.unit.comments[..];
-    while let Some(&comment) = pending.first() {
-        // A `///` run is judged whole, as the formatter claims it.
-        let Some((document, count)) =
-            Javadoc::from_comments(&code, pending).filter(|(document, _)| {
-                comments.should_format_javadoc(Comment { span: document.span(), ..comment })
-            })
-        else {
-            pending = &pending[1..];
+    for document in Javadocs::new(&code, &parsed.unit.comments) {
+        if !comments.is_rewritable(document) {
             continue;
-        };
-        pending = &pending[count..];
+        }
         let kind = document.kind();
         if kind == JavadocKind::Traditional && !may_contain_tagged_code(document.text()) {
             continue;

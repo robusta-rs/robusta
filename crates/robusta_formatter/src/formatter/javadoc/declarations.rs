@@ -2,16 +2,17 @@ use std::ops::Range;
 
 use robusta_ast::{AstKind, Comment, CompilationUnit, FormalParameter, TypeParameters};
 use robusta_ast_visit::Visit;
-use robusta_javadoc::{Javadoc, declaration_start};
+use robusta_javadoc::{Javadoc, JavadocBuilder};
+use robusta_span::GetSpan;
 
 use super::DeclaredParameters;
 
-/// The declarations a Javadoc comment can document.
+/// The declarations that a file's Javadoc documents.
 #[derive(Debug, Default)]
 pub struct JavadocDeclarations<'a> {
-    /// Sorted start offsets, annotations and modifiers included.
-    starts: Vec<u32>,
-    /// Sorted by start: the declarations that take `@param` tags.
+    /// The comments that document a declaration, in source order as the visit is.
+    attached: Vec<Javadoc<'a>>,
+    /// The documented declarations that take `@param` tags, in source order.
     parameters: Vec<ParameterList>,
     names: Vec<&'a str>,
 }
@@ -31,33 +32,26 @@ impl<'a> JavadocDeclarations<'a> {
         if !unit.comments.iter().any(Comment::is_documentation) {
             return Self::default();
         }
-        let mut collector = DeclarationCollector { declarations: Self::default() };
+        let mut collector = DeclarationCollector {
+            builder: JavadocBuilder::new(unit.source_text, &unit.comments),
+            declarations: Self::default(),
+        };
         collector.visit_compilation_unit(unit);
-        let mut declarations = collector.declarations;
-        declarations.starts.sort_unstable();
-        declarations.starts.dedup();
-        declarations.parameters.sort_by_key(|list| list.start);
-        declarations.parameters.dedup_by_key(|list| list.start);
-        declarations
+        Self { attached: collector.builder.build(), ..collector.declarations }
     }
 
-    #[cfg(test)]
-    pub(crate) fn with_starts(starts: Vec<u32>) -> Self {
-        Self { starts, ..Self::default() }
-    }
-
-    pub(crate) fn starts(&self) -> &[u32] {
-        &self.starts
+    /// Whether `document` documents a declaration. Part of a `///` run does not.
+    pub(crate) fn is_attached(&self, document: Javadoc<'_>) -> bool {
+        let span = document.span();
+        self.attached
+            .binary_search_by_key(&span.start, |attached| attached.span().start)
+            .is_ok_and(|index| self.attached[index].span() == span)
     }
 
     /// The type parameters and parameters of the declaration `document`
     /// documents, if it takes `@param` tags.
-    pub(crate) fn parameters(
-        &self,
-        document: Javadoc<'_>,
-        comments: &[Comment],
-    ) -> Option<DeclaredParameters<'_>> {
-        let start = document.documented_offset(comments)?;
+    pub(crate) fn parameters(&self, document: Javadoc<'_>) -> Option<DeclaredParameters<'_>> {
+        let start = document.attached_to();
         let index = self.parameters.binary_search_by_key(&start, |list| list.start).ok()?;
         let list = &self.parameters[index];
         let (type_parameters, parameters) =
@@ -85,16 +79,17 @@ impl<'a> JavadocDeclarations<'a> {
 }
 
 struct DeclarationCollector<'a> {
+    builder: JavadocBuilder<'a>,
     declarations: JavadocDeclarations<'a>,
 }
 
 impl<'a> Visit<'a> for DeclarationCollector<'a> {
     fn enter_node(&mut self, kind: AstKind<'a>) {
-        let Some(start) = declaration_start(kind) else {
+        if !self.builder.retrieve_attached_javadoc(kind) {
             return;
-        };
+        }
         let declarations = &mut self.declarations;
-        declarations.starts.push(start);
+        let start = kind.span().start;
         let names = |parameters: &'a [FormalParameter<'a>]| {
             parameters.iter().map(|parameter| parameter.name.name)
         };

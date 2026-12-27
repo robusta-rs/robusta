@@ -17,8 +17,8 @@ impl<'a> Javadoc<'a> {
     ///
     /// Traditional Javadoc consumes one block comment. Markdown Javadoc
     /// consumes the complete consecutive `///` run; a blank line, an ordinary
-    /// comment, or Java syntax ends the run. Use [`Javadoc::is_attached`] to
-    /// require the comment to document a declaration.
+    /// comment, or Java syntax ends the run. [`JavadocBuilder`] tells whether
+    /// the comment documents a declaration.
     pub fn from_comments(source: &'a str, comments: &[Comment]) -> Option<(Self, usize)> {
         let first = *comments.first()?;
         if !first.is_documentation() {
@@ -99,7 +99,7 @@ impl<'a> JavadocBuilder<'a> {
         // javadoc reads only the last documentation comment before a declaration, so a later one
         // replaces those before it.
         let not_attached_docs = Javadocs::new(source, comments)
-            .map(|document| (document.attached_to, document))
+            .map(|document| (document.attached_to(), document))
             .collect();
         Self { not_attached_docs, attached_docs: Vec::new() }
     }
@@ -109,18 +109,21 @@ impl<'a> JavadocBuilder<'a> {
         self.attached_docs
     }
 
-    /// Attach the document of `kind`, when it is a declaration that has one.
+    /// Attach the document of `kind`, when it is a declaration that has one, and return whether
+    /// it did.
     #[inline]
-    pub fn retrieve_attached_javadoc(&mut self, kind: AstKind<'_>) {
+    pub fn retrieve_attached_javadoc(&mut self, kind: AstKind<'_>) -> bool {
         // Fast path: no document is left to attach.
         if self.not_attached_docs.is_empty() {
-            return;
+            return false;
         }
         if let Some(start) = declaration_start(kind)
             && let Some(document) = self.not_attached_docs.remove(&start)
         {
             self.attached_docs.push(document);
+            return true;
         }
+        false
     }
 }
 
@@ -258,6 +261,44 @@ mod tests {
             documents.iter().map(|document| document.lines()).collect::<Vec<_>>(),
             [vec!["one"], vec!["two"], vec!["three"],]
         );
+    }
+
+    #[test]
+    fn a_comment_is_attached_when_a_declaration_is_the_next_token() {
+        // Whether the first documentation comment of `source` is the one for `declaration`.
+        let attached = |source: &str, declaration: &str| {
+            let comments = robusta_lexer::tokenize(source).comments;
+            let document = Javadocs::new(source, &comments).next().expect("Javadoc");
+            let start = source.find(declaration).expect("declaration in source");
+            let builder = JavadocBuilder::new(source, &comments);
+            builder.not_attached_docs.get(&u32::try_from(start).expect("fits")) == Some(&document)
+        };
+
+        assert!(attached("/// one\n/// two\n  @Deprecated class A {}", "@Deprecated"));
+        assert!(attached("/// one\r\nclass A {}", "class"));
+        assert!(attached("/// one\n\nclass A {}", "class"));
+        assert!(attached("/// one\n// note\nclass A {}", "class"));
+        assert!(attached(r"/// one\u000a\u0020class A {}", "class"));
+        assert!(attached(r"/** one */\u000a/* note */\uu0009class A {}", "class"));
+        assert!(attached("/** one */ /* note */ class A {}", "class"));
+        assert!(attached("/** one */ // note\nclass A {}", "class"));
+        assert!(attached("int x; /** one */ // note\nclass A {}", "class"));
+        assert!(attached("int x; /// one\n/// two\nclass A {}", "class"));
+        assert!(attached("int x; /* note */ /// one\nclass A {}", "class"));
+        assert!(attached(r"int x; /** one */\u000a\u0063lass A {}", r"\u0063lass"));
+        assert!(attached(r"/** one */\u0020\u000a@Deprecated class A {}", "@Deprecated"));
+        assert!(attached(r"/// one\u000a\u0040Deprecated class A {}", r"\u0040Deprecated"));
+        assert!(attached(r"class A { int x; /** one */\u000a\u0020int y; }", "int y"));
+        assert!(attached("/*** banner */\nclass A {}", "class"));
+        assert!(attached("/**/\nclass A {}", "class"));
+        assert!(attached("/* note */ /**/ class A {}", "class"));
+        assert!(!attached("/** one */\n/** two */\nclass A {}", "class"));
+        assert!(!attached("/** one */ /**/ class A {}", "class"));
+        assert!(!attached(r"/** one */ /\u002a*/ class A {}", "class"));
+        assert!(!attached("/// one\n\n/// two\nclass A {}", "class"));
+        assert!(!attached("/** one */ /// two\nclass A {}", "class"));
+        assert!(!attached("/** one */ /* note */ /** two */ class A {}", "class"));
+        assert!(!attached("/** one */ int x; class A {}", "class"));
     }
 
     #[test]
