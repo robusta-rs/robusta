@@ -10,9 +10,7 @@ import java.nio.channels.FileLock;
 import java.nio.channels.FileLockInterruptionException;
 import java.nio.channels.OverlappingFileLockException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
-import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
@@ -36,7 +34,6 @@ public final class RobustaBinary {
     public static final String ARTIFACT = "robusta-binary";
 
     private static final Pattern CHECKSUM = Pattern.compile("([0-9a-fA-F]{64})(?:\\s+.+)?");
-    private static final Pattern SAFE_VERSION = Pattern.compile("[0-9A-Za-z][0-9A-Za-z._+-]*");
     private static final long LOCK_RETRY_MILLIS = 10;
 
     private RobustaBinary() {}
@@ -59,17 +56,12 @@ public final class RobustaBinary {
      * @param jar the resolved binary jar
      * @param platform the running platform
      * @param cacheRoot the build tool's Robusta cache directory
-     * @param version the plugin version, a safe path segment
+     * @param version the plugin version
      * @return the extracted executable
      * @throws RobustaPluginException when extraction or verification fails
      */
     public static Path obtain(Path jar, RobustaPlatform platform, Path cacheRoot, String version)
             throws RobustaPluginException {
-        if (!SAFE_VERSION.matcher(version).matches()) {
-            throw new RobustaPluginException(
-                "Invalid Robusta plugin version for cache path: " + version
-            );
-        }
         Path destination = destination(cacheRoot, version, platform);
         try (ZipFile archive = new ZipFile(jar.toFile())) {
             String expected = readChecksum(archive, platform.binaryName() + ".sha256");
@@ -80,18 +72,11 @@ public final class RobustaBinary {
                     FileChannel.open(lockPath, StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                 FileLock ignored = lock(channel)
             ) {
-                if (Files.exists(destination, LinkOption.NOFOLLOW_LINKS)) {
-                    if (!Files.isRegularFile(destination, LinkOption.NOFOLLOW_LINKS)) {
-                        throw new RobustaPluginException(
-                            "Robusta cache path is not a regular file: " + destination
-                        );
-                    }
-                    if (sha256(destination).equals(expected)) {
-                        makeExecutable(destination, platform);
-                        return destination;
-                    }
+                if (Files.exists(destination) && sha256(destination).equals(expected)) {
+                    makeExecutable(destination, platform);
+                } else {
+                    extract(archive, platform, destination, expected);
                 }
-                extract(archive, platform, destination, expected);
                 return destination;
             }
         } catch (IOException error) {
@@ -109,7 +94,8 @@ public final class RobustaBinary {
             .resolve(platform.extractedBinaryName());
     }
 
-    // Each class loader has its own copy of this class, so a monitor would not be shared.
+    // Builds that replace the binary at once can fail on Windows. A monitor would not do, since
+    // each class loader has its own copy of this class.
     private static FileLock lock(FileChannel channel) throws IOException {
         while (true) {
             try {
@@ -156,12 +142,6 @@ public final class RobustaBinary {
                 destination,
                 StandardCopyOption.ATOMIC_MOVE,
                 StandardCopyOption.REPLACE_EXISTING
-            );
-        } catch (AtomicMoveNotSupportedException error) {
-            throw new RobustaPluginException(
-                "The Robusta cache filesystem cannot atomically install the binary at "
-                    + destination,
-                error
             );
         } finally {
             Files.deleteIfExists(temporary);

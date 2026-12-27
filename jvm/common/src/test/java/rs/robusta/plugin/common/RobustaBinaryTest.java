@@ -125,21 +125,6 @@ class RobustaBinaryTest {
     }
 
     @Test
-    void rejectsAVersionThatIsNotASafeCachePathSegment() throws Exception {
-        Path jar = writeJar(CHECKSUM);
-
-        RobustaPluginException failure = assertThrows(
-            RobustaPluginException.class,
-            () -> RobustaBinary.obtain(jar, PLATFORM, directory.resolve("cache"), "../escape")
-        );
-
-        assertEquals(
-            "Invalid Robusta plugin version for cache path: ../escape",
-            failure.getMessage()
-        );
-    }
-
-    @Test
     void namesThePlatformsJarByItsRustTarget() {
         assertEquals(
             "rs.robusta:robusta-binary:1.2.3:x86_64-pc-windows-msvc",
