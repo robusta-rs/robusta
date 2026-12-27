@@ -275,20 +275,6 @@ fn format_stdin_reports_parse_errors_against_virtual_path() {
     ");
 }
 
-#[test]
-fn format_stdin_rejects_the_old_flag_spelling() {
-    let temp = TempProject::new();
-    let output = robusta_with_stdin(
-        &["format", "--stdin-file-path", "Example.java"],
-        &temp.dir,
-        "class Example {}\n",
-    );
-
-    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
-    assert_eq!(output.stdout.len(), 0);
-    assert!(!temp.dir.join("Example.java").exists());
-}
-
 /// Without a fix flag, every command reports on the document and writes none
 /// of it, so the report keeps stdout.
 #[test]

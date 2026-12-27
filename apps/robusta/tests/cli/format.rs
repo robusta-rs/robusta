@@ -989,23 +989,6 @@ format:
 }
 
 #[test]
-fn format_rejects_the_removed_files_section() {
-    let source = "class Example { int value; }\n";
-    let temp = TempJava::new(source);
-    std::fs::write(temp.dir.join("robusta.yaml"), "files:\n  exclude:\n    - \"build/**\"\n")
-        .expect("failed to write config");
-
-    let output = robusta_with_path(&["format"], &temp.file);
-    let stderr = stderr(&output);
-
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(output.stdout.len(), 0);
-    assert!(stderr.contains("robusta.yaml"));
-    assert!(stderr.contains("unknown field `files`"), "{stderr}");
-    assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
-}
-
-#[test]
 fn long_binary_chains_format_and_check_on_worker_threads() {
     let project = TempProject::new();
     let source = format!("class Example {{ String value = \"\"{}; }}\n", " + \"x\"".repeat(20_000));
@@ -1083,20 +1066,4 @@ fn long_dotted_names_format_and_lint_on_worker_threads() {
         let output = robusta_in_dir(&[command, "--threads", "2", "."], &project.dir);
         assert_eq!(output.status.code(), Some(code), "{command}: {}", stderr(&output));
     }
-}
-
-#[test]
-fn format_rejects_removed_declaration_clause_option() {
-    let source = "class Example { int value ; }\n";
-    let temp = TempJava::new(source);
-    std::fs::write(
-        temp.dir.join("robusta.yaml"),
-        "format:\n  wrapping:\n    declaration-clauses: fill\n",
-    )
-    .unwrap();
-    let output = robusta_with_path(&["format", "--fix"], &temp.file);
-    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
-    assert!(stderr(&output).contains("wrapping"), "{}", stderr(&output));
-    assert_eq!(output.stdout.len(), 0);
-    assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
 }

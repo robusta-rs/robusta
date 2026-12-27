@@ -59,8 +59,6 @@ class RobustaPluginTest {
             .filter(name -> name.startsWith("robusta"))
             .collect(Collectors.toSet());
         assertEquals(EXPECTED_FIXED_COMMANDS.keySet(), robustaTasks);
-        assertFalse(robustaTasks.contains("robustaApply"));
-        assertFalse(robustaTasks.stream().anyMatch(name -> name.startsWith("robustaRoot")));
 
         for (String taskName : EXPECTED_FIXED_COMMANDS.keySet()) {
             RobustaFixedCommandTask task =

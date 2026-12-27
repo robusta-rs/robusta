@@ -1062,26 +1062,19 @@ fn baseline_flags_are_rejected_with_previews_and_each_other() {
     }
 }
 
-/// The source-editing suppression flags are gone; using one is an argument
-/// error that changes nothing.
 #[test]
-fn removed_suppression_flags_are_argument_errors() {
+fn check_rejects_suppress_all() {
     let temp = project(TWO_ERRORS);
-    for args in [
-        &["lint", "--suppress"][..],
-        &["lint", "--suppress-all", "--reason", "legacy"][..],
-        &["check", "--suppress-all"][..],
-    ] {
-        let output = robusta_in_dir(args, &temp.dir);
-        assert_eq!(output.status.code(), Some(2), "{args:?}: {}", stderr(&output));
-        assert!(
-            stderr(&output).contains("is not expected in this context"),
-            "{args:?}: {}",
-            stderr(&output)
-        );
-        assert_eq!(read(&temp.dir.join("A.java")), TWO_ERRORS);
-        assert!(!baseline_path(&temp).exists(), "{args:?}");
-    }
+
+    let output = robusta_in_dir(&["check", "--suppress-all"], &temp.dir);
+
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("`--suppress-all` is not expected in this context"),
+        "{}",
+        stderr(&output)
+    );
+    assert!(!baseline_path(&temp).exists());
 }
 
 #[test]

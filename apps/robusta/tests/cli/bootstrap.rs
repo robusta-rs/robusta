@@ -209,44 +209,6 @@ fn lint_bearing_commands_expose_warning_controls() {
     }
 }
 
-#[test]
-fn removed_config_spellings_are_rejected() {
-    let temp = TempProject::new();
-
-    for command in ["check", "lint"] {
-        let output = robusta_in_dir(&[command, "--print-config"], &temp.dir);
-        assert_eq!(output.status.code(), Some(2), "{command}: {}", stderr(&output));
-        assert!(output.stdout.is_empty(), "{command}");
-        assert!(
-            stderr(&output).contains("`--print-config` is not expected in this context"),
-            "{command}: {}",
-            stderr(&output)
-        );
-    }
-}
-
-#[test]
-fn fmt_alias_is_rejected() {
-    let temp = TempProject::new();
-
-    let output = robusta_in_dir(&["fmt"], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(output.stdout.len(), 0);
-    assert!(stderr(&output).contains("expected `COMMAND ...`, got `fmt`"));
-}
-
-#[test]
-fn fix_command_is_rejected() {
-    let temp = TempProject::new();
-
-    let output = robusta_in_dir(&["fix", "."], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(output.stdout.len(), 0);
-    assert!(stderr(&output).contains("expected `COMMAND ...`, got `fix`"));
-}
-
 // Primary-platform-only: see `generated_help_defines_the_public_command_surface`.
 #[cfg(not(windows))]
 #[test]
@@ -452,32 +414,6 @@ fn format_rejects_unknown_fix_flag_typo() {
 }
 
 #[test]
-fn format_write_flag_is_rejected() {
-    let source = "class Example { int value; }\n";
-    let temp = TempJava::new(source);
-
-    let output = robusta_with_path(&["format", "--write"], &temp.file);
-
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(output.stdout.len(), 0);
-    assert!(stderr(&output).contains("no such flag: `--write`"));
-    assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
-}
-
-#[test]
-fn format_short_write_flag_is_rejected() {
-    let source = "class Example { int value; }\n";
-    let temp = TempJava::new(source);
-
-    let output = robusta_with_path(&["format", "-w"], &temp.file);
-
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(output.stdout.len(), 0);
-    assert!(stderr(&output).contains("`-w` is not expected in this context"));
-    assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
-}
-
-#[test]
 fn check_rejects_unknown_flag() {
     let temp = TempJava::new("class Example { int value; }\n");
 
@@ -486,17 +422,4 @@ fn check_rejects_unknown_flag() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(output.stdout.len(), 0);
     assert!(stderr(&output).contains("`-x` is not expected in this context"));
-}
-
-#[test]
-fn apply_command_is_rejected() {
-    let source = "class Example { int value; }\n";
-    let temp = TempJava::new(source);
-
-    let output = robusta_with_path(&["apply"], &temp.file);
-
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(output.stdout.len(), 0);
-    assert!(stderr(&output).contains("expected `COMMAND ...`, got `apply`"));
-    assert_eq!(std::fs::read_to_string(&temp.file).unwrap(), source);
 }

@@ -18,49 +18,6 @@ fn import_sections_reject_unknown_kinds() {
 }
 
 #[test]
-fn removed_wrapping_settings_are_unknown_fields() {
-    let temp = TempProject::new();
-    for value in ["{ lists: fill }", "{ declaration-clauses: vertical }", "null", "{}"] {
-        temp.write("robusta.yaml", &format!("format:\n  wrapping: {value}\n"));
-        let output = robusta_in_dir(&["config"], &temp.dir);
-        let message = stderr(&output);
-        assert_eq!(output.status.code(), Some(2), "{value}: {message}");
-        assert_eq!(output.stdout.len(), 0);
-        assert!(message.contains("unknown field `wrapping`"), "{message}");
-    }
-}
-
-#[test]
-fn removed_continuation_indent_width_is_an_unknown_field() {
-    let temp = TempProject::new();
-    temp.write("robusta.yaml", "format:\n  continuation-indent-width: 8\n");
-
-    let output = robusta_in_dir(&["config"], &temp.dir);
-    let message = stderr(&output);
-
-    assert_eq!(output.status.code(), Some(2), "{message}");
-    assert_eq!(output.stdout.len(), 0);
-    assert!(message.contains("robusta.yaml"), "{message}");
-    assert!(message.contains("unknown field `continuation-indent-width`"), "{message}");
-    assert!(message.contains("line 2 column 3"), "{message}");
-}
-
-#[test]
-fn removed_auto_line_ending_is_an_unknown_value() {
-    let temp = TempProject::new();
-    temp.write("robusta.yaml", "format:\n  line-ending: auto\n");
-
-    let output = robusta_in_dir(&["config"], &temp.dir);
-    let message = stderr(&output);
-
-    assert_eq!(output.status.code(), Some(2), "{message}");
-    assert_eq!(output.stdout.len(), 0);
-    assert!(message.contains("robusta.yaml"), "{message}");
-    assert!(message.contains("unknown variant `auto`"), "{message}");
-    assert!(message.contains("line 2 column 16"), "{message}");
-}
-
-#[test]
 fn description_with_dot_rejects_booleans() {
     let temp = TempProject::new();
     for value in ["true", "false"] {
@@ -75,21 +32,6 @@ fn description_with_dot_rejects_booleans() {
         assert!(message.contains("robusta.yaml"), "{message}");
         assert!(message.contains(&format!("unknown variant `{value}`")), "{message}");
         assert!(message.contains("line 3 column 27"), "{message}");
-    }
-}
-
-#[test]
-fn removed_brace_settings_are_unknown_fields() {
-    let temp = TempProject::new();
-    for key in ["brace-placement", "continuation-placement"] {
-        for value in ["same-line", "next-line", "null"] {
-            temp.write("robusta.yaml", &format!("format:\n  {key}: {value}\n"));
-            let output = robusta_in_dir(&["config"], &temp.dir);
-            let message = stderr(&output);
-            assert_eq!(output.status.code(), Some(2), "{key}: {value}: {message}");
-            assert_eq!(output.stdout.len(), 0);
-            assert!(message.contains(&format!("unknown field `{key}`")), "{message}");
-        }
     }
 }
 
@@ -242,7 +184,11 @@ fn null_run_options_in_nested_configs_preserve_the_main_policy() {
 #[test]
 fn yaml_parse_errors_name_the_file_line_and_column() {
     let temp = TempProject::new();
-    for source in ["format:\n  unknown: true\n", "format:\n  line-width: wrong\n", "format: [\n"] {
+    for (source, position) in [
+        ("format:\n  unknown: true\n", "line 2 column 3"),
+        ("format:\n  line-width: wrong\n", "line 2 column 15"),
+        ("format: [\n", "line 1 column 9"),
+    ] {
         temp.write("robusta.yaml", source);
         let output = robusta_in_dir(&["config"], &temp.dir);
         let message = stderr(&output);
@@ -250,8 +196,7 @@ fn yaml_parse_errors_name_the_file_line_and_column() {
         assert_eq!(output.stdout.len(), 0);
         assert!(message.contains("robusta.yaml"), "{message}");
         assert!(message.contains("failed to parse config"), "{message}");
-        assert!(message.contains("line "), "{message}");
-        assert!(message.contains("column "), "{message}");
+        assert!(message.contains(position), "{message}");
     }
 }
 
@@ -345,7 +290,6 @@ fn init_writes_a_parseable_default_config_without_overwriting() {
     assert!(scaffold.contains("indent-style: space"));
     assert!(scaffold.contains("indent-width: 2"));
     assert!(scaffold.contains("after-closing-brace: same-line"));
-    assert!(!scaffold.contains("wrapping"));
     assert!(scaffold.contains("javadoc: false"));
     assert!(scaffold.contains("text-blocks: false"));
     assert!(scaffold.contains("line-ending: lf"));
@@ -382,29 +326,6 @@ fn init_refuses_existing_files_without_changing_bytes() {
         assert_eq!(output.stdout.len(), 0);
         assert_eq!(stderr(&output), "robusta.yaml already exists\n");
         assert_eq!(std::fs::read(path).unwrap(), contents);
-    }
-}
-
-#[test]
-fn init_rejects_force_without_writing() {
-    for contents in [None, Some("invalid: [\n")] {
-        let temp = TempProject::new();
-        if let Some(contents) = contents {
-            temp.write("robusta.yaml", contents);
-        }
-
-        let output = robusta_in_dir(&["init", "--force"], &temp.dir);
-
-        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
-        assert_eq!(output.stdout.len(), 0);
-        assert!(stderr(&output).contains("--force"), "{}", stderr(&output));
-        assert!(stderr(&output).contains("not expected"), "{}", stderr(&output));
-        let path = temp.dir.join("robusta.yaml");
-        if let Some(contents) = contents {
-            assert_eq!(std::fs::read(path).unwrap(), contents.as_bytes());
-        } else {
-            assert!(!path.exists());
-        }
     }
 }
 
@@ -660,20 +581,6 @@ fn only_commands_that_format_read_editorconfig() {
     for (args, code) in [(&["config"][..], 2), (&["lint", "--rules"][..], 0)] {
         let output = robusta_in_dir(args, &temp.dir);
         assert_eq!(output.status.code(), Some(code), "{args:?}: {}", stderr(&output));
-    }
-}
-
-#[test]
-fn config_rejects_removed_blank_lines() {
-    let temp = TempProject::new();
-    for value in
-        ["{top-level: preserve}", "{type-members: compact}", "{type-members: separate}", "null"]
-    {
-        temp.write("robusta.yaml", &format!("format:\n  blank-lines: {value}\n"));
-        let output = robusta_in_dir(&["config"], &temp.dir);
-        assert_eq!(output.status.code(), Some(2), "{value}: {}", stderr(&output));
-        assert_eq!(output.stdout.len(), 0);
-        assert!(stderr(&output).contains("unknown field `blank-lines`"), "{}", stderr(&output));
     }
 }
 

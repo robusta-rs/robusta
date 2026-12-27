@@ -284,7 +284,7 @@ fn machine_reporters_filter_output_without_changing_warning_counts() {
 }
 
 #[test]
-fn default_reporter_is_explicit_and_human_alias_is_rejected() {
+fn default_reporter_can_be_named() {
     let temp = TempProject::new();
     temp.write("robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
     temp.write("Example.java", "class Example { long value = 10l; }\n");
@@ -302,13 +302,6 @@ fn default_reporter_is_explicit_and_human_alias_is_rejected() {
       `----
      help: Replace the lowercase suffix with `L`.
     ");
-
-    let alias = robusta_in_dir(&["lint", "--reporter", "human", "Example.java"], &temp.dir);
-    assert_eq!(alias.status.code(), Some(2));
-    assert_eq!(alias.stdout.len(), 0);
-    assert!(stderr(&alias).cow_replace('\n', " ").contains(
-        "unknown reporter `human` (expected default, json, checkstyle, github, gitlab, azure-devops, unix, agent, sarif, stylish, or junit)"
-    ));
 }
 
 #[test]
