@@ -19,8 +19,8 @@ use crate::output_formatter::{
 };
 use crate::result::CliRunResult;
 use crate::service::{Fault, FileOutcome, FileRun, process_one, source_text};
-use crate::walk::{SelectedFile, selected_files};
-use crate::{command, mode, parallel, walk};
+use crate::walk::{SelectedFile, SelectionScope};
+use crate::{command, mode, parallel};
 
 /// What a run does with source and the baseline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -410,25 +410,32 @@ impl CliRunner {
         let threads =
             if input.stdin_filepath.is_some() { Some(1) } else { runtime_options.threads };
         parallel::init_rayon(threads);
-        let Ok(ignore_matcher) = walk::ignore_matcher(out, &ignore_options) else {
-            return CliRunResult::FileSelectionFailed;
-        };
         let features = execution.selection_features();
+        let mut scope =
+            match SelectionScope::load(&config_options, &ignore_options, features, &filters) {
+                Ok(scope) => scope,
+                Err(message) => {
+                    out.stderr_line(&message);
+                    return CliRunResult::FileSelectionFailed;
+                }
+            };
+        let run_options = scope.run_options();
         let files = match &input.stdin_filepath {
-            Some(path) => walk::stdin_file(out, path, &config_options, features, &filters),
-            None => selected_files(
-                out,
-                &input.paths,
-                &config_options,
-                &ignore_matcher,
-                runtime_options.no_error_on_unmatched_pattern,
-                features,
-                &filters,
-            ),
+            Some(path) => scope.select_stdin(out, path),
+            None => scope.select_files(out, &input.paths),
         };
-        let Ok(walk::Selection { files, run_options, mut scope }) = files else {
+        let Ok(files) = files else {
             return CliRunResult::FileSelectionFailed;
         };
+        if files.is_empty()
+            && input.stdin_filepath.is_none()
+            && !runtime_options.no_error_on_unmatched_pattern
+        {
+            out.stderr_line(
+                "Expected at least one target file. All matched files may have been excluded by ignore rules.",
+            );
+            return CliRunResult::FileSelectionFailed;
+        }
         // `--deny-warnings` adds to the main configuration, and `--max-warnings` replaces it.
         let warning_options = &command::WarningOptions {
             deny_warnings: warning_options.deny_warnings || run_options.deny_warnings,

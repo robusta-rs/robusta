@@ -53,8 +53,7 @@ impl IgnoreMatcher {
     }
 }
 
-/// Collect every `.java` file under `root`, in unspecified order, using the
-/// run's resolved worker count.
+/// Collect every `.java` file under `root`, in unspecified order.
 ///
 /// An explicit symlink root is followed; symlinked directories discovered
 /// during the walk are not. The first traversal error fails the whole root.
@@ -62,26 +61,20 @@ impl IgnoreMatcher {
 /// # Errors
 ///
 /// Returns the first traversal error encountered by the parallel walker.
-pub fn collect_java_files(
-    root: &Path,
-    ignore_matcher: &IgnoreMatcher,
-    threads: usize,
-) -> io::Result<Vec<PathBuf>> {
-    if ignore_matcher.is_ignored(root, true, true) {
-        return Ok(Vec::new());
-    }
+pub fn collect_java_files(root: &Path, ignore_matcher: &IgnoreMatcher) -> io::Result<Vec<PathBuf>> {
     let Some(rules) = walk_rules(root) else { return Ok(Vec::new()) };
 
     let ignore_matcher = ignore_matcher.clone();
     let walker = WalkBuilder::new(root)
         // The walker's own ignore filters read a different pattern grammar.
         .standard_filters(false)
-        .threads(threads)
+        // Use the same thread count as rayon (controlled by `--threads`)
+        .threads(rayon::current_num_threads())
         .filter_entry(move |entry| {
             let path = entry.path();
             let is_dir = entry.file_type().is_some_and(|file_type| file_type.is_dir());
             (is_dir || is_java_file(entry))
-                && !is_pruned_traversal_dir(entry)
+                && !(is_dir && is_pruned_path(path))
                 && !ignore_matcher.is_ignored(path, is_dir, false)
                 && !rules.is_ignored(path, is_dir)
         })
@@ -114,12 +107,6 @@ pub fn collect_java_files(
         }
     }
     Ok(files)
-}
-
-fn is_pruned_traversal_dir(entry: &DirEntry) -> bool {
-    entry.depth() > 0
-        && entry.file_type().is_some_and(|file_type| file_type.is_dir())
-        && is_pruned_path(entry.path())
 }
 
 fn is_pruned_path(path: &Path) -> bool {
@@ -164,7 +151,7 @@ mod tests {
         std::fs::write(&source, "class Example {}").expect("write Java source");
         std::fs::write(non_java, "readme").expect("write non-Java file");
 
-        let files = collect_java_files(temp.path(), &IgnoreMatcher::default(), 1)
+        let files = collect_java_files(temp.path(), &IgnoreMatcher::default())
             .expect("walk should succeed");
 
         assert_eq!(files, vec![source]);
@@ -208,9 +195,9 @@ mod tests {
             std::fs::write(metadata, "class Metadata {}").expect("write metadata source");
         }
 
-        let files = collect_java_files(temp.path(), &IgnoreMatcher::default(), 1)
+        let files = collect_java_files(temp.path(), &IgnoreMatcher::default())
             .expect("walk should succeed");
-        let explicit = collect_java_files(&temp.path().join(".svn"), &IgnoreMatcher::default(), 1)
+        let explicit = collect_java_files(&temp.path().join(".svn"), &IgnoreMatcher::default())
             .expect("walk should succeed");
 
         assert_eq!(files, vec![source]);
@@ -226,7 +213,7 @@ mod tests {
         std::fs::write(ignored, "class Ignored {}").expect("write ignored source");
         std::fs::write(temp.path().join(".gitignore"), "Ignored.java\n").expect("write gitignore");
 
-        let files = collect_java_files(temp.path(), &IgnoreMatcher::default(), 1)
+        let files = collect_java_files(temp.path(), &IgnoreMatcher::default())
             .expect("walk should succeed");
 
         assert_eq!(files, vec![included]);
@@ -244,7 +231,7 @@ mod tests {
         std::fs::write(ignored, "class Ignored {}").expect("write ignored source");
         std::fs::write(exclude, "Ignored.java\n").expect("write Git exclude");
 
-        let files = collect_java_files(temp.path(), &IgnoreMatcher::default(), 1)
+        let files = collect_java_files(temp.path(), &IgnoreMatcher::default())
             .expect("walk should succeed");
 
         assert_eq!(files, vec![included]);
@@ -260,7 +247,7 @@ mod tests {
         std::fs::write(temp.path().join(".ignore"), "Ignored.java\n")
             .expect("write generic ignore");
 
-        let mut files = collect_java_files(temp.path(), &IgnoreMatcher::default(), 1)
+        let mut files = collect_java_files(temp.path(), &IgnoreMatcher::default())
             .expect("walk should succeed");
         files.sort();
         let mut expected = vec![included, ignored];
@@ -287,7 +274,7 @@ mod tests {
         let matcher =
             IgnoreMatcher::new(&[ignore_path], &[], temp.path()).expect("load ignore file");
 
-        let files = collect_java_files(temp.path(), &matcher, 1).expect("walk should succeed");
+        let files = collect_java_files(temp.path(), &matcher).expect("walk should succeed");
 
         assert_eq!(files, vec![included]);
     }
@@ -305,7 +292,7 @@ mod tests {
         let matcher =
             IgnoreMatcher::new(&[], &patterns, temp.path()).expect("compile ignore patterns");
 
-        let files = collect_java_files(temp.path(), &matcher, 1).expect("walk should succeed");
+        let files = collect_java_files(temp.path(), &matcher).expect("walk should succeed");
 
         assert_eq!(files, vec![kept]);
     }
@@ -325,7 +312,7 @@ mod tests {
         let matcher = IgnoreMatcher::new(&[ignore_path], &patterns, temp.path())
             .expect("compile ignore inputs");
 
-        let files = collect_java_files(temp.path(), &matcher, 1).expect("walk should succeed");
+        let files = collect_java_files(temp.path(), &matcher).expect("walk should succeed");
 
         assert!(files.is_empty(), "{files:?}");
     }
@@ -341,7 +328,7 @@ mod tests {
         let matcher =
             IgnoreMatcher::new(&[], &patterns, temp.path()).expect("compile ignore patterns");
 
-        let files = collect_java_files(temp.path(), &matcher, 1).expect("walk should succeed");
+        let files = collect_java_files(temp.path(), &matcher).expect("walk should succeed");
 
         // Gitignore semantics: the walk never descends into an excluded
         // directory, so nothing below it can be reincluded.
@@ -364,7 +351,7 @@ mod tests {
     }
 
     fn walk_sorted(root: &std::path::Path, matcher: &IgnoreMatcher) -> Vec<std::path::PathBuf> {
-        let mut files = collect_java_files(root, matcher, 1).expect("walk should succeed");
+        let mut files = collect_java_files(root, matcher).expect("walk should succeed");
         files.sort();
         files
     }
