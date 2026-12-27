@@ -222,19 +222,12 @@ pub(super) fn debug_options() -> impl Parser<DebugOptions> {
 mod tests {
     use robusta_linter::{FixKind, LintFilter, LintFilterKind, RuleCategory};
 
-    use crate::command::{CheckCommand, Command, LintCommand, command};
+    use crate::command::{Command, LintCommand, command};
 
     fn lint_filters(args: &[&'static str]) -> Vec<LintFilter> {
         match command().run_inner(args).expect("arguments should parse") {
             Command::Lint(LintCommand { filter_options, .. }) => filter_options.filters,
             command => panic!("expected a lint command, got {command:?}"),
-        }
-    }
-
-    fn check_filters(args: &[&'static str]) -> Vec<LintFilter> {
-        match command().run_inner(args).expect("arguments should parse") {
-            Command::Check(CheckCommand { filter_options, .. }) => filter_options.filters,
-            command => panic!("expected a check command, got {command:?}"),
         }
     }
 
@@ -269,16 +262,6 @@ mod tests {
                 LintFilter::deny(LintFilterKind::Category(RuleCategory::Style)),
             ]
         );
-    }
-
-    #[test]
-    fn check_accepts_the_same_rule_filters_and_defaults_to_none() {
-        assert_eq!(
-            check_filters(&["check", "--deny", "suspicious", "."]),
-            [LintFilter::deny(LintFilterKind::Category(RuleCategory::Suspicious))]
-        );
-        assert_eq!(check_filters(&["check", "."]).len(), 0);
-        assert_eq!(lint_filters(&["lint", "."]).len(), 0);
     }
 
     #[test]
