@@ -1,5 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/diagnostics.rs
 
+use robusta_ast::ModifierKind;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;
 
@@ -308,6 +309,31 @@ parser_diagnostics! {
     field_cannot_have_type_parameters(allowed_on: &'static str, span: Span) @ span => {
         RobustaDiagnostic::error(format!("type parameters are only allowed on {allowed_on}"))
             .with_label(span)
+    };
+
+    access_modifier_already_seen(span: Span) @ span => {
+        RobustaDiagnostic::error("access modifier already seen")
+            .with_label(span)
+            .with_help("Remove the duplicate modifier.")
+    };
+
+    modifier_already_seen(modifier: ModifierKind, span: Span) @ span => {
+        RobustaDiagnostic::error(format!("`{}` modifier already seen", modifier.as_str()))
+            .with_label(span)
+            .with_help("Remove the duplicate modifier.")
+    };
+
+    modifier_cannot_be_used_with_other_modifier(
+        modifier: ModifierKind,
+        other_modifier: ModifierKind,
+        span: Span,
+    ) @ span => {
+        RobustaDiagnostic::error(format!(
+            "`{}` modifier cannot be used with `{}` modifier",
+            modifier.as_str(),
+            other_modifier.as_str()
+        ))
+        .with_label(span)
     };
 
     // Adapted from https://github.com/rust-lang/rust/blob/f516a2cf64d7968acca0ca006efd395506af700e/compiler/rustc_parse/src/parser/diagnostics.rs

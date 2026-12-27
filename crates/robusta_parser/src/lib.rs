@@ -64,6 +64,7 @@ use ast_builder::ParserAstBuilder;
 use context::{Context, StatementContext};
 use diagnostics::ParserDiagnostic;
 use error_handler::FatalError;
+use modifiers::ModifierKinds;
 pub use source::Source;
 use source::ValidSource;
 
