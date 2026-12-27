@@ -98,7 +98,7 @@ impl<'a> Parser<'a> {
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
     ) -> Box<'a, ClassDeclaration<'a>> {
-        self.expect(TokenKind::Class, "a class declaration");
+        self.expect(TokenKind::Class);
         let name = self.binding_identifier("a class name");
         let type_params = self.type_parameters();
         let superclass = if self.eat(TokenKind::Extends).is_some() {
@@ -129,7 +129,7 @@ impl<'a> Parser<'a> {
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
     ) -> Box<'a, InterfaceDeclaration<'a>> {
-        self.expect(TokenKind::Interface, "an interface declaration");
+        self.expect(TokenKind::Interface);
         let name = self.binding_identifier("an interface name");
         let type_params = self.type_parameters();
         let extends = if self.eat(TokenKind::Extends).is_some() {
@@ -162,7 +162,7 @@ impl<'a> Parser<'a> {
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
     ) -> Box<'a, EnumDeclaration<'a>> {
-        self.expect(TokenKind::Enum, "an enum declaration");
+        self.expect(TokenKind::Enum);
         let name = self.binding_identifier("an enum name");
         let interfaces = self.implements_clause();
         let body = self.enum_body();
@@ -176,7 +176,7 @@ impl<'a> Parser<'a> {
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
     ) -> Box<'a, RecordDeclaration<'a>> {
-        self.expect(TokenKind::Record, "a record declaration");
+        self.expect(TokenKind::Record);
         let name = self.binding_identifier("a record name");
         let type_params = self.type_parameters();
         let header = self.record_header();
@@ -196,22 +196,16 @@ impl<'a> Parser<'a> {
     }
 
     fn record_header(&mut self) -> RecordHeader<'a> {
-        let open = self.expect(TokenKind::LParen, "`(` to open the record header");
+        let open = self.expect(TokenKind::LParen);
         let mut varargs = false;
-        let components = self.delimited_list(
-            TokenKind::RParen,
-            "`)` to close the record header",
-            open.span,
-            |parser| {
-                if varargs {
-                    return parser
-                        .fatal_error(diagnostics::varargs_component_last(parser.cur().span));
-                }
-                let component = parser.record_component();
-                varargs = component.varargs;
-                component
-            },
-        );
+        let components = self.delimited_list(TokenKind::RParen, open.span, |parser| {
+            if varargs {
+                return parser.fatal_error(diagnostics::varargs_component_last(parser.cur().span));
+            }
+            let component = parser.record_component();
+            varargs = component.varargs;
+            component
+        });
         RecordHeader::new(self.end_span(open.span.start), components, self)
     }
 
@@ -261,7 +255,7 @@ impl<'a> Parser<'a> {
     }
 
     fn enum_body(&mut self) -> EnumBody<'a> {
-        let open = self.expect(TokenKind::LBrace, "`{` to open the enum body").span;
+        let open = self.expect(TokenKind::LBrace).span;
         let mut constants = Vec::new_in(self);
         let mut missing_comma = false;
 
@@ -287,17 +281,14 @@ impl<'a> Parser<'a> {
             Vec::new_in(self)
         };
 
-        let what = "`}` to close the enum body";
         // After `;` the body is a member list; before it, a list of constants.
         if has_body_semicolon {
-            self.expect_closing(TokenKind::RBrace, what, open);
+            self.expect_closing(TokenKind::RBrace, open);
+        } else if missing_comma && !matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
+            let Token { kind, span } = self.cur();
+            self.set_fatal_error(diagnostics::expected_enum_constants_end(kind, span, open));
         } else {
-            self.expect_list_closing(
-                TokenKind::RBrace,
-                missing_comma.then_some("`,`, `;`,"),
-                what,
-                open,
-            );
+            self.expect_list_closing(TokenKind::RBrace, None, open);
         }
         EnumBody::new(self.end_span(open.start), constants, has_body_semicolon, members, self)
     }
@@ -317,8 +308,8 @@ impl<'a> Parser<'a> {
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
     ) -> Box<'a, AnnotationInterfaceDeclaration<'a>> {
-        self.expect(TokenKind::At, "`@` in an annotation interface");
-        self.expect(TokenKind::Interface, "`interface` after `@`");
+        self.expect(TokenKind::At);
+        self.expect(TokenKind::Interface);
         let name = self.binding_identifier("an annotation interface name");
         let body = self.annotation_interface_body();
 
@@ -327,11 +318,7 @@ impl<'a> Parser<'a> {
 
     fn annotation_interface_body(&mut self) -> AnnotationInterfaceBody<'a> {
         let start = self.cur_start();
-        let members = self.braced_list(
-            "`{` to open the annotation interface body",
-            "`}` to close the annotation interface body",
-            Self::annotation_interface_member,
-        );
+        let members = self.braced_list(Self::annotation_interface_member);
         AnnotationInterfaceBody::new(self.end_span(start), members, self)
     }
 
@@ -365,12 +352,12 @@ impl<'a> Parser<'a> {
         ty: Type<'a>,
         name: BindingIdentifier<'a>,
     ) -> Box<'a, AnnotationInterfaceElementDeclaration<'a>> {
-        self.expect(TokenKind::LParen, "`(` after the annotation interface element name");
-        self.expect(TokenKind::RParen, "`)` after the annotation interface element name");
+        self.expect(TokenKind::LParen);
+        self.expect(TokenKind::RParen);
         let post_paren_dimensions = self.array_type_dimensions();
         let default_value =
             if self.eat(TokenKind::Default).is_some() { Some(self.element_value()) } else { None };
-        self.expect(TokenKind::Semicolon, "`;` after the annotation interface element");
+        self.expect(TokenKind::Semicolon);
         AnnotationInterfaceElementDeclaration::boxed(
             self.end_span(start),
             modifiers,
@@ -384,11 +371,7 @@ impl<'a> Parser<'a> {
 
     fn interface_body(&mut self) -> InterfaceBody<'a> {
         let start = self.cur_start();
-        let members = self.braced_list(
-            "`{` to open the interface body",
-            "`}` to close the interface body",
-            Self::interface_member,
-        );
+        let members = self.braced_list(Self::interface_member);
         InterfaceBody::new(self.end_span(start), members, self)
     }
 
@@ -424,22 +407,14 @@ impl<'a> Parser<'a> {
     /// Parse a class body, which an enum constant or anonymous class also has.
     pub(crate) fn type_body(&mut self) -> ClassBody<'a> {
         let start = self.cur_start();
-        let members = self.braced_list(
-            "`{` to open the type body",
-            "`}` to close the type body",
-            Self::class_member,
-        );
+        let members = self.braced_list(Self::class_member);
         ClassBody::new(self.end_span(start), members, self)
     }
 
     /// Parse class members and compact constructors.
     fn record_body(&mut self) -> ClassBody<'a> {
         let start = self.cur_start();
-        let members = self.braced_list(
-            "`{` to open the record body",
-            "`}` to close the record body",
-            Self::record_member,
-        );
+        let members = self.braced_list(Self::record_member);
         ClassBody::new(self.end_span(start), members, self)
     }
 

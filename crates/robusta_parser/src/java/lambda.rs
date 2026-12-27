@@ -67,7 +67,7 @@ impl<'a> Parser<'a> {
         } else {
             self.lambda_parameters()
         };
-        self.expect(TokenKind::Arrow, "`->` after the lambda parameters");
+        self.expect(TokenKind::Arrow);
         let body = if self.kind() == TokenKind::LBrace {
             let block = self.block();
             LambdaBody::Block(self.alloc(block))
@@ -81,23 +81,17 @@ impl<'a> Parser<'a> {
     /// do not keep this stack space.
     #[inline(never)]
     fn lambda_parameters(&mut self) -> FormalParameters<'a> {
-        let open = self.expect(TokenKind::LParen, "`(` to open the lambda parameters").span;
+        let open = self.expect(TokenKind::LParen).span;
         let mut varargs = false;
-        let params = self.delimited_list(
-            TokenKind::RParen,
-            "`)` to close the lambda parameters",
-            open,
-            |parser| {
-                if varargs {
-                    return parser.fatal_error(diagnostics::lambda_varargs_parameter_last(
-                        parser.cur().span,
-                    ));
-                }
-                let param = parser.lambda_parameter();
-                varargs = param.varargs;
-                param
-            },
-        );
+        let params = self.delimited_list(TokenKind::RParen, open, |parser| {
+            if varargs {
+                return parser
+                    .fatal_error(diagnostics::lambda_varargs_parameter_last(parser.cur().span));
+            }
+            let param = parser.lambda_parameter();
+            varargs = param.varargs;
+            param
+        });
         // JLS §15.27.1 forbids mixing typed and concise parameters.
         if let Some(first) = params.first() {
             let first_is_typed = first.ty.is_some();

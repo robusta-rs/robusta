@@ -23,13 +23,8 @@ impl<'a> Parser<'a> {
     fn record_pattern(&mut self) -> Box<'a, RecordPattern<'a>> {
         let start = self.cur_start();
         let ty = self.ty();
-        let open = self.expect(TokenKind::LParen, "`(` to open the record pattern").span;
-        let components = self.delimited_list(
-            TokenKind::RParen,
-            "`)` to close the record pattern",
-            open,
-            Self::component_pattern,
-        );
+        let open = self.expect(TokenKind::LParen).span;
+        let components = self.delimited_list(TokenKind::RParen, open, Self::component_pattern);
         RecordPattern::boxed(self.end_span(start), ty, components, self)
     }
 

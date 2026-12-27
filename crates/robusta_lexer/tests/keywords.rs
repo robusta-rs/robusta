@@ -90,6 +90,7 @@ fn kinds(source: &str) -> Vec<TokenKind> {
 fn keywords_resolve_to_their_own_kinds() {
     for (word, kind) in KEYWORDS {
         assert_eq!(kinds(word), [kind], "{word}");
+        assert_eq!(kind.to_str(), word);
     }
 }
 

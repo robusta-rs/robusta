@@ -4,19 +4,19 @@ impl<'a> Parser<'a> {
     pub(crate) fn package_declaration(&mut self) -> PackageDeclaration<'a> {
         let start = self.cur_start();
         let annotations = self.annotations();
-        self.expect(TokenKind::Package, "`package`");
+        self.expect(TokenKind::Package);
         let name = self.name();
-        self.expect(TokenKind::Semicolon, "`;` after the package name");
+        self.expect(TokenKind::Semicolon);
         PackageDeclaration::new(self.end_span(start), annotations, name, self)
     }
 
     pub(crate) fn import_declaration(&mut self) -> ImportDeclaration<'a> {
         let start = self.cur_start();
-        self.expect(TokenKind::Import, "`import`");
+        self.expect(TokenKind::Import);
         if self.kind() == TokenKind::Module && self.nth_kind(1).is_identifier() {
             self.bump();
             let name = self.name();
-            self.expect(TokenKind::Semicolon, "`;` after the import");
+            self.expect(TokenKind::Semicolon);
             return ImportDeclaration::new(
                 self.end_span(start),
                 ImportKind::SingleModule,
@@ -29,12 +29,12 @@ impl<'a> Parser<'a> {
         let is_static = self.eat(TokenKind::Static).is_some();
         let name = self.name();
         let is_on_demand = if self.eat(TokenKind::Dot).is_some() {
-            self.expect(TokenKind::Star, "`*` in an on-demand import");
+            self.expect(TokenKind::Star);
             true
         } else {
             false
         };
-        self.expect(TokenKind::Semicolon, "`;` after the import");
+        self.expect(TokenKind::Semicolon);
         let kind = match (is_static, is_on_demand) {
             (false, false) => ImportKind::SingleType,
             (false, true) => ImportKind::TypeOnDemand,
@@ -94,16 +94,9 @@ impl<'a> Parser<'a> {
         let start = self.cur_start();
         let annotations = self.annotations();
         let is_open = self.eat(TokenKind::Open).is_some();
-        if self.kind() != TokenKind::Module {
-            return self.fatal_error(diagnostics::expected_module(self.cur().span));
-        }
-        self.bump();
+        self.expect(TokenKind::Module);
         let name = self.name();
-        let directives = self.braced_list(
-            "`{` to open the module body",
-            "`}` to close the module body",
-            Self::module_directive,
-        );
+        let directives = self.braced_list(Self::module_directive);
         ModuleDeclaration::new(self.end_span(start), annotations, is_open, name, directives, self)
     }
 
@@ -132,7 +125,7 @@ impl<'a> Parser<'a> {
                 modifiers.push(modifier);
             }
             let name = self.name();
-            self.expect(TokenKind::Semicolon, "`;` after a `requires` directive");
+            self.expect(TokenKind::Semicolon);
             ModuleDirective::new_requires_directive(self.end_span(start), modifiers, name, self)
         } else if self.kind() == TokenKind::Exports || self.kind() == TokenKind::Opens {
             let kind = if self.kind() == TokenKind::Exports {
@@ -152,28 +145,25 @@ impl<'a> Parser<'a> {
                     Self::name,
                 );
             }
-            self.expect(TokenKind::Semicolon, "`;` after the directive");
+            self.expect(TokenKind::Semicolon);
             ModuleDirective::new_package_directive(self.end_span(start), kind, name, targets, self)
         } else if self.kind() == TokenKind::Uses {
             let start = self.cur_start();
             self.bump();
             let name = self.type_name();
-            self.expect(TokenKind::Semicolon, "`;` after a `uses` directive");
+            self.expect(TokenKind::Semicolon);
             ModuleDirective::new_uses_directive(self.end_span(start), name, self)
         } else if self.kind() == TokenKind::Provides {
             let start = self.cur_start();
             self.bump();
             let name = self.type_name();
-            if self.kind() != TokenKind::With {
-                return self.fatal_error(diagnostics::expected_provides_with(self.cur().span));
-            }
-            self.bump();
+            self.expect(TokenKind::With);
             let with = self.separated_list(
                 TokenKind::Comma,
                 |parser| parser.kind() == TokenKind::Semicolon,
                 Self::type_name,
             );
-            self.expect(TokenKind::Semicolon, "`;` after a `provides` directive");
+            self.expect(TokenKind::Semicolon);
             ModuleDirective::new_provides_directive(self.end_span(start), name, with, self)
         } else {
             self.fatal_error(diagnostics::expected_module_directive(self.cur().span))

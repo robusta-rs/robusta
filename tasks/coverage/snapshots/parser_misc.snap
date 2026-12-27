@@ -1,7 +1,7 @@
 parser_misc Summary:
 AST Parsed     : 37/37 (100.00%)
 Positive Passed: 37/37 (100.00%)
-Negative Passed: 215/215 (100.00%)
+Negative Passed: 216/216 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -57,18 +57,11 @@ Negative Passed: 215/215 (100.00%)
    :                      ^
    `----
 
-  x expected `}` to close the block
+  x expected `}` but found `EOF`
    ,-[misc/fail/annotation-arguments-at-eof.java:2:1]
  1 | class A { void f() { @A(
    :                    |
    :                    `-- Opened here
-   `----
-
-  x expected `}` to close the type body
-   ,-[misc/fail/annotation-arguments-at-eof.java:2:1]
- 1 | class A { void f() { @A(
-   :         |
-   :         `-- Opened here
    `----
 
   x expected an expression
@@ -77,35 +70,35 @@ Negative Passed: 215/215 (100.00%)
    :       ^
    `----
 
-  x expected `}` to close the element value array
+  x expected `}` but found `integer literal`
    ,-[misc/fail/annotation-array-leading-and-trailing-comma.java:1:6]
  1 | @A({,1,}) class C {}
    :    | |
-   :    | `-- `}` to close the element value array expected here
+   :    | `-- `}` expected
    :    `-- Opened here
    `----
 
-  x expected `}` to close the element value array
+  x expected `}` but found `integer literal`
    ,-[misc/fail/annotation-array-leading-comma.java:1:6]
  1 | @A({,1}) class C {}
    :    | |
-   :    | `-- `}` to close the element value array expected here
+   :    | `-- `}` expected
    :    `-- Opened here
    `----
 
-  x expected `}` to close the element value array
+  x expected `}` but found `,`
    ,-[misc/fail/annotation-array-two-commas.java:1:6]
  1 | @A({,,}) class C {}
    :    | |
-   :    | `-- `}` to close the element value array expected here
+   :    | `-- `}` expected
    :    `-- Opened here
    `----
 
-  x expected `)` after the annotation arguments
+  x expected `)` but found `+=`
    ,-[misc/fail/annotation-element-value-assignment.java:1:18]
  1 | class A { @Foo(x += 1) int a; }
    :               |  ^|
-   :               |   `-- `)` after the annotation arguments expected here
+   :               |   `-- `)` expected
    :               `-- Opened here
    `----
 
@@ -133,11 +126,11 @@ Negative Passed: 215/215 (100.00%)
    :                                      ^
    `----
 
-  x expected `}` to close the array initializer
+  x expected `}` but found `integer literal`
    ,-[misc/fail/array-creation-initializer-leading-and-trailing-comma.java:1:33]
  1 | class A { int[] a = new int[] {,1,}; }
    :                               | |
-   :                               | `-- `}` to close the array initializer expected here
+   :                               | `-- `}` expected
    :                               `-- Opened here
    `----
 
@@ -147,11 +140,11 @@ Negative Passed: 215/215 (100.00%)
    :                                      ^
    `----
 
-  x expected `}` to close the array initializer
+  x expected `}` but found `integer literal`
    ,-[misc/fail/array-creation-initializer-leading-comma.java:1:33]
  1 | class A { int[] a = new int[] {,1}; }
    :                               | |
-   :                               | `-- `}` to close the array initializer expected here
+   :                               | `-- `}` expected
    :                               `-- Opened here
    `----
 
@@ -161,11 +154,11 @@ Negative Passed: 215/215 (100.00%)
    :                                     ^
    `----
 
-  x expected `}` to close the array initializer
+  x expected `}` but found `,`
    ,-[misc/fail/array-creation-initializer-two-commas.java:1:33]
  1 | class A { int[] a = new int[] {,,}; }
    :                               | |
-   :                               | `-- `}` to close the array initializer expected here
+   :                               | `-- `}` expected
    :                               `-- Opened here
    `----
 
@@ -187,23 +180,15 @@ Negative Passed: 215/215 (100.00%)
    :                      ^^^^^^^^^^
    `----
 
-  x expected `{` to open the array initializer
+  x expected `{` but found `;`
    ,-[misc/fail/array-creation-without-size.java:1:35]
  1 | class A { void f() { x = new int[]; } }
    :                                   |
-   :                                   `-- `{` to open the array initializer expected here
+   :                                   `-- `{` expected
    `----
 
-  x expected `}` to close the array initializer
+  x expected `}` but found `EOF`
    ,-[misc/fail/array-initializer-at-eof.java:3:1]
- 2 |     int[] a = {1,
-   `----
-
-  x expected `}` to close the type body
-   ,-[misc/fail/array-initializer-at-eof.java:3:1]
- 1 | class A {
-   :         |
-   :         `-- Opened here
  2 |     int[] a = {1,
    `----
 
@@ -219,11 +204,11 @@ Negative Passed: 215/215 (100.00%)
    :                            ^
    `----
 
-  x expected `}` to close the array initializer
+  x expected `}` but found `integer literal`
    ,-[misc/fail/array-initializer-leading-and-trailing-comma.java:1:23]
  1 | class A { int[] a = {,1,}; }
    :                     | |
-   :                     | `-- `}` to close the array initializer expected here
+   :                     | `-- `}` expected
    :                     `-- Opened here
    `----
 
@@ -233,11 +218,11 @@ Negative Passed: 215/215 (100.00%)
    :                            ^
    `----
 
-  x expected `}` to close the array initializer
+  x expected `}` but found `integer literal`
    ,-[misc/fail/array-initializer-leading-comma.java:1:23]
  1 | class A { int[] a = {,1}; }
    :                     | |
-   :                     | `-- `}` to close the array initializer expected here
+   :                     | `-- `}` expected
    :                     `-- Opened here
    `----
 
@@ -247,11 +232,11 @@ Negative Passed: 215/215 (100.00%)
    :                           ^
    `----
 
-  x expected `}` to close the array initializer
+  x expected `}` but found `,`
    ,-[misc/fail/array-initializer-two-commas.java:1:23]
  1 | class A { int[] a = {,,}; }
    :                     | |
-   :                     | `-- `}` to close the array initializer expected here
+   :                     | `-- `}` expected
    :                     `-- Opened here
    `----
 
@@ -331,13 +316,13 @@ Negative Passed: 215/215 (100.00%)
    :                    `-- a member name expected here
    `----
 
-  x expected `)` to close the argument list
+  x expected `)` but found `EOF`
    ,-[misc/fail/call-arguments-at-eof.java:3:18]
  2 |     void f() {
  3 |         g(h(1), 2
    `----
 
-  x expected `}` to close the block
+  x expected `}` but found `EOF`
    ,-[misc/fail/call-arguments-at-eof.java:3:18]
  1 | class A {
  2 |     void f() {
@@ -346,21 +331,12 @@ Negative Passed: 215/215 (100.00%)
  3 |         g(h(1), 2
    `----
 
-  x expected `}` to close the type body
-   ,-[misc/fail/call-arguments-at-eof.java:3:18]
- 1 | class A {
-   :         |
-   :         `-- Opened here
- 2 |     void f() {
- 3 |         g(h(1), 2
-   `----
-
-  x expected `,` or `)` to close the argument list
+  x expected `,` or `)` but found `;`
    ,-[misc/fail/call-arguments-missing-comma.java:3:18]
  2 |     void f() {
  3 |         g(h(1), 2;
    :          |       |
-   :          |       `-- `,` or `)` to close the argument list expected here
+   :          |       `-- `,` or `)` expected
    :          `-- Opened here
  4 |     }
    `----
@@ -414,11 +390,11 @@ Negative Passed: 215/215 (100.00%)
    :                                                        `-- the catch parameter name expected here
    `----
 
-  x expected `)` after the catch parameter
+  x expected `)` but found `[`
    ,-[misc/fail/catch-parameter-dimensions.java:1:39]
  1 | class A { void f() { try {} catch (E e[]) {} } }
    :                                   |   |
-   :                                   |   `-- `)` after the catch parameter expected here
+   :                                   |   `-- `)` expected
    :                                   `-- Opened here
    `----
 
@@ -479,22 +455,22 @@ Negative Passed: 215/215 (100.00%)
    :                ^^^^^^
    `----
 
-  x expected `:` in the conditional expression
+  x expected `:` but found `integer literal`
    ,-[misc/fail/conditional-missing-colon-nested.java:4:17]
  3 |     return a
  4 |         ? b ? 1 2
    :             |   |
-   :             |   `-- `:` in the conditional expression expected here
+   :             |   `-- `:` expected
    :             `-- Conditional starts here
  5 |         : 3;
    `----
 
-  x expected `:` in the conditional expression
+  x expected `:` but found `integer literal`
    ,-[misc/fail/conditional-missing-colon.java:2:37]
  1 | class Case {
  2 |   int f(boolean ok) { return ok ? 1 2; }
    :                                 |   |
-   :                                 |   `-- `:` in the conditional expression expected here
+   :                                 |   `-- `:` expected
    :                                 `-- Conditional starts here
  3 | }
    `----
@@ -513,18 +489,18 @@ Negative Passed: 215/215 (100.00%)
    :                    `-- a member name expected here
    `----
 
-  x expected `{` to open a constructor body
+  x expected `{` but found `[`
    ,-[misc/fail/constructor-dimensions.java:1:14]
  1 | class A { A()[] {} }
    :              |
-   :              `-- `{` to open a constructor body expected here
+   :              `-- `{` expected
    `----
 
-  x expected `;` after the constructor invocation
+  x expected `;` but found `?`
    ,-[misc/fail/constructor-invocation-after-malformed-one.java:1:41]
  1 | class A { A(Outer owner) { owner.super()? ; this(1); } }
    :                                         |
-   :                                         `-- `;` after the constructor invocation expected here
+   :                                         `-- `;` expected
    `----
 
   x this expression cannot be used as a statement
@@ -1015,11 +991,11 @@ Negative Passed: 215/215 (100.00%)
    :           `-- a name expected here
    `----
 
-  x expected `}` to close the enum body
+  x expected `}` but found `int`
    ,-[misc/fail/enum-body-comma-before-member.java:1:12]
  1 | enum E { , int x; }
    :        |   ^|^
-   :        |    `-- `}` to close the enum body expected here
+   :        |    `-- `}` expected
    :        `-- Opened here
    `----
 
@@ -1055,27 +1031,27 @@ Negative Passed: 215/215 (100.00%)
    :            `-- an enum constant name expected here
    `----
 
-  x expected `}` to close the enum body
+  x expected `}` but found `identifier`
    ,-[misc/fail/enum-body-leading-comma.java:1:11]
  1 | enum E { ,A }
    :        |  |
-   :        |  `-- `}` to close the enum body expected here
+   :        |  `-- `}` expected
    :        `-- Opened here
    `----
 
-  x expected `,`, `;`, or `}` to close the enum body
+  x expected `,`, `;`, or `}` but found `identifier`
    ,-[misc/fail/enum-body-missing-comma.java:1:12]
  1 | enum E { A B }
    :        |   |
-   :        |   `-- `,`, `;`, or `}` to close the enum body expected here
+   :        |   `-- `,`, `;`, or `}` expected
    :        `-- Opened here
    `----
 
-  x expected `}` to close the enum body
+  x expected `}` but found `,`
    ,-[misc/fail/enum-body-two-commas-before-semicolon.java:1:11]
  1 | enum E { ,,; int x; }
    :        |  |
-   :        |  `-- `}` to close the enum body expected here
+   :        |  `-- `}` expected
    :        `-- Opened here
    `----
 
@@ -1091,11 +1067,11 @@ Negative Passed: 215/215 (100.00%)
    :                     ^
    `----
 
-  x expected `}` to close the enum body
+  x expected `}` but found `,`
    ,-[misc/fail/enum-body-two-commas.java:1:11]
  1 | enum E { ,, }
    :        |  |
-   :        |  `-- `}` to close the enum body expected here
+   :        |  `-- `}` expected
    :        `-- Opened here
    `----
 
@@ -1259,11 +1235,11 @@ Negative Passed: 215/215 (100.00%)
    :           ^^^^^^^^^
    `----
 
-  x expected `;` after the field declaration
+  x expected `;` but found `}`
    ,-[misc/fail/field-without-semicolon.java:1:17]
  1 | class A { int x }
    :                 |
-   :                 `-- `;` after the field declaration expected here
+   :                 `-- `;` expected
    `----
 
   x expected a class name
@@ -1280,11 +1256,11 @@ Negative Passed: 215/215 (100.00%)
    :                    `-- a member name expected here
    `----
 
-  x expected `;` after the `for` initializer
+  x expected `;` but found `)`
    ,-[misc/fail/for-init-declaration-missing-semicolon.java:1:36]
  1 | class A { void f() { for (int i = 0) {} } }
    :                                    |
-   :                                    `-- `;` after the `for` initializer expected here
+   :                                    `-- `;` expected
    `----
 
   x this expression cannot be used as a statement
@@ -1313,22 +1289,22 @@ Negative Passed: 215/215 (100.00%)
    :                    `-- a member name expected here
    `----
 
-  x expected `)` after the `if` condition
+  x expected `)` but found `{`
    ,-[misc/fail/if-condition-escaped-open-paren.java:3:21]
  2 |     void f(boolean ok) {
  3 |         if \u0028ok { return; }
    :            ^^^|^^   |
-   :               |     `-- `)` after the `if` condition expected here
+   :               |     `-- `)` expected
    :               `-- Opened here
  4 |     }
    `----
 
-  x expected `)` after the `if` condition
+  x expected `)` but found `{`
    ,-[misc/fail/if-condition-missing-close-paren.java:3:25]
  2 |     void f(boolean ok) {
  3 |         if (check((ok)) { return; }
    :            |            |
-   :            |            `-- `)` after the `if` condition expected here
+   :            |            `-- `)` expected
    :            `-- Opened here
  4 |     }
    `----
@@ -1401,11 +1377,11 @@ Negative Passed: 215/215 (100.00%)
    :                                  ^
    `----
 
-  x expected `)` to close the cast
+  x expected `)` but found `[`
    ,-[misc/fail/intersection-cast-array-bound.java:1:45]
  1 | class A { void f() { o = (Cloneable & Object[]) x; } }
    :                                             |
-   :                                             `-- `)` to close the cast expected here
+   :                                             `-- `)` expected
    `----
 
   x expected a name
@@ -1441,11 +1417,11 @@ Negative Passed: 215/215 (100.00%)
    `----
   help: Move the varargs parameter to the end of the parameter list.
 
-  x expected `,` or `)` to close the lambda parameters
+  x expected `,` or `)` but found `[`
    ,-[misc/fail/lambda-varargs-parameter-dimensions.java:1:33]
  1 | class A { void f() { g((int... a[]) -> 0); } }
    :                        |        |
-   :                        |        `-- `,` or `)` to close the lambda parameters expected here
+   :                        |        `-- `,` or `)` expected
    :                        `-- Opened here
    `----
 
@@ -1484,8 +1460,7 @@ Negative Passed: 215/215 (100.00%)
   x expected a method body or `;`
    ,-[misc/fail/method-dimensions-without-return-type.java:1:19]
  1 | class A { void f()[] {} }
-   :                   |
-   :                   `-- a method body or `;` expected here
+   :                   ^
    `----
 
   x this expression cannot be used as a statement
@@ -1494,17 +1469,17 @@ Negative Passed: 215/215 (100.00%)
    :                      ^^^^^^^^
    `----
 
-  x expected `(` after explicit method type arguments
+  x expected `(` but found `;`
    ,-[misc/fail/method-type-arguments-without-call.java:1:52]
  1 | class A { void f() { value = receiver.<String>field; } }
-   :                                                    ^
+   :                                                    |
+   :                                                    `-- `(` expected
    `----
 
   x expected a method body or `;`
    ,-[misc/fail/method-without-body.java:1:20]
  1 | class A { void f() }
-   :                    |
-   :                    `-- a method body or `;` expected here
+   :                    ^
    `----
 
   x `static` modifier cannot be used with `abstract` modifier
@@ -1753,11 +1728,11 @@ Negative Passed: 215/215 (100.00%)
    `----
   help: Remove the duplicate modifier.
 
-  x expected `;` after the import
+  x expected `;` but found `.`
    ,-[misc/fail/module-import-on-demand.java:1:24]
  1 | import module java.base.*;
    :                        |
-   :                        `-- `;` after the import expected here
+   :                        `-- `;` expected
    `----
 
   x expected end of file after the module declaration
@@ -1766,7 +1741,7 @@ Negative Passed: 215/215 (100.00%)
    :                       ^^^^^
    `----
 
-  x expected `}` to close the block
+  x expected `}` but found `EOF`
    ,-[misc/fail/nested-class-bodies-at-eof.java:4:1]
  2 |     class B {
  3 |         void f() {
@@ -1774,32 +1749,16 @@ Negative Passed: 215/215 (100.00%)
    :                  `-- Opened here
    `----
 
-  x expected `}` to close the type body
-   ,-[misc/fail/nested-class-bodies-at-eof.java:4:1]
- 1 | class A {
- 2 |     class B {
-   :             |
-   :             `-- Opened here
- 3 |         void f() {
-   `----
-
   x expected an expression
    ,-[misc/fail/new-arguments-at-eof.java:2:1]
  1 | class A { void f() { new Foo(
    `----
 
-  x expected `}` to close the block
+  x expected `}` but found `EOF`
    ,-[misc/fail/new-arguments-at-eof.java:2:1]
  1 | class A { void f() { new Foo(
    :                    |
    :                    `-- Opened here
-   `----
-
-  x expected `}` to close the type body
-   ,-[misc/fail/new-arguments-at-eof.java:2:1]
- 1 | class A { void f() { new Foo(
-   :         |
-   :         `-- Opened here
    `----
 
   x expected a compact source member name
@@ -1850,25 +1809,18 @@ Negative Passed: 215/215 (100.00%)
  6 | }
    `----
 
-  x expected `)` to close the parenthesised expression
+  x expected `)` but found `EOF`
    ,-[misc/fail/parenthesized-name-at-eof.java:2:1]
  1 | class A { void f() { Runnable r = (x
    :                                   |
    :                                   `-- Opened here
    `----
 
-  x expected `}` to close the block
+  x expected `}` but found `EOF`
    ,-[misc/fail/parenthesized-name-at-eof.java:2:1]
  1 | class A { void f() { Runnable r = (x
    :                    |
    :                    `-- Opened here
-   `----
-
-  x expected `}` to close the type body
-   ,-[misc/fail/parenthesized-name-at-eof.java:2:1]
- 1 | class A { void f() { Runnable r = (x
-   :         |
-   :         `-- Opened here
    `----
 
   x this expression cannot be assigned to
@@ -1883,6 +1835,13 @@ Negative Passed: 215/215 (100.00%)
    :                        ^
    `----
 
+  x expected `with` but found `}`
+   ,-[misc/fail/provides-without-with.java:1:25]
+ 1 | module m { provides p.S }
+   :                         |
+   :                         `-- `with` expected
+   `----
+
   x expected a member access or method reference after qualified `super`
    ,-[misc/fail/qualified-constructor-invocation-in-method.java:1:33]
  1 | class A { void f() { owner.super(); } }
@@ -1895,12 +1854,12 @@ Negative Passed: 215/215 (100.00%)
    :                                ^^^
    `----
 
-  x expected `(` to open the argument list
+  x expected `(` but found `.`
    ,-[misc/fail/qualified-new-dotted-class-name.java:2:27]
  1 | class A {
  2 |     Object o = outer.new B.C();
    :                           |
-   :                           `-- `(` to open the argument list expected here
+   :                           `-- `(` expected
  3 | }
    `----
 
@@ -1924,19 +1883,19 @@ Negative Passed: 215/215 (100.00%)
    :                      ^^^^^^^^^^
    `----
 
-  x expected `,` or `)` to close the parameter list
+  x expected `,` or `)` but found `[`
    ,-[misc/fail/receiver-parameter-dimensions.java:1:24]
  1 | class A { void f(A this[]) {} }
    :                 |      |
-   :                 |      `-- `,` or `)` to close the parameter list expected here
+   :                 |      `-- `,` or `)` expected
    :                 `-- Opened here
    `----
 
-  x expected `)` to close the parenthesised expression
+  x expected `)` but found `this`
    ,-[misc/fail/receiver-parameter-in-lambda.java:1:25]
  1 | class A { Object f = (A this) -> {}; }
    :                      |  ^^|^
-   :                      |    `-- `)` to close the parenthesised expression expected here
+   :                      |    `-- `)` expected
    :                      `-- Opened here
    `----
 
@@ -1961,11 +1920,11 @@ Negative Passed: 215/215 (100.00%)
    :                         `-- a parameter name expected here
    `----
 
-  x expected `,` or `)` to close the record header
+  x expected `,` or `)` but found `[`
    ,-[misc/fail/record-component-dimensions.java:1:15]
  1 | record R(int a[]) {}
    :         |     |
-   :         |     `-- `,` or `)` to close the record header expected here
+   :         |     `-- `,` or `)` expected
    :         `-- Opened here
    `----
 
@@ -2012,19 +1971,19 @@ Negative Passed: 215/215 (100.00%)
    :                           ^^^^^^
    `----
 
-  x expected `=` in the resource declaration
+  x expected `=` but found `[`
    ,-[misc/fail/resource-dimensions.java:1:30]
  1 | class A { void f() { try (R r[] = null) {} } }
    :                              |
-   :                              `-- `=` in the resource declaration expected here
+   :                              `-- `=` expected
    `----
 
-  x expected `;` or `)` after the resource list
+  x expected `;` or `)` but found `var`
    ,-[misc/fail/resource-list-missing-semicolon.java:3:30]
  2 |     void f() throws Exception {
  3 |         try (var a = open(1) var b = open(2)) {}
    :             |                ^|^
-   :             |                 `-- `;` or `)` after the resource list expected here
+   :             |                 `-- `;` or `)` expected
    :             `-- Opened here
  4 |     }
    `----
@@ -2128,11 +2087,11 @@ Negative Passed: 215/215 (100.00%)
  1 | }
    `----
 
-  x expected `->` after the switch label
+  x expected `->` but found `:`
    ,-[misc/fail/switch-rule-then-statement-group.java:1:56]
  1 | class A { void f() { switch (x) { case 1 -> f(); case 2: g(); } } }
    :                                                        |
-   :                                                        `-- `->` after the switch label expected here
+   :                                                        `-- `->` expected
    `----
 
   x expected `case` or `default` in a `switch` block
@@ -2147,18 +2106,18 @@ Negative Passed: 215/215 (100.00%)
    :                                            ^
    `----
 
-  x expected `:` after the switch label
+  x expected `:` but found `->`
    ,-[misc/fail/switch-statement-group-then-rule.java:1:55]
  1 | class A { void f() { switch (x) { case 1: g(); case 2 -> h(); } } }
    :                                                       ^|
-   :                                                        `-- `:` after the switch label expected here
+   :                                                        `-- `:` expected
    `----
 
-  x expected `{` to open a block
+  x expected `{` but found `identifier`
    ,-[misc/fail/synchronized-without-block.java:1:42]
  1 | class A { void f() { synchronized (lock) work(); } }
    :                                          ^^|^
-   :                                            `-- `{` to open a block expected here
+   :                                            `-- `{` expected
    `----
 
   x expected at least one method declaration in a compact source file
@@ -2183,45 +2142,27 @@ Negative Passed: 215/215 (100.00%)
  1 | class A { void f() { List<
    `----
 
-  x expected `}` to close the block
+  x expected `}` but found `EOF`
    ,-[misc/fail/type-arguments-at-eof.java:2:1]
  1 | class A { void f() { List<
    :                    |
    :                    `-- Opened here
    `----
 
-  x expected `}` to close the type body
-   ,-[misc/fail/type-arguments-at-eof.java:2:1]
- 1 | class A { void f() { List<
-   :         |
-   :         `-- Opened here
-   `----
-
-  x expected `;` after the return statement
+  x expected `;` but found `[`
    ,-[misc/fail/type-pattern-dimensions.java:1:53]
  1 | class A { boolean f() { return o instanceof String s[]; } }
    :                                                     |
-   :                                                     `-- `;` after the return statement expected here
+   :                                                     `-- `;` expected
    `----
 
-  x expected `}` to close the block
+  x expected `}` but found `EOF`
    ,-[misc/fail/unclosed-method-body.java:2:24]
  1 | class A {
  2 |     void f(boolean ok) {
    :                        |
    :                        `-- Opened here
  3 |         if (ok) {
-   `----
-   ,-[misc/fail/unclosed-method-body.java:6:1]
- 5 |         }
-   `----
-
-  x expected `}` to close the type body
-   ,-[misc/fail/unclosed-method-body.java:1:9]
- 1 | class A {
-   :         |
-   :         `-- Opened here
- 2 |     void f(boolean ok) {
    `----
    ,-[misc/fail/unclosed-method-body.java:6:1]
  5 |         }
@@ -2241,11 +2182,11 @@ Negative Passed: 215/215 (100.00%)
    `----
   help: Use an expression initializer or an explicit array type.
 
-  x expected `,` or `)` to close the parameter list
+  x expected `,` or `)` but found `[`
    ,-[misc/fail/varargs-parameter-dimensions.java:1:32]
  1 | class A { void f(String... args[]) {} }
    :                 |              |
-   :                 |              `-- `,` or `)` to close the parameter list expected here
+   :                 |              `-- `,` or `)` expected
    :                 `-- Opened here
    `----
 
