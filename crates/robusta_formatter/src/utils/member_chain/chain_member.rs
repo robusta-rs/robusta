@@ -37,13 +37,13 @@ impl<'p, 'a> MemberChainSegment<'p, 'a> {
         }
     }
 
-    /// Whether a comment sits between the target and the name.
+    /// Whether a pending comment sits between the target and the name.
     pub(super) fn has_comment(&self, f: &JavaFormatter<'_, 'a>) -> bool {
         if matches!(self, MemberChainSegment::Array(_)) {
             return false;
         }
         let target_end = self.target().span().end;
-        f.comments().has_any_comment_in_range(target_end, self.operand_start())
+        f.comments().has_comment_in_span(Span::new(target_end, self.operand_start()))
     }
 
     /// Format the comments between the target and this member that stay on

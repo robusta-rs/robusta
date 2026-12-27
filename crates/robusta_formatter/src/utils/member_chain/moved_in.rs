@@ -441,7 +441,7 @@ impl<'p, 'a> MemberChain<'p, 'a> {
     /// of their own. Grouping the first argument, or breaking before an array
     /// initializer, ends the head with other code.
     pub(super) fn moved_in(&self, f: &JavaFormatter<'_, 'a>) -> Option<MovedIn> {
-        let arguments = if let Some(last) = self.tail[0].checked_sub(1) {
+        let arguments = if let Some(last) = self.tail[0].start.checked_sub(1) {
             let MemberChainSegment::Method(call, _) = self.segments[last] else { return None };
             call.args()
         } else if let Some(array) = self.head.as_array_creation() {

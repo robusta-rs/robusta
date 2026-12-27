@@ -8,6 +8,16 @@ use robusta_formatter_core::{FormatElement, FormatElements, write};
 use robusta_span::GetSpan;
 use std::ops::Range;
 
+/// Where a group after the head's group starts.
+#[derive(Clone, Copy)]
+pub(super) struct TailGroup {
+    /// The index of its first member in the chain's segments.
+    pub(super) start: usize,
+    /// Whether a comment sits between that member and the code before it, kept
+    /// from before the chain prints the comment.
+    pub(super) has_comment: bool,
+}
+
 /// A group of members, formatted once for every layout that prints it.
 #[derive(Clone)]
 pub(super) struct Group<'a> {
