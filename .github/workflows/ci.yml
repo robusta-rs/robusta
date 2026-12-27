@@ -170,14 +170,14 @@ jobs:
             jvm/*/build/reports/tests/**
 
   test-ubuntu-aarch64:
-    if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref_name == 'main' }}
     name: Test Linux ARM64
     runs-on: ubuntu-24.04-arm
     env: *test-env
     steps: *test-steps
 
   test-mac: # Separate job to save a job on PRs
-    if: ${{ github.ref_name == 'main' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.ref_name == 'main' }}
     name: Test Mac
     runs-on: macos-latest
     env: *test-env
