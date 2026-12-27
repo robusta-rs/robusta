@@ -93,11 +93,11 @@ pub fn tokenize(source: &str) -> LexResult {
         for token in &mut result.tokens {
             let cooked = token.span;
             token.span = spans.map_span(cooked);
+            let has_escape = cooked.size() != token.span.size();
             // Cooked names use original offsets, including after preceding escapes.
-            if token.kind.is_identifier() {
+            if (has_escape || !identifier_names.is_empty()) && token.kind.is_identifier() {
                 let name = identifier_names.remove(&cooked.start).or_else(|| {
-                    (cooked.size() != token.span.size())
-                        .then(|| cooked.source_text(&translated.cooked).to_owned())
+                    has_escape.then(|| cooked.source_text(&translated.cooked).to_owned())
                 });
                 if let Some(name) = name {
                     result.identifier_names.insert(token.span.start, name);
