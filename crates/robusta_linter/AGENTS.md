@@ -13,4 +13,4 @@ Run commands from the repository root.
 
 ## Rule code generation
 
-- After adding or modifying a rule, run `cargo lintgen` to regenerate the rule enum and the node types each rule runs on.
+- After adding or modifying a rule, or changing the generator in `tasks/linter_codegen/`, run `cargo lintgen` from the repository root to regenerate the rule enum and the node types each rule runs on.
