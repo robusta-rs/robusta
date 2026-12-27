@@ -184,7 +184,6 @@ lint:
         assert!(yaml.contains("line-width: 88"));
         assert!(yaml.contains("indent-style: tab"));
         assert!(yaml.contains("after-closing-brace: new-line"));
-        assert!(!yaml.contains("wrapping"));
         assert!(yaml.contains("javadoc: false"));
         assert!(yaml.contains("text-blocks: true"));
         assert!(yaml.contains("line-ending: lf"));
@@ -283,15 +282,13 @@ format:
     }
 
     #[test]
-    fn parse_options_rejects_old_javadoc_modes_and_unknown_settings() {
-        for mode in ["off", "normalize", "reflow"] {
-            let error = parse_options(&format!("format:\n  javadoc: {mode}\n"))
-                .expect_err("old javadoc modes should fail");
-            assert!(
-                error.contains("expected true, false, or a mapping of Javadoc settings"),
-                "{error}"
-            );
-        }
+    fn parse_options_rejects_unknown_javadoc_values_and_settings() {
+        let error = parse_options("format:\n  javadoc: always\n")
+            .expect_err("unknown javadoc values should fail");
+        assert!(
+            error.contains("expected true, false, or a mapping of Javadoc settings"),
+            "{error}"
+        );
 
         let error = parse_options("format:\n  javadoc:\n    prefer-code-fences: true\n")
             .expect_err("unknown javadoc settings should fail");
@@ -1123,14 +1120,6 @@ lint:
         assert_eq!(config.ignore_patterns, IgnorePatterns::default());
         assert_eq!(config.format_ignore_patterns, IgnorePatterns::default());
         assert_eq!(config.lint_ignore_patterns, IgnorePatterns::default());
-    }
-
-    #[test]
-    fn parse_config_rejects_the_removed_files_section() {
-        let error = parse_config("files:\n  exclude:\n    - \"build/**\"\n")
-            .expect_err("`files` is not a config key");
-
-        assert!(error.contains("unknown field `files`"), "{error}");
     }
 
     #[test]

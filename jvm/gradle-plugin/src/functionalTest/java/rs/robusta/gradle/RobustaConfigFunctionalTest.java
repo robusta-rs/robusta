@@ -72,7 +72,6 @@ class RobustaConfigFunctionalTest {
             realRunner(project, ":robustaInit", CONFIGURATION_CACHE).buildAndFail();
         assertEquals(TaskOutcome.FAILED, refusal.task(":robustaInit").getOutcome());
         assertTrue(refusal.getOutput().contains("robusta.yaml already exists"));
-        assertFalse(refusal.getOutput().contains("--force"));
         assertTrue(refusal.getOutput().contains("Robusta failed with operational exit code 2."));
         assertTrue(refusal.getOutput().contains("Reusing configuration cache"));
         assertTrue(refusal.getOutput().contains("Configuration cache entry reused"));

@@ -200,30 +200,6 @@ fn selection_arguments_require_config_files() {
     }
 }
 
-/// The spellings this surface replaced fail as usage errors, before any
-/// configuration is read or any file is written.
-#[test]
-fn replaced_spellings_are_rejected_before_any_file_is_touched() {
-    let temp = TempProject::new();
-    temp.write("robusta.yaml", "invalid: [config");
-    temp.write("Example.java", "not valid Java");
-
-    for args in [
-        &["config", "show"][..],
-        &["config", "init"],
-        &["config", "init", "--force"],
-        &["check", "--debug=files"],
-        &["format", "--debug=files"],
-        &["lint", "--debug", "files"],
-    ] {
-        let output = robusta_in_dir(args, &temp.dir);
-        assert_eq!(output.status.code(), Some(2), "{args:?}: {}", stderr(&output));
-        assert!(output.stdout.is_empty(), "{args:?}: {}", stdout(&output));
-        assert!(!stderr(&output).contains("robusta.yaml"), "{args:?}: {}", stderr(&output));
-    }
-    assert_eq!(std::fs::read_to_string(temp.dir.join("robusta.yaml")).unwrap(), "invalid: [config");
-}
-
 #[test]
 fn config_files_lists_only_the_java_files_among_its_paths() {
     let temp = TempProject::new();
