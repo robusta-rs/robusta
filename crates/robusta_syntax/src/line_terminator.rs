@@ -1,7 +1,5 @@
 //! Java line terminators: LF, CR, and CRLF (JLS §3.4).
 
-use robusta_span::Span;
-
 /// Whether `byte` starts a line terminator: `\n`, or the `\r` of `\r` /
 /// `\r\n`.
 #[inline]
@@ -29,84 +27,18 @@ pub fn contains_line_terminator(text: &str) -> bool {
     text.bytes().any(is_line_terminator)
 }
 
-/// Number of line terminators in `text`, counting `\r\n` once.
-pub fn terminator_count(text: &str) -> usize {
-    split_lines(text).count() - 1
-}
-
-/// Byte offset of the first character of the line containing `offset`.
-// Spans bound source offsets to `u32`, so positions computed from an in-span
-// offset cannot truncate.
-#[expect(clippy::cast_possible_truncation)]
-pub fn line_start(source: &str, offset: u32) -> u32 {
-    source.as_bytes()[..offset as usize]
-        .iter()
-        .rposition(|&byte| is_line_terminator(byte))
-        .map_or(0, |position| position + 1) as u32
-}
-
-/// Byte offset where the content of the line containing `offset` ends,
-/// excluding the line's terminator.
-// Spans bound source offsets to `u32`, so positions computed from an in-span
-// offset cannot truncate.
-#[expect(clippy::cast_possible_truncation)]
-pub fn line_content_end(source: &str, offset: u32) -> u32 {
-    source.as_bytes()[offset as usize..]
-        .iter()
-        .position(|&byte| is_line_terminator(byte))
-        .map_or(source.len(), |position| offset as usize + position) as u32
-}
-
-/// The line containing `offset`, without its terminator.
-pub fn line_span(source: &str, offset: u32) -> Span {
-    Span::new(line_start(source, offset), line_content_end(source, offset))
-}
-
 /// Split `text` into lines on `\n`, `\r`, and `\r\n`, yielding each line
 /// without its terminator.
-///
-/// Always yields at least one line; text ending in a terminator yields a
-/// final empty line, like [`str::split`].
-pub fn split_lines(text: &str) -> SplitLines<'_> {
-    SplitLines { text, position: 0, finished: false }
+pub fn split_lines(text: &str) -> impl Iterator<Item = &str> {
+    split_lines_with_endings(text).map(|line| line.trim_end_matches(['\r', '\n']))
 }
 
 /// Split `text` into lines on `\n`, `\r`, and `\r\n`, retaining each line's
 /// terminator.
 ///
-/// Empty input and text ending in a terminator do not yield an extra empty
-/// line. This is the endings-preserving counterpart to [`split_lines`].
+/// Empty input and text ending in a terminator yield no empty last line.
 pub fn split_lines_with_endings(text: &str) -> SplitLinesWithEndings<'_> {
     SplitLinesWithEndings { text, position: 0 }
-}
-
-/// Iterator returned by [`split_lines`].
-#[derive(Debug, Clone)]
-pub struct SplitLines<'text> {
-    text: &'text str,
-    position: usize,
-    finished: bool,
-}
-
-impl<'text> Iterator for SplitLines<'text> {
-    type Item = &'text str;
-
-    fn next(&mut self) -> Option<&'text str> {
-        if self.finished {
-            return None;
-        }
-        let bytes = self.text.as_bytes();
-        let mut end = self.position;
-        while end < bytes.len() && !is_line_terminator(bytes[end]) {
-            end += 1;
-        }
-        let line = &self.text[self.position..end];
-        if end == bytes.len() {
-            self.finished = true;
-        }
-        self.position = end + terminator_len(self.text, end);
-        Some(line)
-    }
 }
 
 /// Iterator returned by [`split_lines_with_endings`].
@@ -149,26 +81,9 @@ mod tests {
     }
 
     #[test]
-    fn line_span_covers_the_line_without_its_terminator() {
-        let source = "one\r\ntwo\rthree";
-        assert_eq!(line_span(source, 0), Span::new(0, 3));
-        assert_eq!(line_span(source, 6), Span::new(5, 8));
-        assert_eq!(line_span(source, 14), Span::new(9, 14));
-        assert_eq!(line_span("", 0), Span::new(0, 0));
-    }
-
-    #[test]
     fn split_lines_treats_every_terminator_spelling_as_one_break() {
         let lines: Vec<&str> = split_lines("a\nb\rc\r\nd").collect();
         assert_eq!(lines, ["a", "b", "c", "d"]);
-    }
-
-    #[test]
-    fn split_lines_yields_a_final_empty_line_after_a_trailing_terminator() {
-        let lines: Vec<&str> = split_lines("a\r\n").collect();
-        assert_eq!(lines, ["a", ""]);
-        let lines: Vec<&str> = split_lines("").collect();
-        assert_eq!(lines, [""]);
     }
 
     #[test]
@@ -180,9 +95,7 @@ mod tests {
     }
 
     #[test]
-    fn terminator_count_counts_crlf_once() {
-        assert_eq!(terminator_count("a\r\nb\nc\r"), 3);
-        assert_eq!(terminator_count("abc"), 0);
+    fn contains_line_terminator_finds_a_lone_carriage_return() {
         assert!(!contains_line_terminator("abc"));
         assert!(contains_line_terminator("a\rc"));
     }

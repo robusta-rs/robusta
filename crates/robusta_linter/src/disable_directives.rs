@@ -14,12 +14,12 @@ use robusta_semantic::{AstNode, Semantic};
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::{
     identifier::is_horizontal_whitespace,
-    line_terminator::{is_line_terminator, line_content_end, line_span, terminator_len},
+    line_terminator::{is_line_terminator, terminator_len},
 };
 
 use crate::{
     LintDiagnostic, suppression_pruner,
-    utils::{has_type_binding, names_java_lang_type, removal_span},
+    utils::{has_type_binding, line_content_end, line_span, names_java_lang_type, removal_span},
 };
 
 const SUPPRESS_WARNINGS: &str = "SuppressWarnings";
