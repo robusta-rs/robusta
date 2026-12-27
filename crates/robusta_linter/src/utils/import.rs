@@ -7,7 +7,7 @@ use crate::{Fix, LintContext};
 /// Delete an import, with its lines when nothing else is on them. Returns none
 /// for an import after a documentation comment, which the deletion could hand
 /// to the next declaration.
-pub fn delete_import(context: &LintContext<'_, '_, '_>, import: Span) -> Option<Fix> {
+pub fn delete_import(context: &LintContext<'_, '_>, import: Span) -> Option<Fix> {
     // Even before another import, since a fix may delete that one too.
     if follows_documentation(context.comments(), import) {
         return None;

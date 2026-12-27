@@ -25,7 +25,7 @@ declare_robusta_lint!(
 );
 
 impl Rule for UppercaseLongSuffix {
-    fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &LintContext<'_, '_>) {
         let AstKind::IntLiteral(literal) = node.kind() else {
             return;
         };

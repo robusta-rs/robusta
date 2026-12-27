@@ -35,7 +35,7 @@ declare_robusta_lint!(
 );
 
 impl Rule for ModifierOrder {
-    fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &robusta_semantic::AstNode<'_>, context: &LintContext<'_, '_>) {
         let modifiers: &[Modifier<'_>] = match node.kind() {
             AstKind::ClassDeclaration(node) => &node.modifiers,
             AstKind::InterfaceDeclaration(node) => &node.modifiers,
@@ -61,7 +61,7 @@ impl Rule for ModifierOrder {
     }
 }
 
-fn check_run(modifiers: &[Modifier<'_>], context: &mut LintContext<'_, '_, '_>) {
+fn check_run(modifiers: &[Modifier<'_>], context: &LintContext<'_, '_>) {
     if modifiers.len() < 2
         || modifiers.windows(2).all(|pair| {
             modifier_rank(keyword_modifier(&pair[0]).kind)

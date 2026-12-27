@@ -248,7 +248,7 @@ impl RuleEnum {
         }
     }
     #[inline(never)]
-    pub(crate) fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    pub(crate) fn run(&self, node: &AstNode<'_>, context: &LintContext<'_, '_>) {
         match self {
             Self::BrokenNullCheck(rule) => rule.run(node, context),
             Self::DuplicateImport(rule) => rule.run(node, context),

@@ -44,7 +44,7 @@ declare_robusta_lint!(
 );
 
 impl Rule for RedundantReturn {
-    fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &AstNode<'_>, context: &LintContext<'_, '_>) {
         let AstKind::ReturnStatement(statement) = node.kind() else {
             return;
         };

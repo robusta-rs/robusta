@@ -126,36 +126,37 @@ impl Linter {
         suppressions: &Suppressions<'ast, '_>,
         timings: Option<&RuleTimingStore>,
     ) -> Vec<LintDiagnostic> {
-        let mut diagnostics = Vec::new();
-        let mut measurements = TIMINGS.then(|| RuleTimings::new(self.rules.len()));
+        let host = ContextHost::new(semantic, suppressions);
+        let rules: Vec<_> = self
+            .rules
+            .iter()
+            .map(|configured| {
+                let rule = configured.rule();
+                (rule, host.spawn(rule, configured.severity()))
+            })
+            .collect();
+        let mut measurements = TIMINGS.then(|| RuleTimings::new(rules.len()));
         for node in semantic.nodes().iter() {
             for &rule_index in &self.buckets[node.kind().ty() as usize] {
-                let configured = &self.rules[rule_index];
-                let rule = configured.rule();
-                let mut context = LintContext {
-                    host: ContextHost { semantic, suppressions, diagnostics: &mut diagnostics },
-                    rule_name: rule.name(),
-                    fix_capabilities: rule.fix(),
-                    severity: configured.severity(),
-                };
+                let (rule, context) = &rules[rule_index];
                 if TIMINGS {
                     measurements
                         .as_mut()
                         .expect("the timed dispatch loop allocates its measurements")
                         .stat(rule_index)
-                        .time(|| rule.run(node, &mut context));
+                        .time(|| rule.run(node, context));
                 } else {
-                    rule.run(node, &mut context);
+                    rule.run(node, context);
                 }
             }
         }
         if TIMINGS {
             measurements.expect("the timed dispatch loop allocates its measurements").merge_into(
                 timings.expect("the timed dispatch loop is selected by a timing store"),
-                self.rules.iter().map(|configured| configured.rule().name()),
+                rules.iter().map(|(rule, _)| rule.name()),
             );
         }
-        diagnostics
+        host.into_diagnostics()
     }
 }
 
@@ -217,24 +218,14 @@ public final class Example {
     /// The pre-bucketing reference dispatch: every rule tests every node.
     fn full_dispatch(linter: &Linter, semantic: &Semantic<'_>) -> Vec<LintDiagnostic> {
         let suppressions = Suppressions::new(semantic);
-        let mut diagnostics = Vec::new();
+        let host = ContextHost::new(semantic, &suppressions);
         for node in semantic.nodes().iter() {
             for configured in &linter.rules {
                 let rule = configured.rule();
-                let mut context = LintContext {
-                    host: ContextHost {
-                        semantic,
-                        suppressions: &suppressions,
-                        diagnostics: &mut diagnostics,
-                    },
-                    rule_name: rule.name(),
-                    fix_capabilities: rule.fix(),
-                    severity: configured.severity(),
-                };
-                rule.run(node, &mut context);
+                rule.run(node, &host.spawn(rule, configured.severity()));
             }
         }
-        diagnostics
+        host.into_diagnostics()
     }
 
     #[test]

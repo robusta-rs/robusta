@@ -209,7 +209,7 @@ fn generate_rule_enum_impl(rule_entries: &[RuleEntry<'_>]) -> TokenStream {
             pub(crate) fn run(
                 &self,
                 node: &AstNode<'_>,
-                context: &mut LintContext<'_, '_, '_>,
+                context: &LintContext<'_, '_>,
             ) {
                 match self { #run_arms }
             }

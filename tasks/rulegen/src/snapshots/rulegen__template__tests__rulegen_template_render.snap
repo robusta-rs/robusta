@@ -31,7 +31,7 @@ declare_robusta_lint!(
 );
 
 impl Rule for MyRule {
-    fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &AstNode<'_>, context: &LintContext<'_, '_>) {
         // FIXME: Report what the rule finds, starting with a match on `node.kind()`.
     }
 }

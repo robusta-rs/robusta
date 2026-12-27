@@ -33,7 +33,7 @@ declare_robusta_lint!(
 );
 
 impl Rule for UnusedImport {
-    fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &AstNode<'_>, context: &LintContext<'_, '_>) {
         let AstKind::ImportDeclaration(import) = node.kind() else {
             return;
         };
@@ -72,7 +72,7 @@ impl Rule for UnusedImport {
 }
 
 fn shares_import_reference(
-    context: &LintContext<'_, '_, '_>,
+    context: &LintContext<'_, '_>,
     import: &ImportDeclaration<'_>,
     symbol: &Symbol<'_>,
 ) -> bool {

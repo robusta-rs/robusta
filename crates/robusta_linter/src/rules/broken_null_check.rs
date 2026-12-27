@@ -63,7 +63,7 @@ struct BrokenGuard<'a> {
 }
 
 impl Rule for BrokenNullCheck {
-    fn run(&self, node: &AstNode<'_>, context: &mut LintContext<'_, '_, '_>) {
+    fn run(&self, node: &AstNode<'_>, context: &LintContext<'_, '_>) {
         let AstKind::BinaryExpression(binary) = node.kind() else { return };
 
         // `x == null && x.m()` or `x != null || x.m()`
@@ -100,7 +100,7 @@ struct Chain {
 
 impl Chain {
     /// The span of the whole chain, through parentheses.
-    fn span(self, context: &LintContext<'_, '_, '_>) -> Span {
+    fn span(self, context: &LintContext<'_, '_>) -> Span {
         let nodes = context.nodes();
         let mut span = nodes.kind(self.node).span();
         for ancestor in nodes.ancestor_kinds(self.node) {
@@ -120,7 +120,7 @@ fn broken_guard<'a>(
     guard: &'a Expression<'a>,
     chain: Chain,
     operand: &Expression<'a>,
-    context: &LintContext<'_, '_, '_>,
+    context: &LintContext<'_, '_>,
 ) -> Option<BrokenGuard<'a>> {
     let Expression::Binary(binary) = guard.without_parentheses() else { return None };
 
@@ -161,14 +161,14 @@ fn null_compared_name<'a>(
 /// A field is refused, since a call earlier in the chain can set it.
 fn local_or_parameter(
     name: &IdentifierReference<'_>,
-    context: &LintContext<'_, '_, '_>,
+    context: &LintContext<'_, '_>,
 ) -> Option<SymbolId> {
     let scoping = context.scoping();
     let symbol = scoping.reference(name.reference_id()).symbol_id()?;
     scoping.symbol(symbol).kind().is_local_or_parameter().then_some(symbol)
 }
 
-fn is_written_within(operand: Span, symbol: SymbolId, context: &LintContext<'_, '_, '_>) -> bool {
+fn is_written_within(operand: Span, symbol: SymbolId, context: &LintContext<'_, '_>) -> bool {
     references_within(operand, symbol, context).any(|(_, kind)| kind.is_write())
 }
 
@@ -176,7 +176,7 @@ fn is_written_within(operand: Span, symbol: SymbolId, context: &LintContext<'_, 
 fn dereference_within(
     operand: Span,
     symbol: SymbolId,
-    context: &LintContext<'_, '_, '_>,
+    context: &LintContext<'_, '_>,
 ) -> Option<Span> {
     let declared_wrapper = declared_type(symbol, context) == OperandType::Wrapper;
     references_within(operand, symbol, context)
@@ -186,7 +186,7 @@ fn dereference_within(
 fn references_within<'a>(
     operand: Span,
     symbol: SymbolId,
-    context: &'a LintContext<'_, '_, '_>,
+    context: &'a LintContext<'_, '_>,
 ) -> impl Iterator<Item = (NodeId, ReferenceKind)> + 'a {
     context
         .scoping()
@@ -200,7 +200,7 @@ fn references_within<'a>(
 fn dereference_at(
     node_id: NodeId,
     declared_wrapper: bool,
-    context: &LintContext<'_, '_, '_>,
+    context: &LintContext<'_, '_>,
 ) -> Option<Span> {
     let nodes = context.nodes();
     let kind = nodes.kind(node_id);
@@ -314,7 +314,7 @@ enum OperandType {
     Other,
 }
 
-fn operand_type(expression: &Expression<'_>, context: &LintContext<'_, '_, '_>) -> OperandType {
+fn operand_type(expression: &Expression<'_>, context: &LintContext<'_, '_>) -> OperandType {
     match expression.without_parentheses() {
         // A unary operator yields a primitive, while `++x` has the type of `x`,
         // which may be a wrapper (JLS 15.15).
@@ -340,7 +340,7 @@ fn operand_type(expression: &Expression<'_>, context: &LintContext<'_, '_, '_>) 
 
 /// The type a local variable or parameter is declared with. `var`, an array,
 /// and a compact constructor's implicit parameter are not looked through.
-fn declared_type(symbol: SymbolId, context: &LintContext<'_, '_, '_>) -> OperandType {
+fn declared_type(symbol: SymbolId, context: &LintContext<'_, '_>) -> OperandType {
     let nodes = context.nodes();
     let declaration = context.scoping().symbol(symbol).declaration_node_id();
     let ty = match nodes.kind(declaration) {
@@ -366,7 +366,7 @@ fn declared_type(symbol: SymbolId, context: &LintContext<'_, '_, '_>) -> Operand
 
 /// Whether `ty` is a `java.lang` wrapper class, written in full or by a simple
 /// name that names it.
-fn is_wrapper(ty: &ClassType<'_>, context: &LintContext<'_, '_, '_>) -> bool {
+fn is_wrapper(ty: &ClassType<'_>, context: &LintContext<'_, '_>) -> bool {
     const WRAPPERS: [&str; 8] =
         ["Boolean", "Byte", "Character", "Double", "Float", "Integer", "Long", "Short"];
     if !WRAPPERS.contains(&ty.name()) {
