@@ -18,29 +18,6 @@ pub fn find_editorconfig(directory: &Path) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
-#[derive(Debug)]
-pub enum ReadError {
-    Read { path: PathBuf, source: std::io::Error },
-}
-
-impl fmt::Display for ReadError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Read { path, source } => {
-                write!(f, "{}: failed to read .editorconfig: {source}", path.display())
-            }
-        }
-    }
-}
-
-impl std::error::Error for ReadError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        match self {
-            Self::Read { source, .. } => Some(source),
-        }
-    }
-}
-
 /// One parsed `.editorconfig`.
 #[derive(Debug)]
 pub struct ConfigFile {
@@ -49,9 +26,9 @@ pub struct ConfigFile {
 }
 
 impl ConfigFile {
-    pub fn load(path: &Path) -> Result<Self, ReadError> {
+    pub fn load(path: &Path) -> Result<Self, String> {
         let source = std::fs::read_to_string(path)
-            .map_err(|source| ReadError::Read { path: path.to_path_buf(), source })?;
+            .map_err(|err| format!("{}: failed to read .editorconfig: {err}", path.display()))?;
         Ok(Self::from_source(path.to_path_buf(), &source))
     }
 
@@ -92,7 +69,7 @@ pub struct Resolver {
 
 impl Resolver {
     /// Discover and parse the `.editorconfig` files for `input`.
-    pub fn for_input(input: &Path) -> Result<Option<Self>, ReadError> {
+    pub fn for_input(input: &Path) -> Result<Option<Self>, String> {
         let Some(path) = input.ancestors().find_map(find_editorconfig) else {
             return Ok(None);
         };
@@ -342,7 +319,7 @@ mod tests {
     /// The options `input` resolves to when `robusta.yaml` sets `config`.
     fn resolve(resolver: &Resolver, input: &Path, mut config: FormatConfig) -> Options {
         apply_editorconfig(&mut config, &resolver.resolve(input)).expect("widths are in range");
-        to_robusta_formatter(&config, validate(&config, None).expect("filled config is valid"))
+        to_robusta_formatter(&config, validate(&config).expect("filled config is valid"))
     }
 
     /// What `apply_editorconfig` returns for a lone `[*.java]` section.

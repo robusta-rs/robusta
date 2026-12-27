@@ -72,7 +72,7 @@ impl FormatPolicy {
                 format!("{}: {err}", resolver.origin(path, err.property).display())
             })?;
         }
-        let validated = validate(&config, None).expect(
+        let validated = validate(&config).expect(
             "robusta.yaml and its overrides passed the gate and .editorconfig fills only in-range values",
         );
         let resolved = Arc::new(to_robusta_formatter(&config, validated));
