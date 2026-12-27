@@ -152,7 +152,6 @@ impl TokenKind {
         crate::keyword::match_keyword(text.as_bytes())
     }
 
-    // Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_parser/src/lexer/kind.rs
     /// The token as a diagnostic names it: its spelling where it has one, otherwise what it is.
     pub const fn to_str(self) -> &'static str {
         match self {

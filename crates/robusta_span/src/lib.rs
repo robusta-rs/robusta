@@ -1,3 +1,4 @@
+// Directory adapted from https://github.com/oxc-project/oxc/tree/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_span/src
 //! Source spans and related helpers for robusta.
 //!
 //! A [`Span`] is a byte range into the original source text. Line and column

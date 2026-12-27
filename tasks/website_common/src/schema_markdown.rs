@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/tasks/website_common/src/schema_markdown.rs
-
 use handlebars::Handlebars;
 use itertools::Itertools;
 use schemars::schema::{

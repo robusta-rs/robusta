@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/crates/oxc_linter/src/context/mod.rs
+// Directory adapted from https://github.com/oxc-project/oxc/tree/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_linter/src/context
 use std::ops::Deref;
 
 use robusta_diagnostics::{RobustaDiagnostic, Severity};

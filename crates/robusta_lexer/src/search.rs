@@ -1,4 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/6a556d448e3cf937a0c334cb1f20d6a1d8b047a1/crates/oxc_parser/src/lexer/search.rs
 //! Search source text for combinations of byte values.
 //!
 //! * `prefix_len` counts consecutive matching bytes, checking a chunk at a time.

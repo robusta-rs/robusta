@@ -1,5 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/82c924496c2e1c79e05b29e40377f6b703a2cd6a/crates/oxc_span/src/labeled_span.rs
-
 use crate::Span;
 
 /// A labeled source [`Span`].

@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/lexer/mod.rs
+// Directory adapted from https://github.com/oxc-project/oxc/tree/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_parser/src/lexer
 use memchr::memmem::Finder;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;

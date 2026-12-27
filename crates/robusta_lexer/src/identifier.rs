@@ -1,4 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/lexer/identifier.rs
 use robusta_syntax::identifier::{
     IdentifierPart, identifier_part, is_identifier_ignorable_ascii, is_identifier_part_ascii,
     remove_ignorable_characters,

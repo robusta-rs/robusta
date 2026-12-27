@@ -1,3 +1,4 @@
+// Directory adapted from https://github.com/oxc-project/oxc/tree/0e6498f7e218420153910074d5a55bbef7c1c1d4/tasks/website_common/src
 use cow_utils::CowUtils;
 
 mod schema_json;
@@ -6,7 +7,6 @@ mod schema_markdown;
 pub use schema_json::{generate_schema_json, root_schema};
 pub use schema_markdown::{Renderer, Section};
 
-// Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/tasks/website_common/src/lib.rs
 /// Turn bpaf's raw markdown into website-ready markdown.
 #[must_use]
 pub fn generate_cli_docs(raw_markdown: &str) -> String {

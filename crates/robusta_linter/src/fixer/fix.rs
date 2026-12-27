@@ -1,4 +1,3 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/crates/oxc_linter/src/fixer/fix.rs
 use std::{borrow::Cow, ops::Deref};
 
 use bitflags::bitflags;
