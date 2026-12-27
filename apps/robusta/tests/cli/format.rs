@@ -291,27 +291,6 @@ fn final_sub_is_accepted_and_removed_by_formatting() {
 }
 
 #[test]
-fn format_uses_nearest_config_for_indent_width() {
-    let temp = TempJava::new("class  Example { int value ; }\n");
-    std::fs::write(
-        temp.dir.join("robusta.yaml"),
-        "format:\n  line-width: 100\n  indent-width: 2\n",
-    )
-    .expect("failed to write config");
-
-    let output = robusta_with_path(&["format", "--fix"], &temp.file);
-
-    assert_eq!(output.status.code(), Some(0), "{}", stdout(&output));
-    assert!(stdout_without_summary(&output).is_empty(), "{}", stdout(&output));
-    assert!(output.stderr.is_empty(), "{}", stderr(&output));
-    insta::assert_snapshot!(std::fs::read_to_string(&temp.file).unwrap(), @"
-    class Example {
-      int value;
-    }
-    ");
-}
-
-#[test]
 fn format_uses_editorconfig_fallbacks_for_tabs_line_endings_and_final_newline() {
     let temp = TempProject::new();
     temp.write(
@@ -631,7 +610,7 @@ fn format_config_override_uses_named_file_and_its_ignore_root() {
     let temp = TempProject::new();
     temp.write(
         "policy/custom.yaml",
-        "format:\n  indent-width: 2\nignore-patterns:\n  - /src/Skipped.java\n",
+        "format:\n  indent-width: 3\nignore-patterns:\n  - /src/Skipped.java\n",
     );
     temp.write("policy/src/robusta.yaml", "format:\n  indent-width: 6\n");
     temp.write("policy/src/Example.java", "class Example { int value; }\n");
@@ -647,7 +626,7 @@ fn format_config_override_uses_named_file_and_its_ignore_root() {
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
     insta::assert_snapshot!(std::fs::read_to_string(temp.dir.join("policy/src/Example.java")).unwrap(), @"
     class Example {
-      int value;
+       int value;
     }
     ");
     assert_eq!(

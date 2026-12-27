@@ -463,8 +463,8 @@ long second=20l; // robusta-disable-line -- generated
 
 #[test]
 fn check_uses_nearest_config_for_indent_width() {
-    let temp = TempJava::new("class Example {\n  int value;\n}\n");
-    std::fs::write(temp.dir.join("robusta.yaml"), "format:\n  indent-width: 2\n")
+    let temp = TempJava::new("class Example {\n    int value;\n}\n");
+    std::fs::write(temp.dir.join("robusta.yaml"), "format:\n  indent-width: 4\n")
         .expect("failed to write config");
 
     let output = robusta_with_path(&["check"], &temp.file);

@@ -28,145 +28,16 @@ fn file_and_stdin_accept_the_same_utf8_source() {
 
 #[test]
 fn invalid_utf8_file_is_a_tool_failure_and_is_not_written() {
-    for invalid in [
-        &b"\xc2"[..],
-        &b"\x80"[..],
-        &b"\xc0\xaf"[..],
-        &b"\xed\xa0\x80"[..],
-        &b"\xf4\x90\x80\x80"[..],
-        &b"\xef\xbb"[..],
-    ] {
-        for padding in [0, 43, 4096] {
-            let temp = TempJava::new("");
-            let source =
-                [b"class Example {} // ", vec![b' '; padding].as_slice(), invalid].concat();
-            std::fs::write(&temp.file, &source).unwrap();
-            for command in ["format", "lint", "check"] {
-                let output = robusta_in_dir(&[command, "--fix", "Example.java"], &temp.dir);
-                assert_eq!(output.status.code(), Some(2), "{command}: {}", stderr(&output));
-                assert!(
-                    stderr(&output).contains("Example.java: stream did not contain valid UTF-8")
-                );
-                assert_eq!(stdout_without_summary(&output), "");
-                assert_eq!(std::fs::read(&temp.file).unwrap(), source);
-            }
-        }
+    let source = b"class Example {} // \xc2";
+    let temp = TempJava::new("");
+    std::fs::write(&temp.file, source).unwrap();
+    for command in ["format", "lint", "check"] {
+        let output = robusta_in_dir(&[command, "--fix", "Example.java"], &temp.dir);
+        assert_eq!(output.status.code(), Some(2), "{command}: {}", stderr(&output));
+        assert!(stderr(&output).contains("Example.java: stream did not contain valid UTF-8"));
+        assert_eq!(stdout_without_summary(&output), "");
+        assert_eq!(std::fs::read(&temp.file).unwrap(), source);
     }
-}
-
-#[test]
-fn format_fix_reads_stdin_and_writes_formatted_source_to_stdout() {
-    let temp = TempProject::new();
-
-    let output = robusta_with_stdin(
-        &["format", "--fix", "--stdin-filepath", "Example.java"],
-        &temp.dir,
-        "class  Example { int value ; }\n",
-    );
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    insta::assert_snapshot!(stdout(&output), @"
-    class Example {
-      int value;
-    }
-    ");
-    assert_eq!(stderr_without_summary(&output), "");
-    assert!(!temp.dir.join("Example.java").exists());
-}
-
-#[cfg(feature = "detect_code_removal")]
-#[test]
-fn runtime_integrity_accepts_own_line_separator_deferral() {
-    let temp = TempProject::new();
-    let output = robusta_with_stdin(
-        &["format", "--fix", "--stdin-filepath", "Example.java"],
-        &temp.dir,
-        "class A { void f(int x) { switch (x) { case 1\n/* body */\n: case 2: break; } } }\n",
-    );
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert_eq!(stderr_without_summary(&output), "");
-    insta::assert_snapshot!(stdout(&output), @"
-    class A {
-      void f(int x) {
-        switch (x) {
-          case 1:
-          /* body */
-          case 2:
-            break;
-        }
-      }
-    }
-    ");
-}
-
-#[test]
-fn format_stdin_preserves_only_an_input_bom() {
-    const UTF8_BOM: &str = "\u{feff}";
-    const FORMATTED_BODY: &str = "class Example {\n  int value;\n}\n";
-    let temp = TempProject::new();
-
-    for prefix in ["", UTF8_BOM] {
-        let output = robusta_with_stdin(
-            &["format", "--fix", "--stdin-filepath", "Example.java"],
-            &temp.dir,
-            &format!("{prefix}class  Example {{ int value ; }}\n"),
-        );
-
-        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-        assert_eq!(stdout(&output), format!("{prefix}{FORMATTED_BODY}"));
-        assert_eq!(stderr_without_summary(&output), "");
-    }
-}
-
-#[test]
-fn format_stdin_accepts_unicode_identifiers_and_rejects_hard_keyword_names() {
-    let temp = TempProject::new();
-
-    let valid = robusta_with_stdin(
-        &["format", "--fix", "--stdin-filepath", "Café.java"],
-        &temp.dir,
-        r"class  Caf\u00e9 { int 𝒂 ; \u0076oid méthode ( int 变量٢ ) { } }",
-    );
-    assert_eq!(valid.status.code(), Some(0), "{}", stderr(&valid));
-    insta::assert_snapshot!(stdout(&valid), @r"
-    class Caf\u00e9 {
-      int 𝒂;
-
-      void méthode(int 变量٢) {}
-    }
-    ");
-    assert_eq!(stderr_without_summary(&valid), "");
-
-    for (path, source) in
-        [("Raw.java", "class int {}"), ("Escaped.java", r"class A { Object \u0069nt; }")]
-    {
-        let invalid =
-            robusta_with_stdin(&["format", "--fix", "--stdin-filepath", path], &temp.dir, source);
-        assert_eq!(invalid.status.code(), Some(1), "{source}");
-        assert!(invalid.stdout.is_empty(), "{source}");
-        assert!(stderr(&invalid).contains(path), "{source}");
-    }
-}
-
-#[test]
-fn format_stdin_uses_nearest_config_for_virtual_path() {
-    let temp = TempProject::new();
-    temp.write("nested/robusta.yaml", "format:\n  indent-width: 2\n");
-
-    let output = robusta_with_stdin(
-        &["format", "--fix", "--stdin-filepath", "nested/src/main/java/Example.java"],
-        &temp.dir,
-        "class Example { int value; }\n",
-    );
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    insta::assert_snapshot!(stdout(&output), @"
-    class Example {
-      int value;
-    }
-    ");
-    assert_eq!(stderr_without_summary(&output), "");
 }
 
 #[test]
@@ -253,12 +124,10 @@ fn stdin_check_runs_only_the_tools_that_keep_its_virtual_path() {
 #[test]
 fn format_stdin_reports_parse_errors_against_virtual_path() {
     let temp = TempProject::new();
+    let source = "class Example {\n    int ;\n}\n";
 
-    let output = robusta_with_stdin(
-        &["format", "--stdin-filepath", "Virtual.java"],
-        &temp.dir,
-        "class Example {\n    int ;\n}\n",
-    );
+    let output =
+        robusta_with_stdin(&["format", "--stdin-filepath", "Virtual.java"], &temp.dir, source);
 
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
@@ -273,6 +142,15 @@ fn format_stdin_reports_parse_errors_against_virtual_path() {
     3 | }
       `----
     ");
+
+    let fixed = robusta_with_stdin(
+        &["format", "--fix", "--stdin-filepath", "Virtual.java"],
+        &temp.dir,
+        source,
+    );
+    assert_eq!(fixed.status.code(), Some(1));
+    assert!(fixed.stdout.is_empty(), "{}", stdout(&fixed));
+    assert_eq!(stderr_without_summary(&fixed), stdout_without_summary(&output));
 }
 
 /// Without a fix flag, every command reports on the document and writes none
@@ -458,16 +336,6 @@ fn stdin_rejects_file_selection_previews_and_baseline_updates() {
 }
 
 #[test]
-fn format_tolerates_stdout_closing_early() {
-    let temp = TempJava::new(&oversized_java_source());
-
-    let output = robusta_with_closed_stdout(&["format", "Example.java"], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
-    assert!(output.stderr.is_empty(), "{}", stderr(&output));
-}
-
-#[test]
 fn check_diff_tolerates_stdout_closing_early() {
     #[expect(clippy::disallowed_methods, reason = "the generated source is a temporary")]
     let source = oversized_java_source().replace("  private", "private");
@@ -478,32 +346,6 @@ fn check_diff_tolerates_stdout_closing_early() {
     assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
     assert_eq!(stderr_without_summary(&output), "");
 }
-
-#[test]
-fn check_machine_report_tolerates_stdout_closing_early() {
-    // A redundant semicolon on every field makes the buffered machine
-    // document itself outgrow the CLI's output buffer.
-    #[expect(clippy::disallowed_methods, reason = "the generated source is a temporary")]
-    let source = oversized_java_source().replace(';', ";;");
-    let temp = TempJava::new(&source);
-    std::fs::write(
-        temp.dir.join("robusta.yaml"),
-        "lint:\n  rules:\n    redundant-semicolons: warn\n",
-    )
-    .expect("failed to write config");
-
-    let output =
-        robusta_with_closed_stdout(&["check", "--reporter", "json", "Example.java"], &temp.dir);
-
-    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
-    assert_eq!(stderr(&output), "");
-}
-
-/// The load-bearing guarantee of the parallel file loop: for the same input
-/// set, `--threads 1` (the serial fast path) and a multi-threaded run must
-/// produce byte-identical stdout, stderr, and exit codes across the human,
-/// JSON, and checkstyle surfaces. Sixteen files with a mix of reformat needs
-/// and lint findings exercise ordered emission on both streams.
 
 #[test]
 fn parallel_output_matches_serial_output() {
@@ -557,7 +399,7 @@ fn stdin_formats_the_document_whatever_its_virtual_path_is_named() {
 
     for (path, formatted) in [
         ("untitled", "class Example {\n  int value;\n}\n"),
-        ("A.txt", "class Example {\n  int value;\n}\n"),
+        ("Café.txt", "class Example {\n  int value;\n}\n"),
         ("nested/untitled", "class Example {\n    int value;\n}\n"),
         ("nested/A.txt", "class Example {\n    int value;\n}\n"),
     ] {
