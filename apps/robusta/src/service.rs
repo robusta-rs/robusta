@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::io;
 use std::path::Path;
@@ -6,6 +7,7 @@ use robusta_allocator::{Allocator, AllocatorPool};
 use robusta_diagnostics::{DiagnosticService, Error, FileReport, RobustaDiagnostic, Severity};
 use robusta_formatter::Options;
 use robusta_linter::{FixKind, LintDiagnostic, LintOptions, Linter, RuleTimingStore, apply_fixes};
+use robusta_parser::{ParserReturn, Source};
 use robusta_semantic::SemanticBuilder;
 
 use crate::baseline::{self, Baseline};
@@ -103,9 +105,9 @@ pub struct FileRun<'run> {
     pub allocator_pool: AllocatorPool,
 }
 
-struct ProcessedFile {
-    original: String,
-    candidate: String,
+struct ProcessedFile<'a> {
+    original: &'a str,
+    candidate: Cow<'a, str>,
     /// The diagnostics of the candidate in a run that writes it, and otherwise
     /// of the original.
     diagnostics: Vec<LintDiagnostic>,
@@ -129,10 +131,12 @@ fn failed_outcome(file: &SelectedFile, run: &FileRun<'_>, failure: &FileFailure)
 
 fn processed_outcome(file: &SelectedFile, run: &FileRun<'_>) -> Result<FileOutcome, FileFailure> {
     let execution = run.execution;
-    let mut processed = process_file(file, run)?;
+    // Holds the file's source and its first tree.
+    let allocator = run.allocator_pool.get();
+    let mut processed = process_file(file, run, &allocator)?;
     let changed = processed.candidate != processed.original;
     if execution.is_write() && run.stdin.is_none() && changed {
-        std::fs::write(&file.path, &processed.candidate)
+        std::fs::write(&file.path, processed.candidate.as_ref())
             .map_err(|error| FileFailure::tool(&file.display_path, &error))?;
     }
     // Filter after fixing, so an allowance never blocks a fix. A file the run
@@ -151,10 +155,10 @@ fn processed_outcome(file: &SelectedFile, run: &FileRun<'_>) -> Result<FileOutco
 fn processed_report(
     file: &SelectedFile,
     run: &FileRun<'_>,
-    processed: &ProcessedFile,
+    processed: &ProcessedFile<'_>,
 ) -> Option<FileReport> {
     let is_write = run.execution.is_write();
-    let source = if is_write { &processed.candidate } else { &processed.original };
+    let source = if is_write { &processed.candidate } else { processed.original };
     let format = (processed.unformatted && !is_write).then(output_formatter::format_diagnostic);
     // With the default reporter, the diff or path a preview writes stands for
     // the `format` diagnostic, which still counts.
@@ -211,21 +215,27 @@ fn file_report(
     })
 }
 
-fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile, FileFailure> {
-    let original = match run.stdin {
-        Some(source) => source.to_owned(),
-        None => read_source(&file.path, &file.display_path)?,
+fn process_file<'a>(
+    file: &SelectedFile,
+    run: &FileRun<'_>,
+    allocator: &'a Allocator,
+) -> Result<ProcessedFile<'a>, FileFailure> {
+    let failure = |error| FileFailure::tool(&file.display_path, &error);
+    let mut source = match run.stdin {
+        Some(source) => Source::from_str(source, allocator),
+        None => Source::read_from_file(&file.path, allocator).map_err(failure)?,
     };
+    let original = source_text(&mut source).map_err(failure)?;
     // Every file under `format`, and a file `check` formats but does not lint.
     let (Execution::Check(fix, _) | Execution::Lint(fix, _), Some(linter)) =
         (run.execution, file.linter())
     else {
         let options = file.format_options().expect("selection drops a file no tool processes");
-        let candidate = format_source(&run.allocator_pool, &original, options)?;
+        let candidate = format_source(source, options)?;
         return Ok(ProcessedFile {
             unformatted: candidate != original,
             original,
-            candidate,
+            candidate: Cow::Owned(candidate),
             diagnostics: Vec::new(),
         });
     };
@@ -240,34 +250,36 @@ fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile,
     // the run formats, its formatted form.
     let (found, formatted) = match options {
         Some(options) => {
-            let Analysis { formatted, diagnostics } = analyze_source(&original, options, pass)?;
+            let Analysis { formatted, diagnostics } = analyze_source(source, options, pass)?;
             (diagnostics, Some(formatted))
         }
-        None => (lint_source(&original, pass)?, None),
+        None => (lint_source(source, pass)?, None),
     };
     let unformatted = formatted.as_ref().is_some_and(|formatted| *formatted != original);
     let fixed = match fix {
         FixExecution::Verify => None,
         FixExecution::Preview { fix_kind, .. } | FixExecution::Write { fix_kind } => {
-            transform_lint_source(&file.display_path, &original, &found, pass, fix_kind)?
+            transform_lint_source(&file.display_path, original, &found, pass, fix_kind)?
         }
     };
     let formatted = match (&fixed, options) {
         (Some(fixed), Some(options)) => {
-            Some(format_source(pass.allocator_pool, &fixed.code, options)?)
+            let allocator = pass.allocator_pool.get();
+            Some(format_source(Source::from_str(&fixed.code, &allocator), options)?)
         }
         _ => formatted,
     };
     let (candidate, diagnostics) = if run.execution.is_write() {
-        let fixed = fixed.unwrap_or_else(|| Fixed { code: original.clone(), diagnostics: found });
+        let fixed =
+            fixed.unwrap_or_else(|| Fixed { code: original.to_owned(), diagnostics: found });
         let Fixed { code, diagnostics } = match formatted {
             Some(formatted) => relint_formatted_source(fixed, formatted, pass)?,
             None => fixed,
         };
-        (code, diagnostics)
+        (Cow::Owned(code), diagnostics)
     } else {
         let candidate = formatted.or_else(|| fixed.map(|fixed| fixed.code));
-        (candidate.unwrap_or_else(|| original.clone()), found)
+        (candidate.map_or(Cow::Borrowed(original), Cow::Owned), found)
     };
     Ok(ProcessedFile { original, candidate, diagnostics, unformatted })
 }
@@ -276,13 +288,13 @@ fn process_file(file: &SelectedFile, run: &FileRun<'_>) -> Result<ProcessedFile,
 fn processed_output(
     file: &SelectedFile,
     run: &FileRun<'_>,
-    processed: ProcessedFile,
+    processed: ProcessedFile<'_>,
     changed: bool,
 ) -> String {
     match run.execution.preview_output() {
         Some(PreviewOutput::Diff) if changed => output_formatter::unified_diff(
             &file.display_path,
-            &processed.original,
+            processed.original,
             &processed.candidate,
             ReportStream::Stdout.color(&run.color),
         ),
@@ -290,7 +302,7 @@ fn processed_output(
             format!("{}\n", file.display_path.display())
         }
         // A stdin document goes to stdout even when unchanged.
-        None if run.stdin.is_some() && run.execution.is_write() => processed.candidate,
+        None if run.stdin.is_some() && run.execution.is_write() => processed.candidate.into_owned(),
         _ => String::new(),
     }
 }
@@ -328,7 +340,7 @@ fn transform_lint_source(
             break;
         }
         let code = fixed.code.into_owned();
-        let diagnostics = lint_source(&code, pass)?;
+        let diagnostics = lint_text(&code, pass)?;
         last = Some(Fixed { code, diagnostics });
     }
     Ok(last)
@@ -344,7 +356,7 @@ fn relint_formatted_source(
     if formatted == fixed.code {
         return Ok(fixed);
     }
-    let diagnostics = if pass.is_empty() { Vec::new() } else { lint_source(&formatted, pass)? };
+    let diagnostics = if pass.is_empty() { Vec::new() } else { lint_text(&formatted, pass)? };
     Ok(Fixed { code: formatted, diagnostics })
 }
 
@@ -354,48 +366,40 @@ struct Analysis {
 }
 
 fn analyze_source(
-    source: &str,
+    source: Source<'_>,
     options: &Options,
     pass: LintPass<'_>,
 ) -> Result<Analysis, FileFailure> {
-    with_parsed_source(pass.allocator_pool, source, |allocator, result| {
-        let unit = &result.unit;
-        let diagnostics = if pass.is_empty() { Vec::new() } else { pass.run(result)? };
-        let formatted = robusta_formatter::format_compilation_unit(allocator, unit, options);
-        verify_formatted_source(source, &formatted, options);
-        Ok(Analysis { formatted, diagnostics })
-    })?
+    let allocator = source.allocator();
+    let result = parse_source(source)?;
+    let diagnostics = if pass.is_empty() { Vec::new() } else { pass.run(&result)? };
+    Ok(Analysis { formatted: format_parsed(allocator, &result, options), diagnostics })
 }
 
-/// Run `operation` over a cleanly parsed tree, in an arena leased from
-/// `allocator_pool` that holds the tree and returns to the pool afterwards.
-///
-/// A recovered tree fails too: formatting and linting need source the parser
-/// accepted whole.
-fn with_parsed_source<T>(
-    allocator_pool: &AllocatorPool,
-    source: &str,
-    operation: impl FnOnce(&Allocator, &robusta_parser::ParserReturn<'_>) -> T,
-) -> Result<T, FileFailure> {
-    let allocator = allocator_pool.get();
-    let result = robusta_parser::parse(&allocator, source);
+/// Parse `source`, failing unless the parser accepted it whole, as formatting
+/// and linting need.
+fn parse_source(source: Source<'_>) -> Result<ParserReturn<'_>, FileFailure> {
+    let result = source.parse();
     if !result.diagnostics.is_empty() {
-        return Err(FileFailure::rejected(source, result.diagnostics));
+        return Err(FileFailure::rejected(result.unit.source_text, result.diagnostics));
     }
-    Ok(operation(&allocator, &result))
+    Ok(result)
 }
 
-fn format_source(
-    allocator_pool: &AllocatorPool,
-    source: &str,
+fn format_source(source: Source<'_>, options: &Options) -> Result<String, FileFailure> {
+    let allocator = source.allocator();
+    let result = parse_source(source)?;
+    Ok(format_parsed(allocator, &result, options))
+}
+
+fn format_parsed<'a>(
+    allocator: &'a Allocator,
+    result: &'a ParserReturn<'a>,
     options: &Options,
-) -> Result<String, FileFailure> {
-    with_parsed_source(allocator_pool, source, |allocator, result| {
-        let formatted =
-            robusta_formatter::format_compilation_unit(allocator, &result.unit, options);
-        verify_formatted_source(source, &formatted, options);
-        formatted
-    })
+) -> String {
+    let formatted = robusta_formatter::format_compilation_unit(allocator, &result.unit, options);
+    verify_formatted_source(result.unit.source_text, &formatted, options);
+    formatted
 }
 
 /// Run the opt-in formatter safety nets at the application boundary, on each
@@ -425,17 +429,12 @@ fn verify_formatted_source(source: &str, formatted: &str, options: &Options) {
     }
 }
 
-// Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/apps/oxfmt/src/core/utils.rs
-fn read_source(path: &Path, display_path: &Path) -> Result<String, FileFailure> {
-    let bytes = std::fs::read(path).map_err(|error| FileFailure::tool(display_path, &error))?;
-    if simdutf8::basic::from_utf8(&bytes).is_err() {
-        return Err(FileFailure::tool(
-            display_path,
-            &io::Error::new(io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"),
-        ));
-    }
-    // SAFETY: simdutf8 validated these exact bytes, which have not been modified.
-    Ok(unsafe { String::from_utf8_unchecked(bytes) })
+/// Get the text of a source that was read, with the error of
+/// [`read_to_string`](io::Read::read_to_string) when it is not UTF-8.
+pub fn source_text<'a>(source: &mut Source<'a>) -> io::Result<&'a str> {
+    source.as_str().map_err(|_| {
+        io::Error::new(io::ErrorKind::InvalidData, "stream did not contain valid UTF-8")
+    })
 }
 
 /// What every lint pass over one file shares.
@@ -456,10 +455,7 @@ impl LintPass<'_> {
 
     /// Lint cleanly parsed source, or fail with the errors semantic analysis
     /// finds, without running any rule.
-    fn run(
-        self,
-        result: &robusta_parser::ParserReturn<'_>,
-    ) -> Result<Vec<LintDiagnostic>, FileFailure> {
+    fn run(self, result: &ParserReturn<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
         let ret = SemanticBuilder::new().build(&result.unit);
         if !ret.diagnostics.is_empty() {
             return Err(FileFailure::rejected(result.unit.source_text, ret.diagnostics));
@@ -474,8 +470,14 @@ impl LintPass<'_> {
     }
 }
 
-fn lint_source(source: &str, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
-    with_parsed_source(pass.allocator_pool, source, |_, result| pass.run(result))?
+fn lint_source(source: Source<'_>, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
+    pass.run(&parse_source(source)?)
+}
+
+/// Lint a text that fixing or formatting produced, in an arena of its own.
+fn lint_text(text: &str, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
+    let allocator = pass.allocator_pool.get();
+    lint_source(Source::from_str(text, &allocator), pass)
 }
 
 #[cfg(test)]
@@ -486,26 +488,6 @@ mod tests {
     use crate::output_formatter::{format_diagnostic, test_support::position};
 
     use super::*;
-
-    #[test]
-    fn every_parse_returns_an_empty_arena_for_the_next_file() {
-        let pool = AllocatorPool::new(1);
-
-        let used = with_parsed_source(&pool, "class A {}\n", |allocator, _| allocator.used_bytes());
-        assert!(used.is_ok_and(|used| used > 0));
-        let retained = {
-            let arena = pool.get();
-            assert_eq!(arena.used_bytes(), 0);
-            arena.capacity()
-        };
-        assert!(retained > 0);
-
-        let failed = with_parsed_source(&pool, "class {\n", |_, _| ());
-        assert!(matches!(failed, Err(FileFailure::Rejected { .. })));
-        let arena = pool.get();
-        assert_eq!(arena.used_bytes(), 0);
-        assert_eq!(arena.capacity(), retained);
-    }
 
     /// A parse error is positioned like a rule's diagnostic, but carries no
     /// rule identity.

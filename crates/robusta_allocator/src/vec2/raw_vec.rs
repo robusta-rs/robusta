@@ -160,6 +160,23 @@ impl<'a, T, A: Alloc> RawVec<'a, T, A> {
         }
     }
 
+    /// Ensures that the buffer contains at least enough space to hold
+    /// `len + additional` elements. If it doesn't already, will reallocate the
+    /// minimum possible amount of memory necessary.
+    ///
+    /// # Panics
+    ///
+    /// * Panics if the requested capacity exceeds `u32::MAX` bytes.
+    /// * Panics on 32-bit platforms if the requested capacity exceeds
+    ///   `isize::MAX` bytes.
+    pub fn reserve_exact(&mut self, len: u32, additional: usize) {
+        if self.needs_to_grow(len, additional)
+            && let Err(err) = self.grow_exact(len, additional)
+        {
+            handle_error(err);
+        }
+    }
+
     /// A specialized version of `self.reserve(len, 1)` which requires the
     /// caller to ensure `len == self.capacity()`.
     //
@@ -182,6 +199,13 @@ impl<T, A: Alloc> RawVec<'_, T, A> {
         additional > self.capacity_u32().wrapping_sub(len) as usize
     }
 
+    /// Helper method to reserve exactly the additional space, reallocating the backing memory.
+    /// The caller is responsible for confirming that there is not already enough space available.
+    fn grow_exact(&mut self, len: u32, additional: usize) -> Result<(), AllocError> {
+        let cap = (len as usize).checked_add(additional).ok_or(AllocError::CapacityOverflow)?;
+        self.grow_to(cap)
+    }
+
     /// Helper method to reserve additional space, reallocating the backing memory.
     /// The caller is responsible for confirming that there is not already enough space available.
     fn grow_amortized(&mut self, len: u32, additional: usize) -> Result<(), AllocError> {
@@ -194,7 +218,11 @@ impl<T, A: Alloc> RawVec<'_, T, A> {
         // This guarantees exponential growth. The doubling cannot overflow
         // because `cap <= isize::MAX` and the type of `cap` is `u32`.
         let cap = cmp::max((self.capacity_u32() as usize) * 2, required_cap);
+        self.grow_to(cap)
+    }
 
+    /// Reallocate the backing memory with space for `cap` elements.
+    fn grow_to(&mut self, cap: usize) -> Result<(), AllocError> {
         let new_layout = Layout::array::<T>(cap).map_err(|_| AllocError::CapacityOverflow)?;
 
         self.ptr = self.finish_grow(new_layout)?.cast();

@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/3db9f297b8aeaf6e7eccff1ba82c348d4c49af7a/crates/oxc_parser/src/lib.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_parser/src/lib.rs
 
 //! Recursive-descent parser for Java 27 syntax.
 //!
@@ -54,6 +54,7 @@ mod cursor;
 mod error_handler;
 mod list;
 mod modifiers;
+mod source;
 
 mod java;
 
@@ -63,8 +64,10 @@ use ast_builder::ParserAstBuilder;
 use context::{Context, StatementContext};
 use diagnostics::ParserDiagnostic;
 use error_handler::FatalError;
+pub use source::Source;
+use source::ValidSource;
 
-/// Return value of [`parse`], consisting of AST, errors and comments.
+/// Return value of [`Source::parse`], consisting of AST, errors and comments.
 ///
 /// ## Errors
 ///
@@ -98,78 +101,40 @@ pub struct ParserReturn<'a> {
     pub fatal_error: bool,
 }
 
-/// Parse into an arena-allocated unit owning its comments.
-///
-/// Returns an empty unit on an unrecoverable error, such as a source exceeding
-/// [`robusta_lexer::MAX_LEN`]. Recoverable errors are stored inside
-/// [`ParserReturn::diagnostics`]. Reject results with diagnostics before
-/// formatting or linting.
-///
-/// # Example
-///
-/// ```
-/// use robusta_allocator::Allocator;
-/// use robusta_ast::CompilationUnitContent;
-/// use robusta_parser::parse;
-///
-/// let allocator = Allocator::default();
-/// let ret = parse(&allocator, "class Example {}");
-/// assert!(ret.diagnostics.is_empty());
-/// let CompilationUnitContent::Ordinary(unit) = &ret.unit.content else {
-///     panic!("expected an ordinary compilation unit");
-/// };
-/// assert_eq!(unit.types.len(), 1);
-/// ```
-pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> ParserReturn<'a> {
-    let lexed = robusta_lexer::tokenize(source);
-    if source.len() > robusta_lexer::MAX_LEN {
-        return ParserReturn {
-            unit: empty_unit(allocator, source, &lexed.comments),
-            diagnostics: lexed.errors,
-            fatal_error: true,
-        };
+impl<'a> Source<'a> {
+    /// Parse this [`Source`] into an arena-allocated unit owning its comments.
+    ///
+    /// Returns an empty unit on an unrecoverable error, such as a source which is
+    /// not valid UTF-8 or exceeds [`robusta_lexer::MAX_LEN`]. Recoverable errors are
+    /// stored inside [`ParserReturn::diagnostics`]. Reject results with diagnostics
+    /// before formatting or linting.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use robusta_allocator::Allocator;
+    /// use robusta_ast::CompilationUnitContent;
+    /// use robusta_parser::Source;
+    ///
+    /// let allocator = Allocator::default();
+    /// let ret = Source::from_str("class Example {}", &allocator).parse();
+    /// assert!(ret.diagnostics.is_empty());
+    /// let CompilationUnitContent::Ordinary(unit) = &ret.unit.content else {
+    ///     panic!("expected an ordinary compilation unit");
+    /// };
+    /// assert_eq!(unit.types.len(), 1);
+    /// ```
+    pub fn parse(self) -> ParserReturn<'a> {
+        let allocator = self.allocator();
+        match ValidSource::new(self) {
+            Ok(source) => Parser::new(&source).parse(),
+            Err(error) => ParserReturn {
+                unit: empty_unit(allocator, "", &[]),
+                diagnostics: vec![error.into_diagnostic()],
+                fatal_error: true,
+            },
+        }
     }
-    let lexical_error_spans = lexed.errors.iter().map(RobustaDiagnostic::primary_span).collect();
-    let mut parser = Parser {
-        ast: ParserAstBuilder::new(allocator),
-        source,
-        tokens: lexed.tokens,
-        identifier_names: lexed
-            .identifier_names
-            .into_iter()
-            .map(|(start, name)| (start, allocator.alloc_str(&name)))
-            .collect(),
-        comments: lexed.comments,
-        idx: 0,
-        errors: lexed.errors.into_iter().map(ParserDiagnostic::eager).collect(),
-        lexical_error_spans,
-        recovery_enabled: true,
-        ctx: Context::empty(),
-        fatal_error: None,
-    };
-    let mut unit = parser.compilation_unit();
-    let mut has_fatal_error = false;
-    if let Some(fatal_error) = parser.fatal_error.take() {
-        has_fatal_error = true;
-        parser.record_error(fatal_error.error);
-        unit = empty_unit(allocator, source, &parser.comments);
-    }
-    // Recording an error at a merge conflict makes the conflict the fatal error.
-    if let Some(conflict) = parser.fatal_error.take() {
-        // Parsing stopped here, so drop the lexer's errors past it.
-        let stop = conflict.error.primary_span().start;
-        parser.errors.retain(|error| error.primary_span().start < stop);
-        parser.errors.push(conflict.error);
-    }
-    let mut diagnostics = std::mem::take(&mut parser.errors)
-        .into_iter()
-        .map(ParserDiagnostic::into_diagnostic)
-        .collect::<std::vec::Vec<_>>();
-    diagnostics.sort_by_key(|error| {
-        let span = error.primary_span();
-        (span.start, span.end)
-    });
-    ParserReturn { unit, diagnostics, fatal_error: has_fatal_error }
 }
 
 /// Build an empty fatal unit retaining the source text and lexed comments.
@@ -209,6 +174,58 @@ struct OrdinaryOrCompactUnit<'a> {
 }
 
 impl<'a> Parser<'a> {
+    fn new(source: &ValidSource<'a>) -> Self {
+        let allocator = source.allocator();
+        let source = source.source_text();
+        let lexed = robusta_lexer::tokenize(source);
+        let lexical_error_spans =
+            lexed.errors.iter().map(RobustaDiagnostic::primary_span).collect();
+        Self {
+            ast: ParserAstBuilder::new(allocator),
+            source,
+            tokens: lexed.tokens,
+            identifier_names: lexed
+                .identifier_names
+                .into_iter()
+                .map(|(start, name)| (start, allocator.alloc_str(&name)))
+                .collect(),
+            comments: lexed.comments,
+            idx: 0,
+            errors: lexed.errors.into_iter().map(ParserDiagnostic::eager).collect(),
+            lexical_error_spans,
+            recovery_enabled: true,
+            ctx: Context::empty(),
+            fatal_error: None,
+        }
+    }
+
+    fn parse(mut self) -> ParserReturn<'a> {
+        let mut unit = self.compilation_unit();
+        let mut has_fatal_error = false;
+        if let Some(fatal_error) = self.fatal_error.take() {
+            has_fatal_error = true;
+            self.record_error(fatal_error.error);
+            unit = empty_unit(self.allocator(), self.source, &self.comments);
+        }
+        // Recording an error at a merge conflict makes the conflict the fatal error.
+        if let Some(conflict) = self.fatal_error.take() {
+            // Parsing stopped here, so drop the lexer's errors past it.
+            let stop = conflict.error.primary_span().start;
+            self.errors.retain(|error| error.primary_span().start < stop);
+            self.errors.push(conflict.error);
+        }
+        let mut diagnostics = self
+            .errors
+            .into_iter()
+            .map(ParserDiagnostic::into_diagnostic)
+            .collect::<std::vec::Vec<_>>();
+        diagnostics.sort_by_key(|error| {
+            let span = error.primary_span();
+            (span.start, span.end)
+        });
+        ParserReturn { unit, diagnostics, fatal_error: has_fatal_error }
+    }
+
     fn compilation_unit(&mut self) -> CompilationUnit<'a> {
         // Leading annotations may belong to `package` (JLS §7.4.1).
         let package = if self.kind() == TokenKind::Package
@@ -270,7 +287,7 @@ impl<'a> Parser<'a> {
             self.ordinary_content(package, imports, types)
         };
 
-        // Cannot overflow `u32`: `parse` rejects sources longer than `MAX_LEN`.
+        // Cannot overflow `u32`: `ValidSource::new` rejects sources longer than `MAX_LEN`.
         #[expect(clippy::cast_possible_truncation)]
         let end = self.source.len() as u32;
         let comments = Vec::from_iter_in(self.comments.iter().copied(), self);

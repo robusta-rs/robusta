@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/777d2d1b5cb7845740dd734bf85f420bc5c3e3a5/crates/oxc_parser/examples/visitor.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_parser/examples/visitor.rs
 #![expect(clippy::print_stdout)]
 //! # AST Visitor Example
 //!
@@ -17,21 +17,21 @@ use std::env;
 use robusta_allocator::Allocator;
 use robusta_ast::{ClassDeclaration, LambdaExpression, MethodDeclaration};
 use robusta_ast_visit::{Visit, walk};
-use robusta_parser::parse;
+use robusta_parser::Source;
 
 /// Demonstrate AST traversal using the visitor pattern
 fn main() -> std::io::Result<()> {
     let name = env::args().nth(1).unwrap_or_else(|| "Test.java".to_string());
-    let source_text = std::fs::read_to_string(&name)?;
     let allocator = Allocator::default();
-    let ret = parse(&allocator, &source_text);
+    let ret = Source::read_from_file(&name, &allocator)?.parse();
+
+    let unit = ret.unit;
+    let source_text = unit.source_text;
 
     // Report any parsing errors
     for error in ret.diagnostics {
-        println!("{}", error.render_with_source_code(source_text.as_str()));
+        println!("{}", error.render_with_source_code(source_text));
     }
-
-    let unit = ret.unit;
 
     // Use visitor to count different AST node types
     let mut ast_pass = CountASTNodes::default();

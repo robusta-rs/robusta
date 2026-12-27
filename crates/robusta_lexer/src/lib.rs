@@ -78,13 +78,12 @@ pub(crate) fn span32(start: usize, end: usize) -> Span {
 /// A leading UTF-8 byte-order mark is skipped as an encoding marker. Token and
 /// diagnostic spans still index the original source, including its three bytes.
 ///
-/// A source longer than [`MAX_LEN`] is not tokenized at all: the result carries
-/// only an end-of-file token and a fatal diagnostic, so span coordinates can
-/// never overflow their `u32` fields.
+/// # Panics
+///
+/// Panics if `source` is longer than [`MAX_LEN`], whose offsets would overflow
+/// the `u32` fields of a [`Span`].
 pub fn tokenize(source: &str) -> LexResult {
-    if source.len() > MAX_LEN {
-        return overlong_source();
-    }
+    assert!(source.len() <= MAX_LEN, "source is too long");
     let initial_offset = if source.starts_with(UTF8_BOM) { UTF8_BOM.len() } else { 0 };
     let translated = unicode::translate(source);
     let mut result = Lexer::new(&translated.cooked, initial_offset).run();
@@ -116,16 +115,6 @@ pub fn tokenize(source: &str) -> LexResult {
     // Translation errors already carry original spans. The parser sorts the combined list.
     result.errors.extend(translated.errors);
     result
-}
-
-#[cold]
-fn overlong_source() -> LexResult {
-    LexResult {
-        tokens: vec![Token { kind: TokenKind::Eof, span: Span::empty(0) }],
-        identifier_names: rustc_hash::FxHashMap::default(),
-        comments: Vec::new(),
-        errors: vec![diagnostics::source_too_long()],
-    }
 }
 
 struct Lexer<'a> {

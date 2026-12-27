@@ -57,6 +57,14 @@ macro_rules! parser_diagnostics {
 }
 
 parser_diagnostics! {
+    overlong_source(span: Span) @ span => {
+        RobustaDiagnostic::error("source length exceeds 4 GiB limit").with_label(span)
+    };
+
+    file_appears_to_be_binary(span: Span) @ span => {
+        RobustaDiagnostic::error("file appears to be binary").with_label(span)
+    };
+
     expected(what: &'static str, span: Span) @ span => {
         RobustaDiagnostic::error(format!("expected {what}"))
             .with_label(span.primary_label(format!("{what} expected here")))

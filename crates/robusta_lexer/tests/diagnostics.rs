@@ -462,14 +462,12 @@ fn text_blocks_never_flagged() {
 // Skip on 32-bit systems: a string longer than `isize::MAX` cannot exist.
 #[cfg(target_pointer_width = "64")]
 #[test]
+#[should_panic(expected = "source is too long")]
 fn source_too_long() {
     // `vec![0; n]` allocates zeroed pages without writing 4 GiB, and the
     // length guard rejects the source before any byte is read.
     let bytes = vec![0u8; robusta_lexer::MAX_LEN + 1];
     // SAFETY: a slice consisting entirely of zeros is valid UTF-8.
     let source = unsafe { std::str::from_utf8_unchecked(&bytes) };
-    let result = tokenize(source);
-    assert_eq!(result.tokens.iter().map(|token| token.kind).collect::<Vec<_>>(), [Eof]);
-    assert_eq!(comments(source), [""; 0]);
-    assert_eq!(errors(source), [["source length exceeds 4 GiB limit", ""]]);
+    tokenize(source);
 }

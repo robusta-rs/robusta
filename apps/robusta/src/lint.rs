@@ -1,20 +1,21 @@
 use std::fmt::Write as _;
-use std::io::{self, Read};
+use std::io;
 use std::iter::Peekable;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use std::vec;
 
-use robusta_allocator::AllocatorPool;
+use robusta_allocator::{Allocator, AllocatorPool};
 use robusta_diagnostics::{DiagnosticService, FileReport, reporter::DiagnosticResult};
 use robusta_linter::{FixKind, Linter, RuleTimingStore};
+use robusta_parser::Source;
 
 use crate::baseline::{self, Baseline};
 use crate::output::Output;
 use crate::output_formatter::{ExecutionSummary, OutputFormat, OutputFormatter, ReportStream};
 use crate::result::CliRunResult;
 use crate::run::FormatExecution;
-use crate::service::{Fault, FileOutcome, FileRun, process_one};
+use crate::service::{Fault, FileOutcome, FileRun, process_one, source_text};
 use crate::walk::{SelectedFile, selected_files};
 use crate::{command, mode, output_formatter, parallel, walk};
 
@@ -447,7 +448,13 @@ impl CliRunner {
             max_warnings: warning_options.max_warnings.or(run_options.max_warnings),
             ..warning_options
         };
-        let stdin = match input.stdin_filepath.as_ref().map(|_| read_stdin(out)).transpose() {
+        let stdin_allocator = Allocator::new();
+        let stdin = match input
+            .stdin_filepath
+            .as_ref()
+            .map(|_| read_stdin(out, &stdin_allocator))
+            .transpose()
+        {
             Ok(stdin) => stdin,
             Err(result) => return result,
         };
@@ -465,7 +472,7 @@ impl CliRunner {
         };
         if files.is_empty() {
             // An excluded document passes through unchanged.
-            if writes_stdin && let Some(source) = &stdin {
+            if writes_stdin && let Some(source) = stdin {
                 out.stdout(source);
             }
             if stdin.is_some() || execution.baseline() != Some(baseline::Mode::Prune) {
@@ -500,7 +507,7 @@ impl CliRunner {
                 .severity(run_options.report_unused_suppressions),
             rule_timings: rule_timings.as_ref(),
             baseline: baseline.as_ref(),
-            stdin: stdin.as_deref(),
+            stdin,
             reporter,
             color,
             allocator_pool: AllocatorPool::new(rayon::current_num_threads()),
@@ -569,13 +576,13 @@ fn resolved_rule_count(files: &[SelectedFile]) -> Option<usize> {
     counts.all(|count| count == first).then_some(first)
 }
 
-fn read_stdin(out: &mut Output) -> Result<String, CliRunResult> {
-    let mut source = String::new();
-    io::stdin().read_to_string(&mut source).map_err(|error| {
-        out.stderr_line(&format!("failed to read stdin: {error}"));
-        CliRunResult::StdinReadFailed
-    })?;
-    Ok(source)
+fn read_stdin<'a>(out: &mut Output, allocator: &'a Allocator) -> Result<&'a str, CliRunResult> {
+    Source::read_from_reader(io::stdin().lock(), allocator)
+        .and_then(|mut source| source_text(&mut source))
+        .map_err(|error| {
+            out.stderr_line(&format!("failed to read stdin: {error}"));
+            CliRunResult::StdinReadFailed
+        })
 }
 
 #[cfg(test)]

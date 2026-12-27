@@ -129,7 +129,7 @@ mod tests {
     fn emit(declared: RuleFixMeta, kind: FixKind) -> Vec<LintDiagnostic> {
         const SOURCE: &str = "class A {}";
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, SOURCE);
+        let parsed = robusta_parser::Source::from_str(SOURCE, &allocator).parse();
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         let suppressions = Suppressions::new(&semantic);
         let mut diagnostics = Vec::new();

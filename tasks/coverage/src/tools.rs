@@ -21,7 +21,7 @@ use crate::{CoverageResult, SourceFile, TestResult, line_width::Layout};
 
 fn run_parser(path: &Path, source: &str) -> TestResult {
     let allocator = Allocator::new();
-    let parsed = robusta_parser::parse(&allocator, source);
+    let parsed = robusta_parser::Source::from_str(source, &allocator).parse();
     if parsed.diagnostics.is_empty() {
         TestResult::Passed
     } else {

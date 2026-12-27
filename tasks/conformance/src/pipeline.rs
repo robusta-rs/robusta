@@ -20,7 +20,7 @@ pub struct FixOutput {
 /// analysis rejects it.
 pub fn lint(source: &str) -> Result<Vec<LintDiagnostic>, String> {
     let allocator = Allocator::new();
-    let result = robusta_parser::parse(&allocator, source);
+    let result = robusta_parser::Source::from_str(source, &allocator).parse();
     if !result.diagnostics.is_empty() {
         return Err(format!("source did not parse cleanly ({} errors)", result.diagnostics.len()));
     }

@@ -1,12 +1,12 @@
 use robusta_allocator::Allocator;
 use robusta_ast::CompilationUnit;
-use robusta_parser::parse;
+use robusta_parser::Source;
 
 use crate::SemanticBuilder;
 
 /// Parse `source`, which must have no syntax errors, into `allocator`.
 pub fn parse_unit<'a>(allocator: &'a Allocator, source: &'a str) -> &'a CompilationUnit<'a> {
-    let result = parse(allocator, source);
+    let result = Source::from_str(source, allocator).parse();
     assert!(
         result.diagnostics.is_empty(),
         "Failed to parse source:\n{source}\n\n{:?}",

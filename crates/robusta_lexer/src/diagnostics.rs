@@ -1,12 +1,6 @@
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_span::Span;
 
-/// The source is longer than the `u32` span domain admits.
-#[cold]
-pub fn source_too_long() -> RobustaDiagnostic {
-    RobustaDiagnostic::error("source length exceeds 4 GiB limit").with_label(Span::empty(0))
-}
-
 /// A `/*` comment runs to end of input (JLS §3.7).
 #[cold]
 pub fn unterminated_block_comment(span: Span) -> RobustaDiagnostic {

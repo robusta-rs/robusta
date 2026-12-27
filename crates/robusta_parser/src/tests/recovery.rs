@@ -1,6 +1,3 @@
-#[cfg(target_pointer_width = "64")]
-use robusta_syntax::node::NodeId;
-
 use super::*;
 
 #[test]
@@ -98,29 +95,6 @@ fn compact_source_stray_closing_brace_is_skipped() {
     assert_eq!(result.diagnostics.len(), 1, "{:?}", result.diagnostics);
     let compact = result.unit.compact().expect("expected a compact unit");
     assert_eq!(compact.members.len(), 2);
-}
-
-// Skip on 32-bit systems: a string longer than `isize::MAX` cannot exist.
-#[cfg(target_pointer_width = "64")]
-#[test]
-fn overlong_source_yields_a_fatal_empty_unit() {
-    // `vec![0; n]` allocates zeroed pages without writing 4 GiB, and the
-    // length guard rejects the source before any byte is read.
-    let bytes = vec![0u8; robusta_lexer::MAX_LEN + 1];
-    // SAFETY: a slice consisting entirely of zeros is valid UTF-8.
-    let source = unsafe { std::str::from_utf8_unchecked(&bytes) };
-    let allocator = Allocator::new();
-    let result = parse(&allocator, source);
-    assert!(result.fatal_error);
-    assert!(result.unit.types().is_empty());
-    assert!(std::ptr::eq(result.unit.source_text, source));
-    assert!(result.unit.comments.is_empty());
-    assert_eq!(result.unit.node_id(), NodeId::ROOT);
-    assert_ne!(result.unit.content.node_id(), NodeId::ROOT);
-    // The placeholder's lists stay empty without taking arena space.
-    assert_eq!(allocator.used_bytes(), 0);
-    assert_eq!(result.diagnostics.len(), 1);
-    assert_eq!(result.diagnostics[0].message, "source length exceeds 4 GiB limit");
 }
 
 /// The lines that the single error parsing `lines` reports label.

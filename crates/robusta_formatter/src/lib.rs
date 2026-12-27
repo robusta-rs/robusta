@@ -65,7 +65,7 @@ impl Label for JavaLabels {
 /// Returns the first parse diagnostic, even when the parser recovered.
 pub fn format(source: &str, options: &Options) -> Result<String, RobustaDiagnostic> {
     let allocator = Allocator::new();
-    let result = robusta_parser::parse(&allocator, source);
+    let result = robusta_parser::Source::from_str(source, &allocator).parse();
     if let Some(error) = result.diagnostics.into_iter().next() {
         return Err(error);
     }

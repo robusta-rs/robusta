@@ -493,7 +493,7 @@ lint:
 
         let source = "class A { ;; static public long value = 10l; }";
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, source);
+        let parsed = robusta_parser::Source::from_str(source, &allocator).parse();
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         let diagnostics = Linter::new(configured.iter().cloned()).lint(&semantic);
@@ -694,7 +694,7 @@ lint:
     fn reported(lint: &ConfigStoreBuilder) -> Vec<String> {
         let source = "class A { void f() { String unused = g(); String spare = g(); } }";
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, source);
+        let parsed = robusta_parser::Source::from_str(source, &allocator).parse();
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         lint.clone()
             .build(Path::new(""))
