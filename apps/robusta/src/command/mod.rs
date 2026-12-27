@@ -31,21 +31,31 @@ use self::{
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// What a run prints in place of the changes it would make.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChangeOutput {
-    Default,
+pub enum PreviewOutput {
     Diff,
     ListDifferent,
 }
 
-fn change_output() -> impl Parser<ChangeOutput> {
+impl PreviewOutput {
+    pub const fn flag(self) -> &'static str {
+        match self {
+            Self::Diff => "--diff",
+            Self::ListDifferent => "--list-different",
+        }
+    }
+}
+
+fn preview_output() -> impl Parser<Option<PreviewOutput>> {
     let diff = bpaf::long("diff")
         .help("Print a unified diff for files that would be changed, and the report to stderr.")
-        .req_flag(ChangeOutput::Diff);
+        .req_flag(PreviewOutput::Diff);
     let list_different = bpaf::long("list-different")
         .help("Print only the paths of files that would be changed, and the report to stderr.")
-        .req_flag(ChangeOutput::ListDifferent);
-    bpaf::construct!([diff, list_different]).fallback(ChangeOutput::Default)
+        .req_flag(PreviewOutput::ListDifferent);
+    bpaf::construct!([diff, list_different]).optional()
 }
 
 fn reporter() -> impl Parser<OutputFormat> {
@@ -149,25 +159,10 @@ pub fn command() -> OptionParser<Command> {
     robusta(bpaf::construct!([check, format, lint, init, config]))
 }
 
-/// Verify Java formatting and lints; optionally preview or apply fixes.
+// The options `check`, `format`, and `lint` end with. Not a doc comment, which bpaf would render as
+// a help group header.
 #[derive(Debug, Clone, Bpaf)]
-#[bpaf(command("check"))]
-pub struct CheckCommand {
-    #[bpaf(external)]
-    pub config_options: ConfigOptions,
-    #[bpaf(external)]
-    pub ignore_options: IgnoreOptions,
-    #[bpaf(external)]
-    pub filter_options: FilterOptions,
-    #[bpaf(external)]
-    pub fix_options: FixOptions,
-    #[bpaf(external(change_output))]
-    pub output: ChangeOutput,
-    /// Lower or remove obsolete counts in `robusta-suppressions.json`; never raise them.
-    #[bpaf(long)]
-    pub prune_suppressions: bool,
-    #[bpaf(external(report_unused_suppressions))]
-    pub report_unused_suppressions: ReportUnusedSuppressions,
+pub struct SourceOptions {
     #[bpaf(external)]
     pub reporter: OutputFormat,
     #[bpaf(external(debug_options))]
@@ -182,6 +177,29 @@ pub struct CheckCommand {
     pub input: Input,
 }
 
+/// Verify Java formatting and lints; optionally preview or apply fixes.
+#[derive(Debug, Clone, Bpaf)]
+#[bpaf(command("check"))]
+pub struct CheckCommand {
+    #[bpaf(external)]
+    pub config_options: ConfigOptions,
+    #[bpaf(external)]
+    pub ignore_options: IgnoreOptions,
+    #[bpaf(external)]
+    pub filter_options: FilterOptions,
+    #[bpaf(external)]
+    pub fix_options: FixOptions,
+    #[bpaf(external(preview_output))]
+    pub preview: Option<PreviewOutput>,
+    /// Lower or remove obsolete counts in `robusta-suppressions.json`; never raise them.
+    #[bpaf(long)]
+    pub prune_suppressions: bool,
+    #[bpaf(external(report_unused_suppressions))]
+    pub report_unused_suppressions: ReportUnusedSuppressions,
+    #[bpaf(external)]
+    pub source_options: SourceOptions,
+}
+
 /// Verify Java formatting; optionally preview or apply changes.
 #[derive(Debug, Clone, Bpaf)]
 #[bpaf(command("format"))]
@@ -193,20 +211,10 @@ pub struct FormatCommand {
     /// Rewrite files in place; with --stdin-filepath, print the formatted document instead.
     #[bpaf(long)]
     pub fix: bool,
-    #[bpaf(external(change_output))]
-    pub output: ChangeOutput,
+    #[bpaf(external(preview_output))]
+    pub preview: Option<PreviewOutput>,
     #[bpaf(external)]
-    pub reporter: OutputFormat,
-    #[bpaf(external(debug_options))]
-    pub debug: DebugOptions,
-    #[bpaf(external)]
-    pub warning_options: WarningOptions,
-    #[bpaf(external)]
-    pub runtime_options: RuntimeOptions,
-    #[bpaf(external)]
-    pub color_options: ColorOptions,
-    #[bpaf(external)]
-    pub input: Input,
+    pub source_options: SourceOptions,
 }
 
 /// Verify enabled lint rules; optionally preview or apply transformations.
@@ -224,24 +232,14 @@ pub struct LintCommand {
     pub filter_options: FilterOptions,
     #[bpaf(external)]
     pub fix_options: FixOptions,
-    #[bpaf(external(change_output))]
-    pub output: ChangeOutput,
+    #[bpaf(external(preview_output))]
+    pub preview: Option<PreviewOutput>,
     #[bpaf(external)]
     pub suppression_options: SuppressionOptions,
     #[bpaf(external(report_unused_suppressions))]
     pub report_unused_suppressions: ReportUnusedSuppressions,
     #[bpaf(external)]
-    pub reporter: OutputFormat,
-    #[bpaf(external(debug_options))]
-    pub debug: DebugOptions,
-    #[bpaf(external)]
-    pub warning_options: WarningOptions,
-    #[bpaf(external)]
-    pub runtime_options: RuntimeOptions,
-    #[bpaf(external)]
-    pub color_options: ColorOptions,
-    #[bpaf(external)]
-    pub input: Input,
+    pub source_options: SourceOptions,
 }
 
 /// Create `robusta.yaml` in the current directory, failing if it exists.
@@ -262,18 +260,6 @@ pub struct ConfigCommand {
     pub color_options: ColorOptions,
     #[bpaf(external(file_listing), optional)]
     pub files: Option<FileListing>,
-}
-
-impl Command {
-    pub const fn color(&self) -> ColorChoice {
-        match self {
-            Self::Check(CheckCommand { color_options, .. })
-            | Self::Format(FormatCommand { color_options, .. })
-            | Self::Lint(LintCommand { color_options, .. })
-            | Self::Init(InitCommand { color_options })
-            | Self::Config(ConfigCommand { color_options, .. }) => color_options.color,
-        }
-    }
 }
 
 fn source_paths() -> impl Parser<Vec<PathBuf>> {
@@ -379,9 +365,11 @@ mod tests {
             ] {
                 let args = [&[verb][..], &paths].concat();
                 let parsed = match super::command().run_inner(args.as_slice()).unwrap() {
-                    Command::Check(super::CheckCommand { input, .. })
-                    | Command::Lint(super::LintCommand { input, .. })
-                    | Command::Format(super::FormatCommand { input, .. }) => input.paths,
+                    Command::Check(super::CheckCommand { source_options, .. })
+                    | Command::Lint(super::LintCommand { source_options, .. })
+                    | Command::Format(super::FormatCommand { source_options, .. }) => {
+                        source_options.input.paths
+                    }
                     command => panic!("expected file input, got {command:?}"),
                 };
                 assert_eq!(parsed, paths.iter().map(std::path::PathBuf::from).collect::<Vec<_>>());

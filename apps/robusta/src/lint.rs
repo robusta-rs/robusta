@@ -11,14 +11,16 @@ use robusta_linter::{FixKind, LintOptions, Linter, RuleTimingStore};
 use robusta_parser::Source;
 
 use crate::baseline::{self, Baseline};
+use crate::command::PreviewOutput;
 use crate::core::config::SelectionFeatures;
 use crate::output::Output;
-use crate::output_formatter::{ExecutionSummary, OutputFormat, OutputFormatter, ReportStream};
+use crate::output_formatter::{
+    ColorPolicy, ExecutionSummary, OutputFormat, OutputFormatter, ReportStream,
+};
 use crate::result::CliRunResult;
-use crate::run::FormatExecution;
 use crate::service::{Fault, FileOutcome, FileRun, process_one, source_text};
 use crate::walk::{SelectedFile, selected_files};
-use crate::{command, mode, output_formatter, parallel, walk};
+use crate::{command, mode, parallel, walk};
 
 /// What a run does with source and the baseline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -74,26 +76,25 @@ pub enum FixExecution {
     Write { fix_kind: FixKind },
 }
 
+/// What `format` does with source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PreviewOutput {
-    Diff,
-    ListDifferent,
+pub enum FormatExecution {
+    Verify,
+    Preview(PreviewOutput),
+    Write,
 }
 
-impl PreviewOutput {
-    pub(super) const fn from_change_output(output: command::ChangeOutput) -> Option<Self> {
-        match output {
-            command::ChangeOutput::Default => None,
-            command::ChangeOutput::Diff => Some(Self::Diff),
-            command::ChangeOutput::ListDifferent => Some(Self::ListDifferent),
-        }
-    }
-
-    const fn flag(self) -> &'static str {
-        match self {
-            Self::Diff => "--diff",
-            Self::ListDifferent => "--list-different",
-        }
+/// Resolve the fix and preview flags of `format`.
+pub fn format_execution(
+    out: &mut Output,
+    fix: bool,
+    preview: Option<PreviewOutput>,
+) -> Result<FormatExecution, CliRunResult> {
+    match (fix, preview) {
+        (true, Some(output)) => Err(redundant_safe_preview(out, output)),
+        (false, Some(output)) => Ok(FormatExecution::Preview(output)),
+        (true, None) => Ok(FormatExecution::Write),
+        (false, None) => Ok(FormatExecution::Verify),
     }
 }
 
@@ -101,11 +102,11 @@ impl PreviewOutput {
 pub fn rule_execution(
     out: &mut Output,
     fix_options: command::FixOptions,
-    output: command::ChangeOutput,
-    suppress_all: bool,
-    prune_suppressions: bool,
+    preview: Option<PreviewOutput>,
+    suppression_options: command::SuppressionOptions,
+    input: &command::Input,
 ) -> Result<(FixExecution, baseline::Mode), CliRunResult> {
-    let preview = PreviewOutput::from_change_output(output);
+    let command::SuppressionOptions { suppress_all, prune_suppressions } = suppression_options;
     let fix_kind = fix_options.fix_kind();
     let fix = match preview {
         Some(output) if fix_options.fix => {
@@ -122,6 +123,10 @@ pub fn rule_execution(
         None => FixExecution::Verify,
     };
     let (mode, flag) = match (suppress_all, prune_suppressions) {
+        // Writing fixes also removes the allowances they make obsolete.
+        (false, false) if fix_options.fix && input.stdin_filepath.is_none() => {
+            return Ok((fix, baseline::Mode::Prune));
+        }
         (false, false) => return Ok((fix, baseline::Mode::Enforce)),
         (true, true) => {
             out.stderr_line(
@@ -141,7 +146,7 @@ pub fn rule_execution(
     Ok((fix, mode))
 }
 
-pub fn redundant_safe_preview(out: &mut Output, output: PreviewOutput) -> CliRunResult {
+fn redundant_safe_preview(out: &mut Output, output: PreviewOutput) -> CliRunResult {
     let output_flag = output.flag();
     out.stderr_line(&format!("Error: `--fix` cannot be used at the same time as `{output_flag}`"));
     CliRunResult::InvalidOptionFixWithPreview
@@ -337,7 +342,6 @@ impl RunReport {
 
 /// The options of `check`, `format`, or `lint`, with their resolved execution.
 pub struct SourceCommand {
-    pub input: command::Input,
     pub config_options: command::ConfigOptions,
     pub ignore_options: command::IgnoreOptions,
     pub filters: Vec<robusta_linter::LintFilter>,
@@ -345,11 +349,7 @@ pub struct SourceCommand {
     /// `lint --rules`: list the rules instead of running them.
     pub list_rules: bool,
     pub report_unused_suppressions: command::ReportUnusedSuppressions,
-    pub reporter: OutputFormat,
-    pub debug: command::DebugOptions,
-    pub warning_options: command::WarningOptions,
-    pub runtime_options: command::RuntimeOptions,
-    pub color: output_formatter::ColorPolicy,
+    pub source_options: command::SourceOptions,
 }
 
 pub struct CliRunner {
@@ -363,19 +363,23 @@ impl CliRunner {
 
     pub fn run(self, out: &mut Output) -> CliRunResult {
         let SourceCommand {
-            input,
             config_options,
             ignore_options,
             filters,
             execution,
             list_rules,
             report_unused_suppressions,
-            reporter,
-            debug,
-            warning_options,
-            runtime_options,
-            color,
+            source_options:
+                command::SourceOptions {
+                    reporter,
+                    debug,
+                    warning_options,
+                    runtime_options,
+                    color_options,
+                    input,
+                },
         } = self.options;
+        let color = ColorPolicy::resolve(color_options.color);
 
         let started = Instant::now();
         if input.stdin_filepath.is_some()
@@ -402,19 +406,6 @@ impl CliRunner {
         if list_rules {
             return mode::run_rules(out, &config_options, &filters, &output_formatter);
         }
-        let execution = match execution {
-            Execution::Check(fix @ FixExecution::Write { .. }, baseline::Mode::Enforce)
-                if input.stdin_filepath.is_none() =>
-            {
-                Execution::Check(fix, baseline::Mode::Prune)
-            }
-            Execution::Lint(fix @ FixExecution::Write { .. }, baseline::Mode::Enforce)
-                if input.stdin_filepath.is_none() =>
-            {
-                Execution::Lint(fix, baseline::Mode::Prune)
-            }
-            _ => execution,
-        };
         // One worker for the one stdin document, on the stack a file in a tree gets.
         let threads =
             if input.stdin_filepath.is_some() { Some(1) } else { runtime_options.threads };
@@ -589,35 +580,50 @@ mod tests {
 
     fn resolve(
         fix_options: command::FixOptions,
-        output: command::ChangeOutput,
+        preview: Option<PreviewOutput>,
         suppress_all: bool,
-        prune: bool,
+        prune_suppressions: bool,
     ) -> Result<(FixExecution, baseline::Mode), CliRunResult> {
-        rule_execution(&mut Output::stdio(), fix_options, output, suppress_all, prune)
+        let input = command::Input { stdin_filepath: None, paths: Vec::new() };
+        let suppression_options = command::SuppressionOptions { suppress_all, prune_suppressions };
+        rule_execution(&mut Output::stdio(), fix_options, preview, suppression_options, &input)
+    }
+
+    #[test]
+    fn format_resolves_only_formatting_operations() {
+        let mut out = Output::stdio();
+        for (fix, preview, expected) in [
+            (false, None, FormatExecution::Verify),
+            (true, None, FormatExecution::Write),
+            (false, Some(PreviewOutput::Diff), FormatExecution::Preview(PreviewOutput::Diff)),
+            (
+                false,
+                Some(PreviewOutput::ListDifferent),
+                FormatExecution::Preview(PreviewOutput::ListDifferent),
+            ),
+        ] {
+            assert_eq!(format_execution(&mut out, fix, preview), Ok(expected));
+        }
     }
 
     #[test]
     fn rules_resolve_verification_and_each_fix_ceiling() {
-        let enforce = baseline::Mode::Enforce;
         for (fix, unsafe_fixes) in [(false, false), (true, false), (false, true), (true, true)] {
             let options = command::FixOptions { fix, unsafe_fixes };
             let fix_kind = options.fix_kind();
             let write = match (fix, unsafe_fixes) {
-                (true, _) => Ok((FixExecution::Write { fix_kind }, enforce)),
+                (true, _) => Ok((FixExecution::Write { fix_kind }, baseline::Mode::Prune)),
                 (false, true) => Err(CliRunResult::InvalidOptionUnsafeFixesWithoutFix),
-                (false, false) => Ok((FixExecution::Verify, enforce)),
+                (false, false) => Ok((FixExecution::Verify, baseline::Mode::Enforce)),
             };
-            assert_eq!(resolve(options, command::ChangeOutput::Default, false, false), write);
-            for (flag, output) in [
-                (command::ChangeOutput::Diff, PreviewOutput::Diff),
-                (command::ChangeOutput::ListDifferent, PreviewOutput::ListDifferent),
-            ] {
+            assert_eq!(resolve(options, None, false, false), write);
+            for output in [PreviewOutput::Diff, PreviewOutput::ListDifferent] {
                 let expected = if fix {
                     Err(CliRunResult::InvalidOptionFixWithPreview)
                 } else {
-                    Ok((FixExecution::Preview { output, fix_kind }, enforce))
+                    Ok((FixExecution::Preview { output, fix_kind }, baseline::Mode::Enforce))
                 };
-                assert_eq!(resolve(options, flag, false, false), expected);
+                assert_eq!(resolve(options, Some(output), false, false), expected);
             }
         }
     }
@@ -632,25 +638,19 @@ mod tests {
             } else {
                 FixExecution::Verify
             };
+            assert_eq!(resolve(options, None, true, false), Ok((fix, baseline::Mode::SuppressAll)));
+            assert_eq!(resolve(options, None, false, true), Ok((fix, baseline::Mode::Prune)));
             assert_eq!(
-                resolve(options, command::ChangeOutput::Default, true, false),
-                Ok((fix, baseline::Mode::SuppressAll)),
-            );
-            assert_eq!(
-                resolve(options, command::ChangeOutput::Default, false, true),
-                Ok((fix, baseline::Mode::Prune)),
-            );
-            assert_eq!(
-                resolve(options, command::ChangeOutput::Default, true, true),
+                resolve(options, None, true, true),
                 Err(CliRunResult::InvalidOptionSuppressAllWithPrune),
             );
         }
-        for output in [command::ChangeOutput::Diff, command::ChangeOutput::ListDifferent] {
+        for output in [PreviewOutput::Diff, PreviewOutput::ListDifferent] {
             for (suppress_all, prune) in [(true, false), (false, true)] {
                 assert_eq!(
                     resolve(
                         command::FixOptions { fix: false, unsafe_fixes: false },
-                        output,
+                        Some(output),
                         suppress_all,
                         prune,
                     ),

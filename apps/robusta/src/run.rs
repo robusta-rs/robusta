@@ -1,165 +1,89 @@
-use crate::lint::{
-    CliRunner, Execution, PreviewOutput, SourceCommand, redundant_safe_preview, rule_execution,
-};
+use crate::command::{self, Command};
+use crate::lint::{CliRunner, Execution, SourceCommand, format_execution, rule_execution};
+use crate::mode;
 use crate::output::Output;
 use crate::result::CliRunResult;
-use crate::{command, mode, output_formatter};
 
-/// Execute a parsed command against the process-owned output and color state.
-pub fn run(
-    command: command::Command,
-    out: &mut Output,
-    color: output_formatter::ColorPolicy,
-) -> CliRunResult {
-    match command {
-        command::Command::Check(command::CheckCommand {
+/// Execute a parsed command against the process-owned output.
+pub fn run(command: Command, out: &mut Output) -> CliRunResult {
+    let source_command = match command {
+        Command::Check(command::CheckCommand {
             config_options,
             ignore_options,
             filter_options,
             fix_options,
-            output,
+            preview,
             prune_suppressions,
             report_unused_suppressions,
-            reporter,
-            debug,
-            warning_options,
-            runtime_options,
-            color_options: _,
-            input,
-        }) => match rule_execution(out, fix_options, output, false, prune_suppressions) {
-            Ok((fix, baseline)) => CliRunner::new(SourceCommand {
-                input,
-                config_options,
-                ignore_options,
-                filters: filter_options.filters,
-                execution: Execution::Check(fix, baseline),
-                list_rules: false,
-                report_unused_suppressions,
-                reporter,
-                debug,
-                warning_options,
-                runtime_options,
-                color,
-            })
-            .run(out),
-            Err(result) => result,
-        },
-        command::Command::Format(command::FormatCommand {
+            source_options,
+        }) => {
+            let suppression_options =
+                command::SuppressionOptions { suppress_all: false, prune_suppressions };
+            let input = &source_options.input;
+            rule_execution(out, fix_options, preview, suppression_options, input).map(
+                |(fix, baseline)| SourceCommand {
+                    config_options,
+                    ignore_options,
+                    filters: filter_options.filters,
+                    execution: Execution::Check(fix, baseline),
+                    list_rules: false,
+                    report_unused_suppressions,
+                    source_options,
+                },
+            )
+        }
+        Command::Format(command::FormatCommand {
             config_options,
             ignore_options,
             fix,
-            output,
-            reporter,
-            debug,
-            warning_options,
-            runtime_options,
-            color_options: _,
-            input,
-        }) => match format_execution(out, fix, output) {
-            Ok(execution) => CliRunner::new(SourceCommand {
-                input,
-                config_options,
-                ignore_options,
-                // `format` runs no rules, so it has no filter or audit surface.
-                filters: Vec::new(),
-                execution,
-                list_rules: false,
-                report_unused_suppressions: command::ReportUnusedSuppressions::Configured,
-                reporter,
-                debug,
-                warning_options,
-                runtime_options,
-                color,
-            })
-            .run(out),
-            Err(result) => result,
-        },
-        command::Command::Lint(command::LintCommand {
+            preview,
+            source_options,
+        }) => format_execution(out, fix, preview).map(|execution| SourceCommand {
+            config_options,
+            ignore_options,
+            // `format` runs no rules, so it has no filter or audit surface.
+            filters: Vec::new(),
+            execution: Execution::Format(execution),
+            list_rules: false,
+            report_unused_suppressions: command::ReportUnusedSuppressions::Configured,
+            source_options,
+        }),
+        Command::Lint(command::LintCommand {
+            list_rules,
             config_options,
             ignore_options,
             filter_options,
             fix_options,
-            output,
-            reporter,
-            debug,
-            warning_options,
-            runtime_options,
-            color_options: _,
-            suppression_options: command::SuppressionOptions { suppress_all, prune_suppressions },
+            preview,
+            suppression_options,
             report_unused_suppressions,
-            list_rules,
-            input,
-        }) => match rule_execution(out, fix_options, output, suppress_all, prune_suppressions) {
-            Ok((fix, baseline)) => CliRunner::new(SourceCommand {
-                input,
-                config_options,
-                ignore_options,
-                filters: filter_options.filters,
-                execution: Execution::Lint(fix, baseline),
-                list_rules,
-                report_unused_suppressions,
-                reporter,
-                debug,
-                warning_options,
-                runtime_options,
-                color,
-            })
-            .run(out),
-            Err(result) => result,
-        },
-        command::Command::Init(command::InitCommand { color_options: _ }) => mode::run_init(out),
-        command::Command::Config(command::ConfigCommand {
-            files: None,
-            config_options,
-            color_options: _,
-        }) => mode::run_print_config(out, &config_options),
-        command::Command::Config(command::ConfigCommand {
-            files: Some(listing),
-            config_options,
-            color_options: _,
-        }) => mode::run_debug_files(out, &listing, &config_options),
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FormatExecution {
-    Verify,
-    Preview(PreviewOutput),
-    Write,
-}
-
-fn format_execution(
-    out: &mut Output,
-    fix: bool,
-    output: command::ChangeOutput,
-) -> Result<Execution, CliRunResult> {
-    let execution = match (fix, PreviewOutput::from_change_output(output)) {
-        (true, Some(output)) => return Err(redundant_safe_preview(out, output)),
-        (false, Some(output)) => FormatExecution::Preview(output),
-        (true, None) => FormatExecution::Write,
-        (false, None) => FormatExecution::Verify,
-    };
-    Ok(Execution::Format(execution))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn format_resolves_only_formatting_operations() {
-        let mut out = Output::stdio();
-        for (fix, flag, expected) in [
-            (false, command::ChangeOutput::Default, FormatExecution::Verify),
-            (true, command::ChangeOutput::Default, FormatExecution::Write),
-            (false, command::ChangeOutput::Diff, FormatExecution::Preview(PreviewOutput::Diff)),
-            (
-                false,
-                command::ChangeOutput::ListDifferent,
-                FormatExecution::Preview(PreviewOutput::ListDifferent),
-            ),
-        ] {
-            assert_eq!(format_execution(&mut out, fix, flag).unwrap(), Execution::Format(expected),);
+            source_options,
+        }) => {
+            let input = &source_options.input;
+            rule_execution(out, fix_options, preview, suppression_options, input).map(
+                |(fix, baseline)| SourceCommand {
+                    config_options,
+                    ignore_options,
+                    filters: filter_options.filters,
+                    execution: Execution::Lint(fix, baseline),
+                    list_rules,
+                    report_unused_suppressions,
+                    source_options,
+                },
+            )
         }
+        Command::Init(_) => return mode::run_init(out),
+        Command::Config(command::ConfigCommand { files: None, config_options, .. }) => {
+            return mode::run_print_config(out, &config_options);
+        }
+        Command::Config(command::ConfigCommand {
+            files: Some(listing), config_options, ..
+        }) => {
+            return mode::run_debug_files(out, &listing, &config_options);
+        }
+    };
+    match source_command {
+        Ok(source_command) => CliRunner::new(source_command).run(out),
+        Err(result) => result,
     }
 }
