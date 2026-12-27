@@ -150,6 +150,18 @@ mod tests {
     }
 
     #[test]
+    fn a_later_negation_reincludes_only_the_name_it_spells() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let root = temp.path();
+        write(&root.join(".gitignore"), "*.java\n!{First,Second}.java\n");
+
+        let rules = RepositoryRules::default();
+
+        assert!(!rules.is_ignored(&root.join("{First,Second}.java"), false));
+        assert!(rules.is_ignored(&root.join("First.java"), false));
+    }
+
+    #[test]
     fn rules_stop_at_a_repository() {
         let temp = tempfile::tempdir().expect("create temp directory");
         let root = temp.path();
