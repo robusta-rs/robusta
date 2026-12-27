@@ -54,6 +54,8 @@ impl SelectionFeatures {
 
 pub struct SelectedPolicy {
     pub format_options: Option<Arc<Options>>,
+    /// Shared by the files that resolve to the same configuration, so its
+    /// dispatch buckets are built once.
     pub linter: Option<Arc<Linter>>,
 }
 
