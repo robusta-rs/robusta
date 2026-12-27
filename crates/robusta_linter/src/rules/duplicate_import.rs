@@ -1,4 +1,4 @@
-use robusta_ast::{AstKind, ImportDeclaration, ImportKind};
+use robusta_ast::{AstKind, ImportDeclaration, ImportItem, ImportKind};
 use robusta_diagnostics::{LabeledSpan, RobustaDiagnostic};
 use robusta_macros::declare_robusta_lint;
 use robusta_semantic::AstNode;
@@ -44,7 +44,7 @@ impl Rule for DuplicateImport {
         let AstKind::CompilationUnit(unit) = node.kind() else {
             return;
         };
-        let imports = unit.imports().collect::<Vec<_>>();
+        let imports = unit.import_items();
         if imports.len() <= 1 {
             return;
         }
@@ -56,15 +56,19 @@ impl Rule for DuplicateImport {
         );
         // Each repeat, after its first copy.
         let mut repeated = Vec::new();
-        for (index, &import) in imports.iter().enumerate() {
+        for (index, item) in imports.iter().enumerate() {
+            let Some(import) = item.as_import() else {
+                continue;
+            };
             let last_name = import.name.last().name;
             let start = if imports.len() <= LINEAR_SEARCH_LIMIT {
                 0
             } else {
                 *first_by_last_name.entry(last_name).or_insert(index)
             };
-            if let Some(&first) = imports[start..index]
+            if let Some(first) = imports[start..index]
                 .iter()
+                .filter_map(ImportItem::as_import)
                 .find(|first| first.name.last().name == last_name && first.content_eq(import))
             {
                 repeated.push((first, import));
@@ -173,8 +177,8 @@ mod tests {
     #[test]
     fn finds_repeats_in_short_and_long_import_lists() {
         let tester = Tester::new(DuplicateImport::NAME);
-        // Eight imports, then nine.
-        for others in ["", "import java.util.Set;\n"] {
+        // Eight imports, then nine, then eight and an empty statement.
+        for others in ["", "import java.util.Set;\n", ";\n"] {
             let unit = |repeats| {
                 format!(
                     "import static b.B.max;\nimport static a.A.min;\nimport static b.B.min;\n\

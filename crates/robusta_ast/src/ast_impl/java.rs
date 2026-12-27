@@ -3,17 +3,18 @@ use robusta_span::Span;
 use crate::{ast::*, match_element_value};
 
 impl<'a> CompilationUnit<'a> {
-    /// Import declarations from any compilation-unit form.
-    pub fn imports(&self) -> impl Iterator<Item = &ImportDeclaration<'a>> + '_ {
-        let items = match &self.content {
+    /// Imports and the empty statements among them, from any compilation-unit form.
+    pub fn import_items(&self) -> &[ImportItem<'a>] {
+        match &self.content {
             CompilationUnitContent::Ordinary(unit) => &unit.imports,
             CompilationUnitContent::Compact(unit) => &unit.imports,
             CompilationUnitContent::Modular(unit) => &unit.imports,
-        };
-        items.iter().filter_map(|item| match item {
-            ImportItem::Import(import) => Some(import),
-            ImportItem::Empty(_) => None,
-        })
+        }
+    }
+
+    /// Import declarations from any compilation-unit form.
+    pub fn imports(&self) -> impl Iterator<Item = &ImportDeclaration<'a>> + '_ {
+        self.import_items().iter().filter_map(ImportItem::as_import)
     }
 
     /// Top-level types, empty for compact and modular units.
@@ -45,6 +46,15 @@ impl<'a> CompilationUnit<'a> {
         match &self.content {
             CompilationUnitContent::Modular(unit) => Some(&unit.module),
             _ => None,
+        }
+    }
+}
+
+impl<'a> ImportItem<'a> {
+    pub fn as_import(&self) -> Option<&ImportDeclaration<'a>> {
+        match self {
+            ImportItem::Import(import) => Some(import),
+            ImportItem::Empty(_) => None,
         }
     }
 }
