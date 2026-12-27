@@ -113,21 +113,23 @@ impl<'a> Parser<'a> {
             let start = self.cur_start();
             self.bump();
             let mut modifiers = Vec::new_in(self);
+            let mut kinds = ModifierKinds::none();
             loop {
                 // `static` is always a modifier here.
-                if let Some(tok) = self.eat(TokenKind::Static) {
-                    modifiers.push(KeywordModifier::new(tok.span, ModifierKind::Static, self));
-                    continue;
-                }
+                let (span, kind) = if let Some(tok) = self.eat(TokenKind::Static) {
+                    (tok.span, ModifierKind::Static)
                 // `requires transitive;` names a module (JLS §7.7.1).
-                if self.kind() == TokenKind::Transitive
+                } else if self.kind() == TokenKind::Transitive
                     && (self.nth_kind(1).is_identifier() || self.nth_kind(1) == TokenKind::Static)
                 {
-                    let tok = self.bump();
-                    modifiers.push(KeywordModifier::new(tok.span, ModifierKind::Transitive, self));
-                    continue;
-                }
-                break;
+                    (self.bump().span, ModifierKind::Transitive)
+                } else {
+                    break;
+                };
+                let modifier = KeywordModifier::new(span, kind, self);
+                self.check_modifier(kinds, modifier);
+                kinds = kinds.with(kind);
+                modifiers.push(modifier);
             }
             let name = self.name();
             self.expect(TokenKind::Semicolon, "`;` after a `requires` directive");

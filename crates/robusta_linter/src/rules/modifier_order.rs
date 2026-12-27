@@ -140,21 +140,37 @@ mod tests {
 
     #[test]
     fn reorders_java_modifiers_and_preserves_trivia() {
-        // Invalid Java: it combines every modifier.
-        let source = "strictfp native synchronized volatile transient non-sealed sealed final \
-                      static default abstract private protected public class A { \
-                      static/* first */abstract/* second */public int value; }";
-
         let report = Tester::new(ModifierOrder::NAME).fixes(
-            source,
-            "public protected private abstract default static final sealed non-sealed transient \
-             volatile synchronized native strictfp class A { \
-             public/* first */abstract/* second */static int value; }",
+            r"class A {
+    strictfp sealed static/* first */abstract/* second */public class B permits C {}
+    strictfp non-sealed static class C extends B {}
+    strictfp final static private class D {}
+    transient final static protected int e = 0;
+    volatile transient private int f;
+    native synchronized final static public void g();
+}
+interface H { strictfp default public void i() {} }
+",
+            r"class A {
+    public abstract static/* first */sealed/* second */strictfp class B permits C {}
+    static non-sealed strictfp class C extends B {}
+    private static final strictfp class D {}
+    protected static final transient int e = 0;
+    private transient volatile int f;
+    public static final synchronized native void g();
+}
+interface H { public default strictfp void i() {} }
+",
         );
 
         insta::assert_snapshot!(report, @r#"
-        1:1: warning[modifier-order]: modifiers are not in the canonical order ("strictfp native synchronized volatile transient non-sealed sealed final static default abstract private protected public")
-        1:132: warning[modifier-order]: modifiers are not in the canonical order ("static/* first */abstract/* second */public")
+        2:5: warning[modifier-order]: modifiers are not in the canonical order ("strictfp sealed static/* first */abstract/* second */public")
+        3:5: warning[modifier-order]: modifiers are not in the canonical order ("strictfp non-sealed static")
+        4:5: warning[modifier-order]: modifiers are not in the canonical order ("strictfp final static private")
+        5:5: warning[modifier-order]: modifiers are not in the canonical order ("transient final static protected")
+        6:5: warning[modifier-order]: modifiers are not in the canonical order ("volatile transient private")
+        7:5: warning[modifier-order]: modifiers are not in the canonical order ("native synchronized final static public")
+        9:15: warning[modifier-order]: modifiers are not in the canonical order ("strictfp default public")
         "#);
     }
 
@@ -180,21 +196,6 @@ mod tests {
     }
 
     #[test]
-    fn orders_final_before_sealed_and_non_sealed() {
-        // Invalid Java: final, sealed, and non-sealed exclude each other.
-        let tester = Tester::new(ModifierOrder::NAME);
-        tester.passes("final sealed class A {}");
-        tester.passes("final non-sealed class A {}");
-        tester.passes("sealed non-sealed class A {}");
-
-        let report = tester.fixes("sealed final class A {}", "final sealed class A {}");
-        insta::assert_snapshot!(report, @r#"1:1: warning[modifier-order]: modifiers are not in the canonical order ("sealed final")"#);
-
-        let report = tester.fixes("non-sealed final class A {}", "final non-sealed class A {}");
-        insta::assert_snapshot!(report, @r#"1:1: warning[modifier-order]: modifiers are not in the canonical order ("non-sealed final")"#);
-    }
-
-    #[test]
     fn ignores_requires_directive_modifiers() {
         Tester::new(ModifierOrder::NAME)
             .passes("module m { requires static transitive a; requires transitive static b; }");
@@ -203,11 +204,11 @@ mod tests {
     #[test]
     fn annotations_bound_independent_keyword_runs() {
         let report = Tester::new(ModifierOrder::NAME).fixes(
-            "static final @Deprecated private public class A {}",
-            "static final @Deprecated public private class A {}",
+            "static final @Deprecated strictfp private class A {}",
+            "static final @Deprecated private strictfp class A {}",
         );
 
-        insta::assert_snapshot!(report, @r#"1:26: warning[modifier-order]: modifiers are not in the canonical order ("private public")"#);
+        insta::assert_snapshot!(report, @r#"1:26: warning[modifier-order]: modifiers are not in the canonical order ("strictfp private")"#);
     }
 
     #[test]

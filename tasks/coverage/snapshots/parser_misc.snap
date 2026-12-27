@@ -1,7 +1,7 @@
 parser_misc Summary:
-AST Parsed     : 36/36 (100.00%)
-Positive Passed: 36/36 (100.00%)
-Negative Passed: 209/209 (100.00%)
+AST Parsed     : 37/37 (100.00%)
+Positive Passed: 37/37 (100.00%)
+Negative Passed: 215/215 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -1507,6 +1507,252 @@ Negative Passed: 209/209 (100.00%)
    :                    `-- a method body or `;` expected here
    `----
 
+  x `static` modifier cannot be used with `abstract` modifier
+   ,-[misc/fail/modifier-pairs-abstract-method.java:2:14]
+ 1 | abstract class AbstractMethodPairs {
+ 2 |     abstract static void a();
+   :              ^^^^^^
+ 3 |     static abstract void b();
+   `----
+
+  x `abstract` modifier cannot be used with `static` modifier
+   ,-[misc/fail/modifier-pairs-abstract-method.java:3:12]
+ 2 |     abstract static void a();
+ 3 |     static abstract void b();
+   :            ^^^^^^^^
+ 4 |     private abstract void c();
+   `----
+
+  x `abstract` modifier cannot be used with `private` modifier
+   ,-[misc/fail/modifier-pairs-abstract-method.java:4:13]
+ 3 |     static abstract void b();
+ 4 |     private abstract void c();
+   :             ^^^^^^^^
+ 5 |     abstract private void d();
+   `----
+
+  x `private` modifier cannot be used with `abstract` modifier
+   ,-[misc/fail/modifier-pairs-abstract-method.java:5:14]
+ 4 |     private abstract void c();
+ 5 |     abstract private void d();
+   :              ^^^^^^^
+ 6 |     abstract final void e();
+   `----
+
+  x `final` modifier cannot be used with `abstract` modifier
+   ,-[misc/fail/modifier-pairs-abstract-method.java:6:14]
+ 5 |     abstract private void d();
+ 6 |     abstract final void e();
+   :              ^^^^^
+ 7 |     abstract native void f();
+   `----
+
+  x `native` modifier cannot be used with `abstract` modifier
+   ,-[misc/fail/modifier-pairs-abstract-method.java:7:14]
+ 6 |     abstract final void e();
+ 7 |     abstract native void f();
+   :              ^^^^^^
+ 8 |     abstract strictfp void g();
+   `----
+
+  x `strictfp` modifier cannot be used with `abstract` modifier
+   ,-[misc/fail/modifier-pairs-abstract-method.java:8:14]
+ 7 |     abstract native void f();
+ 8 |     abstract strictfp void g();
+   :              ^^^^^^^^
+ 9 |     strictfp abstract void h();
+   `----
+
+  x `abstract` modifier cannot be used with `strictfp` modifier
+    ,-[misc/fail/modifier-pairs-abstract-method.java:9:14]
+  8 |     abstract strictfp void g();
+  9 |     strictfp abstract void h();
+    :              ^^^^^^^^
+ 10 |     abstract synchronized void i();
+    `----
+
+  x `synchronized` modifier cannot be used with `abstract` modifier
+    ,-[misc/fail/modifier-pairs-abstract-method.java:10:14]
+  9 |     strictfp abstract void h();
+ 10 |     abstract synchronized void i();
+    :              ^^^^^^^^^^^^
+ 11 | }
+    `----
+
+  x `abstract` modifier cannot be used with `default` modifier
+   ,-[misc/fail/modifier-pairs-interface-method.java:2:13]
+ 1 | interface InterfaceMethodPairs {
+ 2 |     default abstract void a();
+   :             ^^^^^^^^
+ 3 |     static default void b() {}
+   `----
+
+  x `default` modifier cannot be used with `static` modifier
+   ,-[misc/fail/modifier-pairs-interface-method.java:3:12]
+ 2 |     default abstract void a();
+ 3 |     static default void b() {}
+   :            ^^^^^^^
+ 4 |     private default void c() {}
+   `----
+
+  x `default` modifier cannot be used with `private` modifier
+   ,-[misc/fail/modifier-pairs-interface-method.java:4:13]
+ 3 |     static default void b() {}
+ 4 |     private default void c() {}
+   :             ^^^^^^^
+ 5 |     default private void d() {}
+   `----
+
+  x `private` modifier cannot be used with `default` modifier
+   ,-[misc/fail/modifier-pairs-interface-method.java:5:13]
+ 4 |     private default void c() {}
+ 5 |     default private void d() {}
+   :             ^^^^^^^
+ 6 | }
+   `----
+
+  x `final` modifier cannot be used with `abstract` modifier
+   ,-[misc/fail/modifier-pairs.java:1:10]
+ 1 | abstract final class AbstractFinal {}
+   :          ^^^^^
+ 2 | final abstract class FinalAbstract {}
+   `----
+
+  x `abstract` modifier cannot be used with `final` modifier
+   ,-[misc/fail/modifier-pairs.java:2:7]
+ 1 | abstract final class AbstractFinal {}
+ 2 | final abstract class FinalAbstract {}
+   :       ^^^^^^^^
+ 3 | final static abstract class FinalStaticAbstract {}
+   `----
+
+  x `abstract` modifier cannot be used with `final` modifier
+   ,-[misc/fail/modifier-pairs.java:3:14]
+ 2 | final abstract class FinalAbstract {}
+ 3 | final static abstract class FinalStaticAbstract {}
+   :              ^^^^^^^^
+ 4 | sealed final class SealedFinal {}
+   `----
+
+  x `final` modifier cannot be used with `sealed` modifier
+   ,-[misc/fail/modifier-pairs.java:4:8]
+ 3 | final static abstract class FinalStaticAbstract {}
+ 4 | sealed final class SealedFinal {}
+   :        ^^^^^
+ 5 | non-sealed sealed class NonSealedSealed {}
+   `----
+
+  x `sealed` modifier cannot be used with `non-sealed` modifier
+   ,-[misc/fail/modifier-pairs.java:5:12]
+ 4 | sealed final class SealedFinal {}
+ 5 | non-sealed sealed class NonSealedSealed {}
+   :            ^^^^^^
+ 6 | class ModifierPairs {
+   `----
+
+  x `volatile` modifier cannot be used with `final` modifier
+   ,-[misc/fail/modifier-pairs.java:7:11]
+ 6 | class ModifierPairs {
+ 7 |     final volatile int a = 0;
+   :           ^^^^^^^^
+ 8 |     volatile final int b = 0;
+   `----
+
+  x `final` modifier cannot be used with `volatile` modifier
+   ,-[misc/fail/modifier-pairs.java:8:14]
+ 7 |     final volatile int a = 0;
+ 8 |     volatile final int b = 0;
+   :              ^^^^^
+ 9 |     native strictfp void c();
+   `----
+
+  x `strictfp` modifier cannot be used with `native` modifier
+    ,-[misc/fail/modifier-pairs.java:9:12]
+  8 |     volatile final int b = 0;
+  9 |     native strictfp void c();
+    :            ^^^^^^^^
+ 10 |     strictfp native void d();
+    `----
+
+  x `native` modifier cannot be used with `strictfp` modifier
+    ,-[misc/fail/modifier-pairs.java:10:14]
+  9 |     native strictfp void c();
+ 10 |     strictfp native void d();
+    :              ^^^^^^
+ 11 | }
+    `----
+
+  x `static` modifier already seen
+   ,-[misc/fail/modifier-repeated.java:2:12]
+ 1 | class ModifierRepeated {
+ 2 |     static static int a;
+   :            ^^^^^^
+ 3 |     final @Deprecated final int b = 0;
+   `----
+  help: Remove the duplicate modifier.
+
+  x `final` modifier already seen
+   ,-[misc/fail/modifier-repeated.java:3:23]
+ 2 |     static static int a;
+ 3 |     final @Deprecated final int b = 0;
+   :                       ^^^^^
+ 4 |     @Deprecated synchronized @Deprecated synchronized void c() {}
+   `----
+  help: Remove the duplicate modifier.
+
+  x `synchronized` modifier already seen
+   ,-[misc/fail/modifier-repeated.java:4:42]
+ 3 |     final @Deprecated final int b = 0;
+ 4 |     @Deprecated synchronized @Deprecated synchronized void c() {}
+   :                                          ^^^^^^^^^^^^
+ 5 |     void d(final final int e) {}
+   `----
+  help: Remove the duplicate modifier.
+
+  x `final` modifier already seen
+   ,-[misc/fail/modifier-repeated.java:5:18]
+ 4 |     @Deprecated synchronized @Deprecated synchronized void c() {}
+ 5 |     void d(final final int e) {}
+   :                  ^^^^^
+ 6 | }
+   `----
+  help: Remove the duplicate modifier.
+
+  x `abstract` modifier already seen
+   ,-[misc/fail/modifier-repeated.java:7:10]
+ 6 | }
+ 7 | abstract abstract class RepeatedAbstract {}
+   :          ^^^^^^^^
+   `----
+  help: Remove the duplicate modifier.
+
+  x access modifier already seen
+   ,-[misc/fail/modifier-second-access.java:2:12]
+ 1 | class ModifierSecondAccess {
+ 2 |     public public int a;
+   :            ^^^^^^
+ 3 |     public private int b;
+   `----
+  help: Remove the duplicate modifier.
+
+  x access modifier already seen
+   ,-[misc/fail/modifier-second-access.java:3:12]
+ 2 |     public public int a;
+ 3 |     public private int b;
+   :            ^^^^^^^
+ 4 |     protected @Deprecated public void c() {}
+   `----
+  help: Remove the duplicate modifier.
+
+  x access modifier already seen
+   ,-[misc/fail/modifier-second-access.java:4:27]
+ 3 |     public private int b;
+ 4 |     protected @Deprecated public void c() {}
+   :                           ^^^^^^
+ 5 | }
+   `----
+  help: Remove the duplicate modifier.
+
   x expected `;` after the import
    ,-[misc/fail/module-import-on-demand.java:1:24]
  1 | import module java.base.*;
@@ -1729,6 +1975,24 @@ Negative Passed: 209/209 (100.00%)
    :                             ^^^
    `----
   help: Move the varargs component to the end of the record header.
+
+  x `static` modifier already seen
+   ,-[misc/fail/requires-modifier-repeated.java:2:21]
+ 1 | module m {
+ 2 |     requires static static a;
+   :                     ^^^^^^
+ 3 |     requires transitive static transitive b;
+   `----
+  help: Remove the duplicate modifier.
+
+  x `transitive` modifier already seen
+   ,-[misc/fail/requires-modifier-repeated.java:3:32]
+ 2 |     requires static static a;
+ 3 |     requires transitive static transitive b;
+   :                                ^^^^^^^^^^
+ 4 | }
+   `----
+  help: Remove the duplicate modifier.
 
   x a resource variable access must be a name or field access
    ,-[misc/fail/resource-array-access.java:1:27]
