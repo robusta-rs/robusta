@@ -28,8 +28,7 @@ pub struct Javadoc<'a> {
     text: &'a str,
     span: Span,
     kind: JavadocKind,
-    /// The start of the token the comment attaches to.
-    pub(crate) attached_to: u32,
+    attached_to: u32,
 }
 
 impl<'a> Javadoc<'a> {
@@ -53,6 +52,11 @@ impl<'a> Javadoc<'a> {
     /// Whether this document uses traditional block or Markdown line syntax.
     pub fn kind(self) -> JavadocKind {
         self.kind
+    }
+
+    /// The start of the token this comment attaches to.
+    pub fn attached_to(self) -> u32 {
+        self.attached_to
     }
 
     /// Physical content lines with the source form's conventional margin
@@ -100,29 +104,6 @@ impl<'a> Javadoc<'a> {
                         .all(|line| !utils::has_escaped_markup(line, self.kind))
             }
         }
-    }
-
-    /// Whether this comment is Javadoc where it stands: the token it attaches
-    /// to begins one of `declaration_starts`, the sorted start offsets of the
-    /// file's declarations, annotations and modifiers included.
-    ///
-    /// `comments` is the file's comment side-table. A comment followed by a
-    /// statement, the end of a body, or another documentation comment is
-    /// ordinary, since javadoc reads only the last before a declaration.
-    pub fn is_attached(self, comments: &[Comment], declaration_starts: &[u32]) -> bool {
-        self.documented_offset(comments)
-            .is_some_and(|next| declaration_starts.binary_search(&next).is_ok())
-    }
-
-    /// Where the declaration this comment documents would start: the token it
-    /// attaches to. `None` when another documentation comment comes first.
-    pub fn documented_offset(self, comments: &[Comment]) -> Option<u32> {
-        let first = comments.partition_point(|comment| comment.span.start < self.span.end);
-        let superseded = comments[first..]
-            .iter()
-            .take_while(|comment| comment.attached_to == self.attached_to)
-            .any(Comment::is_documentation);
-        (!superseded).then_some(self.attached_to)
     }
 
     /// Read the block tags, inline tags, and verbatim regions.
@@ -252,62 +233,6 @@ mod tests {
             let (document, _) = Javadoc::from_comments(source, &comments).expect("Javadoc");
             assert_eq!(document.has_literal_markup(), literal, "{source:?}");
         }
-    }
-
-    #[test]
-    fn a_comment_is_attached_when_a_declaration_is_the_next_token() {
-        let attached = |source: &str, declaration: Option<&str>| {
-            let comments = robusta_lexer::tokenize(source).comments;
-            let first = comments.iter().position(Comment::is_documentation).expect("Javadoc");
-            let (document, _) =
-                Javadoc::from_comments(source, &comments[first..]).expect("Javadoc");
-            let starts = declaration.map(|needle| {
-                u32::try_from(source.find(needle).expect("declaration in source")).expect("fits")
-            });
-            document.is_attached(&comments, starts.as_slice())
-        };
-
-        assert!(attached("/// one\n/// two\n  @Deprecated class A {}", Some("@Deprecated")));
-        assert!(attached("/// one\r\nclass A {}", Some("class")));
-        assert!(attached("/// one\n\nclass A {}", Some("class")));
-        assert!(attached("/// one\n// note\nclass A {}", Some("class")));
-        assert!(attached(r"/// one\u000a\u0020class A {}", Some("class")));
-        assert!(attached(r"/** one */\u000a/* note */\uu0009class A {}", Some("class")));
-        assert!(attached("/** one */ /* note */ class A {}", Some("class")));
-        assert!(attached("/** one */ // note\nclass A {}", Some("class")));
-        assert!(attached("int x; /** one */ // note\nclass A {}", Some("class")));
-        assert!(attached("int x; /// one\n/// two\nclass A {}", Some("class")));
-        assert!(attached("int x; /* note */ /// one\nclass A {}", Some("class")));
-        assert!(attached(r"int x; /** one */\u000a\u0063lass A {}", Some(r"\u0063lass")));
-        assert!(attached(r"/** one */\u0020\u000a@Deprecated class A {}", Some("@Deprecated")));
-        assert!(attached(r"/// one\u000a\u0040Deprecated class A {}", Some(r"\u0040Deprecated")));
-        assert!(attached(r"class A { int x; /** one */\u000a\u0020int y; }", Some("int y")));
-        assert!(attached("/*** banner */\nclass A {}", Some("class")));
-        assert!(attached("/**/\nclass A {}", Some("class")));
-        assert!(attached("/* note */ /**/ class A {}", Some("class")));
-        assert!(!attached("/// note one\n/// note two\ndoThing();", None));
-        assert!(!attached("/** note */ doThing();", None));
-        assert!(!attached("/// trailing\n}", None));
-        assert!(!attached("/// one", None));
-        assert!(!attached("/** one */\n/** two */\nclass A {}", Some("class")));
-        assert!(!attached("/** one */ /**/ class A {}", Some("class")));
-        assert!(!attached(r"/** one */ /\u002a*/ class A {}", Some("class")));
-        assert!(!attached("/// one\n\n/// two\nclass A {}", Some("class")));
-        assert!(!attached("/** one */ /// two\nclass A {}", Some("class")));
-        assert!(!attached("/** one */ /* note */ /** two */ class A {}", Some("class")));
-        assert!(!attached("/** one */ int x; class A {}", Some("class")));
-    }
-
-    #[test]
-    fn documented_offset_reads_the_token_a_comment_attaches_to() {
-        let source = "int x; /** one */ // note\n/* note */ class A {}";
-        let comments = robusta_lexer::tokenize(source).comments;
-        let document = Javadoc::from_comment(source, &comments[0]).expect("Javadoc");
-
-        assert_eq!(
-            document.documented_offset(&comments),
-            source.find("class").map(|start| u32::try_from(start).expect("fits"))
-        );
     }
 
     #[test]
