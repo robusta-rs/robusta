@@ -22,7 +22,6 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static rs.robusta.gradle.FunctionalTestSupport.PLUGIN_BUILD;
 import static rs.robusta.gradle.FunctionalTestSupport.argumentCounts;
-import static rs.robusta.gradle.FunctionalTestSupport.copyFixture;
 import static rs.robusta.gradle.FunctionalTestSupport.occurrences;
 import static rs.robusta.gradle.FunctionalTestSupport.realRunner;
 import static rs.robusta.gradle.FunctionalTestSupport.recordRuns;
@@ -54,7 +53,7 @@ class RobustaWorkflowFunctionalTest {
 
     @Test
     void fixedTasksPassExactArgumentsFromTheOwningProjectAndForwardOutput() throws Exception {
-        Path project = createProject("fixed-matrix", null, JAVA_PLUGIN_BUILD);
+        Path project = createProject("fixed-matrix", JAVA_PLUGIN_BUILD);
         Path record = recordRuns(project);
         String[] taskNames =
             COMMANDS.stream().map(RobustaFixedCommand::gradleTaskName).toArray(String[]::new);
@@ -84,7 +83,7 @@ class RobustaWorkflowFunctionalTest {
 
     @Test
     void fixedTasksAppendTheirArgsAfterTheFixedArguments() throws Exception {
-        Path project = createProject("fixed-args", null, PLUGIN_BUILD);
+        Path project = createProject("fixed-args", PLUGIN_BUILD);
         Path record = recordRuns(project);
         List<String> gradleArguments = new ArrayList<>();
         for (RobustaFixedCommand command : COMMANDS) {
@@ -122,7 +121,7 @@ class RobustaWorkflowFunctionalTest {
 
     @Test
     void unmatchedQuoteInArgsFailsBeforeLaunchingRobusta() throws Exception {
-        Path project = createProject("invalid-args", null, PLUGIN_BUILD);
+        Path project = createProject("invalid-args", PLUGIN_BUILD);
         Path record = recordRuns(project);
 
         BuildResult result =
@@ -139,7 +138,6 @@ class RobustaWorkflowFunctionalTest {
     void checkAndLintTasksResolveNoDependencies() throws Exception {
         Path project = createProject(
             "unresolvable-dependency",
-            null,
             JAVA_PLUGIN_WITH_UNRESOLVABLE_DEPENDENCY_BUILD
         );
         Path record = recordRuns(project);
@@ -156,7 +154,7 @@ class RobustaWorkflowFunctionalTest {
 
     @Test
     void fixedTaskArgsReuseTheConfigurationCacheOnlyWhenUnchanged() throws Exception {
-        Path project = createProject("args-configuration-cache", null, PLUGIN_BUILD);
+        Path project = createProject("args-configuration-cache", PLUGIN_BUILD);
         Path record = recordRuns(project);
 
         BuildResult first =
@@ -184,7 +182,7 @@ class RobustaWorkflowFunctionalTest {
 
     @Test
     void taskListingAndHelpDescribeTheTasks() throws Exception {
-        Path project = createProject("task-ux", null, PLUGIN_BUILD);
+        Path project = createProject("task-ux", PLUGIN_BUILD);
 
         BuildResult tasks = runner(project, "tasks", "--group", "robusta").build();
         for (RobustaFixedCommand command : COMMANDS) {
@@ -198,7 +196,7 @@ class RobustaWorkflowFunctionalTest {
 
     @Test
     void theBuildTaskRunsNoRobustaTask() throws Exception {
-        Path project = createProject("lifecycle-isolation", null, JAVA_PLUGIN_BUILD);
+        Path project = createProject("lifecycle-isolation", JAVA_PLUGIN_BUILD);
 
         BuildResult build = runner(project, "build", "--dry-run").build();
 
@@ -208,7 +206,7 @@ class RobustaWorkflowFunctionalTest {
 
     @Test
     void realEngineRendersSourceControlsVisibly() throws Exception {
-        Path project = createProject("visible-controls", null, PLUGIN_BUILD);
+        Path project = createProject("visible-controls", PLUGIN_BUILD);
         Files.writeString(
             project.resolve("robusta.yaml"),
             "lint:\n  rules:\n    unused-import: deny\n",
@@ -249,9 +247,25 @@ class RobustaWorkflowFunctionalTest {
 
     @Test
     void realEngineVerifiesPrintsDiffsAndFixes() throws Exception {
-        Path project = createProject("real-check", "fixable", PLUGIN_BUILD);
-        Path source = onlyJavaSource(project);
-        String original = Files.readString(source, StandardCharsets.UTF_8);
+        Path project = createProject("real-check", PLUGIN_BUILD);
+        Files.writeString(
+            project.resolve("robusta.yaml"),
+            """
+            lint:
+              rules:
+                modifier-order: deny
+                redundant-semicolons: deny
+                uppercase-long-suffix: deny
+            """,
+            StandardCharsets.UTF_8
+        );
+        Path source = project.resolve("src/main/java/example/Fixable.java");
+        Files.createDirectories(source.getParent());
+        String original = """
+            package example;
+            final public class Fixable{static public long value(){return 1l;};}
+            """;
+        Files.writeString(source, original, StandardCharsets.UTF_8);
 
         realRunner(project, "robustaCheck").buildAndFail();
         BuildResult diff = realRunner(project, "robustaCheckDiff").buildAndFail();
@@ -265,7 +279,7 @@ class RobustaWorkflowFunctionalTest {
 
     @Test
     void verificationTasksRejectTheFixOption() throws Exception {
-        Path project = createProject("rejected-fix", null, PLUGIN_BUILD);
+        Path project = createProject("rejected-fix", PLUGIN_BUILD);
         Path record = recordRuns(project);
         String message =
             "--fix cannot be used with robustaLint. Run robustaLintFix to write fixes.";
@@ -290,7 +304,7 @@ class RobustaWorkflowFunctionalTest {
 
     @Test
     void realEngineLintFixAppliesUnsafeFixesAndPrunesTheBaselineThroughArgs() throws Exception {
-        Path project = createProject("unsafe-fixes-and-pruning", null, PLUGIN_BUILD);
+        Path project = createProject("unsafe-fixes-and-pruning", PLUGIN_BUILD);
         Files.writeString(
             project.resolve("robusta.yaml"),
             "lint:\n  rules:\n    unused-import: deny\n    unused-local-variable: deny\n",
@@ -325,20 +339,7 @@ class RobustaWorkflowFunctionalTest {
         assertFalse(Files.readString(baseline, StandardCharsets.UTF_8).contains("unused-"));
     }
 
-    private Path createProject(String name, String fixture, String buildScript) throws IOException {
-        Path project = FunctionalTestSupport.createProject(temporaryDirectory, name, buildScript);
-        if (fixture != null) {
-            copyFixture(RobustaWorkflowFunctionalTest.class, fixture, project);
-        }
-        return project;
-    }
-
-    private static Path onlyJavaSource(Path project) throws IOException {
-        try (Stream<Path> paths = Files.walk(project)) {
-            return paths
-                .filter(path -> path.toString().endsWith(".java"))
-                .findFirst()
-                .orElseThrow(() -> new IOException("Fixture has no Java source"));
-        }
+    private Path createProject(String name, String buildScript) throws IOException {
+        return FunctionalTestSupport.createProject(temporaryDirectory, name, buildScript);
     }
 }
