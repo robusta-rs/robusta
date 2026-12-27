@@ -98,6 +98,9 @@ pub fn has_escaped_line_break(text: &str) -> bool {
 /// `\r` before `\u000a`, is written as its escape alone, and a space keeps
 /// apart two line breaks that would otherwise print as one.
 pub fn spell_line_breaks<'a>(text: &'a str, f: &JavaFormatter<'_, 'a>) -> &'a str {
+    if !has_escaped_line_break(text) {
+        return text;
+    }
     let line_ending = f.options().line_ending;
     let mut spelled = String::new();
     let mut last_end = 0;
