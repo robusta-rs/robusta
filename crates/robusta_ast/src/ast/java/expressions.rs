@@ -2,7 +2,7 @@ use super::*;
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum Expression<'a> {
     IntLiteral(Box<'a, IntLiteral<'a>>) = 0,
     FloatLiteral(Box<'a, FloatLiteral<'a>>) = 1,
@@ -266,7 +266,7 @@ pub enum InstanceofRhs<'a> {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum Pattern<'a> {
     TypePattern(Box<'a, TypePattern<'a>>) = 72,
     RecordPattern(Box<'a, RecordPattern<'a>>) = 73,
@@ -286,7 +286,7 @@ pub struct TypePattern<'a> {
 /// `Point(int x, int y)` with nested patterns or `_` components.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct RecordPattern<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -336,7 +336,7 @@ pub struct AssignmentExpression<'a> {
 /// which parentheses may enclose (JLS §15.26.1).
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum AssignmentTarget<'a> {
     Identifier(Box<'a, IdentifierReference<'a>>) = 0,
     FieldAccess(Box<'a, FieldAccess<'a>>) = 1,

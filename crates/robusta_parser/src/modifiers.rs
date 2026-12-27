@@ -55,26 +55,26 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn modifiers(&mut self) -> Result<Vec<'a, Modifier<'a>>> {
+    pub(crate) fn modifiers(&mut self) -> Vec<'a, Modifier<'a>> {
         self.parse_modifiers(ModifierContext::Declaration)
     }
 
-    pub(crate) fn record_component_modifiers(&mut self) -> Result<Vec<'a, Modifier<'a>>> {
+    pub(crate) fn record_component_modifiers(&mut self) -> Vec<'a, Modifier<'a>> {
         self.parse_modifiers(ModifierContext::RecordComponent)
     }
 
-    pub(crate) fn enum_constant_modifiers(&mut self) -> Result<Vec<'a, Modifier<'a>>> {
+    pub(crate) fn enum_constant_modifiers(&mut self) -> Vec<'a, Modifier<'a>> {
         self.parse_modifiers(ModifierContext::EnumConstant)
     }
 
-    fn parse_modifiers(&mut self, context: ModifierContext) -> Result<Vec<'a, Modifier<'a>>> {
+    fn parse_modifiers(&mut self, context: ModifierContext) -> Vec<'a, Modifier<'a>> {
         let mut modifiers = Vec::new_in(self);
         loop {
             if self.kind() == TokenKind::At
                 && (matches!(context, ModifierContext::EnumConstant)
                     || self.nth_kind(1).is_identifier())
             {
-                let annotation = self.annotation()?;
+                let annotation = self.annotation();
                 modifiers.push(Modifier::Annotation(self.alloc(annotation)));
                 continue;
             }
@@ -90,8 +90,8 @@ impl<'a> Parser<'a> {
             {
                 let start = self.cur_start();
                 self.bump();
-                self.expect(TokenKind::Minus, "`-` in `non-sealed`")?;
-                self.expect(TokenKind::Sealed, "`sealed` in `non-sealed`")?;
+                self.expect(TokenKind::Minus, "`-` in `non-sealed`");
+                self.expect(TokenKind::Sealed, "`sealed` in `non-sealed`");
                 (self.end_span(start), ModifierKind::NonSealed)
             } else {
                 let Some(kind) = modifier_kind(self.kind()) else {
@@ -101,7 +101,7 @@ impl<'a> Parser<'a> {
             };
             modifiers.push(Modifier::new_keyword_modifier(span, kind, self));
         }
-        Ok(modifiers)
+        modifiers
     }
 
     fn is_non_sealed_modifier_at(&self, n: usize) -> bool {

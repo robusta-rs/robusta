@@ -9,8 +9,8 @@ use super::*;
 pub struct FatalError {
     /// The fatal error
     pub error: ParserDiagnostic,
-    /// Length of `errors` at time fatal error is recorded
-    pub errors_len: usize,
+    /// Index of the token at time fatal error is recorded, where recovery continues
+    pub idx: usize,
 }
 
 /// Recovery action for [`Parser::skip_balanced_until`].
@@ -23,11 +23,7 @@ enum SkipAction {
     StopAfter,
 }
 
-impl Parser<'_> {
-    pub(crate) fn expected_error(&self, what: &'static str) -> ParserDiagnostic {
-        diagnostics::expected(what, self.cur().span)
-    }
-
+impl<'a> Parser<'a> {
     /// Suppress duplicate diagnostics and cascades within lexer error spans.
     /// An error at the start of a merge conflict stops parsing instead.
     pub(crate) fn record_error(&mut self, diagnostic: ParserDiagnostic) {
@@ -53,13 +49,34 @@ impl Parser<'_> {
         }
     }
 
-    /// Move the cursor to end of file.
+    /// Move the cursor to end of file, where every list ends, until the error is recovered from.
     #[cold]
-    fn set_fatal_error(&mut self, error: ParserDiagnostic) {
+    pub(crate) fn set_fatal_error(&mut self, error: ParserDiagnostic) {
         if self.fatal_error.is_none() {
+            self.fatal_error = Some(FatalError { error, idx: self.idx });
             self.idx = self.tokens.len() - 1;
-            self.fatal_error = Some(FatalError { error, errors_len: self.errors.len() });
         }
+    }
+
+    #[cold]
+    pub(crate) fn fatal_error<T: Dummy<'a>>(&mut self, error: ParserDiagnostic) -> T {
+        self.set_fatal_error(error);
+        Dummy::dummy(self.allocator())
+    }
+
+    #[inline]
+    pub(crate) fn has_fatal_error(&self) -> bool {
+        self.fatal_error.is_some()
+    }
+
+    /// Take the fatal error and move the cursor back to it. Leave the error when recovery is off.
+    fn take_recoverable_error(&mut self) -> Option<ParserDiagnostic> {
+        if !self.recovery_enabled {
+            return None;
+        }
+        let FatalError { error, idx } = self.fatal_error.take()?;
+        self.idx = idx;
+        Some(error)
     }
 
     /// Skip with balanced `()`/`[]`/`{}` counters, saturating unmatched closers.
@@ -96,15 +113,9 @@ impl Parser<'_> {
     }
 
     /// Record a body item's error and skip through `;`, preserving `}` and optionally switch labels.
-    /// Return the error when recovery is off.
-    pub(crate) fn recover_body_item(
-        &mut self,
-        error: ParserDiagnostic,
-        stop_at_switch_label: bool,
-    ) -> Result<()> {
-        if !self.recovery_enabled {
-            return Err(error);
-        }
+    #[cold]
+    pub(crate) fn recover_body_item(&mut self, stop_at_switch_label: bool) {
+        let Some(error) = self.take_recoverable_error() else { return };
         self.record_error(error);
         self.skip_balanced_until(|parser, at_outer_level| {
             if !at_outer_level {
@@ -119,11 +130,22 @@ impl Parser<'_> {
                 _ => SkipAction::Continue,
             }
         });
-        Ok(())
     }
 
-    /// Recover a top-level declaration, balancing braces to skip nested declarations.
-    pub(crate) fn recover_top_level_declaration(&mut self) -> bool {
+    /// Record a top-level declaration's error and skip the declaration.
+    /// The error stays fatal when nothing ends the declaration.
+    #[cold]
+    pub(crate) fn recover_top_level_declaration(&mut self) {
+        let Some(error) = self.take_recoverable_error() else { return };
+        if self.skip_top_level_declaration() {
+            self.record_error(error);
+        } else {
+            self.set_fatal_error(error);
+        }
+    }
+
+    /// Skip a top-level declaration, balancing braces to skip nested declarations.
+    fn skip_top_level_declaration(&mut self) -> bool {
         let start = self.idx;
         let mut braces = 0usize;
         loop {
@@ -150,11 +172,15 @@ impl Parser<'_> {
         }
     }
 
+    /// Record a list item's error and skip to the next separator or boundary.
+    #[cold]
     pub(crate) fn recover_list_item(
         &mut self,
         separator: TokenKind,
         at_end: &mut impl FnMut(&Self) -> bool,
     ) {
+        let Some(error) = self.take_recoverable_error() else { return };
+        self.record_error(error);
         self.skip_balanced_until(|parser, at_outer_level| {
             if at_outer_level && (parser.kind() == separator || at_end(parser)) {
                 SkipAction::StopBefore

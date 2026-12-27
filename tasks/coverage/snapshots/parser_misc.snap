@@ -1,7 +1,7 @@
 parser_misc Summary:
 AST Parsed     : 36/36 (100.00%)
 Positive Passed: 36/36 (100.00%)
-Negative Passed: 207/207 (100.00%)
+Negative Passed: 209/209 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -520,6 +520,13 @@ Negative Passed: 207/207 (100.00%)
    :              `-- `{` to open a constructor body expected here
    `----
 
+  x expected `;` after the constructor invocation
+   ,-[misc/fail/constructor-invocation-after-malformed-one.java:1:41]
+ 1 | class A { A(Outer owner) { owner.super()? ; this(1); } }
+   :                                         |
+   :                                         `-- `;` after the constructor invocation expected here
+   `----
+
   x this expression cannot be used as a statement
    ,-[misc/fail/constructor-invocation-in-method.java:1:22]
  1 | class A { void f() { this(); } }
@@ -710,6 +717,28 @@ Negative Passed: 207/207 (100.00%)
    :                 ^^
  4 | }
    `----
+
+  x encountered a Git conflict marker
+   ,-[misc/fail/diff-markers-in-import.java:2:1]
+ 1 | import a.
+ 2 | <<<<<<< HEAD
+   : ^^^|^^^
+   :    `-- between this marker and `=======` is the code that we're merging into
+ 3 |     B;
+ 4 | =======
+   : ^^^|^^^
+   :    `-- between this marker and `>>>>>>>` is the incoming code
+ 5 |     C;
+ 6 | >>>>>>> branch
+   : ^^^|^^^
+   :    `-- this marker concludes the conflict region
+ 7 | class A {}
+   `----
+  help: Conflict markers indicate that a merge was started but could not be completed due to merge conflicts.
+        To resolve a conflict, keep only the code you want and then delete the lines containing conflict markers.
+        If you're having merge conflicts after pulling new code, the top section is the code you already had and the bottom section is the remote code.
+        If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
+        If you have nested conflicts, resolve the outermost conflict first.
 
   x expected a name
    ,-[misc/fail/diff-markers-indented.java:2:3]
