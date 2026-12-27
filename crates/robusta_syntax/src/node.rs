@@ -9,9 +9,9 @@ use robusta_ast_macros::ast;
 define_nonmax_u32_index_type! {
     /// AST node ID.
     ///
-    /// The parser assigns IDs that are unique within the tree but may have gaps
-    /// and do not follow visitor order. Semantic analysis replaces them with
-    /// dense IDs that index its node table.
+    /// Parser-assigned IDs are unique within the tree but may have gaps and do
+    /// not follow visitor order. Semantic analysis replaces them with dense IDs
+    /// that index its node table.
     #[ast]
     #[content_eq(skip)]
     pub struct NodeId;

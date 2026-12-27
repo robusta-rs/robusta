@@ -9,10 +9,14 @@ use crate::precedence::{GetPrecedence, Precedence};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[generate_derive(ContentEq)]
 pub enum UnaryOp {
-    Plus = 0,   // +
-    Minus = 1,  // -
-    Not = 2,    // !
-    BitNot = 3, // ~
+    /// `+`
+    Plus = 0,
+    /// `-`
+    Minus = 1,
+    /// `!`
+    Not = 2,
+    /// `~`
+    BitNot = 3,
 }
 
 impl UnaryOp {
@@ -30,8 +34,10 @@ impl UnaryOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[generate_derive(ContentEq)]
 pub enum UpdateOp {
-    Increment = 0, // ++
-    Decrement = 1, // --
+    /// `++`
+    Increment = 0,
+    /// `--`
+    Decrement = 1,
 }
 
 impl UpdateOp {
@@ -47,25 +53,44 @@ impl UpdateOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[generate_derive(ContentEq)]
 pub enum BinaryOp {
-    Or = 0,     // ||
-    And = 1,    // &&
-    BitOr = 2,  // |
-    BitXor = 3, // ^
-    BitAnd = 4, // &
-    Eq = 5,     // ==
-    NotEq = 6,  // !=
-    Lt = 7,     // <
-    Gt = 8,     // >
-    LtEq = 9,   // <=
-    GtEq = 10,  // >=
-    Shl = 11,   // <<
-    Shr = 12,   // >>
-    Ushr = 13,  // >>>
-    Add = 14,   // +
-    Sub = 15,   // -
-    Mul = 16,   // *
-    Div = 17,   // /
-    Rem = 18,   // %
+    /// `||`
+    Or = 0,
+    /// `&&`
+    And = 1,
+    /// `|`
+    BitOr = 2,
+    /// `^`
+    BitXor = 3,
+    /// `&`
+    BitAnd = 4,
+    /// `==`
+    Eq = 5,
+    /// `!=`
+    NotEq = 6,
+    /// `<`
+    Lt = 7,
+    /// `>`
+    Gt = 8,
+    /// `<=`
+    LtEq = 9,
+    /// `>=`
+    GtEq = 10,
+    /// `<<`
+    Shl = 11,
+    /// `>>`
+    Shr = 12,
+    /// `>>>`
+    Ushr = 13,
+    /// `+`
+    Add = 14,
+    /// `-`
+    Sub = 15,
+    /// `*`
+    Mul = 16,
+    /// `/`
+    Div = 17,
+    /// `%`
+    Rem = 18,
 }
 
 impl BinaryOp {
@@ -115,18 +140,30 @@ impl GetPrecedence for BinaryOp {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[generate_derive(ContentEq)]
 pub enum AssignOp {
-    Assign = 0, // =
-    Add = 1,    // +=
-    Sub = 2,    // -=
-    Mul = 3,    // *=
-    Div = 4,    // /=
-    Rem = 5,    // %=
-    BitAnd = 6, // &=
-    BitOr = 7,  // |=
-    BitXor = 8, // ^=
-    Shl = 9,    // <<=
-    Shr = 10,   // >>=
-    Ushr = 11,  // >>>=
+    /// `=`
+    Assign = 0,
+    /// `+=`
+    Add = 1,
+    /// `-=`
+    Sub = 2,
+    /// `*=`
+    Mul = 3,
+    /// `/=`
+    Div = 4,
+    /// `%=`
+    Rem = 5,
+    /// `&=`
+    BitAnd = 6,
+    /// `|=`
+    BitOr = 7,
+    /// `^=`
+    BitXor = 8,
+    /// `<<=`
+    Shl = 9,
+    /// `>>=`
+    Shr = 10,
+    /// `>>>=`
+    Ushr = 11,
 }
 
 impl AssignOp {
