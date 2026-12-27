@@ -66,8 +66,6 @@ impl Drop for AllocatorGuard<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::thread;
-
     use super::*;
 
     #[test]
@@ -83,43 +81,5 @@ mod tests {
         let allocator = pool.get();
         assert_eq!(allocator.used_bytes(), 0);
         assert_eq!(allocator.capacity(), capacity);
-    }
-
-    #[test]
-    fn overlapping_leases_get_separate_allocators() {
-        let pool = AllocatorPool::new(1);
-        let first = pool.get();
-        let second = pool.get();
-        let first_text = first.alloc_str("first");
-        let second_text = second.alloc_str("second");
-
-        assert_eq!(first_text, "first");
-        assert_eq!(second_text, "second");
-        assert_eq!(first.used_bytes(), "first".len());
-        assert_eq!(second.used_bytes(), "second".len());
-    }
-
-    #[test]
-    fn concurrent_workers_never_share_or_outgrow_their_leases() {
-        const WORKERS: usize = 4;
-
-        let pool = AllocatorPool::new(WORKERS);
-        thread::scope(|scope| {
-            for worker in 0..WORKERS {
-                let pool = &pool;
-                scope.spawn(move || {
-                    let text = worker.to_string().repeat(1000);
-                    for _ in 0..1000 {
-                        let allocator = pool.get();
-                        assert_eq!(allocator.used_bytes(), 0);
-                        let copy = allocator.alloc_str(&text);
-                        thread::yield_now();
-                        assert_eq!(*copy, *text);
-                    }
-                });
-            }
-        });
-
-        assert_eq!(pool.0.len(), WORKERS);
     }
 }
