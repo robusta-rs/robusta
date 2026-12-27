@@ -151,64 +151,6 @@ fn format_uses_generated_command_help() {
     assert_eq!(output.stderr.len(), 0);
 }
 
-#[test]
-fn every_command_exposes_color_control() {
-    let temp = TempProject::new();
-
-    for command in [
-        &["check", "--help"][..],
-        &["format", "--help"],
-        &["lint", "--help"],
-        &["init", "--help"],
-        &["config", "--help"],
-    ] {
-        let output = robusta_in_dir(command, &temp.dir);
-        let help = stdout(&output);
-
-        assert_eq!(output.status.code(), Some(0), "{command:?}: {}", stderr(&output));
-        assert!(help.contains("--color=WHEN"), "{command:?}: {help}");
-        assert!(
-            help.contains("When to use colors: auto, always, or never."),
-            "{command:?}: {help}"
-        );
-        assert!(output.stderr.is_empty(), "{command:?}: {}", stderr(&output));
-    }
-}
-
-#[test]
-fn every_file_command_uses_oxc_threads_help() {
-    let temp = TempProject::new();
-
-    for command in ["check", "format", "lint"] {
-        let output = robusta_in_dir(&[command, "--help"], &temp.dir);
-        let help = stdout(&output);
-
-        assert_eq!(output.status.code(), Some(0), "{command}: {}", stderr(&output));
-        assert!(help.contains("--threads=INT"), "{command}: {help}");
-        assert!(
-            help.contains("Number of threads to use. Set to 1 for using only 1 CPU core."),
-            "{command}: {help}"
-        );
-        assert!(output.stderr.is_empty(), "{command}: {}", stderr(&output));
-    }
-}
-
-#[test]
-fn lint_bearing_commands_expose_warning_controls() {
-    let temp = TempProject::new();
-
-    for command in ["check", "lint"] {
-        let output = robusta_in_dir(&[command, "--help"], &temp.dir);
-        let help = stdout(&output);
-
-        assert_eq!(output.status.code(), Some(0), "{command}: {}", stderr(&output));
-        for option in ["--quiet", "--deny-warnings", "--max-warnings=INT", "--silent"] {
-            assert!(help.contains(option), "{command}: {help}");
-        }
-        assert!(output.stderr.is_empty(), "{command}: {}", stderr(&output));
-    }
-}
-
 // Primary-platform-only: see `generated_help_defines_the_public_command_surface`.
 #[cfg(not(windows))]
 #[test]

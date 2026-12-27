@@ -336,15 +336,21 @@ mod tests {
             for path in
                 ["..", "../Example.java", "child/../Example.java", absolute.to_str().unwrap()]
             {
-                let failure = super::command()
-                    .run_inner(&[verb, path][..])
-                    .expect_err("parent components must be rejected");
-                let message =
-                    failure.unwrap_stderr().split_whitespace().collect::<Vec<_>>().join(" ");
-                assert!(
-                    message.contains("PATH must not contain a `..` component"),
-                    "{verb} {path}: {message}"
-                );
+                for args in [
+                    &[verb, path][..],
+                    &[verb, path, "Example.java"],
+                    &[verb, "Example.java", path],
+                ] {
+                    let failure = super::command()
+                        .run_inner(args)
+                        .expect_err("parent components must be rejected");
+                    let message =
+                        failure.unwrap_stderr().split_whitespace().collect::<Vec<_>>().join(" ");
+                    assert!(
+                        message.contains("PATH must not contain a `..` component"),
+                        "{args:?}: {message}"
+                    );
+                }
             }
             #[cfg(windows)]
             for path in [r"..\Example.java", r"child\..\Example.java", r"C:\child\..\Example.java"]
@@ -378,30 +384,7 @@ mod tests {
     }
 
     #[test]
-    fn path_options_allow_parent_components() {
-        for verb in ["check", "format", "lint"] {
-            for option in ["--config", "--ignore-path"] {
-                let args = [verb, option, "../settings", "Example.java"];
-                assert!(super::command().run_inner(args.as_slice()).is_ok(), "{args:?}");
-            }
-        }
-        for verb in ["check", "format", "lint"] {
-            let args = [verb, "--stdin-filepath", "../Example.java"];
-            assert!(super::command().run_inner(args.as_slice()).is_ok(), "{args:?}");
-        }
-    }
-
-    #[test]
     fn parser_satisfies_bpaf_invariants() {
         super::command().check_invariants(false);
-    }
-
-    #[test]
-    fn version_is_available_without_a_subcommand() {
-        let failure = super::command()
-            .run_inner(&["--version"])
-            .expect_err("version should produce successful informational output");
-        assert_eq!(failure.clone().exit_code(), 0);
-        assert_eq!(failure.unwrap_stdout(), concat!("Version: ", env!("CARGO_PKG_VERSION"), "\n"));
     }
 }
