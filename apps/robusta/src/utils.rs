@@ -18,6 +18,13 @@ pub fn normalize_path<P: AsRef<Path>>(path: P) -> PathBuf {
     result
 }
 
+/// # Errors
+///
+/// Returns a message ready to print if the working directory cannot be read.
+pub fn working_directory() -> Result<PathBuf, String> {
+    std::env::current_dir().map_err(|err| format!("failed to read the working directory: {err}"))
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::Path;

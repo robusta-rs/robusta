@@ -4,10 +4,11 @@ use std::path::Path;
 use robusta_linter::LintFilter;
 
 use crate::command::ConfigOptions;
+use crate::core::config::{SelectionFeatures, resolve_config};
 use crate::output::Output;
 use crate::output_formatter::OutputFormatter;
 use crate::result::CliRunResult;
-use crate::walk::{SelectionFeatures, config_for_input};
+use crate::utils::working_directory;
 
 pub fn run_rules(
     out: &mut Output,
@@ -15,8 +16,14 @@ pub fn run_rules(
     filters: &[LintFilter],
     output_formatter: &OutputFormatter,
 ) -> CliRunResult {
-    let Ok(config) = config_for_input(out, options, Path::new("."), SelectionFeatures::LINT) else {
-        return CliRunResult::ConfigResolutionFailed;
+    let config = match working_directory()
+        .and_then(|cwd| resolve_config(&cwd, options.config.as_deref(), SelectionFeatures::LINT))
+    {
+        Ok(config) => config,
+        Err(message) => {
+            out.stderr_line(&message);
+            return CliRunResult::ConfigResolutionFailed;
+        }
     };
     let config = config.lint.with_filters(filters).build(Path::new(""));
     let enabled = config.rules().iter().map(|rule| rule.rule().name()).collect();

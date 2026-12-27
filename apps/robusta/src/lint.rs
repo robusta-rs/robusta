@@ -11,6 +11,7 @@ use robusta_linter::{FixKind, Linter, RuleTimingStore};
 use robusta_parser::Source;
 
 use crate::baseline::{self, Baseline};
+use crate::core::config::SelectionFeatures;
 use crate::output::Output;
 use crate::output_formatter::{ExecutionSummary, OutputFormat, OutputFormatter, ReportStream};
 use crate::result::CliRunResult;
@@ -28,11 +29,11 @@ pub enum Execution {
 }
 
 impl Execution {
-    const fn selection_features(self) -> walk::SelectionFeatures {
+    const fn selection_features(self) -> SelectionFeatures {
         match self {
-            Self::Check(..) => walk::SelectionFeatures::CHECK,
-            Self::Format(_) => walk::SelectionFeatures::FORMAT,
-            Self::Lint(..) => walk::SelectionFeatures::LINT,
+            Self::Check(..) => SelectionFeatures::CHECK,
+            Self::Format(_) => SelectionFeatures::FORMAT,
+            Self::Lint(..) => SelectionFeatures::LINT,
         }
     }
 
