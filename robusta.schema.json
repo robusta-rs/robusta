@@ -384,9 +384,9 @@
       "type": "object",
       "properties": {
         "capitalize-descriptions": {
-          "description": "Capitalize the first word of each description paragraph. Default: `false`.",
+          "description": "Capitalize the first word of each description paragraph and Markdown list\nitem. Default: `false`.",
           "type": "boolean",
-          "markdownDescription": "Capitalize the first word of each description paragraph. Default: `false`."
+          "markdownDescription": "Capitalize the first word of each description paragraph and Markdown list\nitem. Default: `false`."
         },
         "comment-line-strategy": {
           "description": "When a traditional comment uses the single-line form. Default: `single-line`.",

@@ -13,7 +13,9 @@ use robusta_commonmark_java::{
 use robusta_formatter_core::IndentWidth;
 use robusta_javadoc::{JavadocKind, Structure, columns};
 
-use super::normalize::capitalize_first;
+use crate::{DescriptionWithDot, JavadocOptions};
+
+use super::normalize::{append_trailing_dot, capitalize_first};
 
 mod blocks;
 mod code;
@@ -28,14 +30,14 @@ pub use self::tree::{
 use self::{blocks::markdown_reflow_start, tree::quote_content};
 
 /// The structure of a Markdown comment's `content` after normalization.
-pub fn normalized_structure(content: String, capitalize: bool) -> Structure<'static> {
+pub fn normalized_structure(content: String, options: JavadocOptions) -> Structure<'static> {
     let structure = Structure::new(content, JavadocKind::Markdown);
-    normalize(&structure, capitalize).unwrap_or(structure)
+    normalize(&structure, options).unwrap_or(structure)
 }
 
 /// Normalize headings, emphasis, lists, tables, and code blocks, or return
 /// `None` when nothing changes or the edits would change where javadoc finds a tag.
-fn normalize(structure: &Structure<'_>, capitalize: bool) -> Option<Structure<'static>> {
+fn normalize(structure: &Structure<'_>, options: JavadocOptions) -> Option<Structure<'static>> {
     let content = structure.content();
     let sections = sections(content, structure.tags());
     let replaced = Replaced::all(structure.parts());
@@ -45,9 +47,9 @@ fn normalize(structure: &Structure<'_>, capitalize: bool) -> Option<Structure<'s
             continue;
         }
         let tags = Replaced::within(&replaced, section);
-        // Block tag descriptions keep their case.
-        let capitalize = capitalize && index == 0;
-        let found = section_edits(&content[section.clone()], tags, capitalize);
+        // Block tag descriptions keep their case and ending.
+        let options = if index == 0 { options } else { JavadocOptions::default() };
+        let found = section_edits(&content[section.clone()], tags, options);
         edits.extend(found.into_iter().map(|edit| Edit {
             range: edit.range.start + section.start..edit.range.end + section.start,
             ..edit
@@ -71,6 +73,7 @@ fn has_markup(content: &str) -> bool {
     }
     let mut block_start = true;
     content.split('\n').any(|line| {
+        let quoted = line.trim_start_matches([' ', '\t']).starts_with('>');
         let line = quote_content(line);
         let text = line.trim_start_matches([' ', '\t']);
         // Indented code cannot interrupt a paragraph, but can follow a heading.
@@ -79,15 +82,15 @@ fn has_markup(content: &str) -> bool {
         let marker = text.starts_with(['-', '+', '=', '`', '~'])
             || (number.len() < text.len() && number.starts_with(['.', ')']));
         block_start = text.is_empty() || text.starts_with('#');
-        code || marker
+        quoted || code || marker
     })
 }
 
 /// The edits for one Markdown `section` with the `tags` and escapes.
-fn section_edits(section: &str, mut tags: Vec<Replaced>, capitalize: bool) -> Vec<Edit> {
+fn section_edits(section: &str, mut tags: Vec<Replaced>, options: JavadocOptions) -> Vec<Edit> {
     let mut content = Cow::Borrowed(section);
     loop {
-        match pass_edits(&content, &tags, capitalize) {
+        match pass_edits(&content, &tags, options) {
             Pass::Reparse(mut edits) => {
                 let Some(edited) = apply(&content, &mut edits) else { return Vec::new() };
                 shift(&mut tags, &edits);
@@ -109,7 +112,7 @@ enum Pass {
     Done(Vec<Edit>),
 }
 
-fn pass_edits(source: &str, tags: &[Replaced], capitalize: bool) -> Pass {
+fn pass_edits(source: &str, tags: &[Replaced], options: JavadocOptions) -> Pass {
     let arena = Arena::new();
     let replaced = replace_tags(source, tags);
     let content = &*replaced;
@@ -118,14 +121,14 @@ fn pass_edits(source: &str, tags: &[Replaced], capitalize: bool) -> Pass {
         tree: &tree,
         content,
         source,
-        capitalize,
+        options,
         edits: Vec::new(),
         lists: Vec::new(),
         margins: Vec::new(),
-        capitals: Vec::new(),
+        wording: Vec::new(),
     };
     normalizer.children(tree.root(), Scope { root: true, ..Scope::default() });
-    let Normalizer { mut edits, mut lists, margins, capitals, .. } = normalizer;
+    let Normalizer { mut edits, mut lists, margins, wording, .. } = normalizer;
     // A shorter marker can reach a paragraph after its list, whose indentation the output
     // drops anyway.
     if !lists.is_empty() {
@@ -149,7 +152,7 @@ fn pass_edits(source: &str, tags: &[Replaced], capitalize: bool) -> Pass {
             None => edits.clear(),
         }
     }
-    edits.extend(capitals);
+    edits.extend(wording);
     Pass::Done(edits)
 }
 
@@ -320,13 +323,13 @@ struct Normalizer<'t, 'a> {
     content: &'t str,
     /// The text as written.
     source: &'t str,
-    capitalize: bool,
+    options: JavadocOptions,
     edits: Vec<Edit>,
     lists: Vec<Edit>,
     /// The indentation of top-level paragraphs that reflow, which the output drops.
     margins: Vec<Edit>,
-    /// Capitalized list items, kept apart because they change the text.
-    capitals: Vec<Edit>,
+    /// The capitals and periods that `options` ask for, kept apart because they change the text.
+    wording: Vec<Edit>,
 }
 
 impl<'a> Normalizer<'_, 'a> {
@@ -367,6 +370,12 @@ impl<'a> Normalizer<'_, 'a> {
             NodeData::BulletList(_) | NodeData::OrderedList(_) => {
                 inner.loose = node.as_list_block().is_some_and(|list| !list.is_tight());
             }
+            NodeData::BlockQuote(_) => {
+                for paragraph in children(node).filter(|child| child.as_paragraph().is_some()) {
+                    self.capitalize(paragraph);
+                    self.punctuate(paragraph);
+                }
+            }
             // The only custom block is a table.
             NodeData::CustomBlock(_) => self.table(node),
             NodeData::Paragraph(_)
@@ -382,6 +391,47 @@ impl<'a> Normalizer<'_, 'a> {
             _ => {}
         }
         self.children(node, inner);
+    }
+
+    /// Capitalize the first word of `paragraph` with `capitalize-descriptions`.
+    fn capitalize(&mut self, paragraph: &Node<'a>) {
+        let Some(range) = paragraph
+            .get_first_child()
+            .filter(|child| self.options.capitalize_descriptions && child.as_text().is_some())
+            .and_then(|text| self.tree.span(text))
+        else {
+            return;
+        };
+        let source = &self.content[range.clone()];
+        // Text can start with Unicode whitespace, such as a no-break space.
+        let mut word = source.split(char::is_whitespace).next().unwrap_or_default().to_string();
+        capitalize_first(&mut word);
+        if let Some(first) = word.get(..1)
+            && !source.starts_with(first)
+        {
+            self.wording.push(Edit::new(range.start..range.start + 1, first.to_string()));
+        }
+    }
+
+    /// End `paragraph` with a period with `description-with-dot: always`.
+    fn punctuate(&mut self, paragraph: &Node<'a>) {
+        let Some(range) = paragraph
+            .get_last_child()
+            .filter(|child| {
+                self.options.description_with_dot == DescriptionWithDot::Always
+                    && child.as_text().is_some()
+            })
+            .and_then(|text| self.tree.span(text))
+        else {
+            return;
+        };
+        // The position of the last text holds the whitespace after it.
+        let mut text = self.content[range.clone()].trim_end_matches([' ', '\t']).to_string();
+        let end = text.len();
+        append_trailing_dot(&mut text, end);
+        if text.len() > end {
+            self.wording.push(Edit::new(range.start + end..range.start + end, "."));
+        }
     }
 
     fn push(&mut self, mut group: Vec<Edit>) {

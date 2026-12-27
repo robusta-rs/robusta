@@ -127,6 +127,14 @@ impl<'a> Builder<'a> {
         self.current = Some(flow);
     }
 
+    /// Start a paragraph after `marker`, which holds the block quote markers at the columns `quotes`.
+    pub fn begin_quote(&mut self, marker: &str, quotes: Vec<usize>) {
+        self.flush();
+        let flow = self.ensure_flow();
+        flow.quotes = quotes;
+        flow.append_verbatim(marker);
+    }
+
     pub fn ensure_flow(&mut self) -> &mut Flow {
         if self.current.is_none() {
             self.current = Some(self.new_flow());

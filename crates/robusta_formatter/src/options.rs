@@ -36,7 +36,7 @@ pub struct Options {
 /// Javadoc comments.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct JavadocOptions {
-    /// Capitalize the first word of each description paragraph.
+    /// Capitalize the first word of each description paragraph and Markdown list item.
     pub capitalize_descriptions: bool,
     pub description_with_dot: DescriptionWithDot,
     pub comment_line_strategy: CommentLineStrategy,

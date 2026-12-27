@@ -2,8 +2,10 @@ use super::*;
 
 /// Normalize `content` and check that normalizing again changes nothing.
 fn normalized_with(content: &str, capitalize: bool) -> String {
+    let options =
+        JavadocOptions { capitalize_descriptions: capitalize, ..JavadocOptions::default() };
     let normalize = |content: &str| {
-        normalize(&Structure::new(content, JavadocKind::Markdown), capitalize)
+        normalize(&Structure::new(content, JavadocKind::Markdown), options)
             .map(|normalized| normalized.content().to_string())
     };
     let normalized = normalize(content).unwrap_or_else(|| content.to_string());
@@ -430,7 +432,7 @@ fn edits_that_would_change_the_rendering_are_dropped() {
 fn the_normalized_structure_still_finds_tags_and_names() {
     let structure = normalized_structure(
         "See {@link List}.\n* item [Map]\n\n@param value the *input*\n@see Set".to_string(),
-        false,
+        JavadocOptions::default(),
     );
 
     assert!(["List", "Map", "value", "Set"].into_iter().all(|name| structure.mentions(name)));

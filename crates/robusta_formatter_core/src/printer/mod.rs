@@ -2392,7 +2392,7 @@ mod tests {
             exact_line_breaks, expand_parent, group, hard_line_break, if_group_breaks,
             if_group_fits_on_line, indent, indent_from_line, indent_if_group_breaks, line_suffix,
             prefix_align, soft_block_indent, soft_line_break, soft_line_break_or_space, space,
-            text, token,
+            space_align, text, token,
         },
         format_args,
         format_element::{
@@ -3034,6 +3034,59 @@ two lines`,
         });
         let prefixed = format_simple_with_options(&allocator, &inside, options);
         assert_eq!(" * broken", prefixed.as_code());
+    }
+
+    #[test]
+    fn space_align_stays_spaces_under_tabs() {
+        let allocator = Allocator::default();
+        let inner = test_format_with(|f| {
+            write!(f, [token("a"), indent(&format_args!(hard_line_break(), token("b")))]);
+        });
+        let quoted = test_format_with(|f| {
+            write!(
+                f,
+                [
+                    token("> "),
+                    prefix_align(&"> ", &format_args!(token("q"), empty_line(), token("r")))
+                ]
+            );
+        });
+        let options =
+            PrinterOptions { indent_style: IndentStyle::Tab, ..PrinterOptions::default() };
+
+        // `align` before an `indent` becomes a tab, `space_align` keeps its columns
+        let result = format_simple_with_options(
+            &allocator,
+            &format_args!(
+                align(2, &inner),
+                hard_line_break(),
+                space_align(2, &inner),
+                hard_line_break(),
+                space_align(2, &space_align(2, &inner))
+            ),
+            options.clone(),
+        );
+        assert_eq!("a\n\t\tb\na\n  \tb\na\n    \tb", result.as_code());
+
+        // Before a prefix too; a blank line trims the spaces with the prefix
+        let result = format_simple_with_options(
+            &allocator,
+            &format_args!(
+                token("x"),
+                space_align(2, &format_args!(hard_line_break(), quoted)),
+                hard_line_break(),
+                prefix_align(
+                    &"> ",
+                    &space_align(2, &format_args!(token("y"), empty_line(), token("z")))
+                )
+            ),
+            options.clone(),
+        );
+        assert_eq!("x\n  > q\n  >\n  > r\ny\n>\n>   z", result.as_code());
+
+        // Wider than one space run: the runs chain, no column is lost
+        let result = format_simple_with_options(&allocator, &space_align(40, &inner), options);
+        assert_eq!(format!("a\n{}\tb", " ".repeat(40)), result.as_code());
     }
 
     #[test]

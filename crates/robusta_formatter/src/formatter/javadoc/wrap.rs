@@ -27,6 +27,8 @@ pub struct Flow {
     pub atoms: Vec<String>,
     /// Indices of the atoms that began a source line, after the first.
     pub line_starts: Vec<usize>,
+    /// The columns of the Markdown block quote markers that each line after the first repeats.
+    pub quotes: Vec<usize>,
     pub opens_tag: bool,
     /// Whether the description of the Markdown block tag this flow opens ends in a list or a
     /// code block.
@@ -53,6 +55,7 @@ impl Flow {
             document_kind,
             atoms: Vec::new(),
             line_starts: Vec::new(),
+            quotes: Vec::new(),
             opens_tag: false,
             ends_in_list_or_code: false,
             html_start: None,

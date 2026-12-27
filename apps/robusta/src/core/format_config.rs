@@ -168,7 +168,8 @@ impl<'de> Deserialize<'de> for JavadocConfig {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, JsonSchema, Eq, PartialEq)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct JavadocSettingsConfig {
-    /// Capitalize the first word of each description paragraph. Default: `false`.
+    /// Capitalize the first word of each description paragraph and Markdown list
+    /// item. Default: `false`.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
