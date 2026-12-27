@@ -1,6 +1,6 @@
 use std::cell::Cell;
 
-use robusta_allocator::UnstableAddress;
+use robusta_allocator::{Dummy, UnstableAddress};
 use robusta_ast_macros::ast;
 use robusta_span::{ContentEq, GetSpan, Span};
 use robusta_syntax::node::NodeId;
@@ -58,7 +58,7 @@ pub struct BooleanLiteral {
 /// `null` (JLS §3.10.8).
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct NullLiteral {
     pub node_id: Cell<NodeId>,
     pub span: Span,

@@ -29,7 +29,7 @@ pub struct TypeParameter<'a> {
 /// A type or contextual `var` in inference-capable variable positions.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum VariableType<'a> {
     Var(Box<'a, VarType>) = 0,
     INHERIT(Type<'a>),
@@ -37,7 +37,7 @@ pub enum VariableType<'a> {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct VarType {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -45,7 +45,7 @@ pub struct VarType {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum Type<'a> {
     Primitive(Box<'a, PrimitiveType<'a>>) = 66,
     Array(Box<'a, ArrayType<'a>>) = 67,
@@ -73,7 +73,7 @@ pub struct VoidType {
 /// `int`, or `@A int` in a nested type position (JLS 4.2).
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct PrimitiveType<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -83,7 +83,7 @@ pub struct PrimitiveType<'a> {
 
 #[ast]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[generate_derive(ContentEq)]
+#[generate_derive(Dummy, ContentEq)]
 pub enum PrimitiveTypeKind {
     Boolean = 0,
     Byte = 1,

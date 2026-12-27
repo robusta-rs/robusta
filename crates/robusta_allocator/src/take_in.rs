@@ -2,7 +2,7 @@
 
 use std::{cell::Cell, mem};
 
-use crate::{Allocator, GetAllocator, Vec};
+use crate::{Allocator, Box, GetAllocator, Vec};
 
 /// A trait to replace an existing value with an empty dummy, returning the
 /// original.
@@ -33,6 +33,14 @@ impl<'a, T> Dummy<'a> for Option<T> {
     }
 }
 
+impl<'a, T: Dummy<'a>> Dummy<'a> for Box<'a, T> {
+    /// Create a dummy [`Box`].
+    #[inline]
+    fn dummy(allocator: &'a Allocator) -> Self {
+        Box::new_in(Dummy::dummy(allocator), &allocator)
+    }
+}
+
 impl<'a, T> Dummy<'a> for Vec<'a, T> {
     /// Create a dummy [`Vec`].
     #[inline]
@@ -47,6 +55,14 @@ impl<'a, T: Dummy<'a>> Dummy<'a> for Cell<T> {
     #[inline(always)]
     fn dummy(allocator: &'a Allocator) -> Self {
         Cell::new(Dummy::dummy(allocator))
+    }
+}
+
+impl<'a> Dummy<'a> for bool {
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
+    fn dummy(_allocator: &'a Allocator) -> Self {
+        false
     }
 }
 

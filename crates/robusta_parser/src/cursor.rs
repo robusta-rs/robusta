@@ -1,3 +1,5 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_parser/src/cursor.rs
+
 //! Token cursor
 
 use super::*;
@@ -47,9 +49,19 @@ impl Parser<'_> {
         (self.kind() == kind).then(|| self.bump())
     }
 
+    /// Cold path for expect failures - separated to improve branch prediction
+    #[cold]
+    #[inline(never)]
+    fn handle_expect_failure(&mut self, what: &'static str) {
+        self.set_fatal_error(diagnostics::expected(what, self.cur().span));
+    }
+
     #[inline]
-    pub(crate) fn expect(&mut self, kind: TokenKind, what: &'static str) -> Result<Token> {
-        if self.kind() == kind { Ok(self.bump()) } else { Err(self.expected_error(what)) }
+    pub(crate) fn expect(&mut self, kind: TokenKind, what: &'static str) -> Token {
+        if self.kind() != kind {
+            self.handle_expect_failure(what);
+        }
+        self.bump()
     }
 
     /// Expect the delimiter that closes `opening_span`, labeling the opener when it is missing.
@@ -59,27 +71,31 @@ impl Parser<'_> {
         kind: TokenKind,
         what: &'static str,
         opening_span: Span,
-    ) -> Result<Token> {
-        if self.kind() == kind {
-            Ok(self.bump())
-        } else {
-            Err(diagnostics::expected_closing(what, self.cur().span, opening_span))
+    ) {
+        if self.kind() != kind {
+            let error = diagnostics::expected_closing(what, self.cur().span, opening_span);
+            self.set_fatal_error(error);
         }
+        self.bump();
     }
 
     /// Expect the `:` before a conditional's false branch, labeling the `?` when it is missing.
     #[inline]
-    pub(crate) fn expect_conditional_alternative(&mut self, question_span: Span) -> Result<Token> {
-        if self.kind() == TokenKind::Colon {
-            Ok(self.bump())
-        } else {
-            Err(diagnostics::expected_conditional_alternative(self.cur().span, question_span))
+    pub(crate) fn expect_conditional_alternative(&mut self, question_span: Span) {
+        if self.kind() != TokenKind::Colon {
+            let error =
+                diagnostics::expected_conditional_alternative(self.cur().span, question_span);
+            self.set_fatal_error(error);
         }
+        self.bump();
     }
 
     /// Consume an identifier, including contextual keywords (JLS §3.9).
     #[inline]
-    pub(crate) fn expect_identifier(&mut self, what: &'static str) -> Result<Token> {
-        if self.kind().is_identifier() { Ok(self.bump()) } else { Err(self.expected_error(what)) }
+    pub(crate) fn expect_identifier(&mut self, what: &'static str) -> Token {
+        if !self.kind().is_identifier() {
+            self.handle_expect_failure(what);
+        }
+        self.bump()
     }
 }

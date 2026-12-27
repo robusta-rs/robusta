@@ -3,7 +3,7 @@ use super::*;
 /// A name that is never looked up (JLS 6.2), such as `out` in `System.out`.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct IdentifierName<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -17,7 +17,7 @@ pub struct IdentifierName<'a> {
 /// such as `System` in `System.out`.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct IdentifierReference<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -30,7 +30,7 @@ pub struct IdentifierReference<'a> {
 /// What a declaration declares, such as `x` in `int x`.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct BindingIdentifier<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -54,7 +54,7 @@ pub struct LabelIdentifier<'a> {
 /// A package, import, or module name, none of which is looked up.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum Name<'a> {
     Identifier(Box<'a, IdentifierName<'a>>) = 0,
     Qualified(Box<'a, QualifiedName<'a>>) = 1,

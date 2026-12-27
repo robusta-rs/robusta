@@ -11,52 +11,50 @@ enum FieldOrAnnotationElementTail<'a> {
 }
 
 impl<'a> Parser<'a> {
-    pub(crate) fn compact_compilation_unit(&mut self) -> Result<CompactCompilationUnit<'a>> {
+    pub(crate) fn compact_compilation_unit(&mut self) -> CompactCompilationUnit<'a> {
         let mut members = Vec::new_in(self);
         let mut start = None;
         let mut end = None;
         let mut saw_method = false;
         while self.kind() != TokenKind::Eof {
-            match self.compact_source_member() {
-                Ok(member) => {
-                    if start.is_none() {
-                        start = Some(member.span());
-                    }
-                    end = Some(member.span());
-                    saw_method |= matches!(member, ClassMember::Method(_));
-                    members.push(member);
-                }
-                Err(error) => {
-                    self.recover_body_item(error, false)?;
-                    // Skip stray `}` in the implicit class body.
-                    self.eat(TokenKind::RBrace);
-                }
+            let member = self.compact_source_member();
+            if self.has_fatal_error() {
+                self.recover_body_item(false);
+                // Skip stray `}` in the implicit class body.
+                self.eat(TokenKind::RBrace);
+                continue;
             }
+            if start.is_none() {
+                start = Some(member.span());
+            }
+            end = Some(member.span());
+            saw_method |= matches!(member, ClassMember::Method(_));
+            members.push(member);
         }
         if !saw_method {
-            return Err(diagnostics::compact_source_without_method(self.cur().span));
+            return self.fatal_error(diagnostics::compact_source_without_method(self.cur().span));
         }
         let span = start.unwrap().cover(end.unwrap());
         // `compilation_unit` supplies the imports parsed before this body.
-        Ok(CompactCompilationUnit::new(span, [], members, self))
+        CompactCompilationUnit::new(span, [], members, self)
     }
 
     /// Parse implicit class members, excluding constructors and initializers (JLS §8.1.8).
-    fn compact_source_member(&mut self) -> Result<ClassMember<'a>> {
+    fn compact_source_member(&mut self) -> ClassMember<'a> {
         let start = self.cur_start();
         if let Some(semi) = self.eat(TokenKind::Semicolon) {
-            return Ok(ClassMember::new_empty_statement(semi.span, self));
+            return ClassMember::new_empty_statement(semi.span, self);
         }
         if self.at_initializer_block() {
-            return Err(diagnostics::compact_source_initializer(self.cur().span));
+            return self.fatal_error(diagnostics::compact_source_initializer(self.cur().span));
         }
-        let modifiers = self.modifiers()?;
+        let modifiers = self.modifiers();
         if self.at_type_declaration_start() {
-            return Ok(ClassMember::from(self.type_declaration_rest(start, modifiers)?));
+            return ClassMember::from(self.type_declaration_rest(start, modifiers));
         }
-        let type_params = self.type_parameters()?;
+        let type_params = self.type_parameters();
         if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::LParen {
-            return Err(diagnostics::compact_source_constructor(self.cur().span));
+            return self.fatal_error(diagnostics::compact_source_constructor(self.cur().span));
         }
         match self.field_or_method_tail(
             start,
@@ -64,15 +62,15 @@ impl<'a> Parser<'a> {
             type_params,
             "a compact source member name",
             "methods",
-        )? {
-            FieldOrMethodTail::Field(field) => Ok(ClassMember::Field(field)),
-            FieldOrMethodTail::Method(method) => Ok(ClassMember::Method(method)),
+        ) {
+            FieldOrMethodTail::Field(field) => ClassMember::Field(field),
+            FieldOrMethodTail::Method(method) => ClassMember::Method(method),
         }
     }
 
-    pub(crate) fn type_declaration(&mut self) -> Result<TypeDeclaration<'a>> {
+    pub(crate) fn type_declaration(&mut self) -> TypeDeclaration<'a> {
         let start = self.cur_start();
-        let modifiers = self.modifiers()?;
+        let modifiers = self.modifiers();
         self.type_declaration_rest(start, modifiers)
     }
 
@@ -81,17 +79,17 @@ impl<'a> Parser<'a> {
         &mut self,
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
-    ) -> Result<TypeDeclaration<'a>> {
+    ) -> TypeDeclaration<'a> {
         match self.kind() {
             TokenKind::Class | TokenKind::Interface | TokenKind::Enum | TokenKind::Record => {
-                self.local_type_declaration_rest(start, modifiers).map(TypeDeclaration::from)
+                TypeDeclaration::from(self.local_type_declaration_rest(start, modifiers))
             }
             TokenKind::At if self.nth_kind(1) == TokenKind::Interface => {
-                Ok(TypeDeclaration::AnnotationInterface(
-                    self.annotation_interface_declaration(start, modifiers)?,
-                ))
+                TypeDeclaration::AnnotationInterface(
+                    self.annotation_interface_declaration(start, modifiers),
+                )
             }
-            _ => Err(diagnostics::expected_type_declaration(self.cur().span)),
+            _ => self.fatal_error(diagnostics::expected_type_declaration(self.cur().span)),
         }
     }
 
@@ -99,20 +97,20 @@ impl<'a> Parser<'a> {
         &mut self,
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
-    ) -> Result<Box<'a, ClassDeclaration<'a>>> {
-        self.expect(TokenKind::Class, "a class declaration")?;
-        let name = self.binding_identifier("a class name")?;
-        let type_params = self.type_parameters()?;
+    ) -> Box<'a, ClassDeclaration<'a>> {
+        self.expect(TokenKind::Class, "a class declaration");
+        let name = self.binding_identifier("a class name");
+        let type_params = self.type_parameters();
         let superclass = if self.eat(TokenKind::Extends).is_some() {
-            Some(self.class_type()?.into())
+            Some(self.class_type().into())
         } else {
             None
         };
-        let interfaces = self.implements_clause()?;
-        let permits = self.permits_clause()?;
-        let body = self.type_body()?;
+        let interfaces = self.implements_clause();
+        let permits = self.permits_clause();
+        let body = self.type_body();
 
-        Ok(ClassDeclaration::boxed(
+        ClassDeclaration::boxed(
             self.end_span(start),
             modifiers,
             name,
@@ -122,7 +120,7 @@ impl<'a> Parser<'a> {
             permits,
             body,
             self,
-        ))
+        )
     }
 
     /// Parse interface members separately from class members (JLS §9.1).
@@ -130,23 +128,23 @@ impl<'a> Parser<'a> {
         &mut self,
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
-    ) -> Result<Box<'a, InterfaceDeclaration<'a>>> {
-        self.expect(TokenKind::Interface, "an interface declaration")?;
-        let name = self.binding_identifier("an interface name")?;
-        let type_params = self.type_parameters()?;
+    ) -> Box<'a, InterfaceDeclaration<'a>> {
+        self.expect(TokenKind::Interface, "an interface declaration");
+        let name = self.binding_identifier("an interface name");
+        let type_params = self.type_parameters();
         let extends = if self.eat(TokenKind::Extends).is_some() {
             self.separated_list(
                 TokenKind::Comma,
                 |parser| parser.kind() == TokenKind::Permits || parser.kind() == TokenKind::LBrace,
-                |parser| parser.class_type().map(Type::from),
-            )?
+                |parser| Type::from(parser.class_type()),
+            )
         } else {
             Vec::new_in(self)
         };
-        let permits = self.permits_clause()?;
-        let body = self.interface_body()?;
+        let permits = self.permits_clause();
+        let body = self.interface_body();
 
-        Ok(InterfaceDeclaration::boxed(
+        InterfaceDeclaration::boxed(
             self.end_span(start),
             modifiers,
             name,
@@ -155,7 +153,7 @@ impl<'a> Parser<'a> {
             permits,
             body,
             self,
-        ))
+        )
     }
 
     /// Parse constants, then class members after `;` (JLS §8.9).
@@ -163,13 +161,13 @@ impl<'a> Parser<'a> {
         &mut self,
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
-    ) -> Result<Box<'a, EnumDeclaration<'a>>> {
-        self.expect(TokenKind::Enum, "an enum declaration")?;
-        let name = self.binding_identifier("an enum name")?;
-        let interfaces = self.implements_clause()?;
-        let body = self.enum_body()?;
+    ) -> Box<'a, EnumDeclaration<'a>> {
+        self.expect(TokenKind::Enum, "an enum declaration");
+        let name = self.binding_identifier("an enum name");
+        let interfaces = self.implements_clause();
+        let body = self.enum_body();
 
-        Ok(EnumDeclaration::boxed(self.end_span(start), modifiers, name, interfaces, body, self))
+        EnumDeclaration::boxed(self.end_span(start), modifiers, name, interfaces, body, self)
     }
 
     /// Parse a record, allowing compact constructors (JLS §8.10).
@@ -177,15 +175,15 @@ impl<'a> Parser<'a> {
         &mut self,
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
-    ) -> Result<Box<'a, RecordDeclaration<'a>>> {
-        self.expect(TokenKind::Record, "a record declaration")?;
-        let name = self.binding_identifier("a record name")?;
-        let type_params = self.type_parameters()?;
-        let header = self.record_header()?;
-        let interfaces = self.implements_clause()?;
-        let body = self.record_body()?;
+    ) -> Box<'a, RecordDeclaration<'a>> {
+        self.expect(TokenKind::Record, "a record declaration");
+        let name = self.binding_identifier("a record name");
+        let type_params = self.type_parameters();
+        let header = self.record_header();
+        let interfaces = self.implements_clause();
+        let body = self.record_body();
 
-        Ok(RecordDeclaration::boxed(
+        RecordDeclaration::boxed(
             self.end_span(start),
             modifiers,
             name,
@@ -194,11 +192,11 @@ impl<'a> Parser<'a> {
             interfaces,
             body,
             self,
-        ))
+        )
     }
 
-    fn record_header(&mut self) -> Result<RecordHeader<'a>> {
-        let open = self.expect(TokenKind::LParen, "`(` to open the record header")?;
+    fn record_header(&mut self) -> RecordHeader<'a> {
+        let open = self.expect(TokenKind::LParen, "`(` to open the record header");
         let mut varargs = false;
         let components = self.delimited_list(
             TokenKind::RParen,
@@ -206,27 +204,29 @@ impl<'a> Parser<'a> {
             open.span,
             |parser| {
                 if varargs {
-                    return Err(diagnostics::varargs_component_last(parser.cur().span));
+                    return parser
+                        .fatal_error(diagnostics::varargs_component_last(parser.cur().span));
                 }
-                let component = parser.record_component()?;
+                let component = parser.record_component();
                 varargs = component.varargs;
-                Ok(component)
+                component
             },
-        )?;
-        Ok(RecordHeader::new(self.end_span(open.span.start), components, self))
+        );
+        RecordHeader::new(self.end_span(open.span.start), components, self)
     }
 
-    fn record_component(&mut self) -> Result<RecordComponent<'a>> {
+    fn record_component(&mut self) -> RecordComponent<'a> {
         let start = self.cur_start();
-        let modifiers = self.record_component_modifiers()?;
-        let ty = self.ty()?;
-        let (varargs_annotations, varargs) = self.varargs_marker()?;
+        let modifiers = self.record_component_modifiers();
+        let ty = self.ty();
+        let (varargs_annotations, varargs) = self.varargs_marker();
         // No Java release has both records and `_` as an ordinary name.
         if self.kind() == TokenKind::Underscore {
-            return Err(self.expected_error("a record component name"));
+            return self
+                .fatal_error(diagnostics::expected("a record component name", self.cur().span));
         }
-        let name = self.binding_identifier("a record component name")?;
-        Ok(RecordComponent::new(
+        let name = self.binding_identifier("a record component name");
+        RecordComponent::new(
             self.end_span(start),
             modifiers,
             ty,
@@ -234,21 +234,21 @@ impl<'a> Parser<'a> {
             varargs_annotations,
             name,
             self,
-        ))
+        )
     }
 
-    fn implements_clause(&mut self) -> Result<Vec<'a, Type<'a>>> {
+    fn implements_clause(&mut self) -> Vec<'a, Type<'a>> {
         if self.eat(TokenKind::Implements).is_some() {
             return self.separated_list(
                 TokenKind::Comma,
                 |parser| parser.kind() == TokenKind::Permits || parser.kind() == TokenKind::LBrace,
-                |parser| parser.class_type().map(Type::from),
+                |parser| Type::from(parser.class_type()),
             );
         }
-        Ok(Vec::new_in(self))
+        Vec::new_in(self)
     }
 
-    fn permits_clause(&mut self) -> Result<Vec<'a, TypeName<'a>>> {
+    fn permits_clause(&mut self) -> Vec<'a, TypeName<'a>> {
         if self.kind() == TokenKind::Permits {
             self.bump();
             return self.separated_list(
@@ -257,11 +257,11 @@ impl<'a> Parser<'a> {
                 Self::type_name,
             );
         }
-        Ok(Vec::new_in(self))
+        Vec::new_in(self)
     }
 
-    fn enum_body(&mut self) -> Result<EnumBody<'a>> {
-        let open = self.expect(TokenKind::LBrace, "`{` to open the enum body")?.span;
+    fn enum_body(&mut self) -> EnumBody<'a> {
+        let open = self.expect(TokenKind::LBrace, "`{` to open the enum body").span;
         let mut constants = Vec::new_in(self);
         let mut missing_comma = false;
 
@@ -269,7 +269,7 @@ impl<'a> Parser<'a> {
             && !matches!(self.kind(), TokenKind::Semicolon | TokenKind::RBrace)
         {
             loop {
-                constants.push(self.enum_constant()?);
+                constants.push(self.enum_constant());
                 if self.eat(TokenKind::Comma).is_none() {
                     missing_comma = true;
                     break;
@@ -282,7 +282,7 @@ impl<'a> Parser<'a> {
 
         let has_body_semicolon = self.eat(TokenKind::Semicolon).is_some();
         let members = if has_body_semicolon {
-            self.body_items(false, Self::class_member)?
+            self.body_items(false, Self::class_member)
         } else {
             Vec::new_in(self)
         };
@@ -290,26 +290,25 @@ impl<'a> Parser<'a> {
         let what = "`}` to close the enum body";
         // After `;` the body is a member list; before it, a list of constants.
         if has_body_semicolon {
-            self.expect_closing(TokenKind::RBrace, what, open)
+            self.expect_closing(TokenKind::RBrace, what, open);
         } else {
             self.expect_list_closing(
                 TokenKind::RBrace,
                 missing_comma.then_some("`,`, `;`,"),
                 what,
                 open,
-            )
-        }?;
-        Ok(EnumBody::new(self.end_span(open.start), constants, has_body_semicolon, members, self))
+            );
+        }
+        EnumBody::new(self.end_span(open.start), constants, has_body_semicolon, members, self)
     }
 
-    fn enum_constant(&mut self) -> Result<EnumConstant<'a>> {
+    fn enum_constant(&mut self) -> EnumConstant<'a> {
         let start = self.cur_start();
-        let modifiers = self.enum_constant_modifiers()?;
-        let name = self.binding_identifier("an enum constant name")?;
-        let args =
-            if self.kind() == TokenKind::LParen { Some(self.argument_list()?) } else { None };
-        let body = if self.kind() == TokenKind::LBrace { Some(self.type_body()?) } else { None };
-        Ok(EnumConstant::new(self.end_span(start), modifiers, name, args, body, self))
+        let modifiers = self.enum_constant_modifiers();
+        let name = self.binding_identifier("an enum constant name");
+        let args = if self.kind() == TokenKind::LParen { Some(self.argument_list()) } else { None };
+        let body = if self.kind() == TokenKind::LBrace { Some(self.type_body()) } else { None };
+        EnumConstant::new(self.end_span(start), modifiers, name, args, body, self)
     }
 
     /// Parse `@interface`, allowing element defaults (JLS §9.6).
@@ -317,48 +316,44 @@ impl<'a> Parser<'a> {
         &mut self,
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
-    ) -> Result<Box<'a, AnnotationInterfaceDeclaration<'a>>> {
-        self.expect(TokenKind::At, "`@` in an annotation interface")?;
-        self.expect(TokenKind::Interface, "`interface` after `@`")?;
-        let name = self.binding_identifier("an annotation interface name")?;
-        let body = self.annotation_interface_body()?;
+    ) -> Box<'a, AnnotationInterfaceDeclaration<'a>> {
+        self.expect(TokenKind::At, "`@` in an annotation interface");
+        self.expect(TokenKind::Interface, "`interface` after `@`");
+        let name = self.binding_identifier("an annotation interface name");
+        let body = self.annotation_interface_body();
 
-        Ok(AnnotationInterfaceDeclaration::boxed(self.end_span(start), modifiers, name, body, self))
+        AnnotationInterfaceDeclaration::boxed(self.end_span(start), modifiers, name, body, self)
     }
 
-    fn annotation_interface_body(&mut self) -> Result<AnnotationInterfaceBody<'a>> {
+    fn annotation_interface_body(&mut self) -> AnnotationInterfaceBody<'a> {
         let start = self.cur_start();
         let members = self.braced_list(
             "`{` to open the annotation interface body",
             "`}` to close the annotation interface body",
             Self::annotation_interface_member,
-        )?;
-        Ok(AnnotationInterfaceBody::new(self.end_span(start), members, self))
+        );
+        AnnotationInterfaceBody::new(self.end_span(start), members, self)
     }
 
-    fn annotation_interface_member(&mut self) -> Result<AnnotationInterfaceMember<'a>> {
+    fn annotation_interface_member(&mut self) -> AnnotationInterfaceMember<'a> {
         let start = self.cur_start();
         if let Some(semi) = self.eat(TokenKind::Semicolon) {
-            return Ok(AnnotationInterfaceMember::new_empty_statement(semi.span, self));
+            return AnnotationInterfaceMember::new_empty_statement(semi.span, self);
         }
-        let modifiers = self.modifiers()?;
+        let modifiers = self.modifiers();
         if self.at_type_declaration_start() {
-            return Ok(AnnotationInterfaceMember::from(
-                self.type_declaration_rest(start, modifiers)?,
-            ));
+            return AnnotationInterfaceMember::from(self.type_declaration_rest(start, modifiers));
         }
-        let ty = self.ty()?;
+        let ty = self.ty();
         match self.field_or_annotation_element_tail(
             start,
             modifiers,
             ty,
             "an annotation interface member name",
-        )? {
-            FieldOrAnnotationElementTail::Field(field) => {
-                Ok(AnnotationInterfaceMember::Field(field))
-            }
+        ) {
+            FieldOrAnnotationElementTail::Field(field) => AnnotationInterfaceMember::Field(field),
             FieldOrAnnotationElementTail::Element(element) => {
-                Ok(AnnotationInterfaceMember::Element(element))
+                AnnotationInterfaceMember::Element(element)
             }
         }
     }
@@ -369,14 +364,14 @@ impl<'a> Parser<'a> {
         modifiers: Vec<'a, Modifier<'a>>,
         ty: Type<'a>,
         name: BindingIdentifier<'a>,
-    ) -> Result<Box<'a, AnnotationInterfaceElementDeclaration<'a>>> {
-        self.expect(TokenKind::LParen, "`(` after the annotation interface element name")?;
-        self.expect(TokenKind::RParen, "`)` after the annotation interface element name")?;
-        let post_paren_dimensions = self.array_type_dimensions()?;
+    ) -> Box<'a, AnnotationInterfaceElementDeclaration<'a>> {
+        self.expect(TokenKind::LParen, "`(` after the annotation interface element name");
+        self.expect(TokenKind::RParen, "`)` after the annotation interface element name");
+        let post_paren_dimensions = self.array_type_dimensions();
         let default_value =
-            if self.eat(TokenKind::Default).is_some() { Some(self.element_value()?) } else { None };
-        self.expect(TokenKind::Semicolon, "`;` after the annotation interface element")?;
-        Ok(AnnotationInterfaceElementDeclaration::boxed(
+            if self.eat(TokenKind::Default).is_some() { Some(self.element_value()) } else { None };
+        self.expect(TokenKind::Semicolon, "`;` after the annotation interface element");
+        AnnotationInterfaceElementDeclaration::boxed(
             self.end_span(start),
             modifiers,
             ty,
@@ -384,35 +379,35 @@ impl<'a> Parser<'a> {
             post_paren_dimensions,
             default_value,
             self,
-        ))
+        )
     }
 
-    fn interface_body(&mut self) -> Result<InterfaceBody<'a>> {
+    fn interface_body(&mut self) -> InterfaceBody<'a> {
         let start = self.cur_start();
         let members = self.braced_list(
             "`{` to open the interface body",
             "`}` to close the interface body",
             Self::interface_member,
-        )?;
-        Ok(InterfaceBody::new(self.end_span(start), members, self))
+        );
+        InterfaceBody::new(self.end_span(start), members, self)
     }
 
-    fn interface_member(&mut self) -> Result<InterfaceMember<'a>> {
+    fn interface_member(&mut self) -> InterfaceMember<'a> {
         let start = self.cur_start();
         if let Some(semi) = self.eat(TokenKind::Semicolon) {
-            return Ok(InterfaceMember::new_empty_statement(semi.span, self));
+            return InterfaceMember::new_empty_statement(semi.span, self);
         }
         if self.at_initializer_block() {
-            return Err(diagnostics::interface_initializer(self.cur().span));
+            return self.fatal_error(diagnostics::interface_initializer(self.cur().span));
         }
 
-        let modifiers = self.modifiers()?;
+        let modifiers = self.modifiers();
         if self.at_type_declaration_start() {
-            return Ok(InterfaceMember::from(self.type_declaration_rest(start, modifiers)?));
+            return InterfaceMember::from(self.type_declaration_rest(start, modifiers));
         }
-        let type_params = self.type_parameters()?;
+        let type_params = self.type_parameters();
         if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::LParen {
-            return Err(diagnostics::interface_constructor(self.cur().span));
+            return self.fatal_error(diagnostics::interface_constructor(self.cur().span));
         }
         match self.field_or_method_tail(
             start,
@@ -420,32 +415,32 @@ impl<'a> Parser<'a> {
             type_params,
             "an interface member name",
             "interface methods",
-        )? {
-            FieldOrMethodTail::Field(field) => Ok(InterfaceMember::Constant(field)),
-            FieldOrMethodTail::Method(method) => Ok(InterfaceMember::Method(method)),
+        ) {
+            FieldOrMethodTail::Field(field) => InterfaceMember::Constant(field),
+            FieldOrMethodTail::Method(method) => InterfaceMember::Method(method),
         }
     }
 
     /// Parse a class body, which an enum constant or anonymous class also has.
-    pub(crate) fn type_body(&mut self) -> Result<ClassBody<'a>> {
+    pub(crate) fn type_body(&mut self) -> ClassBody<'a> {
         let start = self.cur_start();
         let members = self.braced_list(
             "`{` to open the type body",
             "`}` to close the type body",
             Self::class_member,
-        )?;
-        Ok(ClassBody::new(self.end_span(start), members, self))
+        );
+        ClassBody::new(self.end_span(start), members, self)
     }
 
     /// Parse class members and compact constructors.
-    fn record_body(&mut self) -> Result<ClassBody<'a>> {
+    fn record_body(&mut self) -> ClassBody<'a> {
         let start = self.cur_start();
         let members = self.braced_list(
             "`{` to open the record body",
             "`}` to close the record body",
             Self::record_member,
-        )?;
-        Ok(ClassBody::new(self.end_span(start), members, self))
+        );
+        ClassBody::new(self.end_span(start), members, self)
     }
 
     fn at_type_declaration_start(&self) -> bool {
@@ -502,59 +497,57 @@ impl<'a> Parser<'a> {
         &mut self,
         start: u32,
         modifiers: Vec<'a, Modifier<'a>>,
-    ) -> Result<LocalTypeDeclaration<'a>> {
+    ) -> LocalTypeDeclaration<'a> {
         match self.kind() {
             TokenKind::Class => {
-                Ok(LocalTypeDeclaration::Class(self.class_declaration(start, modifiers)?))
+                LocalTypeDeclaration::Class(self.class_declaration(start, modifiers))
             }
             TokenKind::Interface => {
-                Ok(LocalTypeDeclaration::Interface(self.interface_declaration(start, modifiers)?))
+                LocalTypeDeclaration::Interface(self.interface_declaration(start, modifiers))
             }
-            TokenKind::Enum => {
-                Ok(LocalTypeDeclaration::Enum(self.enum_declaration(start, modifiers)?))
-            }
+            TokenKind::Enum => LocalTypeDeclaration::Enum(self.enum_declaration(start, modifiers)),
             TokenKind::Record => {
-                Ok(LocalTypeDeclaration::Record(self.record_declaration(start, modifiers)?))
+                LocalTypeDeclaration::Record(self.record_declaration(start, modifiers))
             }
-            _ => Err(diagnostics::expected_local_type_declaration(self.cur().span)),
+            _ => self.fatal_error(diagnostics::expected_local_type_declaration(self.cur().span)),
         }
     }
 
-    fn class_member(&mut self) -> Result<ClassMember<'a>> {
+    fn class_member(&mut self) -> ClassMember<'a> {
         self.class_like_member(false)
     }
 
-    fn record_member(&mut self) -> Result<ClassMember<'a>> {
+    fn record_member(&mut self) -> ClassMember<'a> {
         self.class_like_member(true)
     }
 
-    fn class_like_member(&mut self, allow_compact_constructor: bool) -> Result<ClassMember<'a>> {
+    fn class_like_member(&mut self, allow_compact_constructor: bool) -> ClassMember<'a> {
         let start = self.cur_start();
         if let Some(semi) = self.eat(TokenKind::Semicolon) {
-            return Ok(ClassMember::new_empty_statement(semi.span, self));
+            return ClassMember::new_empty_statement(semi.span, self);
         }
         // Initializer blocks have no declarator (JLS §8.6, §8.7).
         if self.at_initializer_block() {
-            return Ok(ClassMember::Initializer(self.initializer_block()?));
+            return ClassMember::Initializer(self.initializer_block());
         }
-        let modifiers = self.modifiers()?;
+        let modifiers = self.modifiers();
         // Member types start with their declaration keyword.
         if self.at_type_declaration_start() {
-            return Ok(ClassMember::from(self.type_declaration_rest(start, modifiers)?));
+            return ClassMember::from(self.type_declaration_rest(start, modifiers));
         }
         if allow_compact_constructor
             && self.kind().is_identifier()
             && self.nth_kind(1) == TokenKind::LBrace
         {
-            return Ok(ClassMember::CompactConstructor(
-                self.compact_constructor_rest(start, modifiers)?,
-            ));
+            return ClassMember::CompactConstructor(
+                self.compact_constructor_rest(start, modifiers),
+            );
         }
-        let type_params = self.type_parameters()?;
+        let type_params = self.type_parameters();
         // Constructors omit the return type before `(`.
         if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::LParen {
-            let ctor = self.constructor_rest(start, modifiers, type_params)?;
-            return Ok(ClassMember::Constructor(ctor));
+            let ctor = self.constructor_rest(start, modifiers, type_params);
+            return ClassMember::Constructor(ctor);
         }
         match self.field_or_method_tail(
             start,
@@ -562,9 +555,9 @@ impl<'a> Parser<'a> {
             type_params,
             "a member name",
             "methods and constructors",
-        )? {
-            FieldOrMethodTail::Field(field) => Ok(ClassMember::Field(field)),
-            FieldOrMethodTail::Method(method) => Ok(ClassMember::Method(method)),
+        ) {
+            FieldOrMethodTail::Field(field) => ClassMember::Field(field),
+            FieldOrMethodTail::Method(method) => ClassMember::Method(method),
         }
     }
 
@@ -575,22 +568,23 @@ impl<'a> Parser<'a> {
         type_params: Option<Box<'a, TypeParameters<'a>>>,
         name_context: &'static str,
         type_params_allowed_on: &'static str,
-    ) -> Result<FieldOrMethodTail<'a>> {
-        let ty = self.method_result()?;
-        let name = self.binding_identifier(name_context)?;
+    ) -> FieldOrMethodTail<'a> {
+        let ty = self.method_result();
+        let name = self.binding_identifier(name_context);
         if self.kind() == TokenKind::LParen {
-            let method = self.method_rest(start, modifiers, type_params, ty, name)?;
-            Ok(FieldOrMethodTail::Method(method))
+            let method = self.method_rest(start, modifiers, type_params, ty, name);
+            FieldOrMethodTail::Method(method)
         } else {
-            let ty = Self::field_type(ty)?;
-            Self::reject_field_type_params(type_params.as_deref(), type_params_allowed_on)?;
-            Ok(FieldOrMethodTail::Field(self.field_rest(start, modifiers, ty, name)?))
+            let ty = self.field_type(ty);
+            self.reject_field_type_params(type_params.as_deref(), type_params_allowed_on);
+            FieldOrMethodTail::Field(self.field_rest(start, modifiers, ty, name))
         }
     }
 
-    fn field_type(ty: MethodResult<'a>) -> Result<Type<'a>> {
+    fn field_type(&mut self, ty: MethodResult<'a>) -> Type<'a> {
         let span = ty.span();
-        Type::try_from(ty).map_err(|()| diagnostics::void_not_allowed(span))
+        Type::try_from(ty)
+            .unwrap_or_else(|()| self.fatal_error(diagnostics::void_not_allowed(span)))
     }
 
     fn field_or_annotation_element_tail(
@@ -599,24 +593,24 @@ impl<'a> Parser<'a> {
         modifiers: Vec<'a, Modifier<'a>>,
         ty: Type<'a>,
         name_context: &'static str,
-    ) -> Result<FieldOrAnnotationElementTail<'a>> {
-        let name = self.binding_identifier(name_context)?;
+    ) -> FieldOrAnnotationElementTail<'a> {
+        let name = self.binding_identifier(name_context);
         if self.kind() == TokenKind::LParen {
-            let element = self.annotation_interface_element_rest(start, modifiers, ty, name)?;
-            Ok(FieldOrAnnotationElementTail::Element(element))
+            let element = self.annotation_interface_element_rest(start, modifiers, ty, name);
+            FieldOrAnnotationElementTail::Element(element)
         } else {
-            Ok(FieldOrAnnotationElementTail::Field(self.field_rest(start, modifiers, ty, name)?))
+            FieldOrAnnotationElementTail::Field(self.field_rest(start, modifiers, ty, name))
         }
     }
 
     fn reject_field_type_params(
+        &mut self,
         type_params: Option<&TypeParameters<'a>>,
         allowed_on: &'static str,
-    ) -> Result<()> {
+    ) {
         if let Some(first) = type_params.and_then(|list| list.params.first()) {
-            Err(diagnostics::field_cannot_have_type_parameters(allowed_on, first.span))
-        } else {
-            Ok(())
+            let error = diagnostics::field_cannot_have_type_parameters(allowed_on, first.span);
+            self.set_fatal_error(error);
         }
     }
 
@@ -626,10 +620,10 @@ impl<'a> Parser<'a> {
     }
 
     /// Parse `{ … }` or `static { … }`.
-    fn initializer_block(&mut self) -> Result<Box<'a, InitializerBlock<'a>>> {
+    fn initializer_block(&mut self) -> Box<'a, InitializerBlock<'a>> {
         let start = self.cur_start();
         let is_static = self.eat(TokenKind::Static).is_some();
-        let block = self.block()?;
-        Ok(InitializerBlock::boxed(self.end_span(start), is_static, block, self))
+        let block = self.block();
+        InitializerBlock::boxed(self.end_span(start), is_static, block, self)
     }
 }

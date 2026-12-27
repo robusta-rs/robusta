@@ -13,7 +13,7 @@ pub struct Block<'a> {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum Statement<'a> {
     Block(Box<'a, Block<'a>>) = 0,
     /// A preserved empty statement `;` (JLS §14.6).
@@ -43,7 +43,7 @@ pub enum Statement<'a> {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct EmptyStatement {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -123,7 +123,7 @@ pub struct SwitchCase<'a> {
 /// A label excluding the enclosing case's `:` or rule's `->`.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetSpan)]
 pub enum SwitchLabel<'a> {
     Case(Box<'a, CaseLabel<'a>>) = 0,
     Pattern(Box<'a, CasePatternLabel<'a>>) = 1,
@@ -133,7 +133,7 @@ pub enum SwitchLabel<'a> {
 /// `has_default` marks `case null, default`.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct CaseLabel<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -287,7 +287,7 @@ pub struct TryStatement<'a> {
 /// A declaration has one declarator, with an expression initializer and no dimensions.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum Resource<'a> {
     Declaration(Box<'a, LocalVariableDeclaration<'a>>) = 2,
     INHERIT(ResourceAccess<'a>),

@@ -61,7 +61,7 @@ mod diagnostics;
 
 use ast_builder::ParserAstBuilder;
 use context::{Context, StatementContext};
-use diagnostics::{ParserDiagnostic, Result};
+use diagnostics::ParserDiagnostic;
 use error_handler::FatalError;
 
 pub struct ParseResult<'a> {
@@ -134,20 +134,17 @@ pub fn parse<'a>(allocator: &'a Allocator, source: &'a str) -> ParseResult<'a> {
         ctx: Context::empty(),
         fatal_error: None,
     };
-    let mut unit = match parser.compilation_unit() {
-        Ok(unit) => Some(unit),
-        Err(diagnostic) => {
-            parser.record_error(diagnostic);
-            None
-        }
-    };
+    let mut unit = Some(parser.compilation_unit());
     if let Some(fatal_error) = parser.fatal_error.take() {
-        parser.errors.truncate(fatal_error.errors_len);
-        // Parsing stopped here, so drop the lexer's errors past it.
-        let stop = fatal_error.error.primary_span().start;
-        parser.errors.retain(|error| error.primary_span().start < stop);
-        parser.errors.push(fatal_error.error);
+        parser.record_error(fatal_error.error);
         unit = None;
+    }
+    // Recording an error at a merge conflict makes the conflict the fatal error.
+    if let Some(conflict) = parser.fatal_error.take() {
+        // Parsing stopped here, so drop the lexer's errors past it.
+        let stop = conflict.error.primary_span().start;
+        parser.errors.retain(|error| error.primary_span().start < stop);
+        parser.errors.push(conflict.error);
     }
     let mut errors = std::mem::take(&mut parser.errors)
         .into_iter()
@@ -203,17 +200,17 @@ struct OrdinaryOrCompactUnit<'a> {
 }
 
 impl<'a> Parser<'a> {
-    fn compilation_unit(&mut self) -> Result<CompilationUnit<'a>> {
+    fn compilation_unit(&mut self) -> CompilationUnit<'a> {
         // Leading annotations may belong to `package` (JLS §7.4.1).
         let package = if self.kind() == TokenKind::Package
             || (self.kind() == TokenKind::At && self.kind_after_annotations() == TokenKind::Package)
         {
-            match self.package_declaration() {
-                Ok(package) => Some(package),
-                Err(error) => {
-                    self.recover_body_item(error, false)?;
-                    None
-                }
+            let package = self.package_declaration();
+            if self.has_fatal_error() {
+                self.recover_body_item(false);
+                None
+            } else {
+                Some(package)
             }
         } else {
             None
@@ -222,9 +219,11 @@ impl<'a> Parser<'a> {
         let mut imports = Vec::new_in(self);
         loop {
             if self.kind() == TokenKind::Import {
-                match self.import_declaration() {
-                    Ok(import) => imports.push(ImportItem::Import(import)),
-                    Err(error) => self.recover_body_item(error, false)?,
+                let import = self.import_declaration();
+                if self.has_fatal_error() {
+                    self.recover_body_item(false);
+                } else {
+                    imports.push(ImportItem::Import(import));
                 }
             } else if self.at_semicolons_before_import_or_module(package.is_none()) {
                 while let Some(semi) = self.eat(TokenKind::Semicolon) {
@@ -237,15 +236,16 @@ impl<'a> Parser<'a> {
 
         let content = if package.is_none() && self.at_module_declaration() {
             // Modular units contain only imports and a module (JLS §7.3/§7.7).
-            let module = self.module_declaration()?;
+            let module = self.module_declaration();
             if self.kind() != TokenKind::Eof {
-                return Err(diagnostics::expected_end_after_module(self.cur().span));
+                self.set_fatal_error(diagnostics::expected_end_after_module(self.cur().span));
             }
             let span =
                 imports.first().map_or(module.span, |import| import.span().cover(module.span));
             CompilationUnitContent::new_modular_compilation_unit(span, imports, module, self)
-        } else if package.is_none() {
-            let unit = self.ordinary_or_compact_compilation_unit()?;
+        } else if package.is_none() && !self.has_fatal_error() {
+            // The trial parses would take an error that already ended parsing.
+            let unit = self.ordinary_or_compact_compilation_unit();
             match unit.compact {
                 Some(mut compact) => {
                     compact.span = imports
@@ -257,7 +257,7 @@ impl<'a> Parser<'a> {
                 None => self.ordinary_content(None, imports, unit.types),
             }
         } else {
-            let types = self.ordinary_type_declarations()?;
+            let types = self.ordinary_type_declarations();
             self.ordinary_content(package, imports, types)
         };
 
@@ -265,7 +265,7 @@ impl<'a> Parser<'a> {
         #[expect(clippy::cast_possible_truncation)]
         let end = self.source.len() as u32;
         let comments = Vec::from_iter_in(self.comments.iter().copied(), self);
-        Ok(CompilationUnit::new(
+        CompilationUnit::new(
             Span::new(0, end),
             self.source,
             comments,
@@ -273,7 +273,7 @@ impl<'a> Parser<'a> {
             // The default builder assigns ID zero (`NodeId::ROOT`) to the unit.
             // `ParserAstBuilder` starts at one, keeping every child ID distinct.
             &AstBuilder::new(self.allocator()),
-        ))
+        )
     }
 
     /// Build ordinary content with a span excluding surrounding trivia.
@@ -303,58 +303,36 @@ impl<'a> Parser<'a> {
         CompilationUnitContent::new_ordinary_compilation_unit(span, package, imports, types, self)
     }
 
-    fn ordinary_or_compact_compilation_unit(&mut self) -> Result<OrdinaryOrCompactUnit<'a>> {
+    fn ordinary_or_compact_compilation_unit(&mut self) -> OrdinaryOrCompactUnit<'a> {
         let unit_start = self.idx;
-        let recovery_enabled = self.recovery_enabled;
         self.recovery_enabled = false;
         let starts_like_ordinary =
             self.kind() == TokenKind::Semicolon || self.at_type_declaration_start_with_modifiers();
-        match self.ordinary_type_declarations() {
-            Ok(types) => {
-                self.recovery_enabled = recovery_enabled;
-                Ok(OrdinaryOrCompactUnit { compact: None, types })
-            }
-            Err(ordinary_error) => {
-                let ordinary_error_idx = self.idx;
-                self.idx = unit_start;
-                match self.compact_compilation_unit() {
-                    Ok(compact) => {
-                        self.recovery_enabled = recovery_enabled;
-                        Ok(OrdinaryOrCompactUnit {
-                            compact: Some(compact),
-                            types: Vec::new_in(self),
-                        })
-                    }
-                    Err(compact_error) => {
-                        let compact_error_idx = self.idx;
-                        // Prefer the parse that reached farther. Break ties by the source start.
-                        let ordinary_wins = ordinary_error_idx > compact_error_idx
-                            || (ordinary_error_idx == compact_error_idx && starts_like_ordinary);
-                        self.idx = unit_start;
-                        self.recovery_enabled = recovery_enabled;
-                        if !recovery_enabled {
-                            return if ordinary_wins {
-                                Err(ordinary_error)
-                            } else {
-                                Err(compact_error)
-                            };
-                        }
-                        if ordinary_wins {
-                            self.ordinary_type_declarations()
-                                .map(|types| OrdinaryOrCompactUnit { compact: None, types })
-                        } else {
-                            self.compact_compilation_unit().map(|compact| OrdinaryOrCompactUnit {
-                                compact: Some(compact),
-                                types: Vec::new_in(self),
-                            })
-                        }
-                    }
-                }
-            }
+        let types = self.ordinary_type_declarations();
+        let Some(ordinary_error) = self.fatal_error.take() else {
+            self.recovery_enabled = true;
+            return OrdinaryOrCompactUnit { compact: None, types };
+        };
+        self.idx = unit_start;
+        let compact = self.compact_compilation_unit();
+        self.recovery_enabled = true;
+        let Some(compact_error) = self.fatal_error.take() else {
+            return OrdinaryOrCompactUnit { compact: Some(compact), types: Vec::new_in(self) };
+        };
+        self.idx = unit_start;
+        // Prefer the parse that reached farther. Break ties by the source start.
+        if ordinary_error.idx > compact_error.idx
+            || (ordinary_error.idx == compact_error.idx && starts_like_ordinary)
+        {
+            let types = self.ordinary_type_declarations();
+            OrdinaryOrCompactUnit { compact: None, types }
+        } else {
+            let compact = self.compact_compilation_unit();
+            OrdinaryOrCompactUnit { compact: Some(compact), types: Vec::new_in(self) }
         }
     }
 
-    fn ordinary_type_declarations(&mut self) -> Result<Vec<'a, TypeDeclaration<'a>>> {
+    fn ordinary_type_declarations(&mut self) -> Vec<'a, TypeDeclaration<'a>> {
         let mut types = Vec::new_in(self);
         loop {
             // A lone `;` is an empty declaration (JLS §7.6).
@@ -365,19 +343,14 @@ impl<'a> Parser<'a> {
             if self.kind() == TokenKind::Eof {
                 break;
             }
-            match self.type_declaration() {
-                Ok(ty) => types.push(ty),
-                Err(error) if self.recovery_enabled => {
-                    if self.recover_top_level_declaration() {
-                        self.record_error(error);
-                    } else {
-                        return Err(error);
-                    }
-                }
-                Err(error) => return Err(error),
+            let ty = self.type_declaration();
+            if self.has_fatal_error() {
+                self.recover_top_level_declaration();
+            } else {
+                types.push(ty);
             }
         }
-        Ok(types)
+        types
     }
 
     #[inline]

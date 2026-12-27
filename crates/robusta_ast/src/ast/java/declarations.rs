@@ -108,7 +108,7 @@ pub enum ImportKind {
 #[ast(visit)]
 #[scope]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct CompactCompilationUnit<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -123,7 +123,7 @@ pub struct CompactCompilationUnit<'a> {
 /// Module keywords remain usable as names where the grammar permits.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct ModuleDeclaration<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -138,7 +138,7 @@ pub struct ModuleDeclaration<'a> {
 /// A module directive (JLS §7.7).
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetSpan)]
 pub enum ModuleDirective<'a> {
     /// `requires {transitive|static} ModuleName;`
     Requires(RequiresDirective<'a>) = 0,
@@ -152,7 +152,7 @@ pub enum ModuleDirective<'a> {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct RequiresDirective<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -203,7 +203,7 @@ pub struct ProvidesDirective<'a> {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum TypeDeclaration<'a> {
     /// A preserved `;` among declarations (JLS §7.6, §8.1.7, §9.1.4, §9.6).
     Empty(Box<'a, EmptyStatement>) = 36,
@@ -214,7 +214,7 @@ pub enum TypeDeclaration<'a> {
 /// The declarations a block can hold (JLS §14.3).
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum LocalTypeDeclaration<'a> {
     Class(Box<'a, ClassDeclaration<'a>>) = 32,
     Interface(Box<'a, InterfaceDeclaration<'a>>) = 33,
@@ -289,7 +289,7 @@ pub struct InterfaceBody<'a> {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct EnumDeclaration<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -303,7 +303,7 @@ pub struct EnumDeclaration<'a> {
 #[ast(visit)]
 #[scope]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct EnumBody<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -361,7 +361,7 @@ pub struct RecordHeader<'a> {
 /// A record header component. Only annotations are permitted as modifiers.
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct RecordComponent<'a> {
     pub node_id: Cell<NodeId>,
     pub span: Span,
@@ -422,7 +422,7 @@ pub struct AnnotationInterfaceElementDeclaration<'a> {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum ClassMember<'a> {
     Field(Box<'a, FieldDeclaration<'a>>) = 0,
     Method(Box<'a, MethodDeclaration<'a>>) = 1,
@@ -437,7 +437,7 @@ pub enum ClassMember<'a> {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetAddress, GetSpan)]
+#[generate_derive(Dummy, ContentEq, GetAddress, GetSpan)]
 pub enum InterfaceMember<'a> {
     /// An interface constant using the shared field payload (JLS §9.3).
     Constant(Box<'a, FieldDeclaration<'a>>) = 0,
@@ -539,7 +539,7 @@ pub struct ReceiverParameter<'a> {
 /// The parameter list of a method, constructor, or lambda (JLS §8.4.1, §15.27.1).
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 pub struct FormalParameters<'a> {
     pub node_id: Cell<NodeId>,
     /// From `(` to `)`, or the parameter of a concise lambda `x -> …`.
@@ -551,7 +551,7 @@ pub struct FormalParameters<'a> {
 
 #[ast(visit)]
 #[derive(Debug)]
-#[generate_derive(ContentEq, GetSpan, UnstableAddress)]
+#[generate_derive(Dummy, ContentEq, GetSpan, UnstableAddress)]
 // Pluralize as `FormalParameterList` to avoid naming clash with `FormalParameters`.
 #[plural(FormalParameterList)]
 pub struct FormalParameter<'a> {

@@ -7,36 +7,30 @@ use crate::*;
 impl<'a> Parser<'a> {
     #[expect(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn identifier_name(&mut self, what: &'static str) -> Result<IdentifierName<'a>> {
-        let token = self.expect_identifier(what)?;
+    pub(crate) fn identifier_name(&mut self, what: &'static str) -> IdentifierName<'a> {
+        let token = self.expect_identifier(what);
         let name = self.identifier_text(token);
-        Ok(IdentifierName::new(token.span, name, self))
+        IdentifierName::new(token.span, name, self)
     }
 
     #[expect(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn identifier_reference(
-        &mut self,
-        what: &'static str,
-    ) -> Result<IdentifierReference<'a>> {
-        let token = self.expect_identifier(what)?;
+    pub(crate) fn identifier_reference(&mut self, what: &'static str) -> IdentifierReference<'a> {
+        let token = self.expect_identifier(what);
         let name = self.identifier_text(token);
-        Ok(IdentifierReference::new(token.span, name, self))
+        IdentifierReference::new(token.span, name, self)
     }
 
-    pub(crate) fn binding_identifier(
-        &mut self,
-        what: &'static str,
-    ) -> Result<BindingIdentifier<'a>> {
-        let token = self.expect_identifier(what)?;
+    pub(crate) fn binding_identifier(&mut self, what: &'static str) -> BindingIdentifier<'a> {
+        let token = self.expect_identifier(what);
         let name = self.identifier_text(token);
-        Ok(self.binding(token.span, name))
+        self.binding(token.span, name)
     }
 
-    pub(crate) fn label_identifier(&mut self, what: &'static str) -> Result<LabelIdentifier<'a>> {
-        let token = self.expect_identifier(what)?;
+    pub(crate) fn label_identifier(&mut self, what: &'static str) -> LabelIdentifier<'a> {
+        let token = self.expect_identifier(what);
         let name = self.identifier_text(token);
-        Ok(LabelIdentifier::new(token.span, name, self))
+        LabelIdentifier::new(token.span, name, self)
     }
 
     fn identifier_text(&self, token: Token) -> &'a str {
@@ -50,12 +44,12 @@ impl<'a> Parser<'a> {
         BindingIdentifier::new(span, name, self)
     }
 
-    pub(crate) fn expression(&mut self) -> Result<Expression<'a>> {
+    pub(crate) fn expression(&mut self) -> Expression<'a> {
         // `when test(x -> x > 0) ->` permits nested lambdas.
         self.context_remove(Context::CaseLabel, Self::assignment_expression)
     }
 
-    pub(crate) fn assignment_expression(&mut self) -> Result<Expression<'a>> {
+    pub(crate) fn assignment_expression(&mut self) -> Expression<'a> {
         // A name, a literal or `this` is complete when the next token is an expression delimiter.
         if matches!(
             self.nth_kind(1),
@@ -67,11 +61,11 @@ impl<'a> Parser<'a> {
                 | TokenKind::Colon
         ) {
             match self.kind() {
-                TokenKind::This => return Ok(self.this_expression()),
+                TokenKind::This => return self.this_expression(),
                 kind if kind.is_literal() => return self.literal_expression(),
                 kind if kind.is_identifier() => {
-                    let name = self.identifier_reference("a name")?;
-                    return Ok(Expression::Identifier(self.alloc(name)));
+                    let name = self.identifier_reference("a name");
+                    return Expression::Identifier(self.alloc(name));
                 }
                 _ => {}
             }
@@ -80,26 +74,26 @@ impl<'a> Parser<'a> {
         if self.at_lambda() {
             return self.lambda_expression();
         }
-        let lhs = self.conditional_expression()?;
+        let lhs = self.conditional_expression();
         let Some((op, width)) = self.peek_assign_op() else {
-            return Ok(lhs);
+            return lhs;
         };
         let start = lhs.span().start;
-        let target = AssignmentTarget::cover(lhs)?;
+        let target = AssignmentTarget::cover(lhs, self);
         for _ in 0..width {
             self.bump();
         }
         // `a = b = c` associates right.
-        let value = self.assignment_expression()?;
-        Ok(Expression::new_assignment_expression(self.end_span(start), target, op, value, self))
+        let value = self.assignment_expression();
+        Expression::new_assignment_expression(self.end_span(start), target, op, value, self)
     }
 
     #[expect(clippy::inline_always)]
     #[inline(always)]
-    pub(crate) fn conditional_expression(&mut self) -> Result<Expression<'a>> {
-        let condition = self.binary_expression(Precedence::Conditional)?;
+    pub(crate) fn conditional_expression(&mut self) -> Expression<'a> {
+        let condition = self.binary_expression(Precedence::Conditional);
         let Some(question) = self.eat(TokenKind::Question) else {
-            return Ok(condition);
+            return condition;
         };
         self.conditional_expression_after_question(condition, question.span)
     }
@@ -109,31 +103,28 @@ impl<'a> Parser<'a> {
         &mut self,
         condition: Expression<'a>,
         question_span: Span,
-    ) -> Result<Expression<'a>> {
+    ) -> Expression<'a> {
         let start = condition.span().start;
-        let when_true = self.expression()?;
-        self.expect_conditional_alternative(question_span)?;
+        let when_true = self.expression();
+        self.expect_conditional_alternative(question_span);
         // The false branch allows lambdas, excluding assignments (JLS §15.25).
-        let when_false = if self.at_lambda() {
-            self.lambda_expression()?
-        } else {
-            self.conditional_expression()?
-        };
-        Ok(Expression::new_conditional_expression(
+        let when_false =
+            if self.at_lambda() { self.lambda_expression() } else { self.conditional_expression() };
+        Expression::new_conditional_expression(
             self.end_span(start),
             condition,
             when_true,
             when_false,
             self,
-        ))
+        )
     }
 
     #[expect(clippy::inline_always)]
     #[inline(always)]
-    fn binary_expression(&mut self, min_precedence: Precedence) -> Result<Expression<'a>> {
-        let lhs = self.unary_expression()?;
+    fn binary_expression(&mut self, min_precedence: Precedence) -> Expression<'a> {
+        let lhs = self.unary_expression();
         if !self.kind().is_binary_operator() {
-            return Ok(lhs);
+            return lhs;
         }
         self.binary_expression_rest(lhs, min_precedence)
     }
@@ -145,14 +136,14 @@ impl<'a> Parser<'a> {
         &mut self,
         mut lhs: Expression<'a>,
         min_precedence: Precedence,
-    ) -> Result<Expression<'a>> {
+    ) -> Expression<'a> {
         loop {
             if self.kind() == TokenKind::Instanceof {
                 if Precedence::Compare <= min_precedence {
                     break;
                 }
                 self.bump();
-                let rhs = self.instanceof_rhs()?;
+                let rhs = self.instanceof_rhs();
                 lhs = Expression::new_instanceof_expression(
                     self.end_span(lhs.span().start),
                     lhs,
@@ -171,7 +162,7 @@ impl<'a> Parser<'a> {
             for _ in 0..width {
                 self.bump();
             }
-            let rhs = self.binary_expression(precedence)?;
+            let rhs = self.binary_expression(precedence);
             lhs = Expression::new_binary_expression(
                 self.end_span(lhs.span().start),
                 op,
@@ -180,14 +171,14 @@ impl<'a> Parser<'a> {
                 self,
             );
         }
-        Ok(lhs)
+        lhs
     }
 
-    fn instanceof_rhs(&mut self) -> Result<InstanceofRhs<'a>> {
+    fn instanceof_rhs(&mut self) -> InstanceofRhs<'a> {
         if self.at_pattern() {
-            return Ok(InstanceofRhs::from(self.pattern()?));
+            return InstanceofRhs::from(self.pattern());
         }
-        Ok(InstanceofRhs::from(self.ty()?))
+        InstanceofRhs::from(self.ty())
     }
 
     /// Read a binary operator and its token count. Reconstruct right shifts
@@ -225,7 +216,7 @@ impl<'a> Parser<'a> {
 
     #[expect(clippy::inline_always)]
     #[inline(always)]
-    fn unary_expression(&mut self) -> Result<Expression<'a>> {
+    fn unary_expression(&mut self) -> Expression<'a> {
         if let Some(op) = unary_op(self.kind()) {
             return self.prefix_unary_expression(op);
         }
@@ -236,11 +227,11 @@ impl<'a> Parser<'a> {
         }
     }
 
-    fn prefix_unary_expression(&mut self, op: UnaryOp) -> Result<Expression<'a>> {
+    fn prefix_unary_expression(&mut self, op: UnaryOp) -> Expression<'a> {
         let start = self.cur_start();
         self.bump();
-        let operand = self.unary_expression()?;
-        Ok(Expression::new_unary_expression(self.end_span(start), op, operand, self))
+        let operand = self.unary_expression();
+        Expression::new_unary_expression(self.end_span(start), op, operand, self)
     }
 
     /// Distinguish casts from parenthesized expressions (JLS §15.16).
@@ -289,37 +280,31 @@ impl<'a> Parser<'a> {
     }
 
     /// Parse a cast with a unary operand (JLS §15.16).
-    fn cast_expression(&mut self) -> Result<Expression<'a>> {
+    fn cast_expression(&mut self) -> Expression<'a> {
         let start = self.cur_start();
         self.bump();
-        let ty = self.ty()?;
+        let ty = self.ty();
         // `int[]` allows reference-type bounds, unlike `int`.
         if matches!(ty, Type::Primitive(_)) && self.kind() == TokenKind::Amp {
-            return Err(diagnostics::primitive_cast_bounds(self.cur().span));
+            return self.fatal_error(diagnostics::primitive_cast_bounds(self.cur().span));
         }
         let mut additional_bounds = Vec::new_in(self);
         while self.eat(TokenKind::Amp).is_some() {
-            additional_bounds.push(self.class_type()?.into());
+            additional_bounds.push(self.class_type().into());
         }
-        self.expect(TokenKind::RParen, "`)` to close the cast")?;
+        self.expect(TokenKind::RParen, "`)` to close the cast");
         // Reference casts accept lambdas: `(Runnable) () -> {}` (JLS §15.16).
         let operand =
-            if self.at_lambda() { self.lambda_expression()? } else { self.unary_expression()? };
-        Ok(Expression::new_cast_expression(
-            self.end_span(start),
-            ty,
-            additional_bounds,
-            operand,
-            self,
-        ))
+            if self.at_lambda() { self.lambda_expression() } else { self.unary_expression() };
+        Expression::new_cast_expression(self.end_span(start), ty, additional_bounds, operand, self)
     }
 
     /// Parse a switch expression using the shared block grammar (JLS §15.28).
-    fn switch_expression(&mut self) -> Result<Expression<'a>> {
+    fn switch_expression(&mut self) -> Expression<'a> {
         let start = self.cur_start();
-        self.expect(TokenKind::Switch, "`switch`")?;
-        let (selector, cases) = self.context_add(Context::Yield, Self::switch_rest)?;
-        Ok(Expression::new_switch_expression(self.end_span(start), selector, cases, self))
+        self.expect(TokenKind::Switch, "`switch`");
+        let (selector, cases) = self.context_add(Context::Yield, Self::switch_rest);
+        Expression::new_switch_expression(self.end_span(start), selector, cases, self)
     }
 
     /// Parse `++`/`--` before a unary expression (JLS §15.15.1–2), or a primary
@@ -327,57 +312,56 @@ impl<'a> Parser<'a> {
     /// No chain link may follow `++`/`--`.
     #[expect(clippy::inline_always)]
     #[inline(always)]
-    fn update_expression(&mut self) -> Result<Expression<'a>> {
+    fn update_expression(&mut self) -> Expression<'a> {
         if let Some(op) = update_op(self.kind()) {
             return self.prefix_update_expression(op);
         }
-        let mut expr = self.primary_chain()?;
+        let mut expr = self.primary_chain();
         // `x++++` is `(x++)++`, which the cover grammar rejects.
         while let Some(op) = update_op(self.kind()) {
             let start = expr.span().start;
-            let target = AssignmentTarget::cover(expr)?;
+            let target = AssignmentTarget::cover(expr, self);
             self.bump();
             expr = Expression::new_update_expression(self.end_span(start), op, false, target, self);
         }
-        Ok(expr)
+        expr
     }
 
-    fn prefix_update_expression(&mut self, op: UpdateOp) -> Result<Expression<'a>> {
+    fn prefix_update_expression(&mut self, op: UpdateOp) -> Expression<'a> {
         let start = self.cur_start();
         self.bump();
-        let target = AssignmentTarget::cover(self.unary_expression()?)?;
-        Ok(Expression::new_update_expression(self.end_span(start), op, true, target, self))
+        let operand = self.unary_expression();
+        let target = AssignmentTarget::cover(operand, self);
+        Expression::new_update_expression(self.end_span(start), op, true, target, self)
     }
 
-    fn primary_chain(&mut self) -> Result<Expression<'a>> {
+    fn primary_chain(&mut self) -> Expression<'a> {
         self.primary_chain_with_constructor_super_stop(false)
     }
 
-    pub(crate) fn primary_chain_stopping_before_constructor_super(
-        &mut self,
-    ) -> Result<Expression<'a>> {
+    pub(crate) fn primary_chain_stopping_before_constructor_super(&mut self) -> Expression<'a> {
         self.primary_chain_with_constructor_super_stop(true)
     }
 
     fn primary_chain_with_constructor_super_stop(
         &mut self,
         stop_before_constructor_super: bool,
-    ) -> Result<Expression<'a>> {
+    ) -> Expression<'a> {
         let start = self.cur_start();
         let mut expr =
-            self.primary_expression_with_constructor_super_stop(stop_before_constructor_super)?;
+            self.primary_expression_with_constructor_super_stop(stop_before_constructor_super);
         loop {
             if stop_before_constructor_super && self.at_qualified_constructor_super_tail() {
-                return Ok(expr);
+                return expr;
             }
             if self.eat(TokenKind::Dot).is_some() {
                 // `outer.new Inner()`: the primary supplies the enclosing instance (JLS §15.9).
                 if self.kind() == TokenKind::New {
-                    expr = self.qualified_creation_expression(start, expr)?;
+                    expr = self.qualified_creation_expression(start, expr);
                     continue;
                 }
-                let type_args = self.type_arguments(false)?;
-                let name = self.identifier_name("a member name")?;
+                let type_args = self.type_arguments(false);
+                let name = self.identifier_name("a member name");
                 match (self.kind() == TokenKind::LParen, type_args) {
                     (true, type_args) => {
                         let callee = Callee::new_method_member(
@@ -387,23 +371,24 @@ impl<'a> Parser<'a> {
                             name,
                             self,
                         );
-                        expr = self.method_call(start, callee)?;
+                        expr = self.method_call(start, callee);
                     }
                     (false, None) => {
                         expr = Expression::new_field_access(self.end_span(start), expr, name, self);
                     }
                     (false, Some(_)) => {
-                        return Err(diagnostics::expected_method_arguments(self.cur().span));
+                        return self
+                            .fatal_error(diagnostics::expected_method_arguments(self.cur().span));
                     }
                 }
             } else if self.eat(TokenKind::LBracket).is_some() {
-                let index = self.expression()?;
-                self.expect(TokenKind::RBracket, "`]` to close the array access")?;
+                let index = self.expression();
+                self.expect(TokenKind::RBracket, "`]` to close the array access");
                 expr = Expression::new_array_access(self.end_span(start), expr, index, self);
             } else if self.kind() == TokenKind::ColonColon {
-                expr = self.method_reference_rest(start, MethodReferenceTarget::from(expr))?;
+                expr = self.method_reference_rest(start, MethodReferenceTarget::from(expr));
             } else {
-                return Ok(expr);
+                return expr;
             }
         }
     }
@@ -411,33 +396,33 @@ impl<'a> Parser<'a> {
     fn primary_expression_with_constructor_super_stop(
         &mut self,
         stop_before_constructor_super: bool,
-    ) -> Result<Expression<'a>> {
+    ) -> Expression<'a> {
         match self.kind() {
-            TokenKind::This => Ok(self.this_expression()),
+            TokenKind::This => self.this_expression(),
             TokenKind::Super => {
                 let span = self.bump().span;
-                Ok(Expression::new_super(span, self))
+                Expression::new_super(span, self)
             }
             TokenKind::New => self.creation_expression(),
             TokenKind::LParen => {
                 let open = self.bump().span;
-                let expression = self.expression()?;
+                let expression = self.expression();
                 self.expect_closing(
                     TokenKind::RParen,
                     "`)` to close the parenthesised expression",
                     open,
-                )?;
-                Ok(Expression::new_parenthesized_expression(
+                );
+                Expression::new_parenthesized_expression(
                     self.end_span(open.start),
                     expression,
                     self,
-                ))
+                )
             }
             kind if kind.is_literal() => self.literal_expression(),
             // Annotated targets require method references: `@A String::length`.
             TokenKind::At if self.at_type_method_reference() => {
                 let start = self.cur_start();
-                let ty = self.ty()?;
+                let ty = self.ty();
                 self.method_reference_rest(start, MethodReferenceTarget::from(ty))
             }
             kind if kind.is_identifier() => {
@@ -447,19 +432,19 @@ impl<'a> Parser<'a> {
                     }
                     if self.at_type_method_reference() {
                         let start = self.cur_start();
-                        let ty = self.ty()?;
+                        let ty = self.ty();
                         return self.method_reference_rest(start, MethodReferenceTarget::from(ty));
                     }
                     if self.at_qualified_this_or_super(stop_before_constructor_super) {
                         return self.qualified_this_or_super();
                     }
                 }
-                let name = self.identifier_reference("a name")?;
+                let name = self.identifier_reference("a name");
                 let name = self.alloc(name);
                 if self.kind() == TokenKind::LParen {
                     return self.method_call(name.span.start, Callee::Identifier(name));
                 }
-                Ok(Expression::Identifier(name))
+                Expression::Identifier(name)
             }
             kind if kind.is_primitive_type() || kind == TokenKind::Void => {
                 if self.at_class_literal() {
@@ -467,12 +452,12 @@ impl<'a> Parser<'a> {
                 }
                 if kind.is_primitive_type() && self.at_type_method_reference() {
                     let start = self.cur_start();
-                    let ty = self.ty()?;
+                    let ty = self.ty();
                     return self.method_reference_rest(start, MethodReferenceTarget::from(ty));
                 }
-                Err(diagnostics::expected_expression(self.cur().span))
+                self.fatal_error(diagnostics::expected_expression(self.cur().span))
             }
-            _ => Err(diagnostics::expected_expression(self.cur().span)),
+            _ => self.fatal_error(diagnostics::expected_expression(self.cur().span)),
         }
     }
 
@@ -481,33 +466,33 @@ impl<'a> Parser<'a> {
         Expression::new_this_expression(span, self)
     }
 
-    fn literal_expression(&mut self) -> Result<Expression<'a>> {
+    fn literal_expression(&mut self) -> Expression<'a> {
         match self.kind() {
             TokenKind::IntLiteral => {
                 let (span, raw) = self.literal_token();
-                Ok(Expression::new_int_literal(span, raw, self))
+                Expression::new_int_literal(span, raw, self)
             }
             TokenKind::FloatLiteral => {
                 let (span, raw) = self.literal_token();
-                Ok(Expression::new_float_literal(span, raw, self))
+                Expression::new_float_literal(span, raw, self)
             }
             TokenKind::CharLiteral => {
                 let (span, raw) = self.literal_token();
-                Ok(Expression::new_char_literal(span, raw, self))
+                Expression::new_char_literal(span, raw, self)
             }
             TokenKind::StringLiteral => {
                 let (span, raw) = self.literal_token();
-                Ok(Expression::new_string_literal(span, raw, self))
+                Expression::new_string_literal(span, raw, self)
             }
             kind @ (TokenKind::True | TokenKind::False) => {
                 let span = self.bump().span;
-                Ok(Expression::new_boolean_literal(span, kind == TokenKind::True, self))
+                Expression::new_boolean_literal(span, kind == TokenKind::True, self)
             }
             TokenKind::Null => {
                 let span = self.bump().span;
-                Ok(Expression::new_null_literal(span, self))
+                Expression::new_null_literal(span, self)
             }
-            _ => Err(diagnostics::expected_expression(self.cur().span)),
+            _ => self.fatal_error(diagnostics::expected_expression(self.cur().span)),
         }
     }
 
@@ -540,18 +525,18 @@ impl<'a> Parser<'a> {
             }
     }
 
-    fn qualified_this_or_super(&mut self) -> Result<Expression<'a>> {
+    fn qualified_this_or_super(&mut self) -> Expression<'a> {
         let start = self.cur_start();
-        let qualifier = self.type_name()?;
-        self.expect(TokenKind::Dot, "`.` after the type name")?;
+        let qualifier = self.type_name();
+        self.expect(TokenKind::Dot, "`.` after the type name");
         if self.eat(TokenKind::This).is_some() {
-            return Ok(Expression::new_qualified_this(self.end_span(start), qualifier, self));
+            return Expression::new_qualified_this(self.end_span(start), qualifier, self);
         }
-        self.expect(TokenKind::Super, "`super` after the type name")?;
+        self.expect(TokenKind::Super, "`super` after the type name");
         if !matches!(self.kind(), TokenKind::Dot | TokenKind::ColonColon) {
-            return Err(diagnostics::incomplete_qualified_super(self.cur().span));
+            return self.fatal_error(diagnostics::incomplete_qualified_super(self.cur().span));
         }
-        Ok(Expression::new_qualified_super(self.end_span(start), qualifier, self))
+        Expression::new_qualified_super(self.end_span(start), qualifier, self)
     }
 
     fn at_class_literal(&self) -> bool {
@@ -560,17 +545,17 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn class_literal(&mut self) -> Result<Expression<'a>> {
+    fn class_literal(&mut self) -> Expression<'a> {
         let start = self.cur_start();
-        let ty = self.method_result()?;
-        self.expect(TokenKind::Dot, "`.` before `class` in a class literal")?;
-        self.expect(TokenKind::Class, "`class` in a class literal")?;
-        Ok(Expression::new_class_literal(self.end_span(start), ty, self))
+        let ty = self.method_result();
+        self.expect(TokenKind::Dot, "`.` before `class` in a class literal");
+        self.expect(TokenKind::Class, "`class` in a class literal");
+        Expression::new_class_literal(self.end_span(start), ty, self)
     }
 
-    fn method_call(&mut self, start: u32, callee: Callee<'a>) -> Result<Expression<'a>> {
-        let args = self.argument_list()?;
-        Ok(Expression::new_method_call(self.end_span(start), callee, args, self))
+    fn method_call(&mut self, start: u32, callee: Callee<'a>) -> Expression<'a> {
+        let args = self.argument_list();
+        Expression::new_method_call(self.end_span(start), callee, args, self)
     }
 
     /// Recognize type-only method-reference targets (JLS §15.13.1).
@@ -600,52 +585,56 @@ impl<'a> Parser<'a> {
         &mut self,
         start: u32,
         target: MethodReferenceTarget<'a>,
-    ) -> Result<Expression<'a>> {
-        self.expect(TokenKind::ColonColon, "`::`")?;
-        let type_args = self.type_arguments(false)?;
+    ) -> Expression<'a> {
+        self.expect(TokenKind::ColonColon, "`::`");
+        let type_args = self.type_arguments(false);
         let name = if self.eat(TokenKind::New).is_some() {
             None
         } else {
-            Some(self.identifier_name("a method name after `::`")?)
+            Some(self.identifier_name("a method name after `::`"))
         };
-        Ok(Expression::new_method_reference(self.end_span(start), target, type_args, name, self))
+        Expression::new_method_reference(self.end_span(start), target, type_args, name, self)
     }
 
     /// Parse class or array creation (JLS §15.9, §15.10.1).
     /// Allow diamond syntax and anonymous class bodies (JLS §15.9.5).
-    fn creation_expression(&mut self) -> Result<Expression<'a>> {
+    fn creation_expression(&mut self) -> Expression<'a> {
         let start = self.cur_start();
-        self.expect(TokenKind::New, "`new`")?;
-        let constructor_type_args = self.type_arguments(false)?;
+        self.expect(TokenKind::New, "`new`");
+        let constructor_type_args = self.type_arguments(false);
         if self.kind_after_annotations().is_primitive_type() {
             if constructor_type_args.is_some() {
-                return Err(diagnostics::array_creation_type_arguments(self.cur().span));
+                return self
+                    .fatal_error(diagnostics::array_creation_type_arguments(self.cur().span));
             }
-            let ty = self.primitive_type()?;
+            let ty = self.primitive_type();
             if self.kind_after_annotations() != TokenKind::LBracket {
-                return Err(diagnostics::primitive_creation_without_dimension(self.cur().span));
+                return self.fatal_error(diagnostics::primitive_creation_without_dimension(
+                    self.cur().span,
+                ));
             }
             return self.array_creation_rest(start, ty);
         }
-        let ty = self.class_type_allowing_diamond(true)?;
+        let ty = self.class_type_allowing_diamond(true);
         if self.kind_after_annotations() == TokenKind::LBracket {
             if ty.type_arguments().is_some_and(TypeArguments::is_diamond) {
-                return Err(diagnostics::array_creation_diamond(self.cur().span));
+                return self.fatal_error(diagnostics::array_creation_diamond(self.cur().span));
             }
             if constructor_type_args.is_some() {
-                return Err(diagnostics::array_creation_type_arguments(self.cur().span));
+                return self
+                    .fatal_error(diagnostics::array_creation_type_arguments(self.cur().span));
             }
             return self.array_creation_rest(start, Type::from(ty));
         }
-        let (args, body) = self.creation_rest()?;
-        Ok(Expression::new_class_instance_creation(
+        let (args, body) = self.creation_rest();
+        Expression::new_class_instance_creation(
             self.end_span(start),
             constructor_type_args,
             ty,
             args,
             body,
             self,
-        ))
+        )
     }
 
     /// Parse `new` after `qualifier .`, which creates an inner class, whose name
@@ -654,20 +643,20 @@ impl<'a> Parser<'a> {
         &mut self,
         start: u32,
         qualifier: Expression<'a>,
-    ) -> Result<Expression<'a>> {
-        self.expect(TokenKind::New, "`new`")?;
-        let constructor_type_args = self.type_arguments(false)?;
+    ) -> Expression<'a> {
+        self.expect(TokenKind::New, "`new`");
+        let constructor_type_args = self.type_arguments(false);
         if self.kind_after_annotations().is_primitive_type() {
-            return Err(diagnostics::qualified_array_creation(self.cur().span));
+            return self.fatal_error(diagnostics::qualified_array_creation(self.cur().span));
         }
-        let annotations = self.annotations()?;
-        let name = self.identifier_name("a name")?;
-        let type_args = self.type_arguments(true)?;
+        let annotations = self.annotations();
+        let name = self.identifier_name("a name");
+        let type_args = self.type_arguments(true);
         if self.kind_after_annotations() == TokenKind::LBracket {
-            return Err(diagnostics::qualified_array_creation(self.cur().span));
+            return self.fatal_error(diagnostics::qualified_array_creation(self.cur().span));
         }
-        let (args, body) = self.creation_rest()?;
-        Ok(Expression::new_qualified_class_instance_creation(
+        let (args, body) = self.creation_rest();
+        Expression::new_qualified_class_instance_creation(
             self.end_span(start),
             qualifier,
             constructor_type_args,
@@ -677,45 +666,46 @@ impl<'a> Parser<'a> {
             args,
             body,
             self,
-        ))
+        )
     }
 
     /// Parse the arguments and optional class body.
-    fn creation_rest(&mut self) -> Result<(Vec<'a, Expression<'a>>, Option<ClassBody<'a>>)> {
-        let args = self.argument_list()?;
-        let body = if self.kind() == TokenKind::LBrace { Some(self.type_body()?) } else { None };
-        Ok((args, body))
+    fn creation_rest(&mut self) -> (Vec<'a, Expression<'a>>, Option<ClassBody<'a>>) {
+        let args = self.argument_list();
+        let body = if self.kind() == TokenKind::LBrace { Some(self.type_body()) } else { None };
+        (args, body)
     }
 
     /// Parse array dimensions and an optional initializer (JLS §15.10.1).
     /// Sized dimensions precede empty ones and forbid initializers.
     /// All-empty dimensions require an initializer.
-    fn array_creation_rest(&mut self, start: u32, element: Type<'a>) -> Result<Expression<'a>> {
+    fn array_creation_rest(&mut self, start: u32, element: Type<'a>) -> Expression<'a> {
         let mut dims = Vec::new_in(self);
         let mut seen_empty = false;
         while self.kind_after_annotations() == TokenKind::LBracket {
             let dim_start = self.cur_start();
-            let annotations = self.annotations()?;
+            let annotations = self.annotations();
             self.bump();
             let length = if self.kind() == TokenKind::RBracket {
                 None
             } else {
                 if seen_empty {
-                    return Err(diagnostics::sized_dimension_after_empty(self.cur().span));
+                    return self
+                        .fatal_error(diagnostics::sized_dimension_after_empty(self.cur().span));
                 }
-                Some(self.expression()?)
+                Some(self.expression())
             };
             seen_empty |= length.is_none();
-            self.expect(TokenKind::RBracket, "`]` to close the array dimension")?;
+            self.expect(TokenKind::RBracket, "`]` to close the array dimension");
             dims.push(ArrayDimension::new(self.end_span(dim_start), annotations, length, self));
         }
-        let init = if dims[0].length.is_none() { Some(self.array_initializer()?) } else { None };
-        Ok(Expression::new_array_creation(self.end_span(start), element, dims, init, self))
+        let init = if dims[0].length.is_none() { Some(self.array_initializer()) } else { None };
+        Expression::new_array_creation(self.end_span(start), element, dims, init, self)
     }
 
     /// Parse call arguments.
-    pub(crate) fn argument_list(&mut self) -> Result<Vec<'a, Expression<'a>>> {
-        let open = self.expect(TokenKind::LParen, "`(` to open the argument list")?.span;
+    pub(crate) fn argument_list(&mut self) -> Vec<'a, Expression<'a>> {
+        let open = self.expect(TokenKind::LParen, "`(` to open the argument list").span;
         self.delimited_list(
             TokenKind::RParen,
             "`)` to close the argument list",
