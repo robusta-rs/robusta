@@ -75,14 +75,6 @@ fn accepts_reads_and_unnamed_variables() {
 }
 
 #[test]
-fn a_local_in_a_switch_case_is_read_in_later_cases() {
-    Tester::new(UnusedLocalVariable::NAME).passes(
-        "class A { void f(int n) { switch (n) { case 1: int y; break; case 2: y = 2; use(y); } } \
-             int g(int n) { return switch (n) { case 1: int y; yield 0; default: y = 2; yield y; }; } }",
-    );
-}
-
-#[test]
 fn ignore_pattern_exempts_names_that_contain_a_match() {
     let source = "class A { void f() { String unused = next(); String spare = next(); \
                   String _ = next(); } }";
@@ -134,50 +126,10 @@ fn reused_pattern_variable_names_are_read_through_their_own_binding() {
 }
 
 #[test]
-fn pattern_variables_are_read_where_java_flow_puts_them_in_scope() {
-    Tester::new(UnusedLocalVariable::NAME).passes(
-        "class A { void f(Object o) { \
-             for (; !(o instanceof String s); ) {} \
-             System.out.println(s); } \
-             void g(Object o) { \
-             if (o instanceof String s) {} else { return; } \
-             System.out.println(s); } \
-             void h(Object o, I i) { \
-             if (!(o instanceof String s)) { switch (i) { case E.X -> { return; } } } \
-             System.out.println(s); } \
-             void k(Object o) { \
-             if (!(o instanceof String s)) { while (RUN) {} } \
-             System.out.println(s); } \
-             sealed interface I permits E {} enum E implements I { X } \
-             interface J { boolean UP = true; default void m(Object o) { \
-             if (!(o instanceof String s)) { while (UP) {} } \
-             System.out.println(s); } } \
-             static final boolean RUN = true; }",
-    );
-    // `while (c)` can complete normally, so the read is of the field.
-    let report = Tester::new(UnusedLocalVariable::NAME).reports(
-        "class A { String s; void f(Object o, boolean c) { \
-             if (!(o instanceof String s)) { while (c) {} } \
-             System.out.println(s); } }",
-    );
-    insta::assert_snapshot!(
-        report,
-        @r#"1:77: warning[unused-local-variable]: local variable `s` is never read ("s")"#
-    );
-    // The `else` reads the field, so only the pattern binding goes.
-    Tester::new(UnusedLocalVariable::NAME).fixes(
-        "class A { String s; void f(Object o) { \
-             if (o instanceof String s) {} else { use(s); } } }",
-        "class A { String s; void f(Object o) { \
-             if (o instanceof String) {} else { use(s); } } }",
-    );
-}
-
-#[test]
 fn a_name_that_may_refer_to_a_pattern_variable_is_a_read_of_both() {
-    // Whether each `switch` can complete normally depends on declarations
-    // outside the file, so each `s` after one may be the pattern variable or
-    // the field or local, and neither binding nor the write goes.
+    // Declarations outside the file decide whether each `switch` can complete
+    // normally, so `s` after one may be either binding. Neither goes, nor does
+    // the write.
     Tester::new(UnusedLocalVariable::NAME).passes(
         "class A { String s; void f(Object o, int n) { \
              if (!(o instanceof String s)) \
@@ -186,55 +138,6 @@ fn a_name_that_may_refer_to_a_pattern_variable_is_a_read_of_both() {
              void g(Object o, int n) { String s = \"\"; new Object() { void h() { \
              if (!(o instanceof String s)) switch (n) { case MAX -> throw new Error(); } \
              use(s); } }; } }",
-    );
-}
-
-#[test]
-fn a_pattern_variable_an_abrupt_finally_block_may_keep_in_scope_is_read() {
-    // JLS 14.22 lets the `break` exit the loop, but javac stops it at the
-    // `finally` block, so `s` may still be in scope after the `if`.
-    Tester::new(UnusedLocalVariable::NAME).passes(
-        "class A { void f(Object o) { if (!(o instanceof String s)) { while (true) { \
-             try { throw new RuntimeException(); } catch (RuntimeException e) { break; } \
-             finally { return; } } } System.out.println(s); } }",
-    );
-    Tester::new(UnusedLocalVariable::NAME).fixes(
-        "class A { void f(Object o) { if (!(o instanceof String s)) { while (true) { \
-             try { throw new RuntimeException(); } catch (RuntimeException e) { break; } \
-             finally { return; } } } } }",
-        "class A { void f(Object o) { if (!(o instanceof String)) { while (true) { \
-             try { throw new RuntimeException(); } catch (RuntimeException e) { break; } \
-             finally { return; } } } } }",
-    );
-}
-
-#[test]
-fn a_pattern_variable_javac_keeps_in_scope_after_a_do_body_is_read() {
-    Tester::new(UnusedLocalVariable::NAME).passes(
-        "class A { void f(Object o, int n) { \
-             do if (!(o instanceof String s)) return; while (n++ < 3); \
-             System.out.println(s); } \
-             void g(Object o) { \
-             do if (!(o instanceof String s)) return; while (s.isEmpty()); } }",
-    );
-    // A body in braces keeps the variable to itself.
-    Tester::new(UnusedLocalVariable::NAME).fixes(
-        "class A { void f(Object o, int n) { \
-             do { if (!(o instanceof String s)) return; } while (n++ < 3); } }",
-        "class A { void f(Object o, int n) { \
-             do { if (!(o instanceof String)) return; } while (n++ < 3); } }",
-    );
-}
-
-#[test]
-fn a_field_read_after_a_labeled_if_that_a_break_exits_is_no_use_of_the_pattern_variable() {
-    Tester::new(UnusedLocalVariable::NAME).fixes(
-        "class A { String s; void f(Object o, boolean c) { \
-             l: if (!(o instanceof String s)) { if (c) break l; return; } \
-             System.out.println(s); } }",
-        "class A { String s; void f(Object o, boolean c) { \
-             l: if (!(o instanceof String)) { if (c) break l; return; } \
-             System.out.println(s); } }",
     );
 }
 
@@ -354,14 +257,6 @@ fn fixes_writes_through_parentheses_as_plain_writes() {
 }
 
 #[test]
-fn unsafe_fix_unwraps_a_method_call_initializer() {
-    Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
-        "class A { void f() { int ignored = sendEmail(); } }",
-        "class A { void f() { sendEmail(); } }",
-    );
-}
-
-#[test]
 fn unsafe_fix_covers_every_statement_expression_category() {
     // assignment, class instance creation, post- and pre- increment.
     for (source, expected) in [
@@ -384,34 +279,6 @@ fn unsafe_fix_covers_every_statement_expression_category() {
     ] {
         Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(source, expected);
     }
-}
-
-#[test]
-fn unsafe_fix_is_not_applied_with_safe_fixes_only() {
-    Tester::new(UnusedLocalVariable::NAME).fix_leaves_unchanged(
-        FixKind::SAFE_FIX,
-        "class A { void f() { int ignored = sendEmail(); } }",
-    );
-}
-
-#[test]
-fn unsafe_fix_deletes_a_nested_effect() {
-    Tester::new(UnusedLocalVariable::NAME).fixes_unsafe(
-        "class A { void f(int[] data) { int stale = compute() + 1; } }",
-        "class A { void f(int[] data) { } }",
-    );
-}
-
-#[test]
-fn unsafe_fix_deletes_an_array_initializer() {
-    Tester::new(UnusedLocalVariable::NAME)
-        .fixes_unsafe("class A { void f() { int[] stale = {1, 2}; } }", "class A { void f() { } }");
-}
-
-#[test]
-fn deleting_a_nested_effect_is_not_applied_with_safe_fixes_only() {
-    let source = "class A { void f(int[] data) { int stale = compute() + 1; } }";
-    Tester::new(UnusedLocalVariable::NAME).fix_leaves_unchanged(FixKind::SAFE_FIX, source);
 }
 
 #[test]

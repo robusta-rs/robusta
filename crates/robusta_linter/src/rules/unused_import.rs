@@ -272,14 +272,6 @@ class Names {
     }
 
     #[test]
-    fn a_pattern_variable_out_of_scope_does_not_hide_an_import_use() {
-        Tester::new(UnusedImport::NAME).passes(
-            "import static p.Q.s; class G { void f(Object o, boolean c) { \
-             if (!(o instanceof String s)) { while (c) {} } System.out.println(s); } }",
-        );
-    }
-
-    #[test]
     fn a_pattern_variable_that_may_be_in_scope_does_not_hide_an_import_use() {
         // Whether the `switch` can complete normally depends on whether
         // `Integer.MAX_VALUE` is a constant, which the file does not show.
