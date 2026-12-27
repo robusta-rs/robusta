@@ -68,19 +68,6 @@ pub struct Resolver {
 }
 
 impl Resolver {
-    /// Discover and parse the `.editorconfig` files for `input`.
-    pub fn for_input(input: &Path) -> Result<Option<Self>, String> {
-        let Some(path) = input.ancestors().find_map(find_editorconfig) else {
-            return Ok(None);
-        };
-        let file = ConfigFile::load(&path)?;
-        let parent = match path.parent().and_then(Path::parent) {
-            Some(directory) if !file.is_root() => Self::for_input(directory)?,
-            _ => None,
-        };
-        Ok(Some(Self::new(file, parent.as_ref())))
-    }
-
     /// `file` with the resolver for the files above it, if its search continues.
     pub fn new(file: ConfigFile, parent: Option<&Self>) -> Self {
         let mut root_properties = parent.map_or_default(|parent| parent.root_properties.clone());
@@ -294,8 +281,6 @@ fn canonical_property(key: &str) -> Option<&'static str> {
         "indent_size",
         "tab_width",
         "end_of_line",
-        "charset",
-        "trim_trailing_whitespace",
         "insert_final_newline",
         "max_line_length",
         "root",
@@ -308,6 +293,7 @@ fn canonical_property(key: &str) -> Option<&'static str> {
 mod tests {
     use robusta_formatter::{IndentStyle, LineEnding, Options};
 
+    use super::super::nested::ConfigCache;
     use super::*;
     use crate::core::options::{to_robusta_formatter, validate};
 
@@ -502,10 +488,12 @@ indent_style = space
             (outer.join("project/A.java"), 8),
             (sub.join("B.java"), Options::default().indent_width.value()),
         ] {
-            let resolver = Resolver::for_input(&input)
+            let mut editorconfigs = ConfigCache::default();
+            let resolver = editorconfigs
+                .resolve_editorconfig(input.parent().expect("input has parent"))
                 .expect("discovery should not fail")
                 .expect("an ancestor file exists");
-            let options = resolve(&resolver, &input, FormatConfig::default());
+            let options = resolve(resolver, &input, FormatConfig::default());
 
             assert_eq!(options.indent_width.value(), indent_width, "{}", input.display());
             assert_eq!(options.line_width.value(), 20, "{}", input.display());

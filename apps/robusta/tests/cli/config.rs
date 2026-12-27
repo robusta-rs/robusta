@@ -635,6 +635,34 @@ fn no_nested_config_ignores_a_config_under_the_first_path() {
     assert_eq!(report.matches(RULE).count(), 2, "{report}");
 }
 
+/// The main configuration governs a file outside its directory only with
+/// `--no-nested-config`.
+#[test]
+fn a_file_no_configuration_governs_uses_the_defaults() {
+    let temp = TempProject::new();
+    temp.write("project/robusta.yaml", "lint:\n  rules:\n    uppercase-long-suffix: deny\n");
+    temp.write("other/Other.java", "class Other { long n = 10l; }\n");
+    let other = temp.dir.join("other");
+    let other = other.to_str().unwrap();
+
+    for (args, code) in [(&["lint", other][..], 0), (&["lint", "--no-nested-config", other][..], 1)]
+    {
+        let output = robusta_in_dir(args, &temp.dir.join("project"));
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {}", stdout(&output));
+    }
+}
+
+#[test]
+fn only_commands_that_format_read_editorconfig() {
+    let temp = TempProject::new();
+    temp.write(".editorconfig", "[*]\nindent_size = 99\n");
+
+    for (args, code) in [(&["config"][..], 2), (&["lint", "--rules"][..], 0)] {
+        let output = robusta_in_dir(args, &temp.dir);
+        assert_eq!(output.status.code(), Some(code), "{args:?}: {}", stderr(&output));
+    }
+}
+
 #[test]
 fn config_rejects_removed_blank_lines() {
     let temp = TempProject::new();

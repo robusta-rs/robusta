@@ -1,28 +1,12 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use robusta_formatter::Options;
-use robusta_linter::{ConfigStoreBuilder, LintFilter, Linter, RunOptions};
+use robusta_linter::{LintFilter, Linter, RunOptions};
 
-use super::{FormatOverrides, FormatPolicy, editorconfig, nested::ConfigCache};
-use crate::config_loader;
-use crate::core::{format_config::FormatConfig, global_ignore::IgnoreMatcher};
-use crate::utils::normalize_path;
-
-/// Config loaded once per config path: the requested command policy plus the
-/// compiled ignore pattern lists, rooted at the config's directory.
-struct LoadedSelection {
-    format: Option<FormatPolicy>,
-    lint: Option<robusta_linter::Config>,
-    run_options: RunOptions,
-    run_option: Option<&'static str>,
-    /// Compiled once per config, like the run's command-line patterns, and
-    /// consulted per selected file rather than during the walk: this scope's
-    /// own nested configs are only discovered as their files are reached.
-    ignore_patterns: IgnoreMatcher,
-    format_ignore_patterns: IgnoreMatcher,
-    lint_ignore_patterns: IgnoreMatcher,
-}
+use super::{ConfigLoader, LoadedSelection, editorconfig, main_config_path, nested::ConfigCache};
+use crate::config_loader::LoadedConfig;
+use crate::core::global_ignore::IgnoreMatcher;
 
 /// The tools one command runs, and whether selection resolves their policies.
 ///
@@ -47,7 +31,7 @@ impl SelectionFeatures {
         self.format && self.policies
     }
 
-    const fn resolves_lint(self) -> bool {
+    pub const fn resolves_lint(self) -> bool {
         self.lint && self.policies
     }
 }
@@ -62,27 +46,17 @@ pub struct SelectedPolicy {
 /// Resolve configuration once per command while preserving per-file nested
 /// discovery as the default mode.
 pub struct ConfigScopes {
-    mode: ConfigResolution,
+    loader: ConfigLoader,
     /// The main configuration's run-wide options, which apply to every file.
     run_options: RunOptions,
-    features: SelectionFeatures,
+    /// The configuration nearest each file, unless one governs every file.
+    nested: Option<ConfigCache<LoadedSelection>>,
+    /// Governs the files `nested` finds no configuration for: the defaults, or
+    /// without `nested` the main configuration.
+    fallback: LoadedSelection,
     /// EditorConfig files keyed by the nearest one, loaded once per path for
     /// commands that format.
     editorconfigs: Option<ConfigCache<editorconfig::Resolver>>,
-    /// The default formatter policy, retained only for commands that format.
-    default_format: Option<FormatPolicy>,
-    /// The default (no-config) rule set, shared by every file that resolves
-    /// to no governing config. Formatter-only commands never construct it.
-    default_lint: Option<robusta_linter::Config>,
-    /// The run's ordered CLI severity filters, retained because a nested
-    /// config is discovered and loaded during the walk and must receive the
-    /// same filters as the ones resolved up front.
-    filters: Vec<LintFilter>,
-}
-
-enum ConfigResolution {
-    PerFile(ConfigCache<LoadedSelection>),
-    Single(Option<Box<LoadedSelection>>),
 }
 
 impl ConfigScopes {
@@ -100,35 +74,29 @@ impl ConfigScopes {
         features: SelectionFeatures,
         filters: &[LintFilter],
     ) -> Result<Self, String> {
+        let loader = ConfigLoader { features, filters: filters.to_vec() };
         let main_path = main_config_path(cwd, explicit_config);
-        let main =
-            main_path.as_deref().map(|path| load_selection(path, features, filters)).transpose()?;
+        let mut main = main_path.as_deref().map(|path| loader.load(path)).transpose()?;
         let run_options = main.as_ref().map_or_default(|main| main.run_options);
-        let mode = if use_nested {
+        let nested = use_nested.then(|| {
             let mut cache = ConfigCache::default();
-            if let Some(path) = main_path {
-                cache.insert(path, main.expect("main config was loaded"));
+            if let (Some(path), Some(main)) = (main_path, main.take()) {
+                cache.insert(path, main);
             }
-            ConfigResolution::PerFile(cache)
-        } else {
-            ConfigResolution::Single(main.map(Box::new))
+            cache
+        });
+        let fallback = match main {
+            Some(main) => main,
+            None => loader
+                .build(LoadedConfig::default(), Path::new(""))
+                .map_err(|err| err.to_string())?,
         };
         Ok(Self {
-            mode,
+            loader,
             run_options,
-            features,
+            nested,
+            fallback,
             editorconfigs: features.resolves_format().then(ConfigCache::default),
-            default_format: features.resolves_format().then(|| {
-                FormatPolicy::new(
-                    FormatConfig::default(),
-                    Options::default(),
-                    FormatOverrides::default(),
-                )
-            }),
-            default_lint: features
-                .resolves_lint()
-                .then(|| ConfigStoreBuilder::default().with_filters(filters).build(Path::new(""))),
-            filters: filters.to_vec(),
         })
     }
 
@@ -144,43 +112,29 @@ impl ConfigScopes {
     /// Returns a message ready to print if a configuration file governing
     /// `path` is invalid. Every file it governs returns the same message.
     pub fn select(&mut self, path: &Path) -> Result<Option<SelectedPolicy>, String> {
-        let features = self.features;
-        let filters = &self.filters;
-        let loaded = match &mut self.mode {
-            ConfigResolution::Single(loaded) => loaded.as_deref_mut(),
-            ConfigResolution::PerFile(cache) => {
-                cache.resolve(path, robusta_config::find_config, |_, path| {
-                    let loaded = load_selection(path, features, filters)?;
-                    if let Some(option) = loaded.run_option {
-                        return Err(format!(
-                            "{}: {option} is only supported in the main configuration; move the option to the main configuration",
-                            path.display()
-                        ));
-                    }
-                    Ok(loaded)
-                })?
-            }
-        };
+        let Self { loader, nested, fallback, editorconfigs, .. } = self;
+        let directory = path.parent().unwrap_or(path);
+        let loaded = match nested {
+            Some(cache) => cache.resolve(directory, robusta_config::find_config, |_, path| {
+                loader.load_nested(path)
+            })?,
+            None => None,
+        }
+        .unwrap_or(fallback);
         // A tool's list cannot re-include a path the shared list skips.
         let skips = |patterns: &IgnoreMatcher| patterns.is_ignored(path, false, true);
-        let (formats, lints) = match &loaded {
-            Some(loaded) if skips(&loaded.ignore_patterns) => return Ok(None),
-            Some(loaded) => (
-                features.format && !skips(&loaded.format_ignore_patterns),
-                features.lint && !skips(&loaded.lint_ignore_patterns),
-            ),
-            None => (features.format, features.lint),
-        };
+        if skips(&loaded.ignore_patterns) {
+            return Ok(None);
+        }
+        let formats = loader.features.format && !skips(&loaded.format_ignore_patterns);
+        let lints = loader.features.lint && !skips(&loaded.lint_ignore_patterns);
         if !formats && !lints {
             return Ok(None);
         }
-        let (format, lint) = match loaded {
-            Some(loaded) => (loaded.format.as_mut(), loaded.lint.as_mut()),
-            None => (self.default_format.as_mut(), self.default_lint.as_mut()),
-        };
-        let (format, lint) = (format.filter(|_| formats), lint.filter(|_| lints));
-        let editorconfig = match &mut self.editorconfigs {
-            Some(cache) if format.is_some() => cache.resolve_editorconfig(path)?,
+        let format = loaded.format.as_mut().filter(|_| formats);
+        let lint = loaded.lint.as_mut().filter(|_| lints);
+        let editorconfig = match editorconfigs {
+            Some(cache) if format.is_some() => cache.resolve_editorconfig(directory)?,
             _ => None,
         };
         let format_options =
@@ -190,50 +144,6 @@ impl ConfigScopes {
             linter: lint.map(|lint| lint.apply_overrides(path)),
         }))
     }
-}
-
-/// The configuration that applies to `cwd`: `explicit_config` relative to it,
-/// otherwise the nearest `robusta.yaml` at or above it.
-pub fn main_config_path(cwd: &Path, explicit_config: Option<&Path>) -> Option<PathBuf> {
-    match explicit_config {
-        Some(config_path) => Some(normalize_path(cwd.join(config_path))),
-        None => robusta_config::discover_config_path(cwd),
-    }
-}
-
-fn load_selection(
-    config_path: &Path,
-    features: SelectionFeatures,
-    filters: &[LintFilter],
-) -> Result<LoadedSelection, String> {
-    let loaded = config_loader::load_path(config_path)?;
-    let root = config_path.parent().unwrap_or_else(|| Path::new(""));
-    let compile = |patterns: &robusta_config::IgnorePatterns| {
-        IgnoreMatcher::new(&[], patterns.as_slice(), root)
-            .map_err(|err| format!("{}: {err}", config_path.display()))
-    };
-    let ignore_patterns = compile(&loaded.config.ignore_patterns)?;
-    let format_ignore_patterns = compile(&loaded.config.format_ignore_patterns)?;
-    let lint_ignore_patterns = compile(&loaded.config.lint_ignore_patterns)?;
-    let run_options = loaded.config.lint.options();
-    let lint =
-        features.resolves_lint().then(|| loaded.config.lint.with_filters(filters).build(root));
-    let format = features.resolves_format().then(|| {
-        FormatPolicy::new(
-            loaded.format,
-            loaded.config.options,
-            FormatOverrides::new(loaded.config.format_overrides, root),
-        )
-    });
-    Ok(LoadedSelection {
-        format,
-        lint,
-        run_options,
-        run_option: loaded.run_option,
-        ignore_patterns,
-        format_ignore_patterns,
-        lint_ignore_patterns,
-    })
 }
 
 #[cfg(test)]
@@ -404,9 +314,10 @@ mod tests {
         let mut scopes =
             ConfigScopes::load(temp.path(), None, false, SelectionFeatures::FORMAT, &[]).unwrap();
 
-        assert!(scopes.select(&temp.path().join("First.java")).is_err());
+        let first = scopes.select(&temp.path().join("First.java")).err().unwrap();
+        assert!(first.contains(".editorconfig: failed to read .editorconfig: "), "{first}");
         std::fs::write(&config, "[*]\nindent_size = 2\n").unwrap();
-        assert!(scopes.select(&temp.path().join("Sibling.java")).is_err());
+        assert_eq!(scopes.select(&temp.path().join("Sibling.java")).err(), Some(first));
     }
 
     #[test]

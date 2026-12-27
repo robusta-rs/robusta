@@ -73,7 +73,7 @@ pub fn indent_width(value: usize) -> Result<IndentWidth, String> {
 /// # Errors
 ///
 /// Returns the first entry that no method name can match.
-pub fn chain_break_after(names: &[String]) -> Result<Vec<String>, String> {
+fn chain_break_after(names: &[String]) -> Result<Vec<String>, String> {
     match names.iter().find(|name| !matches_some_method_name(name)) {
         Some(name) => Err(format!("{name:?} matches no method name")),
         None => Ok(names.to_vec()),

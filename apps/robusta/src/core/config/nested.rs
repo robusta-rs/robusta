@@ -22,16 +22,16 @@ impl<T> ConfigCache<T> {
         self.configs.insert(path, Ok(config));
     }
 
-    /// The config nearest `path`, loaded on first use. `find` looks for it
-    /// directly inside one directory. `load` receives the cache, so a config can
-    /// build on the cached configs above it.
+    /// The config at or nearest above `directory`, loaded on first use. `find`
+    /// looks for it directly inside one directory. `load` receives the cache, so
+    /// a config can build on the cached configs above it.
     pub fn resolve(
         &mut self,
-        path: &Path,
+        directory: &Path,
         find: fn(&Path) -> Option<PathBuf>,
         load: impl FnOnce(&mut Self, &Path) -> Result<T, String>,
     ) -> Result<Option<&mut T>, String> {
-        let Some(config_path) = discover_file_config_path(path, find, &mut self.scopes) else {
+        let Some(config_path) = nearest_config_path(directory, find, &mut self.scopes) else {
             return Ok(None);
         };
         if !self.configs.contains_key(&config_path) {
@@ -46,19 +46,18 @@ impl<T> ConfigCache<T> {
 }
 
 impl ConfigCache<editorconfig::Resolver> {
-    /// The `.editorconfig` files for `path`. A file's resolver builds on the
-    /// cached resolver of the files above it, so each file is read once.
+    /// The `.editorconfig` files for `directory`. A file's resolver builds on
+    /// the cached resolver of the files above it, so each file is read once.
     pub fn resolve_editorconfig(
         &mut self,
-        path: &Path,
+        directory: &Path,
     ) -> Result<Option<&mut editorconfig::Resolver>, String> {
-        self.resolve(path, editorconfig::find_editorconfig, Self::load_editorconfig)
+        self.resolve(directory, editorconfig::find_editorconfig, Self::load_editorconfig)
     }
 
     fn load_editorconfig(&mut self, path: &Path) -> Result<editorconfig::Resolver, String> {
         let file = editorconfig::ConfigFile::load(path)?;
-        // Discovery starts in the parent of the directory given here.
-        let parent = match path.parent() {
+        let parent = match path.parent().and_then(Path::parent) {
             Some(directory) if !file.is_root() => self.resolve_editorconfig(directory)?,
             _ => None,
         };
@@ -66,20 +65,20 @@ impl ConfigCache<editorconfig::Resolver> {
     }
 }
 
-/// Resolve one selected file's nearest config through the walk-wide directory
-/// cache. Every probed directory receives the final scope, including `None`,
-/// so sibling files stop at the first previously resolved ancestor. Directories
-/// below an outer cached scope are still probed before that cache hit, which is
-/// what lets a closer nested config win.
-fn discover_file_config_path(
-    path: &Path,
+/// Resolve the config nearest a selected file's directory through the walk-wide
+/// directory cache. Every probed directory receives the final scope, including
+/// `None`, so sibling files stop at the first previously resolved ancestor.
+/// Directories below an outer cached scope are still probed before that cache
+/// hit, which is what lets a closer nested config win.
+fn nearest_config_path(
+    directory: &Path,
     find: fn(&Path) -> Option<PathBuf>,
     scopes: &mut FxHashMap<PathBuf, Option<PathBuf>>,
 ) -> Option<PathBuf> {
-    debug_assert!(path.is_absolute(), "selected paths are normalized before config discovery");
+    debug_assert!(directory.is_absolute(), "selected paths are normalized before config discovery");
     let mut probed = Vec::new();
     let mut resolved = None;
-    for directory in path.parent().into_iter().flat_map(Path::ancestors) {
+    for directory in directory.ancestors() {
         if let Some(cached) = scopes.get(directory) {
             resolved.clone_from(cached);
             break;
@@ -114,13 +113,21 @@ mod tests {
 
         let mut scopes = FxHashMap::default();
         assert_eq!(
-            discover_file_config_path(&first, robusta_config::find_config, &mut scopes),
+            nearest_config_path(
+                first.parent().expect("source has parent"),
+                robusta_config::find_config,
+                &mut scopes
+            ),
             Some(config.clone())
         );
         std::fs::remove_file(&config).expect("remove config after its scope is confirmed");
 
         assert_eq!(
-            discover_file_config_path(&sibling, robusta_config::find_config, &mut scopes),
+            nearest_config_path(
+                sibling.parent().expect("source has parent"),
+                robusta_config::find_config,
+                &mut scopes
+            ),
             Some(config)
         );
     }

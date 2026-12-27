@@ -141,7 +141,9 @@ pub(super) fn to_import_order(config: &FormatConfig) -> Result<Option<ImportOrde
         parsed_groups.push(ImportGroup { matchers });
     }
 
-    append_missing_default_group(&mut parsed_groups, &seen, ImportMatcher::All);
+    if !seen.contains(&ImportMatcher::All) {
+        parsed_groups.push(ImportGroup { matchers: vec![ImportMatcher::All] });
+    }
 
     Ok(Some(ImportOrder { sections, groups: parsed_groups }))
 }
@@ -200,15 +202,4 @@ fn parse_import_matcher(raw: &str) -> Result<ImportMatcher, String> {
     }
 
     Ok(ImportMatcher::Prefix(raw.to_string()))
-}
-
-fn append_missing_default_group(
-    groups: &mut Vec<ImportGroup>,
-    seen: &[ImportMatcher],
-    matcher: ImportMatcher,
-) {
-    if seen.contains(&matcher) {
-        return;
-    }
-    groups.push(ImportGroup { matchers: vec![matcher] });
 }
