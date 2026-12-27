@@ -1,7 +1,7 @@
 parser_misc Summary:
-AST Parsed     : 37/37 (100.00%)
-Positive Passed: 37/37 (100.00%)
-Negative Passed: 216/216 (100.00%)
+AST Parsed     : 38/38 (100.00%)
+Positive Passed: 38/38 (100.00%)
+Negative Passed: 217/217 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -2085,6 +2085,56 @@ Negative Passed: 216/216 (100.00%)
   x expected at least one method declaration in a compact source file
    ,-[misc/fail/stray-brace.java:2:1]
  1 | }
+   `----
+
+  x a `default` label cannot appear more than once in a `switch`
+   ,-[misc/fail/switch-multiple-default.java:2:57]
+ 1 | class A {
+ 2 |     int groups(int x) { switch (x) { default: return 1; default: return 2; default: return 3; } }
+   :                                      ^^^^^^^^^|^^^^^^^^ ^^^^^^^^^|^^^^^^^^
+   :                                               |                  `-- Another `default` label cannot appear here
+   :                                               `-- First `default` label is here
+ 3 |     int rules(int x) { return switch (x) { default -> 1; default -> 2; }; }
+   `----
+
+  x a `default` label cannot appear more than once in a `switch`
+   ,-[misc/fail/switch-multiple-default.java:3:58]
+ 2 |     int groups(int x) { switch (x) { default: return 1; default: return 2; default: return 3; } }
+ 3 |     int rules(int x) { return switch (x) { default -> 1; default -> 2; }; }
+   :                                            ^^^^^^|^^^^^^ ^^^^^^|^^^^^^
+   :                                                  |             `-- Another `default` label cannot appear here
+   :                                                  `-- First `default` label is here
+ 4 |     void apart(int x) { switch (x) { default -> {} case 1 -> {} default -> {} } }
+   `----
+
+  x a `default` label cannot appear more than once in a `switch`
+   ,-[misc/fail/switch-multiple-default.java:4:65]
+ 3 |     int rules(int x) { return switch (x) { default -> 1; default -> 2; }; }
+ 4 |     void apart(int x) { switch (x) { default -> {} case 1 -> {} default -> {} } }
+   :                                      ^^^^^^|^^^^^^              ^^^^^^|^^^^^^
+   :                                            |                          `-- Another `default` label cannot appear here
+   :                                            `-- First `default` label is here
+ 5 |     int nullFirst(String s) { return switch (s) { case null, default -> 1; default -> 2; }; }
+   `----
+
+  x a `default` label cannot appear more than once in a `switch`
+   ,-[misc/fail/switch-multiple-default.java:5:76]
+ 4 |     void apart(int x) { switch (x) { default -> {} case 1 -> {} default -> {} } }
+ 5 |     int nullFirst(String s) { return switch (s) { case null, default -> 1; default -> 2; }; }
+   :                                                   ^^^^^^^^^^^^|^^^^^^^^^^^ ^^^^^^|^^^^^^
+   :                                                               |                  `-- Another `default` label cannot appear here
+   :                                                               `-- First `default` label is here
+ 6 |     int nullSecond(String s) { return switch (s) { default -> 1; case null, default -> 2; }; }
+   `----
+
+  x a `default` label cannot appear more than once in a `switch`
+   ,-[misc/fail/switch-multiple-default.java:6:66]
+ 5 |     int nullFirst(String s) { return switch (s) { case null, default -> 1; default -> 2; }; }
+ 6 |     int nullSecond(String s) { return switch (s) { default -> 1; case null, default -> 2; }; }
+   :                                                    ^^^^^^|^^^^^^ ^^^^^^^^^^^^|^^^^^^^^^^^
+   :                                                          |                   `-- Another `default` label cannot appear here
+   :                                                          `-- First `default` label is here
+ 7 | }
    `----
 
   x expected `->` but found `:`

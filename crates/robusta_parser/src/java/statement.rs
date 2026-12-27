@@ -134,18 +134,36 @@ impl<'a> Parser<'a> {
                 return self.fatal_error(diagnostics::expected_switch_label_end(self.cur().span));
             }
         };
-        cases.push(if is_rule {
+        let first_case = if is_rule {
             self.switch_rule_after_label(start, first_label)
         } else {
             self.switch_case_after_label(start, first_label)
-        });
+        };
+        // A `switch` has at most one `default` label (JLS §14.11.1).
+        // Track the first one and report only the first duplicate.
+        let mut first_default = first_case.is_default().then(|| first_case.span());
+        let mut reported_duplicate = false;
+        cases.push(first_case);
         while !matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
             let case = if is_rule { self.switch_rule() } else { self.switch_case() };
             if self.has_fatal_error() {
                 self.recover_body_item(true);
-            } else {
-                cases.push(case);
+                continue;
             }
+            if case.is_default() {
+                match first_default {
+                    None => first_default = Some(case.span()),
+                    Some(first_span) if !reported_duplicate => {
+                        self.record_error(diagnostics::switch_multiple_default(
+                            first_span,
+                            case.span(),
+                        ));
+                        reported_duplicate = true;
+                    }
+                    Some(_) => {}
+                }
+            }
+            cases.push(case);
         }
         cases
     }

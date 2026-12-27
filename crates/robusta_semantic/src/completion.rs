@@ -149,10 +149,7 @@ impl<'a, N: NameContext<'a>> Completion<'_, N> {
             SwitchItem::Case(_) => false,
         }) || self.finds_jump(JumpTarget::EXITING_BREAK, |finder| {
             finder.visit_switch_items(cases);
-        }) || self.may_match_no_label(cases.iter().map(|case| match case {
-            SwitchItem::Rule(rule) => rule.label.as_ref(),
-            SwitchItem::Case(case) => case.label.as_ref(),
-        }))
+        }) || self.may_match_no_label(cases.iter().map(SwitchItem::label))
     }
 
     /// A `switch` statement that is neither enhanced nor has a `default` label
