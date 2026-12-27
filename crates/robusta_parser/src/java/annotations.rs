@@ -57,12 +57,11 @@ impl<'a> Parser<'a> {
     /// Parse an annotation (JLS §9.7). `@Foo()` differs from marker `@Foo`.
     pub(crate) fn annotation(&mut self) -> Annotation<'a> {
         let start = self.cur_start();
-        self.expect(TokenKind::At, "`@`");
+        self.expect(TokenKind::At);
         let name = self.type_name();
         let args = if let Some(open) = self.eat(TokenKind::LParen) {
-            let what = "`)` after the annotation arguments";
             if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::Assign {
-                Some(self.delimited_list(TokenKind::RParen, what, open.span, |parser| {
+                Some(self.delimited_list(TokenKind::RParen, open.span, |parser| {
                     AnnotationArgument::Pair(parser.element_value_pair())
                 }))
             } else {
@@ -70,7 +69,7 @@ impl<'a> Parser<'a> {
                 if self.kind() != TokenKind::RParen {
                     args.push(AnnotationArgument::from(self.element_value()));
                 }
-                self.expect_list_closing(TokenKind::RParen, None, what, open.span);
+                self.expect_list_closing(TokenKind::RParen, None, open.span);
                 Some(args)
             }
         } else {
@@ -81,7 +80,7 @@ impl<'a> Parser<'a> {
 
     fn element_value_pair(&mut self) -> Box<'a, ElementValuePair<'a>> {
         let name = self.identifier_name("an annotation element name");
-        self.expect(TokenKind::Assign, "`=` after the annotation element name");
+        self.expect(TokenKind::Assign);
         let value = self.element_value();
         ElementValuePair::boxed(self.end_span(name.span.start), name, value, self)
     }
@@ -100,7 +99,7 @@ impl<'a> Parser<'a> {
 
     /// `{v, …}`, preserving an optional trailing comma.
     fn element_value_array_initializer(&mut self) -> Box<'a, ElementValueArrayInitializer<'a>> {
-        let open = self.expect(TokenKind::LBrace, "`{` to open the element value array").span;
+        let open = self.expect(TokenKind::LBrace).span;
         let mut values = Vec::new_in(self);
         let mut trailing_comma = self.eat(TokenKind::Comma).is_some();
         let mut missing_comma = false;
@@ -114,8 +113,7 @@ impl<'a> Parser<'a> {
         }
         self.expect_list_closing(
             TokenKind::RBrace,
-            missing_comma.then_some("`,`"),
-            "`}` to close the element value array",
+            missing_comma.then_some(TokenKind::Comma),
             open,
         );
         let span = self.end_span(open.start);

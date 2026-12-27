@@ -11,6 +11,19 @@ fn kinds(source: &str) -> Vec<TokenKind> {
 }
 
 #[test]
+fn operators_resolve_to_their_own_kinds() {
+    for kind in [
+        LBrace, RBrace, LParen, RParen, LBracket, RBracket, Semicolon, Comma, Dot, Ellipsis,
+        Question, Colon, ColonColon, At, Assign, Plus, Minus, PlusPlus, MinusMinus, Arrow, Star,
+        Slash, Percent, Bang, Tilde, Amp, AmpAmp, Pipe, PipePipe, Caret, EqEq, BangEq, Lt, Gt,
+        LtEq, GtEq, LtLt, LtLtEq, PlusEq, MinusEq, StarEq, SlashEq, PercentEq, AmpEq, PipeEq,
+        CaretEq,
+    ] {
+        assert_eq!(kinds(kind.to_str()), [kind]);
+    }
+}
+
+#[test]
 fn tokenizes_annotation_generic_and_array_type_punctuation() {
     assert_eq!(
         kinds("@A Map<String, List<? extends Integer>>[] names"),

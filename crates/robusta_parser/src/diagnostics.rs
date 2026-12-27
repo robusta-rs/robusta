@@ -2,6 +2,7 @@
 
 use robusta_ast::ModifierKind;
 use robusta_diagnostics::RobustaDiagnostic;
+use robusta_lexer::TokenKind;
 use robusta_span::Span;
 
 macro_rules! parser_diagnostics {
@@ -71,30 +72,70 @@ parser_diagnostics! {
             .with_label(span.primary_label(format!("{what} expected here")))
     };
 
-    expected_closing(what: &'static str, span: Span, opening_span: Span) @ span => {
-        RobustaDiagnostic::error(format!("expected {what}")).with_labels([
-            span.primary_label(format!("{what} expected here")),
+    expected_token(expected: TokenKind, found: TokenKind, span: Span) @ span => {
+        let expected = expected.to_str();
+        let found = found.to_str();
+        RobustaDiagnostic::error(format!("expected `{expected}` but found `{found}`"))
+            .with_label(span.primary_label(format!("`{expected}` expected")))
+    };
+
+    expected_closing(
+        expected_closing: TokenKind,
+        found: TokenKind,
+        span: Span,
+        opening_span: Span,
+    ) @ span => {
+        let expected_closing = expected_closing.to_str();
+        let found = found.to_str();
+        RobustaDiagnostic::error(format!("expected `{expected_closing}` but found `{found}`"))
+            .with_labels([
+                span.primary_label(format!("`{expected_closing}` expected")),
+                opening_span.label("Opened here"),
+            ])
+    };
+
+    expected_closing_or_separator(
+        expected_closing: TokenKind,
+        expected_separator: TokenKind,
+        found: TokenKind,
+        span: Span,
+        opening_span: Span,
+    ) @ span => {
+        let expected_closing = expected_closing.to_str();
+        let expected_separator = expected_separator.to_str();
+        let found = found.to_str();
+        RobustaDiagnostic::error(format!(
+            "expected `{expected_separator}` or `{expected_closing}` but found `{found}`"
+        ))
+        .with_labels([
+            span.primary_label(format!("`{expected_separator}` or `{expected_closing}` expected")),
             opening_span.label("Opened here"),
         ])
     };
 
-    expected_conditional_alternative(span: Span, question_span: Span) @ span => {
-        RobustaDiagnostic::error("expected `:` in the conditional expression").with_labels([
-            span.primary_label("`:` in the conditional expression expected here"),
+    expected_enum_constants_end(found: TokenKind, span: Span, opening_span: Span) @ span => {
+        let found = found.to_str();
+        RobustaDiagnostic::error(format!("expected `,`, `;`, or `}}` but found `{found}`"))
+            .with_labels([
+                span.primary_label("`,`, `;`, or `}` expected"),
+                opening_span.label("Opened here"),
+            ])
+    };
+
+    expected_conditional_alternative(
+        found: TokenKind,
+        span: Span,
+        question_span: Span,
+    ) @ span => {
+        let found = found.to_str();
+        RobustaDiagnostic::error(format!("expected `:` but found `{found}`")).with_labels([
+            span.primary_label("`:` expected"),
             question_span.label("Conditional starts here"),
         ])
     };
 
-    expected_closing_or_separator(
-        separator: &'static str,
-        what: &'static str,
-        span: Span,
-        opening_span: Span,
-    ) @ span => {
-        RobustaDiagnostic::error(format!("expected {separator} or {what}")).with_labels([
-            span.primary_label(format!("{separator} or {what} expected here")),
-            opening_span.label("Opened here"),
-        ])
+    expected_method_body(span: Span) @ span => {
+        RobustaDiagnostic::error("expected a method body or `;`").with_label(span)
     };
 
     compact_source_without_method(span: Span) @ span => {
@@ -159,11 +200,6 @@ parser_diagnostics! {
             .with_label(span)
     };
 
-    expected_method_arguments(span: Span) @ span => {
-        RobustaDiagnostic::error("expected `(` after explicit method type arguments")
-            .with_label(span)
-    };
-
     expected_expression(span: Span) @ span => {
         RobustaDiagnostic::error("expected an expression").with_label(span)
     };
@@ -225,14 +261,6 @@ parser_diagnostics! {
         RobustaDiagnostic::error("a varargs parameter must be the final parameter")
             .with_label(span)
             .with_help("Move the varargs parameter to the end of the parameter list.")
-    };
-
-    expected_module(span: Span) @ span => {
-        RobustaDiagnostic::error("expected `module`").with_label(span)
-    };
-
-    expected_provides_with(span: Span) @ span => {
-        RobustaDiagnostic::error("expected `with` in a `provides` directive").with_label(span)
     };
 
     expected_module_directive(span: Span) @ span => {
@@ -300,10 +328,6 @@ parser_diagnostics! {
     expected_end_after_module(span: Span) @ span => {
         RobustaDiagnostic::error("expected end of file after the module declaration")
             .with_label(span)
-    };
-
-    expected_list_separator(span: Span) @ span => {
-        RobustaDiagnostic::error("expected `,` between list items").with_label(span)
     };
 
     field_cannot_have_type_parameters(allowed_on: &'static str, span: Span) @ span => {

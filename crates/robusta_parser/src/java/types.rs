@@ -50,8 +50,8 @@ impl<'a> Parser<'a> {
         while self.kind_after_annotations() == TokenKind::LBracket {
             let start = self.cur_start();
             let annotations = self.annotations();
-            self.expect(TokenKind::LBracket, "`[` in the array type suffix");
-            self.expect(TokenKind::RBracket, "`]` after the array type suffix");
+            self.expect(TokenKind::LBracket);
+            self.expect(TokenKind::RBracket);
             dimensions.push(ArrayTypeDimension::new(self.end_span(start), annotations, self));
         }
         dimensions
@@ -142,12 +142,7 @@ impl<'a> Parser<'a> {
         if self.kind() == TokenKind::Gt && !allow_diamond {
             return self.fatal_error(diagnostics::empty_type_argument_list(self.cur().span));
         }
-        let args = self.delimited_list(
-            TokenKind::Gt,
-            "`>` to close the type argument list",
-            open.span,
-            Self::type_argument,
-        );
+        let args = self.delimited_list(TokenKind::Gt, open.span, Self::type_argument);
         Some(TypeArguments::boxed(self.end_span(open.span.start), args, self))
     }
 
@@ -156,12 +151,7 @@ impl<'a> Parser<'a> {
         if self.kind() == TokenKind::Gt {
             return self.fatal_error(diagnostics::empty_type_parameter_list(self.cur().span));
         }
-        let params = self.delimited_list(
-            TokenKind::Gt,
-            "`>` to close the type parameter list",
-            open.span,
-            Self::type_parameter,
-        );
+        let params = self.delimited_list(TokenKind::Gt, open.span, Self::type_parameter);
         Some(TypeParameters::boxed(self.end_span(open.span.start), params, self))
     }
 
@@ -183,7 +173,7 @@ impl<'a> Parser<'a> {
         if self.kind_after_annotations() == TokenKind::Question {
             let start = self.cur_start();
             let annotations = self.annotations();
-            self.expect(TokenKind::Question, "`?` in a wildcard type argument");
+            self.expect(TokenKind::Question);
             let bound = match self.kind() {
                 TokenKind::Extends => Some(self.wildcard_bound(WildcardBoundKind::Extends)),
                 TokenKind::Super => Some(self.wildcard_bound(WildcardBoundKind::Super)),

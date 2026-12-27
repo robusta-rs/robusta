@@ -52,28 +52,25 @@ impl Parser<'_> {
     /// Cold path for expect failures - separated to improve branch prediction
     #[cold]
     #[inline(never)]
-    fn handle_expect_failure(&mut self, what: &'static str) {
-        self.set_fatal_error(diagnostics::expected(what, self.cur().span));
+    fn handle_expect_failure(&mut self, expected_kind: TokenKind) {
+        let Token { kind, span } = self.cur();
+        self.set_fatal_error(diagnostics::expected_token(expected_kind, kind, span));
     }
 
     #[inline]
-    pub(crate) fn expect(&mut self, kind: TokenKind, what: &'static str) -> Token {
+    pub(crate) fn expect(&mut self, kind: TokenKind) -> Token {
         if self.kind() != kind {
-            self.handle_expect_failure(what);
+            self.handle_expect_failure(kind);
         }
         self.bump()
     }
 
     /// Expect the delimiter that closes `opening_span`, labeling the opener when it is missing.
     #[inline]
-    pub(crate) fn expect_closing(
-        &mut self,
-        kind: TokenKind,
-        what: &'static str,
-        opening_span: Span,
-    ) {
+    pub(crate) fn expect_closing(&mut self, kind: TokenKind, opening_span: Span) {
         if self.kind() != kind {
-            let error = diagnostics::expected_closing(what, self.cur().span, opening_span);
+            let Token { kind: found, span } = self.cur();
+            let error = diagnostics::expected_closing(kind, found, span, opening_span);
             self.set_fatal_error(error);
         }
         self.bump();
@@ -83,8 +80,8 @@ impl Parser<'_> {
     #[inline]
     pub(crate) fn expect_conditional_alternative(&mut self, question_span: Span) {
         if self.kind() != TokenKind::Colon {
-            let error =
-                diagnostics::expected_conditional_alternative(self.cur().span, question_span);
+            let Token { kind: found, span } = self.cur();
+            let error = diagnostics::expected_conditional_alternative(found, span, question_span);
             self.set_fatal_error(error);
         }
         self.bump();
@@ -94,7 +91,7 @@ impl Parser<'_> {
     #[inline]
     pub(crate) fn expect_identifier(&mut self, what: &'static str) -> Token {
         if !self.kind().is_identifier() {
-            self.handle_expect_failure(what);
+            self.set_fatal_error(diagnostics::expected(what, self.cur().span));
         }
         self.bump()
     }

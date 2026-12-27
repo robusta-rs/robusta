@@ -6,15 +6,10 @@ use super::*;
 
 impl<'a> Parser<'a> {
     /// Parse a `{ }` list of items without separators: statements, members, or module directives.
-    pub(crate) fn braced_list<T>(
-        &mut self,
-        open_what: &'static str,
-        close_what: &'static str,
-        parse_item: impl FnMut(&mut Self) -> T,
-    ) -> Vec<'a, T> {
-        let open = self.expect(TokenKind::LBrace, open_what).span;
+    pub(crate) fn braced_list<T>(&mut self, parse_item: impl FnMut(&mut Self) -> T) -> Vec<'a, T> {
+        let open = self.expect(TokenKind::LBrace).span;
         let items = self.body_items(false, parse_item);
-        self.expect_closing(TokenKind::RBrace, close_what, open);
+        self.expect_closing(TokenKind::RBrace, open);
         items
     }
 
@@ -47,18 +42,21 @@ impl<'a> Parser<'a> {
     pub(crate) fn expect_list_closing(
         &mut self,
         kind: TokenKind,
-        separator: Option<&'static str>,
-        what: &'static str,
+        separator: Option<TokenKind>,
         opening_span: Span,
     ) {
         if self.kind() != kind {
-            let span = self.cur().span;
+            let Token { kind: found, span } = self.cur();
             let error = match separator {
-                _ if self.kind() == TokenKind::Eof => diagnostics::expected(what, span),
-                Some(separator) => {
-                    diagnostics::expected_closing_or_separator(separator, what, span, opening_span)
-                }
-                None => diagnostics::expected_closing(what, span, opening_span),
+                _ if found == TokenKind::Eof => diagnostics::expected_token(kind, found, span),
+                Some(separator) => diagnostics::expected_closing_or_separator(
+                    kind,
+                    separator,
+                    found,
+                    span,
+                    opening_span,
+                ),
+                None => diagnostics::expected_closing(kind, found, span, opening_span),
             };
             self.set_fatal_error(error);
         }
@@ -70,7 +68,6 @@ impl<'a> Parser<'a> {
     pub(crate) fn delimited_list<T>(
         &mut self,
         close: TokenKind,
-        what: &'static str,
         opening_span: Span,
         mut parse_item: impl FnMut(&mut Self) -> T,
     ) -> Vec<'a, T> {
@@ -83,7 +80,7 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        self.expect_list_closing(close, Some("`,`"), what, opening_span);
+        self.expect_list_closing(close, Some(TokenKind::Comma), opening_span);
         items
     }
 
@@ -94,6 +91,9 @@ impl<'a> Parser<'a> {
         mut at_end: impl FnMut(&Self) -> bool,
         mut parse_item: impl FnMut(&mut Self) -> T,
     ) -> Vec<'a, T> {
+        if self.has_fatal_error() {
+            return Vec::new_in(self);
+        }
         let first = self.list_item(separator, &mut at_end, &mut parse_item);
         if at_end(self) || self.kind() == TokenKind::Eof {
             let mut items = Vec::with_capacity_in(1, self);
@@ -107,7 +107,8 @@ impl<'a> Parser<'a> {
                 if !self.recovery_enabled {
                     break;
                 }
-                self.set_fatal_error(diagnostics::expected_list_separator(self.cur().span));
+                let Token { kind, span } = self.cur();
+                self.set_fatal_error(diagnostics::expected_token(separator, kind, span));
                 self.recover_list_item(separator, &mut at_end);
                 if self.eat(separator).is_none() && !at_end(self) {
                     break;

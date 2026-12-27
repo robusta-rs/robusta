@@ -20,7 +20,9 @@ impl<'a> Parser<'a> {
         let body = if self.kind() == TokenKind::LBrace {
             Some(self.block())
         } else {
-            self.expect(TokenKind::Semicolon, "a method body or `;`");
+            if self.eat(TokenKind::Semicolon).is_none() {
+                self.set_fatal_error(diagnostics::expected_method_body(self.cur().span));
+            }
             None
         };
         MethodDeclaration::boxed(
@@ -72,24 +74,19 @@ impl<'a> Parser<'a> {
     fn constructor_body(&mut self) -> Block<'a> {
         let start = self.cur_start();
         let mut seen_invocation = false;
-        let statements = self.braced_list(
-            "`{` to open a constructor body",
-            "`}` to close the constructor body",
-            |parser| {
-                // JLS §8.8.7 allows constructor invocations after a prologue.
-                if !parser.at_constructor_invocation() {
-                    return parser.statement(StatementContext::StatementList);
-                }
-                if seen_invocation {
-                    return parser.fatal_error(diagnostics::second_constructor_invocation(
-                        parser.cur().span,
-                    ));
-                }
-                let invocation = parser.constructor_invocation();
-                seen_invocation = !parser.has_fatal_error();
-                Statement::ConstructorInvocation(invocation)
-            },
-        );
+        let statements = self.braced_list(|parser| {
+            // JLS §8.8.7 allows constructor invocations after a prologue.
+            if !parser.at_constructor_invocation() {
+                return parser.statement(StatementContext::StatementList);
+            }
+            if seen_invocation {
+                return parser
+                    .fatal_error(diagnostics::second_constructor_invocation(parser.cur().span));
+            }
+            let invocation = parser.constructor_invocation();
+            seen_invocation = !parser.has_fatal_error();
+            Statement::ConstructorInvocation(invocation)
+        });
         Block::new(self.end_span(start), statements, self)
     }
 
@@ -188,22 +185,22 @@ impl<'a> Parser<'a> {
         let type_args;
         let (qualifier, kind) = if self.at_qualified_constructor_invocation() {
             let qualifier = self.constructor_invocation_qualifier();
-            self.expect(TokenKind::Dot, "`.` before qualified `super`");
+            self.expect(TokenKind::Dot);
             type_args = self.type_arguments(false);
-            self.expect(TokenKind::Super, "`super` after the qualifier");
+            self.expect(TokenKind::Super);
             (Some(qualifier), ConstructorInvocationKind::Super)
         } else {
             type_args = self.type_arguments(false);
             let kind = if self.eat(TokenKind::This).is_some() {
                 ConstructorInvocationKind::This
             } else {
-                self.expect(TokenKind::Super, "`super` in the constructor invocation");
+                self.expect(TokenKind::Super);
                 ConstructorInvocationKind::Super
             };
             (None, kind)
         };
         let args = self.argument_list();
-        self.expect(TokenKind::Semicolon, "`;` after the constructor invocation");
+        self.expect(TokenKind::Semicolon);
         ConstructorInvocation::boxed(self.end_span(start), qualifier, type_args, kind, args, self)
     }
 
@@ -217,7 +214,7 @@ impl<'a> Parser<'a> {
     }
 
     fn formal_parameters(&mut self) -> FormalParameters<'a> {
-        let open = self.expect(TokenKind::LParen, "`(` to open the parameter list");
+        let open = self.expect(TokenKind::LParen);
         let mut receiver = None;
         let mut params = Vec::new_in(self);
         if self.kind() != TokenKind::RParen {
@@ -247,12 +244,7 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        self.expect_list_closing(
-            TokenKind::RParen,
-            Some("`,`"),
-            "`)` to close the parameter list",
-            open.span,
-        );
+        self.expect_list_closing(TokenKind::RParen, Some(TokenKind::Comma), open.span);
         FormalParameters::new(self.end_span(open.span.start), receiver, params, self)
     }
 
@@ -277,7 +269,7 @@ impl<'a> Parser<'a> {
             self.bump();
             Some(qualifier)
         };
-        self.expect(TokenKind::This, "`this`");
+        self.expect(TokenKind::This);
         ReceiverParameter::boxed(self.end_span(start), modifiers, ty, qualifier, self)
     }
 

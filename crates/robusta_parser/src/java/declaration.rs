@@ -26,7 +26,7 @@ impl<'a> Parser<'a> {
         let first = self.binding_identifier("a variable name");
         let declarators = self.declarator_list(first);
         if matches!(parent, VariableDeclarationParent::Statement) {
-            self.expect(TokenKind::Semicolon, "`;` after the variable declaration");
+            self.expect(TokenKind::Semicolon);
         }
         let ty = self.local_variable_type(ty, &declarators);
         LocalVariableDeclaration::boxed(self.end_span(start), modifiers, ty, declarators, self)
@@ -70,7 +70,7 @@ impl<'a> Parser<'a> {
         first: BindingIdentifier<'a>,
     ) -> Box<'a, FieldDeclaration<'a>> {
         let declarators = self.declarator_list(first);
-        self.expect(TokenKind::Semicolon, "`;` after the field declaration");
+        self.expect(TokenKind::Semicolon);
         FieldDeclaration::boxed(self.end_span(start), modifiers, ty, declarators, self)
     }
 
@@ -104,7 +104,7 @@ impl<'a> Parser<'a> {
 
     /// Parse an array initializer with optional trailing comma (JLS §10.6).
     pub(crate) fn array_initializer(&mut self) -> ArrayInitializer<'a> {
-        let open = self.expect(TokenKind::LBrace, "`{` to open the array initializer").span;
+        let open = self.expect(TokenKind::LBrace).span;
         let mut elements = Vec::new_in(self);
         let mut missing_comma = false;
         if self.eat(TokenKind::Comma).is_none() {
@@ -118,8 +118,7 @@ impl<'a> Parser<'a> {
         }
         self.expect_list_closing(
             TokenKind::RBrace,
-            missing_comma.then_some("`,`"),
-            "`}` to close the array initializer",
+            missing_comma.then_some(TokenKind::Comma),
             open,
         );
         ArrayInitializer::new(self.end_span(open.start), elements, self)

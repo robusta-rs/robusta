@@ -133,8 +133,8 @@ impl<'a> Parser<'a> {
             {
                 let start = self.cur_start();
                 self.bump();
-                self.expect(TokenKind::Minus, "`-` in `non-sealed`");
-                self.expect(TokenKind::Sealed, "`sealed` in `non-sealed`");
+                self.expect(TokenKind::Minus);
+                self.expect(TokenKind::Sealed);
                 (self.end_span(start), ModifierKind::NonSealed)
             } else {
                 let Some(kind) = modifier_kind(self.kind()) else {
