@@ -59,6 +59,7 @@ Prerequisites: Rust (MSRV: 1.99), JDK 17, CMake and a C/C++ toolchain, just, car
 
 - `just init` installs `watchexec`, `cargo-insta`, and `cargo-shear`
 - Use Conventional Commits for commit messages, like `fix(parser): recover after a malformed member`
+- Do not add extra benchmarks to a PR unless explicitly requested
 
 ### Essential Commands
 
@@ -150,6 +151,10 @@ Follow the [Insta snapshot skill](.agents/skills/insta-snapshots/SKILL.md) to re
 | Formatter            | [Inline snapshots and fixtures](crates/robusta_formatter/AGENTS.md) |
 | CLI                  | `apps/robusta/tests/cli/`                                           |
 | Gradle/Maven plugins | [Unit tests and real builds](jvm/AGENTS.md)                         |
+
+## Pull request guidance
+
+Use the [PR writing skill](.agents/skills/pr-writer/SKILL.md) when writing a pull request title or before opening or updating a pull request. It covers title conventions and the required example layout and evidence for behavior fixes and optimizations.
 
 ## Notes
 
