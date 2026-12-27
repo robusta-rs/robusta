@@ -1,5 +1,5 @@
 #!/usr/bin/env -S just --justfile
-# Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/justfile
+# Adapted from https://github.com/oxc-project/oxc/blob/030136bb4907d5bcd39b84e64caf0bc5d1098b66/justfile
 
 set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 set shell := ["bash", "-cu"]
@@ -160,7 +160,7 @@ website path:
 
 # Generate configuration schema json for `robusta.schema.json`
 config-schema:
-  cargo run -p website_linter schema-json > robusta.schema.json
+  cargo run -p website_linter schema-json
 
 # Automatically DRY up Cargo.toml manifests in a workspace
 autoinherit:

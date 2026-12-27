@@ -1,9 +1,12 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/030136bb4907d5bcd39b84e64caf0bc5d1098b66/tasks/website_linter/src/json_schema.rs
+
+use std::{fs, path::Path};
+
 use robusta_cli::ConfigFile;
 use website_common::{Renderer, generate_schema_json, root_schema};
 
-#[expect(clippy::print_stdout)]
-pub fn print_schema_json() {
-    print!("{}", generate_schema_json::<ConfigFile>());
+pub fn write_schema_json(path: &Path) {
+    fs::write(path, generate_schema_json::<ConfigFile>()).expect("failed to write schema JSON");
 }
 
 #[expect(clippy::print_stdout)]
