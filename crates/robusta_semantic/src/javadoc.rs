@@ -52,11 +52,14 @@ impl<'a> CachedJavadoc<'a> {
 #[cfg(test)]
 mod tests {
     use robusta_allocator::Allocator;
+    use robusta_parser::Source;
 
-    use crate::{Semantic, SemanticBuilder, tests::parse_unit};
+    use crate::{Semantic, SemanticBuilder};
 
     fn build_semantic<'a>(allocator: &'a Allocator, source: &'a str) -> Semantic<'a> {
-        SemanticBuilder::new().build(parse_unit(allocator, source)).semantic
+        let result = Source::from_str(source, allocator).parse();
+        assert!(result.diagnostics.is_empty(), "{:?}", result.diagnostics);
+        SemanticBuilder::new().build(allocator.alloc(result.unit)).semantic
     }
 
     #[test]
