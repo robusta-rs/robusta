@@ -11,6 +11,10 @@ mod recovery;
 mod statements;
 mod types;
 
+fn parse<'a>(allocator: &'a Allocator, source: &str) -> ParserReturn<'a> {
+    Source::from_str(source, allocator).parse()
+}
+
 /// The statements of the first `void f() { ... }`-style method in `source`.
 fn first_method_statements<'a>(allocator: &'a Allocator, source: &'a str) -> &'a [Statement<'a>] {
     let result = parse(allocator, source);

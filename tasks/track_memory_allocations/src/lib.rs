@@ -305,7 +305,7 @@ pub fn run() -> Result<(), io::Error> {
     // arena has already requested all of the space it will need for the largest file in the set.
     for file in files.files() {
         allocator.reset();
-        let parsed = robusta_parser::parse(&allocator, file.source_text);
+        let parsed = robusta_parser::Source::from_str(file.source_text, &allocator).parse();
         assert!(parsed.diagnostics.is_empty(), "{} must parse", file.file_name);
         let _ = SemanticBuilder::new().build(&parsed.unit);
         let _ = robusta_formatter::format_compilation_unit(&allocator, &parsed.unit, &options);
@@ -316,7 +316,7 @@ pub fn run() -> Result<(), io::Error> {
         HEAP.reset();
 
         let (parsed, parser_stats) = record_stats_in(&allocator, || {
-            let parsed = robusta_parser::parse(&allocator, file.source_text);
+            let parsed = robusta_parser::Source::from_str(file.source_text, &allocator).parse();
             assert!(parsed.diagnostics.is_empty(), "{} must parse", file.file_name);
             parsed
         });

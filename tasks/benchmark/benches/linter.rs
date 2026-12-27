@@ -11,7 +11,7 @@ fn bench_linter(criterion: &mut Criterion) {
         // Parse and bind outside the measurement so the benchmark isolates
         // rule execution over every registered rule.
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, file.source_text);
+        let parsed = robusta_parser::Source::from_str(file.source_text, &allocator).parse();
         let unit = &parsed.unit;
         let semantic = SemanticBuilder::new().build(unit).semantic;
         let linter = Linter::new(

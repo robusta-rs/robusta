@@ -217,7 +217,7 @@ impl Parser<'_> {
             return None;
         }
         let len = remaining.bytes().take_while(|&byte| byte == marker).count();
-        // Cannot overflow `u32`: `parse` rejects sources longer than `MAX_LEN`.
+        // Cannot overflow `u32`: `ValidSource::new` rejects sources longer than `MAX_LEN`.
         #[expect(clippy::cast_possible_truncation)]
         (len >= 7).then(|| Span::sized(start, len as u32))
     }

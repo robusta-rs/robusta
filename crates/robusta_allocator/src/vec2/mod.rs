@@ -88,6 +88,12 @@ impl<'a, T: 'a, A: Alloc> Vec<'a, T, A> {
         self.buf.len_u32()
     }
 
+    /// Returns the number of elements the vector can hold without reallocating.
+    #[inline]
+    pub fn capacity(&self) -> usize {
+        self.buf.capacity_u32() as usize
+    }
+
     /// Get capacity of the vector as a `u32`.
     #[inline]
     fn capacity_u32(&self) -> u32 {
@@ -121,6 +127,20 @@ impl<'a, T: 'a, A: Alloc> Vec<'a, T, A> {
     /// Panics if the new capacity exceeds `isize::MAX` or `u32::MAX` bytes.
     pub fn reserve(&mut self, additional: usize) {
         self.buf.reserve(self.len_u32(), additional);
+    }
+
+    /// Reserves the minimum capacity for exactly `additional` more elements to
+    /// be inserted in the given `Vec<'a, T>`. After calling `reserve_exact`,
+    /// capacity will be greater than or equal to `self.len() + additional`.
+    /// Does nothing if the capacity is already sufficient.
+    ///
+    /// Prefer `reserve` if future insertions are expected.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the new capacity exceeds `isize::MAX` or `u32::MAX` bytes.
+    pub fn reserve_exact(&mut self, additional: usize) {
+        self.buf.reserve_exact(self.len_u32(), additional);
     }
 
     /// Converts the vector into `&'a [T]`.

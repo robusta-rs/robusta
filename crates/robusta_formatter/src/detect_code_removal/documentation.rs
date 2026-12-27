@@ -20,7 +20,7 @@ pub(super) fn declaration_starts(source: &str, comments: &[Comment]) -> Vec<u32>
         return Vec::new();
     }
     let allocator = Allocator::new();
-    let parsed = robusta_parser::parse(&allocator, source);
+    let parsed = robusta_parser::Source::from_str(source, &allocator).parse();
     JavadocDeclarations::collect(&parsed.unit).starts().to_vec()
 }
 

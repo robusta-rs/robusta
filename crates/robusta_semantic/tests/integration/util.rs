@@ -7,7 +7,7 @@ use robusta_semantic::{
 
 /// Parse `source`, which must have no syntax errors, into `allocator`.
 pub fn parse_unit<'a>(allocator: &'a Allocator, source: &'a str) -> &'a CompilationUnit<'a> {
-    let result = robusta_parser::parse(allocator, source);
+    let result = robusta_parser::Source::from_str(source, allocator).parse();
     assert!(
         result.diagnostics.is_empty(),
         "Failed to parse source:\n{source}\n\n{:?}",

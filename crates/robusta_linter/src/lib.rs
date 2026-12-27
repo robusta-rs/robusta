@@ -240,7 +240,7 @@ public final class Example {
     #[test]
     fn bucketed_dispatch_matches_full_dispatch() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, FIXTURE);
+        let parsed = robusta_parser::Source::from_str(FIXTURE, &allocator).parse();
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let unit = &parsed.unit;
         let semantic = SemanticBuilder::new().build(unit).semantic;

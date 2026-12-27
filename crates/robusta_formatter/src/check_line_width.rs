@@ -217,7 +217,7 @@ fn layout_keeps_closed(closed: &FxHashSet<u32>, tokens: &[Token], index: usize) 
 
 fn closed_selectors(audit: &WidthAudit<'_>, indent_width: IndentWidth) -> FxHashSet<u32> {
     let allocator = Allocator::new();
-    let parsed = robusta_parser::parse(&allocator, audit.source);
+    let parsed = robusta_parser::Source::from_str(audit.source, &allocator).parse();
     let mut selectors = ClosedSelectors {
         source: audit.source,
         tokens: &audit.lexed.tokens,

@@ -36,7 +36,7 @@ pub fn format_embedded(allocator: &Allocator, code: String, options: &Options) -
     {
         return code;
     }
-    let parsed = robusta_parser::parse(allocator, &code);
+    let parsed = robusta_parser::Source::from_str(&code, allocator).parse();
     if !parsed.diagnostics.is_empty() {
         return code;
     }
@@ -356,8 +356,8 @@ fn format_snippet(context: SnippetContext<'_>, code: &str, margin: usize) -> Opt
         ("class __Snippet {\n", "\n}"),
         ("class __Snippet { void __snippet() {\n", "\n} }"),
     ] {
-        let source = format!("{prefix}{code}\n{suffix}");
-        let parsed = robusta_parser::parse(allocator, &source);
+        let source = robusta_parser::Source::from_strs([prefix, code, "\n", suffix], allocator);
+        let parsed = source.parse();
         if !parsed.diagnostics.is_empty() {
             continue;
         }

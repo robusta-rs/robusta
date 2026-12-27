@@ -12,7 +12,7 @@ fn bench_formatter(criterion: &mut Criterion) {
             b.iter_with_setup_wrapper(|runner| {
                 allocator.reset();
                 // Parse in setup so the benchmark isolates formatting from parsing.
-                let parsed = robusta_parser::parse(&allocator, file.source_text);
+                let parsed = robusta_parser::Source::from_str(file.source_text, &allocator).parse();
                 runner.run(|| {
                     robusta_formatter::format_compilation_unit(&allocator, &parsed.unit, &options)
                 });

@@ -502,7 +502,7 @@ mod tests {
             })
             .collect();
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, "");
+        let parsed = robusta_parser::Source::from_str("", &allocator).parse();
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         let empty = Suppressions::new(&semantic);
         assert!(!empty.contains("a", 0));
@@ -530,7 +530,7 @@ mod tests {
             let source =
                 format!("class A {{ @SuppressWarnings(\"all\") long value = {literal}; }}");
             let allocator = Allocator::new();
-            let parsed = robusta_parser::parse(&allocator, &source);
+            let parsed = robusta_parser::Source::from_str(&source, &allocator).parse();
             let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
             let suppressions = Suppressions::new(&semantic);
             let linter = Linter::new([RuleConfiguration::new(
@@ -644,7 +644,7 @@ mod tests {
 
     fn lint_with_options(source: &str, options: LintOptions<'_>) -> Vec<crate::LintDiagnostic> {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, source);
+        let parsed = robusta_parser::Source::from_str(source, &allocator).parse();
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         Linter::new(RULES.map(|rule| RuleConfiguration::new(rule, Severity::Warning)))
@@ -660,7 +660,7 @@ mod tests {
     /// The unused-suppression findings of an audited pass over `rules`.
     fn audit(source: &str, rules: &[RuleEnum]) -> Vec<crate::LintDiagnostic> {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, source);
+        let parsed = robusta_parser::Source::from_str(source, &allocator).parse();
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let semantic = SemanticBuilder::new().build(&parsed.unit).semantic;
         Linter::new(

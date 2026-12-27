@@ -7,7 +7,7 @@ fn bench_semantic(criterion: &mut Criterion) {
     let mut group = criterion.benchmark_group("semantic");
     for file in TestFiles::minimal().files() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, file.source_text);
+        let parsed = robusta_parser::Source::from_str(file.source_text, &allocator).parse();
         let unit = &parsed.unit;
         group.bench_function(BenchmarkId::from_parameter(file.file_name), |b| {
             b.iter(|| SemanticBuilder::new().build(black_box(unit)));

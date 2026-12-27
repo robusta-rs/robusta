@@ -81,10 +81,11 @@ mod tests {
     #[test]
     fn child_accessors_preserve_parents_and_following_siblings() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(
-            &allocator,
+        let parsed = robusta_parser::Source::from_str(
             "class A { void m() { if (a) f(); else g(); h(); } }",
-        );
+            &allocator,
+        )
+        .parse();
         let unit = AstNode::new(&parsed.unit, AstNodes::Dummy);
         let ordinary = unit.content().as_ordinary().unwrap();
         let class = ordinary.types().iter().next().unwrap().as_class().unwrap();
@@ -112,7 +113,9 @@ mod tests {
     #[test]
     fn constructor_children_follow_the_declared_source_order() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, "class A { A() { outer.<T>super(); } }");
+        let parsed =
+            robusta_parser::Source::from_str("class A { A() { outer.<T>super(); } }", &allocator)
+                .parse();
         let unit = AstNode::new(&parsed.unit, AstNodes::Dummy);
         let ordinary = unit.content().as_ordinary().unwrap();
         let class = ordinary.types().iter().next().unwrap().as_class().unwrap();
@@ -130,7 +133,9 @@ mod tests {
     #[test]
     fn the_last_parameter_has_no_following_sibling() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, "class A { void m(A this) throws E {} }");
+        let parsed =
+            robusta_parser::Source::from_str("class A { void m(A this) throws E {} }", &allocator)
+                .parse();
         let unit = AstNode::new(&parsed.unit, AstNodes::Dummy);
         let ordinary = unit.content().as_ordinary().unwrap();
         let class = ordinary.types().iter().next().unwrap().as_class().unwrap();
@@ -147,7 +152,8 @@ mod tests {
     #[test]
     fn the_last_record_component_has_no_following_sibling() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, "record R(int x) implements I {}");
+        let parsed =
+            robusta_parser::Source::from_str("record R(int x) implements I {}", &allocator).parse();
         let unit = AstNode::new(&parsed.unit, AstNodes::Dummy);
         let ordinary = unit.content().as_ordinary().unwrap();
         let record = ordinary.types().iter().next().unwrap().as_record().unwrap();
@@ -164,7 +170,9 @@ mod tests {
     #[test]
     fn resolved_enum_kinds_preserve_the_parent_and_sibling_bound() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, "class A { void m() { return; run(); } }");
+        let parsed =
+            robusta_parser::Source::from_str("class A { void m() { return; run(); } }", &allocator)
+                .parse();
         let unit = AstNode::new(&parsed.unit, AstNodes::Dummy);
         let ordinary = unit.content().as_ordinary().unwrap();
         let class = ordinary.types().iter().next().unwrap().as_class().unwrap();
@@ -188,10 +196,8 @@ mod tests {
     #[test]
     fn a_label_is_followed_by_the_next_case_or_its_first_statement() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(
-            &allocator,
-            "class A { void m() { switch (x) { default -> f(); } switch (x) { case 1: case 2: g(); } } }",
-        );
+        let source = "class A { void m() { switch (x) { default -> f(); } switch (x) { case 1: case 2: g(); } } }";
+        let parsed = robusta_parser::Source::from_str(source, &allocator).parse();
         let unit = AstNode::new(&parsed.unit, AstNodes::Dummy);
         let ordinary = unit.content().as_ordinary().unwrap();
         let class = ordinary.types().iter().next().unwrap().as_class().unwrap();
@@ -228,7 +234,11 @@ mod tests {
     #[test]
     fn annotation_arguments_are_one_list() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, "@A(x = 1, y = 2) @B(3) @C() @D class E {}");
+        let parsed = robusta_parser::Source::from_str(
+            "@A(x = 1, y = 2) @B(3) @C() @D class E {}",
+            &allocator,
+        )
+        .parse();
         let unit = AstNode::new(&parsed.unit, AstNodes::Dummy);
         let ordinary = unit.content().as_ordinary().unwrap();
         let class = ordinary.types().iter().next().unwrap().as_class().unwrap();
@@ -261,10 +271,11 @@ mod tests {
     #[test]
     fn for_expression_lists_are_nodes() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(
-            &allocator,
+        let parsed = robusta_parser::Source::from_str(
             "class A { void m() { for (i = 0, j = 1; i < j; i++, j--) g(); for (;; i++) g(); } }",
-        );
+            &allocator,
+        )
+        .parse();
         let unit = AstNode::new(&parsed.unit, AstNodes::Dummy);
         let ordinary = unit.content().as_ordinary().unwrap();
         let class = ordinary.types().iter().next().unwrap().as_class().unwrap();
@@ -302,7 +313,9 @@ mod tests {
     #[test]
     fn qualified_super_method_reference_targets_are_nodes() {
         let allocator = Allocator::new();
-        let parsed = robusta_parser::parse(&allocator, "class A { Object x = Outer.super::m; }");
+        let parsed =
+            robusta_parser::Source::from_str("class A { Object x = Outer.super::m; }", &allocator)
+                .parse();
         let unit = AstNode::new(&parsed.unit, AstNodes::Dummy);
         let ordinary = unit.content().as_ordinary().unwrap();
         let class = ordinary.types().iter().next().unwrap().as_class().unwrap();

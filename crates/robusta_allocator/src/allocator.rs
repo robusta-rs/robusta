@@ -1,5 +1,7 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_allocator/src/allocator.rs
 
+use std::{alloc::Layout, ptr::NonNull};
+
 use crate::arena::Arena;
 
 /// Owns the bump arena for one source file at a time.
@@ -34,6 +36,23 @@ impl Allocator {
     #[inline(always)]
     pub fn alloc_str<'alloc>(&'alloc self, src: &str) -> &'alloc str {
         self.arena.alloc_str(src)
+    }
+
+    /// Allocate space for an object with the given [`Layout`].
+    ///
+    /// The returned pointer points at uninitialized memory, and should be initialized with
+    /// [`std::ptr::write`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if reserving space matching `layout` fails.
+    //
+    // `#[inline(always)]` because this is a hot path and `Arena::alloc_layout` is a very small function.
+    // We always want it to be inlined.
+    #[expect(clippy::inline_always)]
+    #[inline(always)]
+    pub fn alloc_layout(&self, layout: Layout) -> NonNull<u8> {
+        self.arena.alloc_layout(layout)
     }
 
     /// Reset this allocator.

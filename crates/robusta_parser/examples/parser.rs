@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/777d2d1b5cb7845740dd734bf85f420bc5c3e3a5/crates/oxc_parser/examples/parser.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_parser/examples/parser.rs
 #![expect(clippy::print_stdout)]
 //! # Parser Example
 //!
@@ -16,11 +16,9 @@
 //! - `--ast`: Display the parsed AST structure
 //! - `--comments`: Display extracted comments
 
-use std::fs;
-
 use pico_args::Arguments;
 use robusta_allocator::Allocator;
-use robusta_parser::parse;
+use robusta_parser::Source;
 
 /// Parse and display information about a Java file
 fn main() -> Result<(), String> {
@@ -32,18 +30,20 @@ fn main() -> Result<(), String> {
     let name = args.free_from_str().unwrap_or_else(|_| "Test.java".to_string());
 
     // Read source file
-    let source_text = fs::read_to_string(&name).map_err(|_| format!("Missing '{name}'"))?;
+    let allocator = Allocator::default();
+    let source =
+        Source::read_from_file(&name, &allocator).map_err(|_| format!("Missing '{name}'"))?;
 
     // Parse the source code
-    let allocator = Allocator::default();
-    let ret = parse(&allocator, &source_text);
+    let ret = source.parse();
     let unit = ret.unit;
+    let source_text = unit.source_text;
 
     // Display comments if requested
     if show_comments {
         println!("Comments:");
         for comment in &unit.comments {
-            let s = comment.content_span(&source_text).source_text(&source_text);
+            let s = comment.content_span(source_text).source_text(source_text);
             println!("{s}");
         }
     }
@@ -59,7 +59,7 @@ fn main() -> Result<(), String> {
         println!("Parsed Successfully.");
     } else {
         for error in ret.diagnostics {
-            println!("{}", error.render_with_source_code(source_text.as_str()));
+            println!("{}", error.render_with_source_code(source_text));
         }
         println!("Parsed with Errors.");
     }
