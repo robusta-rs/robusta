@@ -11,11 +11,8 @@ In no specific order:
 
 ### Release Robusta
 
-- Run [Prepare Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/prepare_release_apps.yml), which opens the release pull request
+- Run [Prepare Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/prepare_release_apps.yml)
   - Runs automatically every Saturday at 4am UTC
-  - Starts the website's [Release](https://github.com/robusta-rs/website/actions/workflows/release.yml), which opens a pull request there with the generated references
-- Approve the `release` environment on the page of the [Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/release_apps.yml) run, which then publishes the Homebrew formula and the winget manifest
-  - Run by hand without a publishing input, Release Apps builds and tests the release and publishes nothing
 
 ### E2E Testing
 
@@ -24,6 +21,6 @@ In no specific order:
 ## Publish Artifacts
 
 - Run [Release Apps](https://github.com/robusta-rs/robusta/actions/workflows/release_apps.yml) from the `robusta_v<version>` tag with `publish_maven_central`, then with `publish_gradle_plugin_portal`
-  - Each run waits for a maintainer to approve the `release` environment on its page
+  - Without a publishing input, it builds and tests the release and publishes nothing
   - The final Publish action in the Central Portal is manual and cannot be undone
   - The Gradle plugin fetches its binary jars from Maven Central, so run the Gradle Plugin Portal upload only once the Central deployment is published
