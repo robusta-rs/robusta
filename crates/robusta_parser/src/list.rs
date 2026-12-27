@@ -1,10 +1,74 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_parser/src/list.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_parser/src/list.rs
 
 //! Combinators for parsing lists of syntax elements.
 
 use super::*;
 
 impl<'a> Parser<'a> {
+    /// Collect a parser list with one exact allocation for up to four elements.
+    /// Small elements in longer lists use a separate buffer before spilling into the arena.
+    ///
+    /// Modifiers, formal parameters, and declarators are pushed into the arena instead: these
+    /// lists are frequent, and moving their large elements through the stack is slower.
+    #[inline]
+    pub(crate) fn collect_list<T>(
+        &mut self,
+        mut next: impl FnMut(&mut Self) -> Option<T>,
+    ) -> Vec<'a, T> {
+        let Some(first) = next(self) else { return Vec::new_in(self) };
+        let Some(second) = next(self) else { return Vec::from_value_in(first, self) };
+        let Some(third) = next(self) else {
+            return Vec::from_array_in([first, second], self);
+        };
+        let Some(fourth) = next(self) else {
+            return Vec::from_array_in([first, second, third], self);
+        };
+        let Some(fifth) = next(self) else {
+            return Vec::from_array_in([first, second, third, fourth], self);
+        };
+        let prefix = [first, second, third, fourth, fifth];
+        if size_of::<T>() <= 16 {
+            return self.collect_long_list(prefix, next);
+        }
+        let mut list = Vec::with_capacity_in(8, self);
+        list.extend(prefix);
+        while let Some(element) = next(self) {
+            list.push(element);
+        }
+        list
+    }
+
+    /// Buffer small list elements separately from the common short-list path so
+    /// recursive parsing only pays for this stack space when a list is longer.
+    #[inline(never)]
+    fn collect_long_list<T>(
+        &mut self,
+        prefix: [T; 5],
+        mut next: impl FnMut(&mut Self) -> Option<T>,
+    ) -> Vec<'a, T> {
+        let mut tail: [Option<T>; 11] = std::array::from_fn(|_| None);
+        for (index, slot) in tail.iter_mut().enumerate() {
+            let Some(element) = next(self) else {
+                let mut list = Vec::with_capacity_in(5 + index, self);
+                list.extend(prefix);
+                list.extend(tail.into_iter().flatten());
+                return list;
+            };
+            *slot = Some(element);
+        }
+        let extra = next(self);
+        let mut list = Vec::with_capacity_in(if extra.is_some() { 32 } else { 16 }, self);
+        list.extend(prefix);
+        list.extend(tail.into_iter().flatten());
+        if let Some(extra) = extra {
+            list.push(extra);
+            while let Some(element) = next(self) {
+                list.push(element);
+            }
+        }
+        list
+    }
+
     /// Parse a `{ }` list of items without separators: statements, members, or module directives.
     pub(crate) fn braced_list<T>(&mut self, parse_item: impl FnMut(&mut Self) -> T) -> Vec<'a, T> {
         let open = self.expect(TokenKind::LBrace).span;
@@ -19,21 +83,20 @@ impl<'a> Parser<'a> {
         in_switch_group: bool,
         mut parse_item: impl FnMut(&mut Self) -> T,
     ) -> Vec<'a, T> {
-        let mut items = Vec::new_in(self);
-        loop {
-            match self.kind() {
-                TokenKind::RBrace | TokenKind::Eof => break,
-                TokenKind::Case | TokenKind::Default if in_switch_group => break,
-                _ => {}
+        self.collect_list(|parser| {
+            loop {
+                match parser.kind() {
+                    TokenKind::RBrace | TokenKind::Eof => return None,
+                    TokenKind::Case | TokenKind::Default if in_switch_group => return None,
+                    _ => {}
+                }
+                let item = parse_item(parser);
+                if !parser.has_fatal_error() {
+                    return Some(item);
+                }
+                parser.recover_body_item(in_switch_group);
             }
-            let item = parse_item(self);
-            if self.has_fatal_error() {
-                self.recover_body_item(in_switch_group);
-            } else {
-                items.push(item);
-            }
-        }
-        items
+        })
     }
 
     /// Expect the delimiter that closes a delimited list, naming `separator` too when it is legal
@@ -71,15 +134,15 @@ impl<'a> Parser<'a> {
         opening_span: Span,
         mut parse_item: impl FnMut(&mut Self) -> T,
     ) -> Vec<'a, T> {
-        let mut items = Vec::new_in(self);
-        if self.kind() != close {
-            loop {
-                items.push(parse_item(self));
-                if self.eat(TokenKind::Comma).is_none() {
-                    break;
-                }
+        let mut finished = self.kind() == close;
+        let items = self.collect_list(|parser| {
+            if finished {
+                return None;
             }
-        }
+            let item = parse_item(parser);
+            finished = parser.eat(TokenKind::Comma).is_none();
+            Some(item)
+        });
         self.expect_list_closing(close, Some(TokenKind::Comma), opening_span);
         items
     }
@@ -91,49 +154,34 @@ impl<'a> Parser<'a> {
         mut at_end: impl FnMut(&Self) -> bool,
         mut parse_item: impl FnMut(&mut Self) -> T,
     ) -> Vec<'a, T> {
-        if self.has_fatal_error() {
-            return Vec::new_in(self);
-        }
-        let first = self.list_item(separator, &mut at_end, &mut parse_item);
-        if at_end(self) || self.kind() == TokenKind::Eof {
-            let mut items = Vec::with_capacity_in(1, self);
-            items.extend(first);
-            return items;
-        }
-        let mut items = Vec::with_capacity_in(2, self);
-        items.extend(first);
-        loop {
-            if self.eat(separator).is_none() {
-                if !self.recovery_enabled {
-                    break;
+        let mut first = true;
+        let mut finished = self.has_fatal_error();
+        self.collect_list(|parser| {
+            while !finished {
+                if first {
+                    first = false;
+                } else if parser.eat(separator).is_none() {
+                    if !parser.recovery_enabled {
+                        return None;
+                    }
+                    let Token { kind, span } = parser.cur();
+                    parser.set_fatal_error(diagnostics::expected_token(separator, kind, span));
+                    parser.recover_list_item(separator, &mut at_end);
+                    if parser.eat(separator).is_none() && !at_end(parser) {
+                        return None;
+                    }
                 }
-                let Token { kind, span } = self.cur();
-                self.set_fatal_error(diagnostics::expected_token(separator, kind, span));
-                self.recover_list_item(separator, &mut at_end);
-                if self.eat(separator).is_none() && !at_end(self) {
-                    break;
+                let item = parse_item(parser);
+                let malformed = parser.has_fatal_error();
+                if malformed {
+                    parser.recover_list_item(separator, &mut at_end);
+                }
+                finished = at_end(parser) || parser.kind() == TokenKind::Eof;
+                if !malformed {
+                    return Some(item);
                 }
             }
-            items.extend(self.list_item(separator, &mut at_end, &mut parse_item));
-            if at_end(self) || self.kind() == TokenKind::Eof {
-                break;
-            }
-        }
-        items
-    }
-
-    /// Parse one list item, or record its error and skip to the next separator or boundary.
-    fn list_item<T>(
-        &mut self,
-        separator: TokenKind,
-        at_end: &mut impl FnMut(&Self) -> bool,
-        parse_item: &mut impl FnMut(&mut Self) -> T,
-    ) -> Option<T> {
-        let item = parse_item(self);
-        if self.has_fatal_error() {
-            self.recover_list_item(separator, at_end);
-            return None;
-        }
-        Some(item)
+            None
+        })
     }
 }

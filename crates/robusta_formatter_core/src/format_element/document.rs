@@ -228,12 +228,12 @@ mod tests {
         for (line, expected) in
             [(LineMode::Soft, false), (LineMode::Hard, true), (LineMode::HardWithoutExpand, false)]
         {
-            let mut elements = ArenaVec::from_iter_in([FormatElement::Line(line)], &allocator);
+            let mut elements = ArenaVec::from_array_in([FormatElement::Line(line)], &allocator);
 
             // The non-breaking path must traverse each interned slice only once.
             // Repeating it after a failed match guard makes this exponential in depth.
             for _ in 0..64 {
-                elements = ArenaVec::from_iter_in(
+                elements = ArenaVec::from_array_in(
                     [FormatElement::Interned(Interned::new(elements))],
                     &allocator,
                 );
@@ -248,7 +248,7 @@ mod tests {
         let allocator = &Allocator::new();
 
         for (line, expected) in [(LineMode::Soft, false), (LineMode::Hard, true)] {
-            let mut elements = ArenaVec::from_iter_in([FormatElement::Line(line)], &allocator);
+            let mut elements = ArenaVec::from_array_in([FormatElement::Line(line)], &allocator);
 
             // Walked for each mode, the content would be walked 2^64 times.
             for _ in 0..64 {

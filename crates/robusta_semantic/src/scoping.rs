@@ -366,7 +366,7 @@ impl<'a> Scoping<'a> {
             match inner.symbol_redeclarations.entry(symbol_id) {
                 Entry::Occupied(occupied) => occupied.into_mut().push(redeclaration),
                 Entry::Vacant(vacant) => {
-                    vacant.insert(ArenaVec::from_iter_in([first, redeclaration], &allocator));
+                    vacant.insert(ArenaVec::from_array_in([first, redeclaration], &allocator));
                 }
             }
         });

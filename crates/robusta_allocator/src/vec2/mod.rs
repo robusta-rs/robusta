@@ -24,7 +24,9 @@ use std::{
     fmt::{self, Debug},
     hint::assert_unchecked,
     marker::PhantomData,
-    mem, ops, ptr, slice,
+    mem, ops,
+    ptr::{self, NonNull},
+    slice,
 };
 
 use crate::alloc::Alloc;
@@ -74,6 +76,23 @@ impl<'a, T: 'a, A: Alloc> Vec<'a, T, A> {
     #[inline]
     pub fn with_capacity_in(capacity: usize, alloc: &'a A) -> Vec<'a, T, A> {
         Vec { buf: RawVec::with_capacity_in(capacity, alloc) }
+    }
+
+    /// Creates a `Vec<'a, T>` directly from a pointer, a length, and a capacity.
+    ///
+    /// # SAFETY
+    ///
+    /// Same requirements as [`RawVec::from_raw_parts_in`].
+    #[inline]
+    pub unsafe fn from_raw_parts_in(
+        ptr: NonNull<T>,
+        length: usize,
+        capacity: usize,
+        alloc: &'a A,
+    ) -> Vec<'a, T, A> {
+        // SAFETY: Caller guarantees `from_raw_parts_in`'s requirements
+        let buf = unsafe { RawVec::from_raw_parts_in(ptr, length, capacity, alloc) };
+        Vec { buf }
     }
 
     /// Get number of elements in the vector as a `usize`.

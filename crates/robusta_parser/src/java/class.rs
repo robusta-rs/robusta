@@ -12,29 +12,25 @@ enum FieldOrAnnotationElementTail<'a> {
 
 impl<'a> Parser<'a> {
     pub(crate) fn compact_compilation_unit(&mut self) -> CompactCompilationUnit<'a> {
-        let mut members = Vec::new_in(self);
-        let mut start = None;
-        let mut end = None;
         let mut saw_method = false;
-        while self.kind() != TokenKind::Eof {
-            let member = self.compact_source_member();
-            if self.has_fatal_error() {
-                self.recover_body_item(false);
-                // Skip stray `}` in the implicit class body.
-                self.eat(TokenKind::RBrace);
-                continue;
+        let members = self.collect_list(|parser| {
+            while parser.kind() != TokenKind::Eof {
+                let member = parser.compact_source_member();
+                if parser.has_fatal_error() {
+                    parser.recover_body_item(false);
+                    // Skip stray `}` in the implicit class body.
+                    parser.eat(TokenKind::RBrace);
+                    continue;
+                }
+                saw_method |= matches!(member, ClassMember::Method(_));
+                return Some(member);
             }
-            if start.is_none() {
-                start = Some(member.span());
-            }
-            end = Some(member.span());
-            saw_method |= matches!(member, ClassMember::Method(_));
-            members.push(member);
-        }
+            None
+        });
         if !saw_method {
             return self.fatal_error(diagnostics::compact_source_without_method(self.cur().span));
         }
-        let span = start.unwrap().cover(end.unwrap());
+        let span = members.first().unwrap().span().cover(members.last().unwrap().span());
         // `compilation_unit` supplies the imports parsed before this body.
         CompactCompilationUnit::new(span, [], members, self)
     }
@@ -256,23 +252,19 @@ impl<'a> Parser<'a> {
 
     fn enum_body(&mut self) -> EnumBody<'a> {
         let open = self.expect(TokenKind::LBrace).span;
-        let mut constants = Vec::new_in(self);
+        let only_comma = self.eat(TokenKind::Comma).is_some();
         let mut missing_comma = false;
-
-        if self.eat(TokenKind::Comma).is_none()
-            && !matches!(self.kind(), TokenKind::Semicolon | TokenKind::RBrace)
-        {
-            loop {
-                constants.push(self.enum_constant());
-                if self.eat(TokenKind::Comma).is_none() {
-                    missing_comma = true;
-                    break;
-                }
-                if matches!(self.kind(), TokenKind::Semicolon | TokenKind::RBrace) {
-                    break;
-                }
+        let constants = self.collect_list(|parser| {
+            if only_comma
+                || missing_comma
+                || matches!(parser.kind(), TokenKind::Semicolon | TokenKind::RBrace)
+            {
+                return None;
             }
-        }
+            let constant = parser.enum_constant();
+            missing_comma = parser.eat(TokenKind::Comma).is_none();
+            Some(constant)
+        });
 
         let has_body_semicolon = self.eat(TokenKind::Semicolon).is_some();
         let members = if has_body_semicolon {

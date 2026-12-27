@@ -46,15 +46,16 @@ impl<'a> Parser<'a> {
     }
 
     pub(crate) fn array_type_dimensions(&mut self) -> Vec<'a, ArrayTypeDimension<'a>> {
-        let mut dimensions = Vec::new_in(self);
-        while self.kind_after_annotations() == TokenKind::LBracket {
-            let start = self.cur_start();
-            let annotations = self.annotations();
-            self.expect(TokenKind::LBracket);
-            self.expect(TokenKind::RBracket);
-            dimensions.push(ArrayTypeDimension::new(self.end_span(start), annotations, self));
-        }
-        dimensions
+        self.collect_list(|parser| {
+            if parser.kind_after_annotations() != TokenKind::LBracket {
+                return None;
+            }
+            let start = parser.cur_start();
+            let annotations = parser.annotations();
+            parser.expect(TokenKind::LBracket);
+            parser.expect(TokenKind::RBracket);
+            Some(ArrayTypeDimension::new(parser.end_span(start), annotations, parser))
+        })
     }
 
     pub(crate) fn class_type(&mut self) -> ClassType<'a> {
@@ -159,13 +160,12 @@ impl<'a> Parser<'a> {
         let start = self.cur_start();
         let annotations = self.annotations();
         let name = self.binding_identifier("a type parameter name");
-        let mut bounds = Vec::new_in(self);
-        if self.eat(TokenKind::Extends).is_some() {
-            bounds.push(Type::from(self.class_type()));
-            while self.eat(TokenKind::Amp).is_some() {
-                bounds.push(Type::from(self.class_type()));
-            }
-        }
+        let mut separator = TokenKind::Extends;
+        let bounds = self.collect_list(|parser| {
+            parser.eat(separator)?;
+            separator = TokenKind::Amp;
+            Some(Type::from(parser.class_type()))
+        });
         TypeParameter::new(self.end_span(start), annotations, name, bounds, self)
     }
 

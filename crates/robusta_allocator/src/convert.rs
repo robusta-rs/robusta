@@ -42,6 +42,6 @@ where
 impl<'a, T, const N: usize> FromIn<'a, [T; N]> for Vec<'a, T> {
     #[inline(always)]
     fn from_in(array: [T; N], allocator: &'a Allocator) -> Self {
-        Vec::from_iter_in(array, &allocator)
+        Vec::from_array_in(array, &allocator)
     }
 }
