@@ -80,6 +80,22 @@ fn config_files_respects_nested_config_selection() {
 }
 
 #[test]
+fn config_files_skips_a_differently_cased_config() {
+    let temp = TempProject::new();
+    temp.write("Robusta.YAML", "ignore-patterns:\n  - /Hidden.java\n");
+    temp.write("Hidden.java", "not valid Java");
+    temp.write("nested/Robusta.YAML", "ignore-patterns:\n  - /Hidden.java\n");
+    temp.write("nested/Hidden.java", "not valid Java");
+
+    for arguments in [&["config", "--files"][..], &["config", "--files", "--no-nested-config"]] {
+        let output = robusta_in_dir(arguments, &temp.dir);
+        assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+        assert_eq!(stdout(&output), "Hidden.java\nnested/Hidden.java\n");
+        assert!(output.stderr.is_empty(), "{}", stderr(&output));
+    }
+}
+
+#[test]
 fn config_files_uses_an_explicit_config() {
     let temp = TempProject::new();
     temp.write("robusta.yaml", "{}\n");

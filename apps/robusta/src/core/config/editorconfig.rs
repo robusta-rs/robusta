@@ -10,7 +10,13 @@ use editorconfig_parser::{
 use crate::core::format_config::{FormatConfig, IndentStyleConfig, LineEndingConfig};
 use crate::core::options::{indent_width, line_width};
 
-pub const FILE_NAME: &str = ".editorconfig";
+const FILE_NAME: &str = ".editorconfig";
+
+/// Find `.editorconfig` directly inside `directory`.
+pub fn find_editorconfig(directory: &Path) -> Option<PathBuf> {
+    let path = directory.join(FILE_NAME);
+    path.is_file().then_some(path)
+}
 
 #[derive(Debug)]
 pub enum ReadError {
@@ -87,7 +93,7 @@ pub struct Resolver {
 impl Resolver {
     /// Discover and parse the `.editorconfig` files for `input`.
     pub fn for_input(input: &Path) -> Result<Option<Self>, ReadError> {
-        let Some(path) = robusta_config::discover_ancestor_file(input, FILE_NAME) else {
+        let Some(path) = input.ancestors().find_map(find_editorconfig) else {
             return Ok(None);
         };
         let file = ConfigFile::load(&path)?;

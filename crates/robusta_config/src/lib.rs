@@ -11,7 +11,7 @@ mod scalar;
 mod utils;
 mod walk;
 
-pub use discovery::{CONFIG_FILE_NAME, discover_ancestor_file, discover_config_path};
+pub use discovery::{CONFIG_FILE_NAME, discover_config_path, find_config};
 pub use glob_set::GlobSet;
 pub use global_ignore::IgnoreMatcher;
 pub use ignore_patterns::IgnorePatterns;
