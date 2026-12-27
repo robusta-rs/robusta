@@ -118,7 +118,7 @@ fn best_fitting_prints_the_first_variant_that_fits() {
         let most_flat = best_fitting_variant(&mut f, |f| text(flat).fmt(f));
         let middle = best_fitting_variant(&mut f, |f| token("middle").fmt(f));
         let most_expanded = best_fitting_variant(&mut f, |f| token("expanded").fmt(f));
-        let variants = ArenaVec::from_iter_in([most_flat, middle, most_expanded], &allocator);
+        let variants = ArenaVec::from_array_in([most_flat, middle, most_expanded], &allocator);
         // SAFETY: There are three variants.
         f.write_element(FormatElement::BestFitting(unsafe {
             BestFittingElement::from_vec_unchecked(variants)

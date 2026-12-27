@@ -62,6 +62,15 @@ impl<T: ?Sized> Box<'_, T> {
     pub fn as_non_null(boxed: &Self) -> NonNull<T> {
         boxed.0
     }
+
+    /// Consume a [`Box`] and return a [`NonNull`] pointer to its contents.
+    //
+    // `#[inline(always)]` because this is a no-op
+    #[expect(clippy::inline_always, clippy::needless_pass_by_value)]
+    #[inline(always)]
+    pub fn into_non_null(boxed: Self) -> NonNull<T> {
+        boxed.0
+    }
 }
 
 impl<T: ?Sized> Deref for Box<'_, T> {

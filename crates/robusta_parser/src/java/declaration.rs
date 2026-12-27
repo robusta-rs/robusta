@@ -41,7 +41,7 @@ impl<'a> Parser<'a> {
         ty: VariableType<'a>,
         declarator: VariableDeclarator<'a>,
     ) -> LocalVariableDeclaration<'a> {
-        let declarators = Vec::from_iter_in([declarator], self);
+        let declarators = Vec::from_value_in(declarator, self);
         LocalVariableDeclaration::new(self.end_span(start), modifiers, ty, declarators, self)
     }
 
@@ -105,17 +105,19 @@ impl<'a> Parser<'a> {
     /// Parse an array initializer with optional trailing comma (JLS §10.6).
     pub(crate) fn array_initializer(&mut self) -> ArrayInitializer<'a> {
         let open = self.expect(TokenKind::LBrace).span;
-        let mut elements = Vec::new_in(self);
+        let only_comma = self.eat(TokenKind::Comma).is_some();
         let mut missing_comma = false;
-        if self.eat(TokenKind::Comma).is_none() {
-            while !matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
-                elements.push(self.variable_initializer());
-                if self.eat(TokenKind::Comma).is_none() {
-                    missing_comma = true;
-                    break;
-                }
+        let elements = self.collect_list(|parser| {
+            if only_comma
+                || missing_comma
+                || matches!(parser.kind(), TokenKind::RBrace | TokenKind::Eof)
+            {
+                return None;
             }
-        }
+            let element = parser.variable_initializer();
+            missing_comma = parser.eat(TokenKind::Comma).is_none();
+            Some(element)
+        });
         self.expect_list_closing(
             TokenKind::RBrace,
             missing_comma.then_some(TokenKind::Comma),

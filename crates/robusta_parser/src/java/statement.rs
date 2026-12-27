@@ -121,9 +121,8 @@ impl<'a> Parser<'a> {
     }
 
     fn switch_cases(&mut self) -> Vec<'a, SwitchItem<'a>> {
-        let mut cases = Vec::new_in(self);
         if matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
-            return cases;
+            return Vec::new_in(self);
         }
         let start = self.cur_start();
         let first_label = self.switch_label();
@@ -143,29 +142,34 @@ impl<'a> Parser<'a> {
         // Track the first one and report only the first duplicate.
         let mut first_default = first_case.is_default().then(|| first_case.span());
         let mut reported_duplicate = false;
-        cases.push(first_case);
-        while !matches!(self.kind(), TokenKind::RBrace | TokenKind::Eof) {
-            let case = if is_rule { self.switch_rule() } else { self.switch_case() };
-            if self.has_fatal_error() {
-                self.recover_body_item(true);
-                continue;
+        let mut first_case = Some(first_case);
+        self.collect_list(|parser| {
+            if let Some(first_case) = first_case.take() {
+                return Some(first_case);
             }
-            if case.is_default() {
-                match first_default {
-                    None => first_default = Some(case.span()),
-                    Some(first_span) if !reported_duplicate => {
-                        self.record_error(diagnostics::switch_multiple_default(
-                            first_span,
-                            case.span(),
-                        ));
-                        reported_duplicate = true;
-                    }
-                    Some(_) => {}
+            while !matches!(parser.kind(), TokenKind::RBrace | TokenKind::Eof) {
+                let case = if is_rule { parser.switch_rule() } else { parser.switch_case() };
+                if parser.has_fatal_error() {
+                    parser.recover_body_item(true);
+                    continue;
                 }
+                if case.is_default() {
+                    match first_default {
+                        None => first_default = Some(case.span()),
+                        Some(first_span) if !reported_duplicate => {
+                            parser.record_error(diagnostics::switch_multiple_default(
+                                first_span,
+                                case.span(),
+                            ));
+                            reported_duplicate = true;
+                        }
+                        Some(_) => {}
+                    }
+                }
+                return Some(case);
             }
-            cases.push(case);
-        }
-        cases
+            None
+        })
     }
 
     fn switch_rule(&mut self) -> SwitchItem<'a> {
@@ -240,36 +244,44 @@ impl<'a> Parser<'a> {
         if self.at_pattern() {
             return self.case_pattern_label_after_case(start);
         }
-        let mut constants = Vec::new_in(self);
+        let mut first = true;
+        let mut after_null = false;
         let mut has_default = false;
-        constants.push(self.conditional_expression());
-        while self.eat(TokenKind::Comma).is_some() {
-            if self.kind() == TokenKind::Default {
-                let default = self.bump();
-                if constants.len() != 1
-                    || !matches!(constants.first(), Some(Expression::NullLiteral(_)))
-                {
-                    return self.fatal_error(diagnostics::default_only_with_null(default.span));
+        let constants = self.collect_list(|parser| {
+            if !first {
+                parser.eat(TokenKind::Comma)?;
+                if parser.kind() == TokenKind::Default {
+                    let default = parser.bump();
+                    if after_null {
+                        has_default = true;
+                    } else {
+                        parser.set_fatal_error(diagnostics::default_only_with_null(default.span));
+                    }
+                    return None;
                 }
-                has_default = true;
-                break;
             }
-            constants.push(self.conditional_expression());
-        }
+            let constant = parser.conditional_expression();
+            after_null = first && matches!(constant, Expression::NullLiteral(_));
+            first = false;
+            Some(constant)
+        });
         SwitchLabel::new_case_label(self.end_span(start), constants, has_default, self)
     }
 
     fn case_pattern_label_after_case(&mut self, start: u32) -> SwitchLabel<'a> {
-        let mut patterns = Vec::new_in(self);
-        loop {
-            patterns.push(self.pattern());
-            if self.eat(TokenKind::Comma).is_none() {
-                break;
+        let mut first = true;
+        let patterns = self.collect_list(|parser| {
+            if !first {
+                parser.eat(TokenKind::Comma)?;
+                if !parser.at_pattern() {
+                    let span = parser.cur().span;
+                    parser.set_fatal_error(diagnostics::expected_case_pattern(span));
+                    return None;
+                }
             }
-            if !self.at_pattern() {
-                return self.fatal_error(diagnostics::expected_case_pattern(self.cur().span));
-            }
-        }
+            first = false;
+            Some(parser.pattern())
+        });
         let guard = if self.kind() == TokenKind::When {
             self.bump();
             // Avoid reading `when b -> 1` as a lambda.
@@ -365,15 +377,16 @@ impl<'a> Parser<'a> {
     /// Parse comma-separated `for` statement expressions (JLS §14.14.1).
     fn statement_expression_list(&mut self) -> StatementExpressionList<'a> {
         let start = self.cur_start();
-        let mut expressions = Vec::new_in(self);
-        loop {
-            let expression = self.expression();
-            self.require_statement_expression(&expression);
-            expressions.push(expression);
-            if self.eat(TokenKind::Comma).is_none() {
-                break;
+        let mut finished = false;
+        let expressions = self.collect_list(|parser| {
+            if finished {
+                return None;
             }
-        }
+            let expression = parser.expression();
+            parser.require_statement_expression(&expression);
+            finished = parser.eat(TokenKind::Comma).is_none();
+            Some(expression)
+        });
         StatementExpressionList::new(self.end_span(start), expressions, self)
     }
 
@@ -422,10 +435,9 @@ impl<'a> Parser<'a> {
             (Vec::new_in(self), false)
         };
         let block = self.block();
-        let mut catches = Vec::new_in(self);
-        while self.kind() == TokenKind::Catch {
-            catches.push(self.catch_clause());
-        }
+        let catches = self.collect_list(|parser| {
+            (parser.kind() == TokenKind::Catch).then(|| parser.catch_clause())
+        });
         let finally_block =
             if self.eat(TokenKind::Finally).is_some() { Some(self.block()) } else { None };
         // Only try-with-resources can omit both catch and finally (JLS §14.20).
@@ -447,16 +459,19 @@ impl<'a> Parser<'a> {
     /// Return the resources and trailing-semicolon flag.
     fn resource_specification(&mut self) -> (Vec<'a, Resource<'a>>, bool) {
         let open = self.expect(TokenKind::LParen).span;
-        let mut resources = Vec::new_in(self);
-        resources.push(self.resource());
+        let mut first = true;
         let mut trailing_semicolon = false;
-        while self.eat(TokenKind::Semicolon).is_some() {
-            if self.kind() == TokenKind::RParen {
-                trailing_semicolon = true;
-                break;
+        let resources = self.collect_list(|parser| {
+            if !first {
+                parser.eat(TokenKind::Semicolon)?;
+                if parser.kind() == TokenKind::RParen {
+                    trailing_semicolon = true;
+                    return None;
+                }
             }
-            resources.push(self.resource());
-        }
+            first = false;
+            Some(parser.resource())
+        });
         self.expect_list_closing(TokenKind::RParen, Some(TokenKind::Semicolon), open);
         (resources, trailing_semicolon)
     }
@@ -503,11 +518,10 @@ impl<'a> Parser<'a> {
         let first = self.class_type();
         let ty = if self.kind() == TokenKind::Pipe {
             let types_start = first.span().start;
-            let mut types = Vec::new_in(self);
-            types.push(first);
-            while self.eat(TokenKind::Pipe).is_some() {
-                types.push(self.class_type());
-            }
+            let mut first = Some(first);
+            let types = self.collect_list(|parser| {
+                first.take().or_else(|| parser.eat(TokenKind::Pipe).map(|_| parser.class_type()))
+            });
             CatchType::new_union_type(self.end_span(types_start), types, self)
         } else {
             CatchType::from(first)

@@ -3674,7 +3674,7 @@ two lines`,
                     )))
                 };
                 let end = || FormatElement::Tag(Tag::EndConditionalContent);
-                let tail = Interned::new(ArenaVec::from_iter_in(
+                let tail = Interned::new(ArenaVec::from_array_in(
                     [FormatElement::token("X"), end()],
                     &f.allocator(),
                 ));
@@ -4685,7 +4685,7 @@ Group 1 breaks"
                 write!(f, [group(&content).should_expand(true).fits_last_line(true), rest]);
             });
             let expanded = best_fitting_variant(f, |f| token("expanded").fmt(f));
-            let variants = ArenaVec::from_iter_in([middle, expanded], f);
+            let variants = ArenaVec::from_array_in([middle, expanded], f);
             // SAFETY: There are two variants.
             f.write_element(FormatElement::BestFitting(unsafe {
                 BestFittingElement::from_vec_unchecked(variants)

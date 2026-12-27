@@ -288,10 +288,9 @@ impl<'a> Parser<'a> {
         if matches!(ty, Type::Primitive(_)) && self.kind() == TokenKind::Amp {
             return self.fatal_error(diagnostics::primitive_cast_bounds(self.cur().span));
         }
-        let mut additional_bounds = Vec::new_in(self);
-        while self.eat(TokenKind::Amp).is_some() {
-            additional_bounds.push(self.class_type().into());
-        }
+        let additional_bounds = self.collect_list(|parser| {
+            parser.eat(TokenKind::Amp).map(|_| Type::from(parser.class_type()))
+        });
         self.expect(TokenKind::RParen);
         // Reference casts accept lambdas: `(Runnable) () -> {}` (JLS §15.16).
         let operand =
@@ -664,25 +663,28 @@ impl<'a> Parser<'a> {
     /// Sized dimensions precede empty ones and forbid initializers.
     /// All-empty dimensions require an initializer.
     fn array_creation_rest(&mut self, start: u32, element: Type<'a>) -> Expression<'a> {
-        let mut dims = Vec::new_in(self);
         let mut seen_empty = false;
-        while self.kind_after_annotations() == TokenKind::LBracket {
-            let dim_start = self.cur_start();
-            let annotations = self.annotations();
-            self.bump();
-            let length = if self.kind() == TokenKind::RBracket {
+        let dims = self.collect_list(|parser| {
+            if parser.kind_after_annotations() != TokenKind::LBracket {
+                return None;
+            }
+            let dim_start = parser.cur_start();
+            let annotations = parser.annotations();
+            parser.bump();
+            let length = if parser.kind() == TokenKind::RBracket {
                 None
             } else {
                 if seen_empty {
-                    return self
-                        .fatal_error(diagnostics::sized_dimension_after_empty(self.cur().span));
+                    let span = parser.cur().span;
+                    parser.set_fatal_error(diagnostics::sized_dimension_after_empty(span));
+                    return None;
                 }
-                Some(self.expression())
+                Some(parser.expression())
             };
             seen_empty |= length.is_none();
-            self.expect(TokenKind::RBracket);
-            dims.push(ArrayDimension::new(self.end_span(dim_start), annotations, length, self));
-        }
+            parser.expect(TokenKind::RBracket);
+            Some(ArrayDimension::new(parser.end_span(dim_start), annotations, length, parser))
+        });
         let init = if dims[0].length.is_none() { Some(self.array_initializer()) } else { None };
         Expression::new_array_creation(self.end_span(start), element, dims, init, self)
     }

@@ -47,11 +47,10 @@ impl<'a> Parser<'a> {
 
     /// Parse type-use annotations (JLS §4.11).
     pub(crate) fn annotations(&mut self) -> Vec<'a, Annotation<'a>> {
-        let mut annotations = Vec::new_in(self);
-        while self.kind() == TokenKind::At && self.nth_kind(1).is_identifier() {
-            annotations.push(self.annotation());
-        }
-        annotations
+        self.collect_list(|parser| {
+            (parser.kind() == TokenKind::At && parser.nth_kind(1).is_identifier())
+                .then(|| parser.annotation())
+        })
     }
 
     /// Parse an annotation (JLS §9.7). `@Foo()` differs from marker `@Foo`.
@@ -65,10 +64,11 @@ impl<'a> Parser<'a> {
                     AnnotationArgument::Pair(parser.element_value_pair())
                 }))
             } else {
-                let mut args = Vec::new_in(self);
-                if self.kind() != TokenKind::RParen {
-                    args.push(AnnotationArgument::from(self.element_value()));
-                }
+                let args = if self.kind() == TokenKind::RParen {
+                    Vec::new_in(self)
+                } else {
+                    Vec::from_value_in(AnnotationArgument::from(self.element_value()), self)
+                };
                 self.expect_list_closing(TokenKind::RParen, None, open.span);
                 Some(args)
             }
@@ -100,17 +100,17 @@ impl<'a> Parser<'a> {
     /// `{v, …}`, preserving an optional trailing comma.
     fn element_value_array_initializer(&mut self) -> Box<'a, ElementValueArrayInitializer<'a>> {
         let open = self.expect(TokenKind::LBrace).span;
-        let mut values = Vec::new_in(self);
         let mut trailing_comma = self.eat(TokenKind::Comma).is_some();
         let mut missing_comma = false;
-        while !trailing_comma && self.kind() != TokenKind::RBrace {
-            values.push(self.element_value());
-            if self.eat(TokenKind::Comma).is_none() {
-                missing_comma = true;
-                break;
+        let values = self.collect_list(|parser| {
+            if trailing_comma || missing_comma || parser.kind() == TokenKind::RBrace {
+                return None;
             }
-            trailing_comma = self.kind() == TokenKind::RBrace;
-        }
+            let value = parser.element_value();
+            missing_comma = parser.eat(TokenKind::Comma).is_none();
+            trailing_comma = !missing_comma && parser.kind() == TokenKind::RBrace;
+            Some(value)
+        });
         self.expect_list_closing(
             TokenKind::RBrace,
             missing_comma.then_some(TokenKind::Comma),

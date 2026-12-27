@@ -243,23 +243,20 @@ impl<'a> Parser<'a> {
             None
         };
 
-        let mut imports = Vec::new_in(self);
-        loop {
-            if self.kind() == TokenKind::Import {
-                let import = self.import_declaration();
-                if self.has_fatal_error() {
-                    self.recover_body_item(false);
-                } else {
-                    imports.push(ImportItem::Import(import));
+        let imports = self.collect_list(|parser| {
+            while parser.kind() == TokenKind::Import {
+                let import = parser.import_declaration();
+                if !parser.has_fatal_error() {
+                    return Some(ImportItem::Import(import));
                 }
-            } else if self.at_semicolons_before_import_or_module(package.is_none()) {
-                while let Some(semi) = self.eat(TokenKind::Semicolon) {
-                    imports.push(ImportItem::new_empty_statement(semi.span, self));
-                }
-            } else {
-                break;
+                parser.recover_body_item(false);
             }
-        }
+            if !parser.at_semicolons_before_import_or_module(package.is_none()) {
+                return None;
+            }
+            let semi = parser.eat(TokenKind::Semicolon)?;
+            Some(ImportItem::new_empty_statement(semi.span, parser))
+        });
 
         let content = if package.is_none() && self.at_module_declaration() {
             // Modular units contain only imports and a module (JLS §7.3/§7.7).
@@ -360,24 +357,22 @@ impl<'a> Parser<'a> {
     }
 
     fn ordinary_type_declarations(&mut self) -> Vec<'a, TypeDeclaration<'a>> {
-        let mut types = Vec::new_in(self);
-        loop {
-            // A lone `;` is an empty declaration (JLS §7.6).
-            if let Some(semi) = self.eat(TokenKind::Semicolon) {
-                types.push(TypeDeclaration::new_empty_statement(semi.span, self));
-                continue;
+        self.collect_list(|parser| {
+            loop {
+                // A lone `;` is an empty declaration (JLS §7.6).
+                if let Some(semi) = parser.eat(TokenKind::Semicolon) {
+                    return Some(TypeDeclaration::new_empty_statement(semi.span, parser));
+                }
+                if parser.kind() == TokenKind::Eof {
+                    return None;
+                }
+                let ty = parser.type_declaration();
+                if !parser.has_fatal_error() {
+                    return Some(ty);
+                }
+                parser.recover_top_level_declaration();
             }
-            if self.kind() == TokenKind::Eof {
-                break;
-            }
-            let ty = self.type_declaration();
-            if self.has_fatal_error() {
-                self.recover_top_level_declaration();
-            } else {
-                types.push(ty);
-            }
-        }
-        types
+        })
     }
 
     #[inline]

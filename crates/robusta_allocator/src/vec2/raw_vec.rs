@@ -69,6 +69,26 @@ impl<'a, T, A: Alloc> RawVec<'a, T, A> {
         RawVec { ptr, alloc, cap, len: 0 }
     }
 
+    /// Reconstitutes a `RawVec` from a pointer, length, capacity, and allocator.
+    ///
+    /// # SAFETY
+    ///
+    /// * `ptr` must be allocated via the given allocator `alloc`, and with the given capacity.
+    /// * `cap` cannot exceed `u32::MAX`, as capacity is stored as `u32`.
+    /// * The capacity in bytes (`cap * size_of::<T>()`) cannot exceed `isize::MAX`
+    ///   (only a concern on 32-bit systems).
+    /// * `len` must be `<= cap`, and the first `len` elements must be initialized.
+    #[inline(always)]
+    pub unsafe fn from_raw_parts_in(ptr: NonNull<T>, len: usize, cap: usize, alloc: &'a A) -> Self {
+        // Caller guarantees `cap` and `len` are `<= u32::MAX`, so `as u32` cannot truncate them
+        #[expect(clippy::cast_possible_truncation)]
+        let len = len as u32;
+        #[expect(clippy::cast_possible_truncation)]
+        let cap = cap as u32;
+
+        RawVec { ptr, len, cap, alloc }
+    }
+
     /// Gets a raw pointer to the start of the allocation.
     /// Note that this is `NonNull::dangling()` if `cap = 0` or T is zero-sized.
     /// In the former case, you must be careful.

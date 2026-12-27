@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/9c2aca202632ade8ef1a20031aa9a011170a3651/crates/oxc_allocator/src/vec.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_allocator/src/vec.rs
 
 //! Arena Vec.
 
@@ -8,9 +8,10 @@
 use std::{
     fmt::{self, Debug},
     ops,
+    ptr::NonNull,
 };
 
-use crate::{GetAllocator, arena::Arena, vec2::Vec as InnerVecGeneric};
+use crate::{Box, GetAllocator, arena::Arena, vec2::Vec as InnerVecGeneric};
 
 type InnerVec<'a, T> = InnerVecGeneric<'a, T, Arena>;
 
@@ -76,6 +77,69 @@ impl<'alloc, T> Vec<'alloc, T> {
         let capacity = hint.1.unwrap_or(hint.0);
         let mut vec = InnerVec::with_capacity_in(capacity, allocator.allocator().arena());
         vec.extend(iter);
+        Self(vec)
+    }
+
+    /// Create a new [`Vec`] containing only a single value, allocated in the given `allocator`.
+    #[inline]
+    pub fn from_value_in(value: T, allocator: &impl GetAllocator<'alloc>) -> Self {
+        const { Self::ASSERT_T_IS_NOT_DROP };
+
+        let boxed = Box::new_in(value, allocator);
+        let ptr = Box::into_non_null(boxed);
+
+        // SAFETY: `ptr` contains a valid `T`, allocated in `allocator`'s arena.
+        // A `Vec` with length 1, capacity 1 can own the same allocation.
+        unsafe { Self::from_raw_parts_in(ptr, 1, 1, allocator) }
+    }
+
+    /// Create a new [`Vec`] from a fixed-size array, allocated in the given `allocator`.
+    ///
+    /// This is preferable to `from_iter_in` where source is an array, as size is statically known,
+    /// and compiler is more likely to construct the values directly in arena, rather than constructing
+    /// on stack and then copying to arena.
+    #[inline]
+    pub fn from_array_in<const N: usize>(
+        array: [T; N],
+        allocator: &impl GetAllocator<'alloc>,
+    ) -> Self {
+        const { Self::ASSERT_T_IS_NOT_DROP };
+
+        if N == 0 {
+            return Vec::new_in(allocator);
+        }
+
+        let boxed = Box::new_in(array, allocator);
+        let ptr = Box::into_non_null(boxed).cast::<T>();
+
+        // SAFETY: `ptr` has correct alignment - it was just allocated as `[T; N]`.
+        // `ptr` was allocated with correct size for `[T; N]`.
+        // `len` and `capacity` are both `N`.
+        // Allocated size cannot be larger than `isize::MAX`, or `Box::new_in` would have failed.
+        unsafe { Self::from_raw_parts_in(ptr, N, N, allocator) }
+    }
+
+    /// Create a [`Vec<T>`] directly from a pointer, a length, and a capacity, allocated in the given `allocator`.
+    ///
+    /// # SAFETY
+    ///
+    /// * `ptr` must be allocated in `allocator`'s arena, as `capacity` elements of `T`.
+    /// * `length` must be less than or equal to `capacity`.
+    /// * The first `length` elements must be initialized.
+    /// * Nothing else may use `ptr` after this call.
+    #[inline(always)]
+    pub unsafe fn from_raw_parts_in(
+        ptr: NonNull<T>,
+        length: usize,
+        capacity: usize,
+        allocator: &impl GetAllocator<'alloc>,
+    ) -> Self {
+        const { Self::ASSERT_T_IS_NOT_DROP };
+
+        let arena = allocator.allocator().arena();
+
+        // SAFETY: Caller guarantees `from_raw_parts_in`'s requirements
+        let vec = unsafe { InnerVec::from_raw_parts_in(ptr, length, capacity, arena) };
         Self(vec)
     }
 
@@ -159,6 +223,30 @@ mod tests {
         v.push("x");
         let v = format!("{v:?}");
         assert_eq!(v, "Vec([\"x\"])");
+    }
+
+    #[test]
+    fn vec_from_value_in() {
+        let allocator = Allocator::default();
+        let allocator = &allocator;
+        let mut v = Vec::from_value_in(123u32, &allocator);
+        assert_eq!(v.as_slice(), [123]);
+        assert_eq!(v.capacity(), 1);
+
+        // Growing the `Vec` reallocates into the allocator, preserving the original value
+        v.push(456);
+        assert_eq!(v.as_slice(), [123, 456]);
+    }
+
+    #[test]
+    fn vec_from_array_in() {
+        let allocator = Allocator::default();
+        let allocator = &allocator;
+        let mut v = Vec::from_array_in([1u32, 2, 3], &allocator);
+        assert_eq!(v.as_slice(), [1, 2, 3]);
+        assert_eq!(v.capacity(), 3);
+        v.push(4);
+        assert_eq!(v.as_slice(), [1, 2, 3, 4]);
     }
 
     #[test]
