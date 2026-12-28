@@ -94,14 +94,12 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
         let span = self.span;
         "(".fmt(f);
         let comments = f.comments();
-        // The leading comments, those between `catch` and `(` included, start
-        // a line where the source does: before the first, and after each, even
-        // where the `(` comes between.
+        // The leading comments, those between `catch` and `(` included, end
+        // a line where the source does, even where the `(` comes between.
         let leading = comments.comments_before(span.start);
         let leading_comment_with_break = leading.iter().enumerate().any(|(index, comment)| {
             let next = leading.get(index + 1).map_or(span.start, |next| next.span.start);
-            comment.preceded_by_newline()
-                || f.source_text().contains_newline_between(comment.span.end, next)
+            f.source_text().contains_newline_between(comment.span.end, next)
         });
         let trailing_comment_with_break = comments
             .comments_before_character(span.end, b')')

@@ -170,9 +170,9 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
     /// parameters, as after a return type: where a comment before it would
     /// move a name after a type, other than a `//` comment ending their line,
     /// which rides past the name. In front of such a line comment, the name
-    /// also moves where it would bring another comment onto that line: the
-    /// block comment after it, which stays before the `(`, or a `//` comment
-    /// later on the header's line.
+    /// also moves where it would bring another comment onto that line: one
+    /// between them, the block comment after it, which stays before the `(`,
+    /// or a `//` comment later on the header's line.
     fn name_moves(&self, f: &JavaFormatter<'_, '_>) -> bool {
         let Some(type_params) = &self.type_params else {
             return false;
@@ -186,13 +186,14 @@ impl<Name: GetSpan> Signature<'_, '_, Name> {
         if comments_move_name(before_name().filter(|comment| !rides(comment))) {
             return true;
         }
-        before_name().last().is_some_and(|comment| {
-            rides(comment)
-                && (comments
+        let mut riding = before_name().skip_while(|comment| !rides(comment));
+        riding.next().is_some_and(|comment| {
+            riding.next().is_some()
+                || comments
                     .all_comments_in_range(name.end, self.parameters.span.start)
                     .next()
                     .is_some_and(|comment| comment.is_block() && !comment.preceded_by_newline())
-                    || self.following_line_comment(comment, f).is_some())
+                || self.following_line_comment(comment, f).is_some()
         })
     }
 
@@ -320,7 +321,7 @@ where
             format_type_before_name(&ty, type_break, f);
         });
         if measure_flat {
-            // Outside the group, a comment that starts a line does not break the type.
+            // Outside the group, a comment on its own line does not break the type.
             format_node_leading_comments(return_type.parent(), return_type.span().start, f);
             let ty = ty.memoized();
             return_type_breaks.set(ty.inspect(f).will_break());

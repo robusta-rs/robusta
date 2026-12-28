@@ -54,8 +54,7 @@ use crate::print::type_parameters::format_type_arguments_before_name;
 use crate::ast_nodes::impls::ast_nodes::format_node_leading_comments;
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::utils::assignment_like::{
-    AssignmentLike, AssignmentLikeLayout, set_starting_chain_layout,
-    starts_next_line_after_comments,
+    AssignmentLike, AssignmentLikeLayout, set_starting_chain_layout, starts_next_line,
 };
 use crate::utils::braced_body::format_head_body;
 use crate::utils::conditional::should_extra_indent;
@@ -70,8 +69,7 @@ use crate::utils::statement_body::{
     FormatStatementBody, StatementContinuation, comment_ends_line_before_opener,
     format_continuation_keyword, write_comments_after_unbraced_body,
     write_comments_before_call_opener, write_comments_before_opener, write_comments_between_blocks,
-    write_head_body_separator, write_node_with_terminator, write_trailing_comments,
-    write_trailing_comments_before,
+    write_node_with_terminator, write_trailing_comments, write_trailing_comments_before,
 };
 use crate::utils::{is_header_condition, keyword_end};
 use robusta_allocator::Vec;
@@ -623,13 +621,11 @@ fn short_width_keeps_name(
         && !f.comments().has_any_comment_in_range(type_start, name_start)
 }
 
-/// Whether one of the comments before a name starts or ends a line, which
-/// moves the name to a line of its own. A comment spanning lines leaves the
-/// name after it on its last line.
+/// Whether one of the comments before a name ends a line, which moves the name
+/// to a line of its own. A comment spanning lines leaves the name after it on
+/// its last line.
 fn comments_move_name<'c>(comments: impl IntoIterator<Item = &'c Comment>) -> bool {
-    comments
-        .into_iter()
-        .any(|comment| comment.preceded_by_newline() || comment.followed_by_newline())
+    comments.into_iter().any(Comment::followed_by_newline)
 }
 
 /// The break between a type and the name after it, then `name`, indented as
@@ -692,10 +688,9 @@ fn format_separated_name<'a>(
         return None;
     }
     let mut name_group = None;
-    let separator = format_once(|f| match first {
+    let separator = format_once(|f| {
         // A space before the comment's hard break would only affect fitting.
-        Some(first) if first.preceded_by_newline() => {}
-        _ => {
+        if !f.comments().lead_on_own_line(name_start) {
             let id = f.state().group_id("separated_name");
             let line = soft_line_break_or_space();
             group(&line).with_group_id(Some(id)).with_mode(mode).fmt(f);
@@ -1161,9 +1156,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
                 // The iterable's operators wrap as a header condition's in
                 // every layout, so only the chain that starts it takes the
                 // layout.
-                if ends_colon_line
-                    || starts_next_line_after_comments(leading, Some(&node.iterable), f)
-                {
+                if ends_colon_line || starts_next_line(leading, Some(&node.iterable), f) {
                     let layout = AssignmentLikeLayout::BreakAfterOperator;
                     set_starting_chain_layout(&node.iterable, layout, f);
                     wrapped_indent(true, &format_args!(soft_line_break_or_space(), iterable))
@@ -1268,9 +1261,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, YieldStatement<'a>> {
 
 impl<'a> FormatWrite<'a> for AstNode<'_, 'a, LabeledStatement<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
-        let node = self.inner();
         write_node_with_terminator(&self.label(), ":", f);
-        write_head_body_separator(node.statement.span().start, f);
+        // The comments from the first that starts a line lead the statement.
+        let comments = f.comments().comments_before(self.statement.span().start);
+        let on_line = comments.iter().take_while(|comment| !comment.preceded_by_newline());
+        FormatTrailingComments::Comments(&comments[..on_line.count()]).fmt(f);
         hard_line_break().fmt(f);
         self.statement().fmt(f);
     }

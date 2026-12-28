@@ -1009,9 +1009,7 @@ fn type_parameters_that_break_after_a_name_line_comment_are_indented() {
     assert_eq!(format_stable_with_options(source, &javadoc), formatted);
     assert_snapshot!(formatted, @"
     class Pair // name
-        <
-            T,
-            /* second */ U> {}
+        <T, /* second */ U> {}
 
     class Box // name
         </* first */ T> {}

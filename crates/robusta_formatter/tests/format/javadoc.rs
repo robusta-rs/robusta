@@ -482,7 +482,7 @@ fn javadoc_moved_beside_no_code_formats_in_one_pass() {
             method("    if (a) /* c */\n      /**  x */ x();\n"),
             method("    if (a) /* c */ /**  x */ x();\n"),
         ),
-        (method("    if (a)\n      /** */ x();\n"), method("    if (a)\n      /** */ x();\n")),
+        (method("    if (a)\n      /** */ x();\n"), method("    if (a) /** */ x();\n")),
         (
             method("    g(a\n      /** */,\n      b);\n"),
             method("    g(\n      a,\n      /** */\n      b\n    );\n"),
@@ -567,10 +567,7 @@ fn moved_javadoc_list_separator_output() {
     assert_snapshot!(fmt_with_options(source, &settings(JavadocOptions::default())), @"
     class A {
       void f() {
-        int[] q = {
-          a,
-          /** */ b,
-        };
+        int[] q = {a, /** */ b};
       }
     }
     ");

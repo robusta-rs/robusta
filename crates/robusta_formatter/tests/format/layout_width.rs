@@ -349,6 +349,47 @@ class C {
 }
 
 #[test]
+fn a_comment_before_an_item_on_its_line_starts_its_row() {
+    let source = "class A { char[] escapes = {
+        /* a */ 0x61, 0x07,
+        /* b */ /* c */ 0x62, 0x08,
+      }; char[] none = {
+        /* d
+         */ 0x61, 0x07,
+        0x62, 0x08,
+      }; void m() {
+        g(
+            options.cleanup(),
+            /* unused= */ false,
+            options.order(),
+            /* sort= */ false);
+      } }";
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      char[] escapes = {
+        /* a */ 0x61, 0x07,
+        /* b */ /* c */ 0x62, 0x08,
+      };
+      char[] none = {
+        /* d
+         */ 0x61, 0x07, 0x62, 0x08,
+      };
+
+      void m() {
+        g(
+          options.cleanup(),
+          /* unused= */ false,
+          options.order(),
+          /* sort= */ false
+        );
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn argument_lists_keep_the_rows_of_their_source() {
     let source = r#"void main() {
   camera.lookAt(0, 0, 10,
@@ -5086,7 +5127,7 @@ fn a_line_comment_in_a_conditional_after_a_call_breaks_before_both_operators() {
 }
 
 #[test]
-fn a_comment_in_a_type_pattern_after_a_block_lambda_settles_on_the_second_pass() {
+fn a_comment_in_a_type_pattern_after_a_block_lambda_settles_in_one_pass() {
     let source = "class A { void m() { \
                   return new Or().any(o -> { return o; }) instanceof Total /* c */t ? SHIP : HOLD; } }";
     let options =
@@ -5098,17 +5139,6 @@ fn a_comment_in_a_type_pattern_after_a_block_lambda_settles_on_the_second_pass()
               return o;
             })
             instanceof Total
-              /* c */ t
-          ? SHIP
-          : HOLD;
-      }
-    }
-    ---------- Not idempotent (second pass) ----------
-    class A {
-      void m() {
-        return new Or().any(o -> {
-            return o;
-          }) instanceof Total
               /* c */ t
           ? SHIP
           : HOLD;
@@ -6820,7 +6850,7 @@ fn brackets_before_a_line_comment_that_moves_past_the_operator_move_in_on_the_se
 }
 
 #[test]
-fn closing_brackets_before_a_block_comment_that_starts_a_line_move_back_on_the_second_pass() {
+fn closing_brackets_before_a_block_comment_that_starts_a_line_stay_moved_in() {
     let source = "class A { void m() { \
                   return linesOf(firstOrder, secondOrder, thirdOrder) ? ship(order) : hold(/* c */ firstOrder, secondOrder); \
                   return (linesOf(firstOrder, secondOrder, thirdOrder)) ? ship(order) : hold(/* c */ firstOrder, secondOrder); } }";
@@ -6844,31 +6874,6 @@ fn closing_brackets_before_a_block_comment_that_starts_a_line_move_back_on_the_s
             secondOrder,
             thirdOrder
           ))
-          ? ship(order)
-          : hold(
-              /* c */ firstOrder,
-              secondOrder
-            );
-      }
-    }
-    ---------- Not idempotent (second pass) ----------
-    class A {
-      void m() {
-        return linesOf(
-          firstOrder,
-          secondOrder,
-          thirdOrder
-        )
-          ? ship(order)
-          : hold(
-              /* c */ firstOrder,
-              secondOrder
-            );
-        return (linesOf(
-          firstOrder,
-          secondOrder,
-          thirdOrder
-        ))
           ? ship(order)
           : hold(
               /* c */ firstOrder,

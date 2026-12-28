@@ -262,7 +262,7 @@ pub fn format_node_leading_comments<'a>(
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     // An operand after its operator or `[`: the parent's printer
-    // decides the break, so a comment starting its line may join it.
+    // decides the break, so a comment on its own line may join it.
     let after_operator = match parent {
         AstNodes::BinaryExpression(_)
         | AstNodes::ConditionalExpression(_)
@@ -291,9 +291,7 @@ pub fn format_node_leading_comments<'a>(
         // The first item after a type declaration list's `<`.
         parent => starts_type_declaration_list(parent, start),
     };
-    let comments = f.comments();
-    let leading = comments.comments_before(start);
-    if !after_operator && leading.first().is_some_and(Comment::preceded_by_newline) {
+    if !after_operator && f.comments().lead_on_own_line(start) {
         hard_line_break().fmt(f);
     }
     format_leading_comments(Span::empty(start)).fmt(f);

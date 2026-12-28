@@ -3329,11 +3329,9 @@ fn own_line_block_comment_after_an_array_creation_new_moves_with_its_operand() {
     assert_snapshot!(fmt(source), @r#"
     class A {
       void f() {
-        y = new
-        /* a
+        y = new /* a
                    b */ int[3];
-        s = new
-        /* a
+        s = new /* a
                    b */ String[] {
           "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
           "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -3718,7 +3716,7 @@ fn a_comment_after_a_constructor_name_moves_it_below_a_type_parameter_line_comme
 /// and its name moves the name, indented twice, as after a return type. A line
 /// comment that ends the type parameters' line rides past the name instead.
 #[test]
-fn a_comment_that_starts_or_ends_a_line_moves_a_generic_constructors_name() {
+fn a_comment_that_ends_a_line_moves_a_generic_constructors_name() {
     let source = "class C { <T>\n// a\nC(T value) {}\n<T> /* b */\nC(T value, int count) {}\n\
                   <T>\n/* c */ C() {}\n<T> // d\n/* e */ C(int count) {}\n\
                   <T> // f\nC(T value, T other) {} }";
@@ -3731,8 +3729,7 @@ fn a_comment_that_starts_or_ends_a_line_moves_a_generic_constructors_name() {
       <T> /* b */
           C(T value, int count) {}
 
-      <T>
-          /* c */ C() {}
+      <T> /* c */ C() {}
 
       <T> // d
           /* e */ C(int count) {}
@@ -3816,4 +3813,125 @@ fn block_comment_after_a_parameter_list_holding_the_name_comment_stays_on_its_li
         format_stable(source),
         "class C {\n  void m( // riding\n    int a\n  ) {} /* x */\n\n  void n() {}\n}\n"
     );
+}
+
+#[test]
+fn a_block_comment_that_starts_a_line_before_code_is_laid_out_as_that_code() {
+    let source = "class A { void m(\n/* a */ int x,\n/* b */ int y) { \
+                  f(\n/* c */ x,\n/* d */ /* e */ y); \
+                  f(\n/* alone */\nx, y); \
+                  g(options.cleanup(),\n/* unused= */ false,\noptions.order(),\n/* sort= */ false); \
+                  int[] q = {\n/* f */ x, y}; \
+                  q[\n/* g */ 0] = 1; \
+                  List<\n/* h */ A> l; \
+                  if (o instanceof P(\n/* i */ int c, int d)) f(z ->\n/* j */ x); \
+                  final\n/* k */ int z = 0; \
+                  loop:\n/* l */ while (z > 0) f(x, y); \
+                  return\n/* m */ x; } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void m(/* a */ int x, /* b */ int y) {
+        f(/* c */ x, /* d */ /* e */ y);
+        f(
+          /* alone */
+          x,
+          y
+        );
+        g(options.cleanup(), /* unused= */ false, options.order(), /* sort= */ false);
+        int[] q = {/* f */ x, y};
+        q[/* g */ 0] = 1;
+        List</* h */ A> l;
+        if (o instanceof P(/* i */ int c, int d)) f(z -> /* j */ x);
+        final /* k */ int z = 0;
+        loop:
+        /* l */ while (z > 0) f(x, y);
+        return /* m */ x;
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
+fn a_block_comment_before_an_argument_keeps_the_chain_around_it_in_place() {
+    let source = "class A { void m() { \
+                  f(ndda.a().b(/* c */ x.nc(), y(), z())); \
+                  foo.bar().baz(x -> /* c */ g(x, y), z); \
+                  foo.bar().baz(/* c */ z, x -> { g(x, y); }); \
+                  ndda.a().b(new int[] {/* c */ x, y.z()}); \
+                  order.a().b(k(/* c */ x, y(), z)); } }";
+    for width in [30, 40, 50] {
+        let options =
+            Options { line_width: crate::fixtures::line_width(width), ..Options::default() };
+        format_stable_with_options(source, &options);
+    }
+    let options = Options { line_width: crate::fixtures::line_width(26), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        f(
+          ndda
+            .a()
+            .b(
+              /* c */ x.nc(),
+              y(),
+              z()
+            )
+        );
+        foo
+          .bar()
+          .baz(
+            x ->
+              /* c */ g(x, y),
+            z
+          );
+        foo
+          .bar()
+          .baz(
+            /* c */ z,
+            x -> {
+              g(x, y);
+            }
+          );
+        ndda
+          .a()
+          .b(new int[] {
+            /* c */ x,
+            y.z(),
+          });
+        order
+          .a()
+          .b(k(
+            /* c */ x,
+            y(),
+            z
+          ));
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_comment_alone_in_empty_parentheses_joins_the_chain_on_the_second_pass() {
+    let source = "class A { void m() { order.items().add(/* none yet */); } }";
+    let options = Options { line_width: crate::fixtures::line_width(26), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    class A {
+      void m() {
+        order
+          .items()
+          .add(
+            /* none yet */
+          );
+      }
+    }
+    ---------- Not idempotent (second pass) ----------
+    class A {
+      void m() {
+        order.items().add(
+          /* none yet */
+        );
+      }
+    }
+    ");
 }

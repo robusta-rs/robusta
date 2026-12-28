@@ -15,8 +15,9 @@ use crate::utils::format_node_without_trailing_comments::format_content_without_
 
 /// How many items each row holds where the source lays `items` out in rows,
 /// each starting at the first item's column, with an item further right
-/// continuing the row above it. Every row holds the same number of items, two
-/// or more, except that the last of three or more rows can hold fewer.
+/// continuing the row above it. The comments before an item on its line count
+/// as part of it. Every row holds the same number of items, two or more, except
+/// that the last of three or more rows can hold fewer.
 ///
 /// At an indent width of 0 a row's wrapped lines would read as rows of their
 /// own, so no list has rows.
@@ -27,7 +28,8 @@ pub fn list_row_width<T: GetSpan>(items: &[T], f: &JavaFormatter<'_, '_>) -> Opt
     }
     let source = f.source_text().as_str();
     let column = |item: &T| {
-        let before = &source[..item.span().start as usize];
+        let start = f.comments().start_with_comments_on_line(item.span().start);
+        let before = &source[..start as usize];
         let indent = before.trim_end_matches(is_horizontal_whitespace_char);
         (indent.is_empty() || indent.ends_with(['\n', '\r']))
             .then(|| text_width(&before[indent.len()..], indent_width))
