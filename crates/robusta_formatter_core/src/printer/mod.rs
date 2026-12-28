@@ -594,6 +594,7 @@ impl<'a> Printer<'a> {
                 FormatElement::Line(
                     LineMode::Hard
                     | LineMode::HardWithoutExpand
+                    | LineMode::HardMeasuredFlat
                     | LineMode::Empty
                     | LineMode::ExactLineBreaks(_),
                 )
@@ -1728,6 +1729,13 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                 if let Some(fits) = self.fits_leaf(element, args.mode()) {
                     return Ok(fits);
                 }
+                if *line_mode == LineMode::HardMeasuredFlat && !self.allow_fallback_breaks {
+                    // The pending suffix prints at the break, before what is measured past it.
+                    self.state.has_line_suffix = false;
+                    self.state.line_suffix_after_content = false;
+                    self.state.pending_line_space = true;
+                    return Ok(Fits::Maybe);
+                }
                 if args.mode().is_flat() {
                     if self.content == Some(ContentLayout::OneLine) {
                         return Ok(Fits::No);
@@ -1735,6 +1743,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     match line_mode {
                         LineMode::Hard
                         | LineMode::HardWithoutExpand
+                        | LineMode::HardMeasuredFlat
                         | LineMode::Empty
                         | LineMode::ExactLineBreaks(_)
                             if args.fits_all_lines() =>
@@ -2451,11 +2460,11 @@ mod tests {
         GroupMode, IndentStyle, LineEnding, LineMode, Printed, Printer, PrinterOptions,
         SimpleFormatContext, TagKind, best_fitting,
         builders::{
-            align, align_to_column, best_fitting_variant, block_indent, dedent, empty_line,
+            Line, align, align_to_column, best_fitting_variant, block_indent, dedent, empty_line,
             exact_line_breaks, expand_parent, group, hard_line_break, if_group_breaks,
             if_group_fits_on_line, indent, indent_from_line, indent_if_group_breaks, line_suffix,
-            prefix_align, soft_block_indent, soft_line_break, soft_line_break_or_space, space,
-            space_align, text, token,
+            line_suffix_boundary, prefix_align, soft_block_indent, soft_line_break,
+            soft_line_break_or_space, space, space_align, text, token,
         },
         format_args,
         format_element::{
@@ -4708,6 +4717,28 @@ Group 1 breaks"
         assert_eq!(print(GroupMode::MeasureFlat), "aa\nbb <\n  cccccc\n>");
         // It measures a first fallback flat too, which measures the list after it flat.
         assert_eq!(print(GroupMode::FirstFallback), "aa\nbb\n  <cccccc>");
+    }
+
+    #[test]
+    fn groups_before_a_forced_line_break_measured_flat_measure_past_it() {
+        let allocator = Allocator::default();
+        // A group before `line`, whose suffix comes before a boundary.
+        let print = |line: Line, width| {
+            let options =
+                PrinterOptions { print_width: PrintWidth::new(width), ..PrinterOptions::default() };
+            let root = test_format_with(|f| {
+                let head = test_format_with(|f| {
+                    write!(f, [token("aa"), soft_line_break_or_space()]);
+                });
+                write!(f, [group(&head), token("bb"), line_suffix(&token(" // s")), line]);
+                write!(f, [token("cc"), line_suffix_boundary(), token("dd")]);
+            });
+            format_simple_with_options(&allocator, &root, options).as_code().to_string()
+        };
+
+        assert_eq!(print(hard_line_break(), 9), "aa bb // s\nccdd");
+        assert_eq!(print(hard_line_break().measure_flat(), 9), "aa\nbb // s\nccdd");
+        assert_eq!(print(hard_line_break().measure_flat(), 10), "aa bb // s\nccdd");
     }
 
     #[test]

@@ -103,6 +103,21 @@ impl Line {
         }
         self
     }
+
+    /// Prints as a line break, but a layout other than a fallback is measured
+    /// past it, as past a space: the groups before it break as before a
+    /// [`measure_flat`](Group::measure_flat) group that holds a
+    /// [soft_line_break_or_space].
+    ///
+    /// Must only be called on [hard_line_break] (debug-asserted).
+    #[must_use]
+    pub const fn measure_flat(mut self) -> Self {
+        match self.mode {
+            LineMode::Hard => self.mode = LineMode::HardMeasuredFlat,
+            _ => debug_assert!(false, "measure_flat is only valid on hard_line_break()"),
+        }
+        self
+    }
 }
 
 impl<C> Format<'_, C> for Line {

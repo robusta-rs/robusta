@@ -93,6 +93,8 @@ pub enum LineMode {
     Hard,
     /// See [crate::builders::Line::without_expand_parent] for documentation.
     HardWithoutExpand,
+    /// See [crate::builders::Line::measure_flat] for documentation.
+    HardMeasuredFlat,
     /// See [crate::builders::empty_line] for documentation.
     Empty,
     /// See [crate::builders::exact_line_breaks] for documentation.
@@ -106,6 +108,7 @@ impl LineMode {
             self,
             LineMode::Hard
                 | LineMode::HardWithoutExpand
+                | LineMode::HardMeasuredFlat
                 | LineMode::Empty
                 | LineMode::ExactLineBreaks(_)
         )

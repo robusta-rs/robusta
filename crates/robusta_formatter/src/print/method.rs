@@ -391,7 +391,8 @@ where
             || line_comment_conflicts
             || (!comment_breaks_header && (name_moves || return_type_breaks.get()))
         {
-            wrapped_indent(true, &format_args!(hard_line_break(), result_through_throws)).fmt(f);
+            let line = return_type_break.forced_line();
+            wrapped_indent(true, &format_args!(line, result_through_throws)).fmt(f);
         } else {
             format_name_after_type_with_indent(
                 return_type_start,

@@ -153,6 +153,9 @@ where
                     LineMode::HardWithoutExpand => {
                         w!(f, [token("hard_line_break_without_expand_parent")]);
                     }
+                    LineMode::HardMeasuredFlat => {
+                        w!(f, [token("hard_line_break_measured_flat")]);
+                    }
                     LineMode::Empty => {
                         w!(f, [token("empty_line")]);
                     }
