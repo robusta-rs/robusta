@@ -4,6 +4,7 @@ use super::closing_brackets::{ClosingBrackets, write_closing_brackets_group};
 use super::moved_in::{MovedInOperand, write_moved_in};
 use crate::formatter::Comments;
 use crate::formatter::prelude::*;
+use crate::source_text::{character_end, line_breaks};
 use robusta_ast::{ArrayAccess, Expression};
 use robusta_formatter_core::{FormatElement, FormatElements, write};
 use robusta_span::GetSpan;
@@ -101,6 +102,17 @@ impl<'a> TailLines<'_, 'a> {
             format_with(|f| self.write_lines(f, self.rest..self.tail.len(), hard_line_break()));
         wrapped_indent(self.dart, &groups).fmt(f);
     }
+}
+
+/// Whether `gap`, the whitespace and `.` between `target` and the member after
+/// it, holds a blank line the chain keeps: two line breaks on one side of the
+/// `.`. The one after a standalone call goes, as in Oxc.
+pub fn follows_blank_line(target: &Expression<'_>, gap: &str) -> bool {
+    if matches!(target, Expression::MethodCall(call) if call.member().is_none()) {
+        return false;
+    }
+    let (before, after) = gap.split_at(character_end(gap, b'.').unwrap_or(0));
+    line_breaks(before).nth(1).is_some() || line_breaks(after).nth(1).is_some()
 }
 
 pub(super) fn will_break(group: &Group<'_>) -> bool {

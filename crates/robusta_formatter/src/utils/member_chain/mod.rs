@@ -16,7 +16,7 @@ pub use chain_member::MemberChainSegment;
 pub use closing_brackets::{
     ClosingBrackets, MovedInBrackets, write_closing_brackets_group, write_moved_in_brackets,
 };
-pub use groups::{MemberGroups, MemberKind};
+pub use groups::{MemberGroups, MemberKind, follows_blank_line};
 pub use moved_in::{
     MovedInOperand, call_follows_closing_brackets, can_close_on_own_line, closes_on_own_line,
     closing_brackets_owner, innermost_cast_or_assignment, keeps_code_after_closing_brackets,
@@ -30,11 +30,12 @@ use crate::formatter::Comments;
 use crate::formatter::prelude::*;
 use crate::print::call_like_expression::arguments::is_function_like;
 use crate::print::call_like_expression::direct_call::format_before_arguments;
-use crate::source_text::{character_end, line_breaks};
 use crate::utils::assignment_like::AssignmentLikeLayout;
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
 use crate::utils::small_expression::is_small_expression;
-use crate::utils::{is_header_condition, starts_header_condition, starts_line};
+use crate::utils::{
+    is_header_condition, starts_code_after_operator, starts_header_condition, starts_line,
+};
 use fast_glob::glob_match;
 use groups::{Group, TailGroup, TailLines, will_break, write_group};
 use moved_in::{MovedIn, write_moved_in};
@@ -70,6 +71,9 @@ pub struct MemberChain<'p, 'a> {
     layout: MemberChainLayout,
     /// Whether a comment sits between a member and the code before it.
     has_comment: bool,
+    /// Whether a layout after an operator puts the first group on the head's
+    /// line.
+    can_merge_first_group: bool,
     /// The group that breaks after an operator, where the first group joins
     /// the head's line only once that group breaks and the chain starts the
     /// next line, as after a short name.
@@ -168,6 +172,8 @@ impl<'p, 'a> MemberChain<'p, 'a> {
                 tail.push(TailGroup { start, has_comment: comment });
             }
         }
+        let can_merge_first_group =
+            starts_code_after_operator(root.parent(), root.span()) && merges_where(true);
         let layout = MemberChainLayout::new(head.inner(), &groups, merges);
         Self {
             head,
@@ -175,6 +181,7 @@ impl<'p, 'a> MemberChain<'p, 'a> {
             tail,
             layout,
             has_comment,
+            can_merge_first_group,
             merges_where_broken,
             brackets: None,
             moved_in_operand: None,
@@ -244,11 +251,15 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         tail.iter().rev().skip(1).any(will_break)
     }
 
-    /// Whether `group` follows a blank line.
+    /// Whether `group` follows a blank line. The first group drops it in every
+    /// layout when one of them merges the group with the head.
     fn needs_empty_line(&self, group: TailGroup, f: &JavaFormatter<'_, 'a>) -> bool {
         let segment = self.segments[group.start];
-        if matches!(segment, MemberChainSegment::Array(_)) || group.has_comment {
-            // A comment keeps its own blank lines.
+        // A comment keeps its own blank lines.
+        if matches!(segment, MemberChainSegment::Array(_))
+            || group.has_comment
+            || (group.start == 0 && self.can_merge_first_group)
+        {
             return false;
         }
         let target = segment.target();
@@ -385,17 +396,6 @@ pub fn head_has_member_comment(mut head: &Expression<'_>, comments: &Comments<'_
             _ => return false,
         };
     }
-}
-
-/// Whether `gap`, the whitespace and `.` between `target` and the member after
-/// it, holds a blank line the chain keeps: two line breaks on one side of the
-/// `.`. The one after a standalone call goes, as in Oxc.
-pub fn follows_blank_line(target: &Expression<'_>, gap: &str) -> bool {
-    if matches!(target, Expression::MethodCall(call) if call.member().is_none()) {
-        return false;
-    }
-    let (before, after) = gap.split_at(character_end(gap, b'.').unwrap_or(0));
-    line_breaks(before).nth(1).is_some() || line_breaks(after).nth(1).is_some()
 }
 
 impl<'a> Format<'a, JavaFormatContext<'a>> for MemberChain<'_, 'a> {

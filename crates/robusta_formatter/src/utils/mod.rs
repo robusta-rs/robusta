@@ -74,16 +74,8 @@ fn header_condition_span(parent: &AstNodes<'_, '_>) -> Option<Span> {
 /// the layouts after its `->` starts its line only where they break before
 /// it, which they tell the method chain that starts it.
 pub fn starts_line(parent: &AstNodes<'_, '_>, span: Span) -> bool {
+    let (parent, span) = past_first_operands(parent, span);
     match parent {
-        AstNodes::BinaryExpression(binary) if binary.lhs.span() == span => {
-            starts_line(binary.parent(), binary.span)
-        }
-        AstNodes::InstanceofExpression(instanceof) if instanceof.operand.span() == span => {
-            starts_line(instanceof.parent(), instanceof.span)
-        }
-        AstNodes::ConditionalExpression(conditional) if conditional.condition.span() == span => {
-            starts_line(conditional.parent(), conditional.span)
-        }
         AstNodes::ExpressionStatement(_)
         | AstNodes::LambdaExpression(_)
         | AstNodes::SwitchRule(_)
@@ -96,5 +88,42 @@ pub fn starts_line(parent: &AstNodes<'_, '_>, span: Span) -> bool {
             invocation.qualifier.as_ref().is_none_or(|qualifier| qualifier.span() != span)
         }
         _ => false,
+    }
+}
+
+/// Whether the expression at `span`, or code it is the first operand of, takes
+/// the layouts after an operator: as an assigned value, a lambda's or switch
+/// rule's body, or an enhanced `for`'s iterable.
+pub fn starts_code_after_operator(parent: &AstNodes<'_, '_>, span: Span) -> bool {
+    let (parent, span) = past_first_operands(parent, span);
+    match parent {
+        AstNodes::VariableDeclarator(_)
+        | AstNodes::ElementValuePair(_)
+        | AstNodes::LambdaExpression(_)
+        | AstNodes::SwitchRule(_) => true,
+        AstNodes::AssignmentExpression(assignment) => assignment.value.span() == span,
+        AstNodes::EnhancedForStatement(statement) => statement.iterable.span() == span,
+        _ => false,
+    }
+}
+
+/// The parent and the span of the outermost expression that the one at `span`
+/// is the first operand of, or its own.
+fn past_first_operands<'n, 'a>(
+    mut parent: &'n AstNodes<'n, 'a>,
+    mut span: Span,
+) -> (&'n AstNodes<'n, 'a>, Span) {
+    loop {
+        let first = match parent {
+            AstNodes::BinaryExpression(binary) => binary.lhs.span(),
+            AstNodes::InstanceofExpression(instanceof) => instanceof.operand.span(),
+            AstNodes::ConditionalExpression(conditional) => conditional.condition.span(),
+            _ => return (parent, span),
+        };
+        if first != span {
+            return (parent, span);
+        }
+        span = parent.span();
+        parent = parent.parent();
     }
 }
