@@ -17,46 +17,6 @@ use robusta_formatter_core::{GroupId, write};
 use robusta_span::{GetSpan, Span};
 use std::iter::successors;
 
-/// The arguments of a call, or an array initializer, that end a broken
-/// chain's head where they break onto lines of their own. Broken that way,
-/// they move in to line up with the chain's lines after them.
-#[derive(Clone, Copy)]
-pub struct MovedInBrackets {
-    /// The call or the array initializer.
-    pub span: Span,
-    /// Whether the chain takes a header condition's double indent.
-    pub dart: bool,
-    /// The group that breaks after an operator, where the brackets end the
-    /// head only once it breaks.
-    pub where_broken: Option<GroupId>,
-}
-
-/// Write `brackets`, the arguments of the call at `span` or the array
-/// initializer there, moved in where they end a broken chain's head.
-pub fn write_moved_in_brackets<'a>(
-    span: Span,
-    brackets: &impl Format<'a, JavaFormatContext<'a>>,
-    f: &mut JavaFormatter<'_, 'a>,
-) {
-    let Some(moved_in) = f.context().moved_in_brackets(span) else {
-        brackets.fmt(f);
-        return;
-    };
-    let Some(id) = moved_in.where_broken else {
-        wrapped_indent(moved_in.dart, brackets).fmt(f);
-        return;
-    };
-    let Some(brackets) = f.intern(brackets) else { return };
-    let brackets = format_with(|f| f.write_element(brackets.clone()));
-    write!(
-        f,
-        [
-            if_group_breaks(&wrapped_indent(moved_in.dart, &brackets)).with_group_id(Some(id)),
-            if_group_fits_on_line(&brackets).with_group_id(Some(id)),
-        ]
-    );
-}
-
 /// An operand whose closing brackets start its last line, where it breaks
 /// inside them, before an operator or a `?` on a line of its own. The
 /// brackets move in with the lines inside them to line up with that line.
@@ -69,6 +29,9 @@ pub struct MovedInOperand {
     /// How far they move in where the code after them stays on their line: as
     /// far as the lines of the code around that code indent.
     pub around: OperatorIndent,
+    /// Whether the code after the brackets stays on their line where it fits
+    /// there, so a chain on one line moves them in only where it does not.
+    pub where_it_fits: bool,
     /// The group that breaks in the layout that keeps the code after the
     /// brackets on their line.
     pub joined: Option<GroupId>,
@@ -93,6 +56,7 @@ impl MovedInOperand {
             span,
             indent,
             around: OperatorIndent::NONE,
+            where_it_fits: false,
             joined: None,
             layouts: None,
             cast_breaks: None,

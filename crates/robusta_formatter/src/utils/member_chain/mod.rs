@@ -13,13 +13,14 @@ pub use after_brackets::{
 };
 pub use cast_breaks::CastGroups;
 pub use chain_member::MemberChainSegment;
-pub use closing_brackets::{ClosingBrackets, write_closing_brackets_group};
+pub use closing_brackets::{
+    ClosingBrackets, MovedInBrackets, write_closing_brackets_group, write_moved_in_brackets,
+};
 pub use groups::{MemberGroups, MemberKind};
 pub use moved_in::{
-    MovedInBrackets, MovedInOperand, call_follows_closing_brackets, can_close_on_own_line,
-    closes_on_own_line, closing_brackets_owner, innermost_cast_or_assignment,
-    keeps_code_after_closing_brackets, last_call_chain, lined_up_chain,
-    operand_that_keeps_its_operator, write_moved_in_brackets, write_moved_in_cast_operand,
+    MovedInOperand, call_follows_closing_brackets, can_close_on_own_line, closes_on_own_line,
+    closing_brackets_owner, innermost_cast_or_assignment, keeps_code_after_closing_brackets,
+    last_call_chain, lined_up_chain, operand_that_keeps_its_operator, write_moved_in_cast_operand,
     write_moved_in_operand,
 };
 
@@ -538,9 +539,10 @@ impl<'a> MemberChain<'_, 'a> {
 
     /// Write the chain from its formatted `head` and `tail` groups, which
     /// `empty_lines` tells a blank line before. The [brackets](Self::brackets)
-    /// group, if any, is that of the whole chain where only its calls'
-    /// brackets break, that of the last group where the chain breaks before
-    /// it, or the one [`Self::write_two_calls`] writes.
+    /// group, if any, is that of the whole chain where it cannot break before
+    /// its calls, an empty one before the chain on one line, that of the last
+    /// group where the chain breaks before it, or the one
+    /// [`Self::write_two_calls`] writes.
     fn write_groups(
         &self,
         head: &Group<'a>,
@@ -571,31 +573,23 @@ impl<'a> MemberChain<'_, 'a> {
             self.write_one_call(&head, &call, f);
             return;
         }
-        let with_brackets: SmallVec<[Group<'a>; 4]>;
-        let tail = match (brackets, tail.split_last()) {
-            (Some(brackets), Some((last, rest))) => {
-                let members = format_with(|f| brackets.write(&last.format_members(), false, f));
-                let last = Group { comments: last.comments.clone(), ..Group::new(&members, f) };
-                with_brackets = rest.iter().cloned().chain([last]).collect();
-                &with_brackets[..]
-            }
-            _ => tail,
-        };
 
         // On one line, the chain moves in with the closing brackets that end it.
         // Code that chooses among layouts reads a chain that merges its first
         // group only on a line of its own as one of two calls. Where it does
         // not merge it, its brackets stay.
         let moved_in_operand = self.moved_in_operand.filter(|moved_in| moved_in.joined.is_none());
-        let format_one_line = format_with(|f| {
-            let chain = format_with(|f| {
-                write_group(f, head);
-                for group in tail {
-                    write_group(f, group);
-                }
-            });
-            write_moved_in(&chain, moved_in_operand, f);
+        let last_breaks = will_break(tail.last().unwrap_or(head));
+        let one_line = format_with(|f| {
+            if let Some(brackets) = brackets {
+                brackets.write_before(last_breaks, f);
+            }
+            write_group(f, head);
+            for group in tail {
+                write_group(f, group);
+            }
         });
+        let format_one_line = format_with(|f| write_moved_in(&one_line, moved_in_operand, f));
 
         // The first line of a broken chain is its first operand, which stays
         // on one line after an assignment operator while it can. The lines
@@ -607,6 +601,7 @@ impl<'a> MemberChain<'_, 'a> {
             empty_lines,
             rest: self.first_line_end(f).map_or(0, |end| end + 1),
             dart: self.dart(),
+            brackets,
             moved_in: moved_in_operand.map(MovedInOperand::past_indented_lines),
         };
         let format_head = format_with(|f| {
@@ -652,10 +647,18 @@ impl<'a> MemberChain<'_, 'a> {
             if separated || self.groups_should_break(head, tail) {
                 write!(f, [group(&format_expanded)]);
             } else {
-                if will_break(tail.last().unwrap_or(head)) {
+                if last_breaks {
                     write!(f, [expand_parent()]);
                 }
-                write!(f, [best_fitting!(format_one_line, format_expanded)]);
+                if moved_in_operand.is_some_and(|moved_in| moved_in.where_it_fits) {
+                    // The line breaks in a best fitting element do not expand
+                    // the group around it, so the first line is measured flat.
+                    let joined = format_with(|f| write!(f, [best_fitting!(one_line, one_line)]));
+                    let joined = group(&joined).fits_last_line(true);
+                    write!(f, [best_fitting!(joined, format_one_line, format_expanded)]);
+                } else {
+                    write!(f, [best_fitting!(format_one_line, format_expanded)]);
+                }
             }
         });
         write!(f, [labelled(LabelId::of(JavaLabels::MemberChain), &format_content)]);
@@ -707,8 +710,7 @@ impl<'a> MemberChain<'_, 'a> {
         let between = format_with(|f| {
             write!(f, [head().measure_flat()]);
             if let Some(brackets) = brackets {
-                let empty = format_with(|_| {});
-                write!(f, [group(&empty).with_group_id(Some(brackets.group))]);
+                brackets.write_before(false, f);
             }
             write!(f, [call_line]);
         });
