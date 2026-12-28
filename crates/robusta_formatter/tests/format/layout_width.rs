@@ -5306,6 +5306,55 @@ fn a_right_operand_after_closing_brackets_stays_whole_before_a_conditional() {
 }
 
 #[test]
+fn a_logical_operator_after_an_operator_on_its_own_line_stays_only_where_it_fits() {
+    let source = "class A { void m() {
+return totals.value(order.x()) == limitForTheRegion && ready;
+return totals.value(order.x()) == limitForTheOrder && ready;
+return totalOf(order.xx(), y) > limitForTheRegion || isOpen(order);
+return totals.value(order.x()) == limitForTheRegion && ready ? SHIP : HOLD;
+return totals.value(order.x()) instanceof TheTotal total && total.ready();
+return totals.value(order.x()) instanceof LimitForTheRegion l && ready;
+boolean late = totals.value(a) == limitForTheRegion && ready;
+ship(totals.value(order.x()) == limitForTheRegion && ready);
+} }";
+    let options =
+        Options { line_width: line_width(37), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return totals.value(order.x())
+            == limitForTheRegion
+          && ready;
+        return totals.value(order.x())
+            == limitForTheOrder && ready;
+        return totalOf(order.xx(), y)
+            > limitForTheRegion
+          || isOpen(order);
+        return totals.value(order.x())
+              == limitForTheRegion
+            && ready
+          ? SHIP
+          : HOLD;
+        return totals.value(order.x())
+            instanceof TheTotal total
+          && total.ready();
+        return totals.value(order.x())
+            instanceof LimitForTheRegion
+              l && ready;
+        boolean late = totals.value(a)
+            == limitForTheRegion
+          && ready;
+        ship(
+          totals.value(order.x())
+              == limitForTheRegion
+            && ready
+        );
+      }
+    }
+    ");
+}
+
+#[test]
 fn code_after_a_block_that_an_argument_ends_with_fits_after_all_of_its_closing_brackets() {
     let source = r#"class A { void m() {
 return new Total(o -> { ship(o); }).value(order.xx(), order.yy()) ? SHIP : HOLD;

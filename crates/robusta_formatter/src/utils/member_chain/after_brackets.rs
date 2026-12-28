@@ -273,7 +273,11 @@ pub fn write_after_brackets_where_it_fits<'a>(
                     write_after_brackets(brackets, None, &joined, &own_lines, f);
                 }
                 (CodeAfterBrackets::Conditional, None) => own_lines.fmt(f),
-                (CodeAfterBrackets::Operator { .. }, _) => joined.fmt(f),
+                // Without a chain, no later layout keeps the brackets flat, so
+                // the operator is measured here, on the line it lands on.
+                (CodeAfterBrackets::Operator { .. }, _) => {
+                    group(&joined).should_expand(chain.is_none()).fmt(f);
+                }
             }
         })
     };
