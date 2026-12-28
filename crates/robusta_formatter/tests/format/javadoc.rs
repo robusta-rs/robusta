@@ -3116,6 +3116,31 @@ fn description_with_dot_ends_paragraphs_but_not_tag_descriptions() {
 }
 
 #[test]
+fn description_with_dot_reads_the_character_a_unicode_escape_spells() {
+    for dot in [DescriptionWithDot::Summary, DescriptionWithDot::Always] {
+        let options = settings(JavadocOptions { description_with_dot: dot, ..Default::default() });
+        for (text, end) in [
+            (r"x \u2026", ""),
+            (r"x \uu2026", ""),
+            (r"x \ud83d\ude00", ""),
+            (r"caf\u00e9", "."),
+            (r"x \ud835\udc00", "."),
+            (r"x \\u2026", "."),
+        ] {
+            for (source, expected) in [
+                (
+                    format!("/**\n * {text}\n */\nclass A {{}}\n"),
+                    format!("/** {text}{end} */\nclass A {{}}\n"),
+                ),
+                (format!("/// {text}\nclass A {{}}\n"), format!("/// {text}{end}\nclass A {{}}\n")),
+            ] {
+                assert_eq!(format_stable_with_options(&source, &options), expected, "{dot:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn description_with_dot_ends_the_paragraph_before_trailing_empty_tags() {
     let options = settings(JavadocOptions {
         description_with_dot: DescriptionWithDot::Always,
