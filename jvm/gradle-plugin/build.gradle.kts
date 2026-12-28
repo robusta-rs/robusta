@@ -35,6 +35,7 @@ listOf("apiElements", "runtimeElements").forEach { configurationName ->
 }
 
 val projectLicense = repositoryRoot.resolve("LICENSE")
+val thirdPartyLicense = repositoryRoot.resolve("THIRD-PARTY-LICENSE")
 
 dependencies {
     testImplementation(gradleApi())
@@ -80,12 +81,13 @@ val verifyDistributionLicenses = tasks.register("verifyDistributionLicenses") {
     description = "Verifies the license files shipped in the plugin jar."
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     dependsOn(tasks.jar)
-    inputs.files(projectLicense)
+    inputs.files(projectLicense, thirdPartyLicense)
     inputs.file(tasks.jar.flatMap { it.archiveFile })
     doLast {
         ZipFile(tasks.jar.get().archiveFile.get().asFile).use { archive ->
             mapOf(
                 "META-INF/LICENSE" to projectLicense,
+                "META-INF/THIRD-PARTY-LICENSE" to thirdPartyLicense,
             ).forEach { (path, expected) ->
                 val entry = requireNotNull(archive.getEntry(path)) {
                     "Plugin jar is missing $path"
@@ -191,6 +193,13 @@ val verifyPluginMetadata = tasks.register("verifyPluginMetadata") {
         require(Regex("\\\"org\\.gradle\\.plugin\\.api-version\\\"\\s*:\\s*\\\"$minimumGradleVersion\\\"").containsMatchIn(metadata)) {
             "Plugin module metadata does not declare Gradle $minimumGradleVersion compatibility"
         }
+    }
+}
+
+// The jar holds code ported from Spotless.
+tasks.processResources {
+    from(thirdPartyLicense) {
+        into("META-INF")
     }
 }
 
