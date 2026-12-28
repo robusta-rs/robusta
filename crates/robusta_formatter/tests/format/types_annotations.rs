@@ -6,7 +6,8 @@ use robusta_formatter::Options;
 
 use crate::fixtures::{
     check_contract_at_widths_and_modes, format_source as fmt,
-    format_source_with_options as fmt_with_options, format_stable, line_width,
+    format_source_with_options as fmt_with_options, format_stable, format_stable_with_options,
+    line_width,
 };
 
 fixture_tests! {
@@ -783,6 +784,156 @@ fn resource_and_loop_variable_annotations_break_as_local_variable_annotations_do
             String carrier : carriers) {}
         for (@Nullable
             ShippingCarrierRegistry registry : all) {}
+      }
+    }
+    ");
+}
+
+/// A line comment that ends the type's line leaves the annotations where they
+/// are without it, whatever its length.
+#[test]
+fn a_line_comment_before_a_name_leaves_the_annotations_in_place() {
+    let source = "class Orders {
+  @A Map<Customer, List<Invoice>> // the invoices of all customers
+  invoices = all();
+  @A Map<Customer, List<Invoice>> /// paid
+  invoices;
+  @A Map<Customer, List<Invoice>> // paid
+  invoices() {}
+  @A <T> Map<Customer, List<Invoice>> // paid
+  invoices() {}
+  void f(@A Map<Customer, List<Invoice>> // paid
+  invoices) {}
+  void f(@A Map<Customer, List<Invoice>>... // paid
+  invoices) {}
+  record R(@A Map<Customer, List<Invoice>> // paid
+  invoices) {}
+  void f() {
+    switch (o) { case @A Map<Customer, List<Invoice>> // paid
+      invoices -> {} }
+    if (o instanceof @A Map<Customer, List<Invoice>> // paid
+      invoices) {}
+  }
+  @interface I { @A Map<Customer, List<Invoice>> // paid
+    invoices(); }
+  class Map<K, V> { void f(@A Map<Customers, List<Invoice>> // paid
+    this) {} }
+}";
+    let options = Options { line_width: line_width(42), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class Orders {
+      @A
+      Map<Customer, List<Invoice>> // the invoices of all customers
+        invoices = all();
+      @A
+      Map<Customer, List<Invoice>> /// paid
+        invoices;
+
+      @A
+      Map<Customer, List<Invoice>> // paid
+          invoices() {}
+
+      @A
+      <T>
+          Map<Customer, List<Invoice>> // paid
+              invoices() {}
+
+      void f(
+        @A
+        Map<Customer, List<Invoice>> // paid
+          invoices
+      ) {}
+
+      void f(
+        @A
+        Map<Customer, List<Invoice>>... // paid
+          invoices
+      ) {}
+
+      record R(
+        @A
+        Map<Customer, List<Invoice>> // paid
+          invoices
+      ) {}
+
+      void f() {
+        switch (o) {
+          case @A
+              Map<Customer, List<Invoice>> // paid
+                invoices -> {}
+        }
+        if (o
+            instanceof @A
+              Map<Customer, List<Invoice>> // paid
+                invoices) {}
+      }
+
+      @interface I {
+        @A
+        Map<Customer, List<Invoice>> // paid
+            invoices();
+      }
+
+      class Map<K, V> {
+        void f(
+          @A
+          Map<Customers, List<Invoice>> // paid
+            this
+        ) {}
+      }
+    }
+    ");
+    let options = Options { line_width: line_width(60), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class Orders {
+      @A Map<Customer, List<Invoice>> // the invoices of all customers
+        invoices = all();
+      @A Map<Customer, List<Invoice>> /// paid
+        invoices;
+
+      @A Map<Customer, List<Invoice>> // paid
+          invoices() {}
+
+      @A <T>
+          Map<Customer, List<Invoice>> // paid
+              invoices() {}
+
+      void f(
+        @A Map<Customer, List<Invoice>> // paid
+          invoices
+      ) {}
+
+      void f(
+        @A Map<Customer, List<Invoice>>... // paid
+          invoices
+      ) {}
+
+      record R(
+        @A Map<Customer, List<Invoice>> // paid
+          invoices
+      ) {}
+
+      void f() {
+        switch (o) {
+          case @A Map<Customer, List<Invoice>> // paid
+                invoices -> {}
+        }
+        if (o
+            instanceof @A
+              Map<Customer, List<Invoice>> // paid
+                invoices) {}
+      }
+
+      @interface I {
+        @A Map<Customer, List<Invoice>> // paid
+            invoices();
+      }
+
+      class Map<K, V> {
+        void f(
+          @A Map<Customers, List<Invoice>> // paid
+            this
+        ) {}
       }
     }
     ");

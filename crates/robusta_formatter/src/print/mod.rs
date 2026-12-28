@@ -475,6 +475,16 @@ impl NameBreak {
             Self::Never => None,
         }
     }
+
+    /// The line break a comment forces where the name would move. The groups
+    /// that measure the name's break flat measure past this one too, so they
+    /// break as without the comment.
+    const fn forced_line(self) -> Line {
+        match self {
+            Self::IfNotFitsFlat | Self::IfNotFitsFirstFallback => hard_line_break().measure_flat(),
+            Self::IfNotFits | Self::Never => hard_line_break(),
+        }
+    }
 }
 
 /// A declared name after its type, moved to an indented line as `name_break`
@@ -499,7 +509,7 @@ fn format_name_after_type_with_indent<'a>(
     f: &mut JavaFormatter<'_, 'a>,
 ) {
     if comments_move_name(f.comments().comments_before(name_start)) {
-        format_separated_name(name_start, name, NameBreak::IfNotFits, double, f);
+        format_separated_name(name_start, name, name_break, double, f);
         return;
     }
     let Some(mode) = name_break.group_mode() else {
@@ -685,7 +695,7 @@ fn format_separated_name<'a>(
     if !line_end.is_empty() {
         // A line comment does not count toward the width of the type's line.
         FormatTrailingComments::Comments(line_end).fmt(f);
-        wrapped_indent(double, &format_args!(hard_line_break(), name)).fmt(f);
+        wrapped_indent(double, &format_args!(name_break.forced_line(), name)).fmt(f);
         return None;
     }
     let mut name_group = None;
