@@ -4,7 +4,8 @@ use insta::assert_snapshot;
 use robusta_formatter::{IndentStyle, Options};
 
 use crate::fixtures::{
-    assert_examples_print_as_shown, check_contract_at_widths_and_modes, format_source as fmt,
+    assert_examples_print_as_shown, check_contract_at_widths_and_modes,
+    check_formatter_contract_with_options, format_source as fmt,
     format_source_with_options as fmt_with_options, format_stable, format_stable_with_options,
     indent_width, line_width,
 };
@@ -7939,6 +7940,39 @@ fn a_comment_or_blank_line_between_members_breaks_a_chain_of_one_group() {
 
           .qux();
         d.e().f();
+      }
+    }
+    ");
+}
+
+#[test]
+fn a_blank_line_after_a_short_name_goes_where_a_layout_joins_the_first_call() {
+    let source = "class C { boolean f() { \
+                  run(o -> o\n\n.isOpenNowAndReady(a, b)); \
+                  run((P) o -> o\n\n.isOpenNowAndReady(a, b)); \
+                  run((o -> o\n\n.isOpenNowAndReady(a, b))); \
+                  s = o\n\n.nameAndRegion(first, second) + tail; \
+                  for (Line l : o\n\n.linesOf(first, second)) ship(l); \
+                  switch (s) { case A -> o\n\n.isOpenNowAndReady(a, b); } \
+                  return o\n\n.isReady(); } }";
+    let options = Options { line_width: line_width(30), ..Options::default() };
+    check_formatter_contract_with_options(source, &options).unwrap();
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class C {
+      boolean f() {
+        run(o -> o.isOpenNowAndReady(a, b));
+        run((P) o -> o.isOpenNowAndReady(a, b));
+        run((o -> o.isOpenNowAndReady(a, b)));
+        s = o.nameAndRegion(first, second) + tail;
+        for (Line l : o.linesOf(first, second))
+          ship(l);
+        switch (s) {
+          case A -> o.isOpenNowAndReady(a, b);
+        }
+        return o
+
+          .isReady();
       }
     }
     ");
