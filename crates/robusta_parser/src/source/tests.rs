@@ -228,7 +228,10 @@ fn read_from_reader_errors() {
 #[test]
 fn as_str() {
     let allocator = Allocator::default();
-    for bytes in inputs() {
+    let invalid_ends =
+        [&b"\x80"[..], b"\xC2", b"\xEF\xBB", b"\xC0\xAF", b"\xED\xA0\x80", b"\xF4\x90\x80\x80"]
+            .map(|end| [&text_of_len(8191), end].concat());
+    for bytes in inputs().into_iter().chain(invalid_ends) {
         let mut source = Source::read_from_reader(bytes.as_slice(), &allocator).unwrap();
         let expected = str::from_utf8(&bytes);
         assert_eq!(source.as_str(), expected);
