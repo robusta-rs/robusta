@@ -4421,6 +4421,93 @@ fn the_code_after_a_chain_of_two_calls_follows_its_brackets_after_a_head_without
 }
 
 #[test]
+fn closing_brackets_that_end_a_chain_on_one_line_move_in_before_an_operator_that_does_not_fit() {
+    // Where the first line does not fit, the chain breaks before its calls as
+    // without code after it, and its last call stays flat where it fits.
+    let source = "class A { void m() { \
+                  return orders.pending().each(order -> { ship(order); }) > limitForTheRegionOfTheCustomerInAll; \
+                  return orders.pending().each(order -> { ship(order); }) > limitForTheOrdersOfTheCustomerHere; \
+                  return orders.pending().each(order -> { ship(order); }) && ready; \
+                  return -orders.pending().each(order -> { ship(order); }) > limitForTheRegionOfTheCustomerInAll; \
+                  return (x = shop.open().each(order -> { ship(order); })) > limitForTheRegionOfTheCustomerInTotal; \
+                  boolean x = o.pending().each(order -> { ship(order); }) == limitForTheRegionOfTheCustomerInTotal; \
+                  go(orders.pending().each(new Handler() { void ship() {} }) > limitForTheRegionOfTheCustomerInTotal); \
+                  return ordersOfTheRegion.pending().each(order -> { ship(order); }) && ready && inStock; \
+                  return ordersOfTheRegion.pending().each(order -> { ship(order); }) ? SHIP : HOLD; \
+                  return orders.each(order -> { ship(order); }).any(order -> order.isLateFor(region)) > limit; \
+                  return (int) orders.pending().each(order -> { ship(order); }) > limitOfAll; \
+                  return o.all().any(o -> o.isLate()) > limitForTheOrders; \
+                  return orders.pending().each(order -> { ship(order); }) // c
+                  > limit; } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return orders.pending().each(order -> {
+            ship(order);
+          })
+          > limitForTheRegionOfTheCustomerInAll;
+        return orders.pending().each(order -> {
+          ship(order);
+        }) > limitForTheOrdersOfTheCustomerHere;
+        return orders.pending().each(order -> {
+          ship(order);
+        }) && ready;
+        return -orders.pending().each(order -> {
+            ship(order);
+          })
+          > limitForTheRegionOfTheCustomerInAll;
+        return (x = shop.open().each(order -> {
+            ship(order);
+          }))
+          > limitForTheRegionOfTheCustomerInTotal;
+        boolean x = o.pending().each(order -> {
+            ship(order);
+          })
+          == limitForTheRegionOfTheCustomerInTotal;
+        go(
+          orders.pending().each(new Handler() {
+              void ship() {}
+            })
+            > limitForTheRegionOfTheCustomerInTotal
+        );
+        return ordersOfTheRegion
+          .pending()
+          .each(order -> {
+            ship(order);
+          })
+          && ready
+          && inStock;
+        return ordersOfTheRegion
+          .pending()
+          .each(order -> {
+            ship(order);
+          }) ? SHIP : HOLD;
+        return orders
+          .each(order -> {
+            ship(order);
+          })
+          .any(order -> order.isLateFor(region))
+          > limit;
+        return (int) orders
+          .pending()
+          .each(order -> {
+            ship(order);
+          }) > limitOfAll;
+        return o.all().any(o -> o.isLate())
+          > limitForTheOrders;
+        return orders.pending().each(order -> {
+          ship(order);
+        }) // c
+          > limit;
+      }
+    }
+    ");
+}
+
+#[test]
 fn a_chain_of_two_calls_keeps_its_call_flat_after_a_head_that_breaks() {
     // As after a head that breaks for its width, the last call breaks only
     // where it does not fit, not to make room for the code after it.

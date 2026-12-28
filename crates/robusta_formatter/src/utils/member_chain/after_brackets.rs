@@ -131,6 +131,7 @@ pub fn write_after_brackets_where_it_fits<'a>(
             .map_or(chain_moves_in.unwrap_or(operand.span()), GetSpan::span),
         indent,
         around: after.around(),
+        where_it_fits: false,
         joined: Some(joined),
         layouts,
         cast_breaks,

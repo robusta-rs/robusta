@@ -1,5 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_formatter/src/utils/member_chain/groups.rs
 
+use super::closing_brackets::{ClosingBrackets, write_closing_brackets_group};
 use super::moved_in::{MovedInOperand, write_moved_in};
 use crate::formatter::Comments;
 use crate::formatter::prelude::*;
@@ -60,6 +61,8 @@ pub(super) struct TailLines<'t, 'a> {
     pub(super) rest: usize,
     /// Whether the groups take a header condition's double indent.
     pub(super) dart: bool,
+    /// The closing brackets that end the last group, whose group it takes.
+    pub(super) brackets: Option<ClosingBrackets>,
     /// How the closing brackets that end the last group move in past its line,
     /// if they do.
     pub(super) moved_in: Option<MovedInOperand>,
@@ -77,8 +80,11 @@ impl<'a> TailLines<'_, 'a> {
             if let Some(comments) = &group.comments {
                 f.write_element(comments.clone());
             }
-            let moved_in = self.moved_in.filter(|_| index + 1 == self.tail.len());
-            write_moved_in(&group.format_members(), moved_in, f);
+            let is_last = index + 1 == self.tail.len();
+            let brackets = self.brackets.filter(|_| is_last);
+            let members = group.format_members();
+            let members = format_with(|f| write_closing_brackets_group(&members, brackets, f));
+            write_moved_in(&members, self.moved_in.filter(|_| is_last), f);
         }
     }
 

@@ -266,9 +266,11 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
         }
         // The closing brackets that end the first operand move in with the
         // lines inside them to line up with an operator line after them, or
-        // with the `?` after a conditional's test that this starts. Where this
-        // operator takes the line after them, they line up with it rather
-        // than with the operators around these, which indent less.
+        // with the `?` after a conditional's test that this starts. Before an
+        // operator that can stay after them, they move in only where it does
+        // not fit there. Where this operator takes the line after them, they
+        // line up with it rather than with the operators around these, which
+        // indent less.
         let handed = f.context_mut().take_moved_in_operand(left.span());
         // An operator after a call on the brackets' line takes its own line
         // in the layout of the code around these operands that puts it there.
@@ -279,10 +281,15 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for Operands<'a, '_> {
             }
             line => line,
         };
-        let own = (self.indent.indents() && matches!(line, OperatorLine::OwnLine { .. }))
+        let where_it_fits = matches!(line, OperatorLine::WhereItFits { .. });
+        let moves_in = where_it_fits || matches!(line, OperatorLine::OwnLine { .. });
+        let own = (self.indent.indents() && moves_in)
             .then(|| first_operand_with_closing_brackets(&left, f))
             .flatten()
-            .map(|operand| MovedInOperand::new(operand.span(), self.indent));
+            .map(|operand| MovedInOperand {
+                where_it_fits,
+                ..MovedInOperand::new(operand.span(), self.indent)
+            });
         let moved_in = own.or(handed);
         // A conditional whose `?` can stay after the brackets tells them
         // which of its layouts keeps it there.
@@ -316,7 +323,8 @@ impl<'a> Operands<'a, '_> {
     /// closing brackets that start their line, the operator stays only before
     /// a small right side, where the operators indent past the brackets and it
     /// has a group of its own, as operators of one kind break together. An
-    /// operator that lines up with the brackets stays only where it fits.
+    /// operator that lines up with the brackets of a chain broken before its
+    /// calls stays only where it fits.
     fn line_after(
         &self,
         operand: &AstNode<'_, 'a, Expression<'a>>,
@@ -339,6 +347,7 @@ impl<'a> Operands<'a, '_> {
                     let brackets = brackets(operand);
                     return OperatorLine::AfterBrackets { brackets, operator_line, own_line: None };
                 }
+                return OperatorLine::WhereItFits { brackets: brackets(operand) };
             }
         } else if let Some(operand) = first_operand_with_closing_brackets(operand, f) {
             return OperatorLine::OwnLine { brackets: brackets(&operand) };
@@ -370,7 +379,7 @@ impl<'a> Operands<'a, '_> {
                     && !binary.has_same_kind_neighbor()
                     && operand_that_keeps_its_operator(operand, f).is_some()
             }
-            OperatorLine::OwnLine { .. } => false,
+            OperatorLine::OwnLine { .. } | OperatorLine::WhereItFits { .. } => false,
         }
     }
 
@@ -407,7 +416,11 @@ impl<'a> Operands<'a, '_> {
         let has_comment = binary.has_comment_before_right(f);
         // A comment keeps the operator off the line of the brackets before.
         let line = match line {
-            OperatorLine::AfterBrackets { .. } if has_comment => OperatorLine::Break,
+            OperatorLine::AfterBrackets { .. } | OperatorLine::WhereItFits { .. }
+                if has_comment =>
+            {
+                OperatorLine::Break
+            }
             line => line,
         };
         // The next operator follows the right side as it follows the first operand.
@@ -433,7 +446,17 @@ impl<'a> Operands<'a, '_> {
             !(binary.has_same_kind_neighbor() || (self.inside_condition && binary.is_logical()));
 
         line.write_own_line(f);
-        if should_group {
+        if let OperatorLine::WhereItFits { brackets } = line {
+            let Some(code) = f.intern(&operator_and_right) else { return next_line };
+            let code = format_with(|f| f.write_element(code.clone()));
+            write!(
+                f,
+                [
+                    if_group_breaks(&group(&code).measure_flat()).with_group_id(Some(brackets)),
+                    if_group_fits_on_line(&group(&code)).with_group_id(Some(brackets)),
+                ]
+            );
+        } else if should_group {
             // A line comment printed between the sides breaks the line before the operator,
             // as does one moved behind a postfix operator ending the left side.
             let should_break = f.comments().moved_line_comment_at(left_end).is_some()
@@ -634,13 +657,20 @@ pub enum OperatorLine {
     /// A line break where the group of the operand before breaks, whose
     /// closing brackets then start their line, and otherwise [`Self::Break`].
     OwnLine { brackets: GroupId },
+    /// [`Self::Break`], in a group that is measured flat where the group of
+    /// the operand before breaks: a chain on one line, whose closing brackets
+    /// then start their line, moves them in where the operator does not fit
+    /// after them.
+    WhereItFits { brackets: GroupId },
 }
 
 impl OperatorLine {
     /// The group of the closing brackets before the operator, if any.
     const fn brackets(self) -> Option<GroupId> {
         match self {
-            Self::AfterBrackets { brackets, .. } | Self::OwnLine { brackets } => Some(brackets),
+            Self::AfterBrackets { brackets, .. }
+            | Self::OwnLine { brackets }
+            | Self::WhereItFits { brackets } => Some(brackets),
             Self::Break => None,
         }
     }
@@ -678,7 +708,7 @@ impl OperatorLine {
         f: &mut JavaFormatter<'_, 'a>,
     ) {
         match self {
-            Self::Break => {
+            Self::Break | Self::WhereItFits { .. } => {
                 format_operator_and_break(operator, operand_span, f);
                 operand.fmt(f);
             }

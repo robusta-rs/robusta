@@ -2,6 +2,7 @@ use super::MemberChain;
 use super::moved_in::write_moved_in;
 use crate::formatter::prelude::*;
 use robusta_formatter_core::{GroupId, write};
+use robusta_span::Span;
 
 /// The group that breaks where closing brackets start the last line of the
 /// code it holds, which the code after them reads to follow them.
@@ -116,6 +117,15 @@ impl ClosingBrackets {
         layouts.write(&joined, &flat, &other, f);
     }
 
+    /// Writes the group with no content, broken as `breaks` says, before a call
+    /// that the layout around it measures. A group around a call that holds a
+    /// body would measure all of the call broken.
+    pub(super) fn write_before(self, breaks: bool, f: &mut JavaFormatter<'_, '_>) {
+        let empty = format_with(|_| {});
+        let empty = group(&empty).with_group_id(Some(self.group));
+        if breaks { empty.expand_alone() } else { empty }.fmt(f);
+    }
+
     fn group<'c, 'a>(
         self,
         content: &'c impl Format<'a, JavaFormatContext<'a>>,
@@ -148,6 +158,46 @@ impl<'a> MemberChain<'_, 'a> {
         let calls = format_with(|f| write_moved_in(&calls, self.moved_in_operand, f));
         write_closing_brackets_group(&calls, chain_brackets, f);
     }
+}
+
+/// The arguments of a call, or an array initializer, that end a broken
+/// chain's head where they break onto lines of their own. Broken that way,
+/// they move in to line up with the chain's lines after them.
+#[derive(Clone, Copy)]
+pub struct MovedInBrackets {
+    /// The call or the array initializer.
+    pub span: Span,
+    /// Whether the chain takes a header condition's double indent.
+    pub dart: bool,
+    /// The group that breaks after an operator, where the brackets end the
+    /// head only once it breaks.
+    pub where_broken: Option<GroupId>,
+}
+
+/// Write `brackets`, the arguments of the call at `span` or the array
+/// initializer there, moved in where they end a broken chain's head.
+pub fn write_moved_in_brackets<'a>(
+    span: Span,
+    brackets: &impl Format<'a, JavaFormatContext<'a>>,
+    f: &mut JavaFormatter<'_, 'a>,
+) {
+    let Some(moved_in) = f.context().moved_in_brackets(span) else {
+        brackets.fmt(f);
+        return;
+    };
+    let Some(id) = moved_in.where_broken else {
+        wrapped_indent(moved_in.dart, brackets).fmt(f);
+        return;
+    };
+    let Some(brackets) = f.intern(brackets) else { return };
+    let brackets = format_with(|f| f.write_element(brackets.clone()));
+    write!(
+        f,
+        [
+            if_group_breaks(&wrapped_indent(moved_in.dart, &brackets)).with_group_id(Some(id)),
+            if_group_fits_on_line(&brackets).with_group_id(Some(id)),
+        ]
+    );
 }
 
 /// Writes `content` in the group of `brackets`, where there is one, for the
