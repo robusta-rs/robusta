@@ -2814,6 +2814,33 @@ fn a_cast_indents_deferred_comments_that_need_a_line_break() {
 }
 
 #[test]
+fn a_cast_in_a_header_indents_deferred_comments_as_a_wrapped_line() {
+    let source = "class A { void m() {
+        if ((List<Order>
+        /* a */ /* b */
+        ) findAllOpenOrdersFor(customer)) ship();
+        for (Order o : (List<Order>
+        /* a */ /* b */
+        ) findAllOpenOrdersFor(customer)) ship();
+    } }";
+    assert_snapshot!(fmt(source), @"
+    class A {
+      void m() {
+        if ((List<Order>)
+            /* a */ /* b */
+            findAllOpenOrdersFor(customer))
+          ship();
+        for (Order o : (List<Order>)
+            /* a */ /* b */
+            findAllOpenOrdersFor(customer))
+          ship();
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
 fn multi_line_block_comments_around_operator_tokens_are_stable_on_a_second_pass() {
     let source = "class A { void m() {
         a

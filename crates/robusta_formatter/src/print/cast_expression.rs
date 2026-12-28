@@ -91,7 +91,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
                 }
             }
             OperandLayout::Inline | OperandLayout::SoftBreak => {
-                group(&soft_line_indent_or_space(&operand)).fmt(f);
+                let line = soft_line_break_or_space();
+                group(&wrapped_indent(in_header, &format_args!(line, operand))).fmt(f);
             }
             OperandLayout::HardBreak => {
                 wrapped_indent(in_header, &format_args!(hard_line_break(), operand)).fmt(f);

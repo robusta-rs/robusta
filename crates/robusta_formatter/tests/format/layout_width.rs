@@ -6924,12 +6924,12 @@ if ((boolean) """
           """)
           == limitFor(order.region(), today);
         if ((boolean)
-          """
-          a
-          """.formatted(
-            order.customer(),
-            order.region()
-          )) return ship(order);
+            """
+            a
+            """.formatted(
+              order.customer(),
+              order.region()
+            )) return ship(order);
       }
     }
     "#);
