@@ -1995,3 +1995,26 @@ fn instance_creation_keyword_comments_lead_what_follows_them() {
         check_contract_at_widths_and_modes(&source);
     }
 }
+
+#[test]
+fn a_line_comment_between_type_arguments_and_a_name_does_not_count_toward_the_width() {
+    use crate::fixtures::{format_stable_with_options, line_width};
+    use robusta_formatter::Options;
+
+    let options = Options { line_width: line_width(40), ..Options::default() };
+    for (type_arguments, name) in [
+        ("Holder::<Bar, Bazzz>", "name"),
+        ("Holder::<Bar, Bazzz>", "new"),
+        ("holder.<Bar, Bazzz>", "name(a)"),
+        ("new <Bar, Bazzz>", "Name(a)"),
+    ] {
+        for comment in ["// c", "// a comment that is longer than the line"] {
+            let source = format!("class A {{ Object x = {type_arguments} {comment}\n{name}; }}");
+            assert_eq!(
+                format_stable_with_options(&source, &options),
+                format!("class A {{\n  Object x = {type_arguments} {comment}\n  {name};\n}}\n")
+            );
+            check_contract_at_widths_and_modes(&source);
+        }
+    }
+}

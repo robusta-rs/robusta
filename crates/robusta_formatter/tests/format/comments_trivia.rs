@@ -3140,7 +3140,7 @@ fn comments_around_nodeless_tokens_keep_their_line_and_side() {
         m = new int[3][
           // d
         ];
-        r = Box::<String>/* e */ new;
+        r = Box::<String> /* e */ new;
       }
     }
     ");

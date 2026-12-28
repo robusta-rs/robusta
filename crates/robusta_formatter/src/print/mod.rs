@@ -1005,12 +1005,10 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ConstructorInvocation<'a>> {
         };
         let keyword_start = f.comments().token_start_after(before_keyword);
         let keyword_end = keyword_end(f, keyword_start);
-        let parent = self.as_ast_nodes();
         let close_end = argument_list_end(f, &node.args, keyword_end);
         let invocation = format_with(|f| {
             if let Some(type_args) = self.type_args() {
                 format_type_arguments_before_name(f, &type_args);
-                format_node_leading_comments(&parent, keyword_start, f);
             }
             keyword.fmt(f);
         });

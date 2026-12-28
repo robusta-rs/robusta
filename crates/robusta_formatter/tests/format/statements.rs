@@ -853,7 +853,7 @@ fn comments_before_a_statement_head_follow_its_opener() {
       }
 
       A(long x) {
-        <T>/* c */ this(1);
+        <T> /* c */ this(1);
       }
 
       void m() {
