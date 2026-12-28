@@ -10,8 +10,7 @@ use crate::print::call_like_expression::direct_call::{
     DirectCall, LambdaGroups, direct_call_arguments,
 };
 use crate::utils::assignment_like::{
-    AssignmentLikeLayout, set_operands_layout, set_starting_chain_layout,
-    starts_next_line_after_comments,
+    AssignmentLikeLayout, set_operands_layout, set_starting_chain_layout, starts_next_line,
 };
 use crate::utils::braced_body::format_head_body;
 use robusta_ast::{Comment, Expression, LambdaBody, LambdaExpression, match_expression};
@@ -526,12 +525,12 @@ impl<'a> Format<'a, JavaFormatContext<'a>> for LambdaChain<'a, '_> {
 
 /// Whether the expression body of the lambda, or of the last lambda in the
 /// chain it starts, takes the layouts of an assignment's right side after its
-/// `->`: one that does not [start the next line](starts_next_line_after_comments)
+/// `->`: one that does not [start the next line](starts_next_line)
 /// anyway. Otherwise the last body starts the next line.
 pub fn body_takes_layouts(lambda: &LambdaExpression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
     lambda.get_expression().is_some_and(|body| match body {
         Expression::Lambda(next) => body_takes_layouts(next, f),
-        body => !starts_next_line_after_comments(comments_leading_body(lambda, f), Some(body), f),
+        body => !starts_next_line(comments_leading_body(lambda, f), Some(body), f),
     })
 }
 

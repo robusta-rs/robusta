@@ -302,7 +302,7 @@ fn comments_before_an_import_modifier_lead_the_name() {
         ("import // c\nstatic a.B;", "import static // c\na.B;\n"),
         ("import\n// c\nstatic a.B;", "import static\n// c\na.B;\n"),
         ("import\n/* c */\nstatic a.B;", "import static\n/* c */\na.B;\n"),
-        ("import\n/* c */ static a.B;", "import static\n/* c */ a.B;\n"),
+        ("import\n/* c */ static a.B;", "import static /* c */ a.B;\n"),
         ("import /* c */\nstatic a.*;", "import static /* c */\na.*;\n"),
         ("import /* c */ module a;", "import module /* c */ a;\n"),
         ("import // c\nmodule a;", "import module // c\na;\n"),

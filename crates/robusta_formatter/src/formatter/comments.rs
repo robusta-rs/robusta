@@ -444,6 +444,13 @@ impl<'c> Comments<'_, 'c> {
         self.comments_before(start).iter().any(Comment::followed_by_newline)
     }
 
+    /// Whether the pending comments before `start` take lines of their own: the first starts a line,
+    /// and one of them ends its line. Those on the line of the code they lead belong to that line.
+    pub(crate) fn lead_on_own_line(&self, start: u32) -> bool {
+        self.comments_before(start).first().is_some_and(Comment::preceded_by_newline)
+            && self.has_leading_own_line_comment(start)
+    }
+
     /// The last printed comment when it is a line comment starting at or after `pos`:
     /// a pending `line_suffix` the printer flushes at the next line break.
     pub(crate) fn printed_line_comment_after(&self, pos: u32) -> Option<Comment> {
@@ -510,6 +517,20 @@ impl<'c> Comments<'_, 'c> {
     pub(crate) fn comment_ends_line_before_opener(&self, start: u32) -> bool {
         self.all_comments_in_range(start, self.token_start_after(start))
             .any(|comment| comment.is_line() || comment.preceded_by_newline())
+    }
+
+    /// The start of the code at `pos` with the comments that lead it on its line.
+    pub(crate) fn start_with_comments_on_line(&self, pos: u32) -> u32 {
+        self.inner[..self.inner.partition_point(|comment| comment.span.end <= pos)]
+            .iter()
+            .rev()
+            .take_while(|comment| {
+                !comment.is_multiline_block()
+                    && !comment.followed_by_newline()
+                    && self.token_start_after(comment.span.end) == pos
+            })
+            .last()
+            .map_or(pos, |comment| comment.span.start)
     }
 
     /// Every comment that starts at or after `pos`.

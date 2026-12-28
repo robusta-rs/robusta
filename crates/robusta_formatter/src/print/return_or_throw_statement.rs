@@ -55,8 +55,8 @@ pub fn format_keyword_expression_statement<'ast>(
 }
 
 /// Whether a comment after the keyword of the `return`, `throw`, or `yield`
-/// at `statement_start` ends a line or starts one, which puts the value at
-/// `value_start` on the next line. Printed comments count too.
+/// at `statement_start` ends a line, which puts the value at `value_start` on
+/// the next line. Printed comments count too.
 pub fn value_starts_next_line(
     statement_start: u32,
     value_start: u32,

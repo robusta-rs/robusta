@@ -1959,9 +1959,7 @@ fn comments_between_modifiers_lead_or_trail_them() {
     // c
     class A {
       private /* d */ final /* e */ int x;
-      final
-      /* f */
-      int y;
+      final /* f */ int y;
 
       public
       // g
@@ -1978,13 +1976,11 @@ fn comments_between_modifiers_lead_or_trail_them() {
 
     final /* j */ class D {}
 
-    final
-    /* k */
-    class E {}
+    final /* k */ class E {}
 
     final
-
     // l
+
     class F {}
     ");
     check_contract_at_widths_and_modes(source);
@@ -2123,8 +2119,7 @@ fn text_block_defaults_keep_their_indent_after_a_commented_parameter_list() {
             insta::allow_duplicates! { assert_snapshot!(format_stable_with_options(source, &options), @r#"
             @interface Doc {
               String value( // ride
-              ) /* gap */ default
-              /** note */ """
+              ) /* gap */ default /** note */ """
                 Text
                 """;
 

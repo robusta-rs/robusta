@@ -40,36 +40,48 @@ fn format_inline_modifiers<'parent, 'ast: 'parent>(
 }
 
 /// Print `nodes` through their generated passes, each followed by a space, or
-/// by a line break when its trailing pass printed a comment that rides a line
-/// suffix, a line comment or one starting a later line, which would otherwise
-/// print past the code that follows. A `line_suffix_boundary` would fail the
-/// fit measurement of an annotation's arguments and expand them.
+/// by a line break when its trailing pass printed a line comment, which rides a
+/// line suffix and would otherwise print past the code that follows. A
+/// `line_suffix_boundary` would fail the fit measurement of an annotation's
+/// arguments and expand them. The comments from the first that starts a line
+/// lead the code that follows, which can be a keyword with no leading pass.
 pub fn format_inline_nodes<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     nodes: impl IntoIterator<Item = impl Format<'ast, JavaFormatContext<'ast>> + GetSpan>,
 ) {
     for node in nodes {
-        if format_node_ending_line(f, &node) {
+        let leading = comment_starting_line_after(node.span().end, f);
+        let ends_line = format_node_ending_line(f, &node, leading.map(|(start, _)| start));
+        let code_start = leading.map(|(_, code_start)| code_start);
+        if ends_line || code_start.is_some_and(|start| f.comments().lead_on_own_line(start)) {
             hard_line_break().fmt(f);
         } else {
             space().fmt(f);
         }
+        if let Some(code_start) = code_start {
+            format_leading_comments(Span::empty(code_start)).fmt(f);
+        }
     }
 }
 
-/// Print `node` through its generated passes, and return whether its trailing
-/// pass printed a comment that must end the line, as in [`format_inline_nodes`].
+/// Print `node` with the comments that trail it, up to one starting at
+/// `leading_start` that leads the code after it, and return whether a line
+/// comment among them must end the line.
 fn format_node_ending_line<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     node: &(impl Format<'ast, JavaFormatContext<'ast>> + GetSpan),
+    leading_start: Option<u32>,
 ) -> bool {
     let printed = f.comments().printed_comments().len();
-    node.fmt(f);
+    match leading_start {
+        Some(start) => format_content_without_comments_after(node, start, f),
+        None => node.fmt(f),
+    }
     let end = node.span().end;
     // A comment hoisted ahead of the statement was printed before the node.
-    f.comments().printed_comments()[printed..].iter().any(|comment| {
-        comment.span.start >= end && (comment.is_line() || comment.preceded_by_newline())
-    })
+    f.comments().printed_comments()[printed..]
+        .iter()
+        .any(|comment| comment.span.start >= end && comment.is_line())
 }
 
 /// Format the modifiers of a type pattern directly after `instanceof` or
@@ -105,7 +117,7 @@ pub fn format_pattern_modifiers<'ast>(
                     format_content_without_comments_after(&annotation, comment_start, f);
                     true
                 }
-                _ => format_node_ending_line(f, &annotation),
+                _ => format_node_ending_line(f, &annotation, None),
             };
         let first = annotations.next().expect("a leading annotation");
         let mut ends_line = format_annotation(f, first);

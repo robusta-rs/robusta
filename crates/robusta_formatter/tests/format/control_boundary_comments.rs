@@ -489,24 +489,16 @@ fn header_opener_comments_break_where_they_print_a_break() {
 }
 
 #[test]
-fn catch_comments_starting_a_line_break_the_parentheses() {
-    // The leading pass starts a line before such a comment, so the
-    // parentheses break, as they do in an `if` header.
+fn a_comment_starting_a_line_before_code_breaks_no_header_parentheses() {
     let source = "class A { void f() { try {} catch (\n/* c */ E e) {} \
                   try {} catch\n/* x */ (A | B e) {} if (\n/* c */ x) {} } }";
     check_contract_at_widths_and_modes(source);
     assert_snapshot!(fmt(source), @"
     class A {
       void f() {
-        try {} catch (
-          /* c */ E e
-        ) {}
-        try {} catch (
-          /* x */ A | B e
-        ) {}
-        if (
-          /* c */ x
-        ) {}
+        try {} catch (/* c */ E e) {}
+        try {} catch (/* x */ A | B e) {}
+        if (/* c */ x) {}
       }
     }
     ");

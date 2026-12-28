@@ -2105,8 +2105,7 @@ fn comments_before_a_lambda_arrow_stay_on_the_signature_line_or_lead_the_body() 
         x = (a) ->
           // c
           b;
-        x = (a) ->
-          /* c */ b;
+        x = (a) -> /* c */ b;
         x = (a) ->
           /* c
            */
@@ -2952,9 +2951,8 @@ fn a_block_comment_starting_its_line_before_an_assignment_operator_moves_to_its_
         AutoCloseable resourceWithAVeryLongName = /** */
           someVeryLongFactoryName.openTheResource(argument);
         try (
-          AutoCloseable
-            /* b */ resourceWithAVeryLongName = /* c */
-              someVeryLongFactoryName.openTheResource(argument)
+          AutoCloseable /* b */ resourceWithAVeryLongName = /* c */
+            someVeryLongFactoryName.openTheResource(argument)
         ) {}
         int in = /* m
      n */ open();
@@ -3605,8 +3603,7 @@ fn array_creation_own_line_comments_stay_before_the_initializer_brace() {
       int[] a = new int[]
         /* outer */
         {10};
-      int[] b = new int[]
-        /* first
+      int[] b = new int[] /* first
        second */ {20};
     }
     ");
@@ -4986,9 +4983,7 @@ fn comments_before_a_creation_list_lead_its_first_argument_or_trail_the_class() 
           /* c */
           x
         );
-        new B(
-          /* c */ 2
-        );
+        new B(/* c */ 2);
         new Foo /* inside */();
         new Foo( // c
         );

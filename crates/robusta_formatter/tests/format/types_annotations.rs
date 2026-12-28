@@ -1013,7 +1013,7 @@ fn comments_after_inline_annotations_lead_the_code_on_their_line() {
 }
 
 #[test]
-fn comments_after_inline_annotations_and_keyword_modifiers_keep_their_lines() {
+fn comments_after_inline_annotations_and_keyword_modifiers_lead_the_code_on_their_line() {
     let source = "class C { void m(@A\n\n// a\nint x, final\n/* b */ int y) {\n\
                   for (@A\n\n/* c */ int i = 0; i < 1; i++) {}\n\
                   for (@A\n/* d */ String s : values) {}\n\
@@ -1026,9 +1026,7 @@ fn comments_after_inline_annotations_and_keyword_modifiers_keep_their_lines() {
         @A
         // a
         int x,
-        final
-        /* b */
-        int y
+        final /* b */ int y
       ) {
         for (
           @A
@@ -1633,8 +1631,7 @@ fn comments_before_a_first_dimension_annotation_lead_it() {
 
       @C [] d;
       int /* e */ @C [] f;
-      int g
-      /* h */ @C [] = null;
+      int g /* h */ @C [] = null;
       int i
       // j
 
@@ -1650,10 +1647,7 @@ fn comments_before_a_first_dimension_annotation_lead_it() {
         return null;
       }
 
-      void o(
-        int p
-        /* q */ @C []
-      ) {}
+      void o(int p /* q */ @C []) {}
     }
     ");
     check_contract_at_widths_and_modes(source);
