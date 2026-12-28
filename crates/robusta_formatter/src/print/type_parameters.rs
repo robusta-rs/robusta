@@ -10,6 +10,7 @@ use crate::print::annotations::{format_annotations_grouped, format_type_annotati
 use crate::print::intersection_type::{format_additional_bound, format_type_bounds};
 use crate::print::{FormatWrite, format_wrapped_continuation};
 use crate::utils::format_node_without_trailing_comments::format_content_without_comments_after;
+use crate::utils::statement_body::write_comments_between_blocks;
 use robusta_ast::{
     ClassType, TypeArgument, TypeArguments, TypeParameter, TypeParameters, WildcardBound,
     WildcardTypeArgument, match_class_type,
@@ -160,12 +161,18 @@ fn is_simple_type(argument: &TypeArgument<'_>) -> bool {
 }
 
 /// Type arguments written before a name, as in `this.<T>m()` or `new <T> B()`.
-/// The comments after them lead the name rather than trail them.
+/// The comments between them keep their positions, and a line comment starts
+/// the name on the next line.
 pub fn format_type_arguments_before_name<'a>(
     f: &mut JavaFormatter<'_, 'a>,
     arguments: &AstNode<'_, 'a, TypeArguments<'a>>,
 ) {
-    format_content_without_comments_after(arguments, arguments.span.end, f);
+    let end = arguments.span.end;
+    format_content_without_comments_after(arguments, end, f);
+    let comments = f.comments().comments_before(f.comments().token_start_after(end));
+    if !comments.is_empty() && write_comments_between_blocks(comments, f) {
+        space().fmt(f);
+    }
 }
 
 /// Whether a type at `node` is part of a type declaration's type parameters or

@@ -1,7 +1,7 @@
 use robusta_ast::MethodReference;
 use robusta_span::GetSpan;
 
-use crate::ast_nodes::{AstNode, impls::ast_nodes::format_node_leading_comments};
+use crate::ast_nodes::AstNode;
 use crate::formatter::prelude::*;
 use crate::print::FormatWrite;
 use crate::print::member_expression::{
@@ -32,12 +32,6 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, MethodReference<'a>> {
             if let Some(name) = self.name() {
                 name.fmt(f);
             } else {
-                if let Some(type_args) = &self.type_args {
-                    // `new` has no node, so it takes the leading pass here.
-                    let new_start =
-                        f.comments().position_after_character(type_args.span.end, b'n') - 1;
-                    format_node_leading_comments(&self.as_ast_nodes(), new_start, f);
-                }
                 "new".fmt(f);
             }
         });

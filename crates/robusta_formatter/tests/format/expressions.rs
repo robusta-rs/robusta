@@ -4937,12 +4937,12 @@ fn comments_before_a_call_or_creation_list_stay_before_its_delimiter() {
       void m() {
         foo /* a */(x);
         foo /* b */();
-        this.<T>/* c */ foo(x);
-        Foo.<T>/* d */ bar();
+        this.<T> /* c */ foo(x);
+        Foo.<T> /* d */ bar();
         a.b() /* e */
           .c /* f */(y);
         new Foo /* h */<> /* i */();
-        Object r = Foo::<T>/* j */ bar;
+        Object r = Foo::<T> /* j */ bar;
         if (o instanceof Point /* k */(int x, int y)) {}
       }
     }
@@ -4962,7 +4962,7 @@ fn line_comments_before_a_call_list_move_inside_it() {
         a.b( // b
           y
         ).c(z);
-        a.<T>/* t */ d( // d
+        a.<T> /* t */ d( // d
         );
       }
     }
