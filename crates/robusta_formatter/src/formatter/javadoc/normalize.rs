@@ -10,9 +10,10 @@ pub fn normalize_tag_name(flow: &mut Flow) {
 }
 
 /// Insert a period at byte `end` of `atom` when the text before it ends in a
-/// letter or digit.
+/// letter or digit, which a Unicode escape can spell.
 pub fn append_trailing_dot(atom: &mut String, end: usize) {
-    if atom[..end].chars().next_back().is_some_and(char::is_alphanumeric) {
+    let text = robusta_lexer::translate(&atom[..end]).cooked;
+    if text.chars().next_back().is_some_and(char::is_alphanumeric) {
         atom.insert(end, '.');
     }
 }
