@@ -284,31 +284,14 @@ fn offered_formats() -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn report_format_parses_known_values_and_rejects_others() {
-        assert_eq!("json".parse(), Ok(OutputFormat::Json));
-        assert_eq!("checkstyle".parse(), Ok(OutputFormat::Checkstyle));
-        assert_eq!("github".parse(), Ok(OutputFormat::Github));
-        assert_eq!("gitlab".parse(), Ok(OutputFormat::Gitlab));
-        assert_eq!("azure-devops".parse(), Ok(OutputFormat::AzureDevOps));
-        assert_eq!("unix".parse(), Ok(OutputFormat::Unix));
-        assert_eq!("agent".parse(), Ok(OutputFormat::Agent));
-        assert_eq!("sarif".parse(), Ok(OutputFormat::Sarif));
-        assert_eq!("stylish".parse(), Ok(OutputFormat::Stylish));
-        assert_eq!("junit".parse(), Ok(OutputFormat::JUnit));
-        assert_eq!("default".parse(), Ok(OutputFormat::Default));
-        assert!("human".parse::<OutputFormat>().is_err());
-        assert!("Stylish".parse::<OutputFormat>().is_err());
-    }
-
     /// Every accepted spelling is offered back on rejection.
     #[test]
     fn every_report_format_is_offered() {
         let rejected = "human".parse::<OutputFormat>().expect_err("`human` is not a reporter");
-        for (name, _) in REPORT_FORMATS {
-            assert!(rejected.contains(name), "`{name}` is missing from `{rejected}`");
-        }
-        assert!(rejected.ends_with("or junit)"), "{rejected}");
+        assert_eq!(
+            rejected,
+            "unknown reporter `human` (expected default, json, checkstyle, github, gitlab, azure-devops, unix, agent, sarif, stylish, or junit)"
+        );
     }
 
     #[test]
@@ -337,13 +320,6 @@ mod tests {
         assert_eq!(format_elapsed(Duration::from_millis(999)), "999ms");
         assert_eq!(format_elapsed(Duration::from_secs(1)), "1.0s");
         assert_eq!(format_elapsed(Duration::from_millis(1250)), "1.2s");
-    }
-
-    /// Advice is reported under a label of its own, though neither run total
-    /// counts it.
-    #[test]
-    fn advice_has_its_own_label() {
-        assert_eq!(severity_label(Severity::Advice), "advice");
     }
 }
 

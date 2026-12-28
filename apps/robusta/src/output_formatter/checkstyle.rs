@@ -83,13 +83,13 @@ mod tests {
     #[test]
     fn emits_an_error_per_diagnostic_and_escapes_text() {
         let report = report_with(
-            "src/C.java",
+            "src/A&B.java",
             vec![
                 format_diagnostic(),
                 finding(DEMO_RULE, Severity::Error, "use <T> & \"quotes\"", 3, 7),
             ],
         );
-        insta::assert_snapshot!(render(&[report]), @r#"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/C.java"><error line="1" column="1" severity="error" message="file is not formatted; run `robusta format --fix`" source="format" /><error line="3" column="7" severity="error" message="use &lt;T&gt; &amp; &quot;quotes&quot;" source="demo" /></file></checkstyle>"#);
+        insta::assert_snapshot!(render(&[report]), @r#"<?xml version="1.0" encoding="utf-8"?><checkstyle version="4.3"><file name="src/A&amp;B.java"><error line="1" column="1" severity="error" message="file is not formatted; run `robusta format --fix`" source="format" /><error line="3" column="7" severity="error" message="use &lt;T&gt; &amp; &quot;quotes&quot;" source="demo" /></file></checkstyle>"#);
     }
 
     /// The whole document is one line, with a single space between the `<file>`

@@ -360,7 +360,11 @@ mod tests {
             let (service, _) = service();
             let mut service = service.with_max_warnings(max_warnings);
 
-            service.report(report(&[(Severity::Warning, "one"), (Severity::Warning, "two")]));
+            service.report(report(&[
+                (Severity::Warning, "one"),
+                (Severity::Warning, "two"),
+                (Severity::Error, "not a warning"),
+            ]));
 
             assert_eq!(service.finish().0.max_warnings_exceeded(), exceeded);
         }

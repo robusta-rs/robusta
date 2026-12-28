@@ -1,0 +1,48 @@
+---
+source: apps/robusta/tests/cli/reporters.rs
+expression: streams
+---
+
+  x expected a member name
+   ,-[Broken.java:1:20]
+ 1 | class Broken { int ; }
+   :                    |
+   :                    `-- a member name expected here
+   `----
+
+  x format: file is not formatted; run `robusta format --fix`
+   ,-[Example.java:1:1]
+ 1 | class Example {
+   : ^
+ 2 |   static
+   `----
+
+  ! modifier-order: modifiers are not in the canonical order
+   ,-[Example.java:2:3]
+ 1 |     class Example {
+ 2 | ,->   static
+   : |     ^^^|^^
+   : |        `-- `static` currently appears first
+ 3 | |->   public long value = 10l;
+   : `---  ^^^|^^
+   : `---     `-- `public` should appear earlier
+   : `---- reorder this modifier run
+ 4 |     }
+   `----
+  help: Reorder the modifiers into Java's customary sequence.
+
+  x uppercase-long-suffix: use uppercase `L` for the long literal suffix
+   ,-[Example.java:3:25]
+ 2 |   static
+ 3 |   public long value = 10l;
+   :                         ^
+ 4 | }
+   `----
+  help: Replace the lowercase suffix with `L`.
+
+Found 1 warning and 4 errors.
+Finished in <time> on 4 files with 2 rules using 1 threads.
+
+stderr:
+
+  x Latin1.java: stream did not contain valid UTF-8

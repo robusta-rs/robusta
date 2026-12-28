@@ -1,0 +1,15 @@
+---
+source: apps/robusta/tests/cli/reporters.rs
+expression: streams
+---
+##vso[task.logissue type=error;sourcepath=Broken.java;linenumber=1;columnnumber=20;code=;]expected a member name
+##vso[task.logissue type=error;sourcepath=Example.java;linenumber=1;columnnumber=1;code=format;]file is not formatted%3B run `robusta format --fix`
+##vso[task.logissue type=warning;sourcepath=Example.java;linenumber=2;columnnumber=3;code=modifier-order;]modifiers are not in the canonical order
+##vso[task.logissue type=error;sourcepath=Example.java;linenumber=3;columnnumber=25;code=uppercase-long-suffix;]use uppercase `L` for the long literal suffix
+##vso[task.logissue type=error;sourcepath=Latin1.java;linenumber=0;columnnumber=0;code=;]Latin1.java: stream did not contain valid UTF-8
+
+Found 1 warning and 4 errors.
+Finished in <time> on 4 files with 2 rules using 1 threads.
+
+stderr:
+Error: Latin1.java: stream did not contain valid UTF-8

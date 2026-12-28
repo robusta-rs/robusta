@@ -115,7 +115,7 @@ mod tests {
     #[test]
     fn reports_one_suite_per_file_with_severity_split_counts_and_escaping() {
         let first = report_with(
-            "src/First.java",
+            "src/A&B.java",
             vec![
                 format_diagnostic(),
                 finding(DEMO_RULE, Severity::Error, "use <T> & 'quotes' \"here\"", 3, 7),
@@ -129,7 +129,7 @@ mod tests {
         insta::assert_snapshot!(render(&[first, second]), @r#"
         <?xml version="1.0" encoding="UTF-8"?>
         <testsuites name="Robusta" tests="3" failures="1" errors="2">
-            <testsuite name="src/First.java" tests="2" disabled="0" errors="2" failures="0">
+            <testsuite name="src/A&amp;B.java" tests="2" disabled="0" errors="2" failures="0">
                 <testcase name="format">
                     <error message="file is not formatted; run `robusta format --fix`">line 1, column 1, file is not formatted; run `robusta format --fix`</error>
                 </testcase>
