@@ -1,3 +1,5 @@
+use super::MemberChain;
+use super::moved_in::write_moved_in;
 use crate::formatter::prelude::*;
 use robusta_formatter_core::{GroupId, write};
 
@@ -121,6 +123,30 @@ impl ClosingBrackets {
     ) -> robusta_formatter_core::builders::Group<'c, 'a, JavaFormatContext<'a>> {
         let group = group(content).with_group_id(Some(self.group));
         if first_operand { group.first_operand() } else { group }
+    }
+}
+
+impl<'a> MemberChain<'_, 'a> {
+    /// Writes a chain of only two calls, `head` and `call`, that does not
+    /// break between them, with its closing brackets moved in where the code
+    /// after it takes its own line. Their group is that of the whole chain, or
+    /// where the chain [closes in its last call](Self::closes_in_its_last_call)
+    /// that of the call, as in a longer chain, so a head that breaks does not
+    /// break it.
+    pub(super) fn write_inside_calls(
+        &self,
+        head: &impl Format<'a, JavaFormatContext<'a>>,
+        call: &impl Format<'a, JavaFormatContext<'a>>,
+        f: &mut JavaFormatter<'_, 'a>,
+    ) {
+        let (call_brackets, chain_brackets) = match self.brackets {
+            Some(_) if self.closes_in_its_last_call(f) => (self.brackets, None),
+            brackets => (None, brackets),
+        };
+        let call = format_with(|f| write_closing_brackets_group(call, call_brackets, f));
+        let calls = format_with(|f| write!(f, [head, call]));
+        let calls = format_with(|f| write_moved_in(&calls, self.moved_in_operand, f));
+        write_closing_brackets_group(&calls, chain_brackets, f);
     }
 }
 

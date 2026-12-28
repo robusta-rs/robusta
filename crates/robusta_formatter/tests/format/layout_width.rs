@@ -4329,6 +4329,98 @@ fn a_chain_of_two_calls_keeps_the_code_after_its_last_calls_closing_brackets() {
 }
 
 #[test]
+fn the_code_after_a_chain_of_two_calls_follows_its_brackets_after_a_head_without_arguments() {
+    // A text block that ends the head's arguments leaves it no brackets to
+    // break either, and the last call after it breaks only where it does not
+    // fit. Where each call fits on a line, the chain breaks between them.
+    let source = "class A { void m() { \
+                  return getOrders().reduce(order.customer(), order.region(), a) > limitFor(order.region()); \
+                  return this.orders().reduce(order.customer(), order.region(), a) ? ship(order.region()) : hold(order.region()); \
+                  return getOrders().reduce(order.customer(), order.region(), a) ? SHIP : HOLD; \
+                  return getOrders().reduce(order.customer(), order.region(), a) > limit ? SHIP : HOLD; \
+                  return -getOrders().reduce(order.customer(), order.region(), a) > limitFor(order.region()); \
+                  return (int) getOrders().reduce(order.customer(), order.region(), a) > limitFor(order.region()); \
+                  if (getOrders().reduce(order.customer(), order.region(), a) > limitFor(order.region())) { ship(order); } \
+                  return getOrders().reduce(order.customer(), order.region(), a) instanceof OrdersOfTheRegion shippable; \
+                  return ordersOf(\"\"\"\n  late\n  \"\"\").reduce(order.customer(), order.region(), a) > limitFor(order.region()); \
+                  return ordersOf(\"\"\"\n  late\n  \"\"\").reduce(order.customers()) > limit; \
+                  return getOrders().reduce(order.customer()) > limitFor(order.region()); } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        return getOrders().reduce(
+            order.customer(),
+            order.region(),
+            a
+          )
+          > limitFor(order.region());
+        return this.orders().reduce(
+            order.customer(),
+            order.region(),
+            a
+          )
+          ? ship(order.region())
+          : hold(order.region());
+        return getOrders().reduce(
+          order.customer(),
+          order.region(),
+          a
+        ) ? SHIP : HOLD;
+        return getOrders().reduce(
+          order.customer(),
+          order.region(),
+          a
+        ) > limit ? SHIP : HOLD;
+        return -getOrders().reduce(
+            order.customer(),
+            order.region(),
+            a
+          )
+          > limitFor(order.region());
+        return (int) getOrders().reduce(
+            order.customer(),
+            order.region(),
+            a
+          )
+          > limitFor(order.region());
+        if (getOrders().reduce(
+              order.customer(),
+              order.region(),
+              a
+            )
+            > limitFor(order.region())) {
+          ship(order);
+        }
+        return getOrders().reduce(
+          order.customer(),
+          order.region(),
+          a
+        ) instanceof OrdersOfTheRegion
+          shippable;
+        return ordersOf("""
+          late
+          """).reduce(
+            order.customer(),
+            order.region(),
+            a
+          )
+          > limitFor(order.region());
+        return ordersOf("""
+          late
+          """).reduce(order.customers())
+          > limit;
+        return getOrders()
+          .reduce(order.customer())
+          > limitFor(order.region());
+      }
+    }
+    "#);
+}
+
+#[test]
 fn a_chain_of_two_calls_keeps_its_call_flat_after_a_head_that_breaks() {
     // As after a head that breaks for its width, the last call breaks only
     // where it does not fit, not to make room for the code after it.

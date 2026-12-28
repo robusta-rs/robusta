@@ -242,7 +242,7 @@ fn chain_that_moves_in<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> Option<Span> {
-    lined_up_chain(expression, f)
+    last_call_chain(expression, f)
         .or_else(|| one_call_chain(expression, f))
         .or_else(|| two_call_chain(expression, f))
 }
@@ -334,8 +334,8 @@ pub fn two_call_chain<'a>(
 
 /// The span of the chain, which `expression` is or a prefix operator or a
 /// cast with no comment before its operand applies to, that breaks before its
-/// calls, not only between two of them, and whose last call's arguments close
-/// on their own line where they break.
+/// calls, and whose last call's arguments close on their own line where they
+/// break.
 pub fn last_call_chain<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -349,16 +349,18 @@ pub fn last_call_chain<'a>(
 
 /// The span of the [chain that closes in its last call](last_call_chain) and
 /// breaks before that call wherever it breaks inside it, as one of more than
-/// one call does unless only a body in that call breaks. Its closing brackets
-/// then line up with its calls' lines, and so with an operator on a line of
-/// its own that indents once.
+/// one call does unless it breaks only between two calls, or only a body in
+/// that call breaks. Its closing brackets then line up with its calls' lines,
+/// and so with an operator on a line of its own that indents once.
 pub fn lined_up_chain<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> Option<Span> {
     chain_behind_operators(expression, f, &|call| {
         let chain = MemberChain::new(f, call.in_arena(f.allocator()));
-        chain.closes_in_its_last_call(f) && !chain.is_one_call_chain(f)
+        chain.closes_in_its_last_call(f)
+            && !chain.is_one_call_chain(f)
+            && !chain.breaks_between_two_calls(f)
     })
 }
 
@@ -517,6 +519,11 @@ impl<'p, 'a> MemberChain<'p, 'a> {
         !self.separates_members(f) && self.layout.breaks_before_one_call()
     }
 
+    /// Whether the chain is one of two calls that can break between them.
+    fn breaks_between_two_calls(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        !self.separates_members(f) && self.layout.breaks_between_two_calls()
+    }
+
     /// Whether the head is a name, or fields after one, which hold no brackets.
     pub(super) fn head_is_name(&self) -> bool {
         is_name(self.head.inner())
@@ -545,18 +552,15 @@ impl<'p, 'a> MemberChain<'p, 'a> {
     /// head ends with closing brackets that keep the second call on their
     /// line where they break.
     fn closes_before_second_call(&self, f: &JavaFormatter<'_, 'a>) -> bool {
-        !self.separates_members(f)
-            && self.layout.breaks_between_two_calls()
-            && matches!(self.moved_in(f), Some(MovedIn::Head))
+        self.breaks_between_two_calls(f) && matches!(self.moved_in(f), Some(MovedIn::Head))
     }
 
-    /// Whether the chain breaks before its calls, not only between two of
-    /// them, and its last call's arguments close on their own line where
-    /// they break.
-    fn closes_in_its_last_call(&self, f: &JavaFormatter<'_, 'a>) -> bool {
-        let separated = self.separates_members(f);
-        self.layout.can_break(separated)
-            && (separated || !self.layout.breaks_between_two_calls())
+    /// Whether the chain breaks before its calls, and its last call's
+    /// arguments close on their own line where they break. In a chain of two
+    /// calls, brackets that end its head break before those.
+    pub(super) fn closes_in_its_last_call(&self, f: &JavaFormatter<'_, 'a>) -> bool {
+        self.layout.can_break(self.separates_members(f))
+            && (!self.breaks_between_two_calls(f) || self.moved_in(f).is_none())
             && arguments_close_on_own_line(&self.root().args(), f)
     }
 }

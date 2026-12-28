@@ -665,9 +665,9 @@ impl<'a> MemberChain<'_, 'a> {
     /// [breaks between them](MemberChainLayout::breaks_between_two_calls), as
     /// a longer chain does, where each call then fits on one line. The
     /// [brackets](Self::brackets) group, if any, breaks where the chain
-    /// breaks inside the brackets of its calls instead. Where the code after
-    /// the chain [chooses among layouts](ClosingBrackets::layouts), the chain
-    /// writes each of them as it is measured.
+    /// breaks [inside its calls](Self::write_inside_calls) instead. Where the
+    /// code after the chain [chooses among layouts](ClosingBrackets::layouts),
+    /// the chain writes each of them as it is measured.
     fn write_two_calls(&self, head: &Group<'a>, call: &Group<'a>, f: &mut JavaFormatter<'_, 'a>) {
         let brackets = self.brackets;
         // Where an operator after the chain takes its own line, the closing
@@ -679,9 +679,7 @@ impl<'a> MemberChain<'_, 'a> {
         if will_break(head) || will_break(call) {
             // A call that breaks does not fit on one line. After a head that
             // breaks, the last call still stays flat where it fits.
-            let calls = format_with(|f| write!(f, [format_head, format_call]));
-            let calls = format_with(|f| write_moved_in(&calls, moved_in, f));
-            let calls = format_with(|f| write_closing_brackets_group(&calls, brackets, f));
+            let calls = format_with(|f| self.write_inside_calls(&format_head, &format_call, f));
             match brackets.filter(|_| !will_break(call)) {
                 Some(brackets) => {
                     brackets.write_chain(&format_head, &format_call, &calls, moved_in, f);
@@ -728,9 +726,7 @@ impl<'a> MemberChain<'_, 'a> {
                     );
                     return;
                 }
-                let inside = format_with(|f| write!(f, [head(), format_call]));
-                let inside = format_with(|f| write_moved_in(&inside, moved_in, f));
-                let inside = format_with(|f| write_closing_brackets_group(&inside, brackets, f));
+                let inside = format_with(|f| self.write_inside_calls(&head(), &format_call, f));
                 write!(
                     f,
                     [
