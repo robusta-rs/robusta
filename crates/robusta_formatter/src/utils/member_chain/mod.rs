@@ -1,6 +1,7 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_formatter/src/utils/member_chain/mod.rs
 
 mod after_brackets;
+mod cast_breaks;
 mod chain_member;
 mod closing_brackets;
 mod groups;
@@ -10,6 +11,7 @@ mod one_call;
 pub use after_brackets::{
     CodeAfterBrackets, write_after_brackets, write_after_brackets_where_it_fits,
 };
+pub use cast_breaks::CastGroups;
 pub use chain_member::MemberChainSegment;
 pub use closing_brackets::{ClosingBrackets, write_closing_brackets_group};
 pub use groups::{MemberGroups, MemberKind};

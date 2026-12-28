@@ -12,7 +12,7 @@ use crate::formatter::javadoc::JavadocDeclarations;
 use crate::print::call_like_expression::direct_call::DirectCall;
 use crate::print::lambda_expression::FormatLambdaExpressionOptions;
 use crate::utils::assignment_like::AssignmentLikeLayout;
-use crate::utils::member_chain::{ClosingBrackets, MovedInBrackets, MovedInOperand};
+use crate::utils::member_chain::{CastGroups, ClosingBrackets, MovedInBrackets, MovedInOperand};
 use crate::utils::operator_indent::OperatorIndent;
 
 pub struct JavaFormatContext<'a> {
@@ -59,6 +59,9 @@ pub struct JavaFormatContext<'a> {
     /// formats, taken by the binary expression, chain, cast, or assignment it
     /// starts.
     pub(crate) moved_in_operand: Option<MovedInOperand>,
+    /// One-shot handoffs to the casts before an operand's closing brackets,
+    /// keyed by their spans, of the groups that decide how each breaks.
+    cast_groups: FxHashMap<Span, CastGroups>,
     /// The brackets that end a broken method chain's head while it formats.
     pub(crate) moved_in_brackets: Option<MovedInBrackets>,
     /// End of the body followed by `else` or a `do`'s `while`.
@@ -94,6 +97,7 @@ impl<'a> JavaFormatContext<'a> {
             closing_brackets_group: None,
             operators_around: None,
             moved_in_operand: None,
+            cast_groups: FxHashMap::default(),
             moved_in_brackets: None,
             continuation_body_end: None,
             unbraced_body_end: None,
@@ -240,6 +244,16 @@ impl<'a> JavaFormatContext<'a> {
     /// with, not one whose arguments hold that expression.
     pub(crate) fn moved_in_operand_in(&self, span: Span) -> Option<MovedInOperand> {
         self.moved_in_operand.filter(|moved_in| span.contains_inclusive(moved_in.span))
+    }
+
+    /// See the [`Self::cast_groups`] field.
+    pub(crate) fn set_cast_groups(&mut self, span: Span, groups: CastGroups) {
+        self.cast_groups.insert(span, groups);
+    }
+
+    /// See the [`Self::cast_groups`] field.
+    pub(crate) fn take_cast_groups(&mut self, span: Span) -> Option<CastGroups> {
+        self.cast_groups.remove(&span)
     }
 
     /// How the arguments of the call at `span`, or the array initializer
