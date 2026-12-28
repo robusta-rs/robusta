@@ -23,8 +23,7 @@ Robusta is a fast, Rust-native Java formatter and linter. One native binary owns
 ├─────────────────────────────────────────────────────────────────┤
 │                        Core Libraries                           │
 ├─────────────────────────────────────────────────────────────────┤
-│     Config    │     Lexer     │     Parser     │    Javadoc     │
-│   Semantic   │  Formatter Core  │   Formatter   │    Linter     │
+│  Lexer  │  Parser  │  Javadoc  │ Semantic │ Formatter │ Linter  │
 ├─────────────────────────────────────────────────────────────────┤
 │                    Foundation Libraries                         │
 ├─────────────────────────────────────────────────────────────────┤
@@ -113,14 +112,6 @@ This distinction follows how the Java Language Specification gives names their m
 
 ### Core Processing Layer
 
-#### robusta_config
-
-- **Purpose**: Configuration discovery and Git ignore rules
-- **Key Features**:
-  - Nearest `robusta.yaml` per Java file, covering formatting and linting
-  - Glob patterns for `overrides` and gitignore patterns for `ignore-patterns`
-- **Dependencies**: None (workspace-internal)
-
 #### robusta_lexer
 
 - **Purpose**: Whole-file Java tokenization and lexical diagnostics
@@ -159,24 +150,13 @@ This distinction follows how the Java Language Specification gives names their m
   - Analysis bounded by the compilation unit
 - **Dependencies**: `robusta_ast`, `robusta_ast_visit`, `robusta_allocator`, `robusta_diagnostics`, `robusta_javadoc`, `robusta_span`, `robusta_str`, `robusta_syntax`
 
-#### robusta_formatter_core
-
-- **Purpose**: Language-agnostic formatting representation and width-driven printer
-- **Key Features**:
-  - Flat element stream for text and breaks
-  - Group layout measured against line width
-  - No language-specific policy
-- **Dependencies**: `robusta_allocator`, `robusta_data_structures`, `robusta_span`
-
 #### robusta_formatter
 
-- **Purpose**: Java formatting and trivia policy
+- **Purpose**: Java formatting
 - **Key Features**:
-  - Java syntax, comment, and import policy
-  - Generated per-node printing
-  - Shared leading and trailing comment printing, placed by source position
-  - Shared vertical and fill list layout
-  - One element stream for all output
+  - Java layout, comment, and import policy
+  - Formatting IR built from the AST
+  - Lines fitted to the configured width by the language-agnostic printer in `robusta_formatter_core`
 - **Dependencies**: `robusta_formatter_core`, `robusta_parser`, `robusta_ast`, `robusta_ast_visit`, `robusta_javadoc`, `robusta_lexer`, `robusta_diagnostics`, `robusta_allocator`, `robusta_span`, `robusta_syntax`
 
 #### robusta_linter
@@ -197,7 +177,8 @@ This distinction follows how the Java Language Specification gives names their m
 - **Key Features**:
   - Verbs `check`, `format`, `lint`, `init`, and `config`
   - Command-specific execution variants
-  - Java file discovery below the given paths
+  - Nearest `robusta.yaml` per Java file, covering formatting and linting
+  - Java file discovery below the given paths, following Git ignore rules and `ignore-patterns`
   - Parallel processing with input-order results
   - Fallible stdout and stderr writers
   - `.editorconfig` fallback for omitted formatter values
@@ -227,7 +208,7 @@ This distinction follows how the Java Language Specification gives names their m
 1. **Input**: Java source + `robusta.yaml` + `.editorconfig` fallbacks
 2. **Discovery**: Configuration resolution and file selection
 3. **Lexing/Parsing**: `robusta_lexer` → `robusta_parser` → typed AST + comments
-4. **Formatting**: `robusta_formatter` → formatting IR → printer, working from the parsed AST
+4. **Formatting**: `robusta_formatter` → formatting IR → `robusta_formatter_core` printer, working from the parsed AST
 5. **Linting**: `robusta_semantic` → flattened nodes, scopes, symbols, references → `robusta_linter` rules, built only for runs that lint
 6. **Output**: Diagnostics and text edits, reported in input order
 
