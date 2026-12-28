@@ -1,7 +1,7 @@
 //! Line breaking, display width, and compact layout.
 
 use insta::assert_snapshot;
-use robusta_formatter::Options;
+use robusta_formatter::{IndentStyle, Options};
 
 use crate::fixtures::{
     assert_examples_print_as_shown, check_contract_at_widths_and_modes, format_source as fmt,
@@ -2244,6 +2244,89 @@ fn switch_arrow_breaks_preserve_comment_boundaries() {
       }
     }
     ");
+}
+
+#[test]
+fn text_blocks_and_switch_rule_bodies_indent_from_the_statement_after_a_multiline_comment() {
+    let source = r#"class A {
+  String s = """
+            Tea\u000a            Green
+            """.formatted("""
+  Paid
+  """);
+  void f() {
+    /* a
+                b */ x = """
+  hello
+  """;
+    /* a
+b */ /* c
+      * d */ x = 1;
+    switch (a) {
+      /* a
+                b */ case FOO ->
+  formatLabelOf(orderNum, customer, abcdef, abcdef);
+    }
+  }
+}"#;
+    let options = Options { line_width: line_width(54), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+      String s = """
+                Tea\u000a            Green
+                """.formatted("""
+        Paid
+        """);
+
+      void f() {
+        /* a
+                    b */ x = """
+          hello
+          """;
+        /* a
+    b */ /* c
+          * d */ x = 1;
+        switch (a) {
+          /* a
+                    b */ case FOO -> formatLabelOf(
+            orderNum,
+            customer,
+            abcdef,
+            abcdef
+          );
+        }
+      }
+    }
+    "#);
+    let options = Options { indent_style: IndentStyle::Tab, ..options };
+    assert_snapshot!(fmt_with_options(source, &options), @r#"
+    class A {
+    	String s = """
+                Tea\u000a            Green
+                """.formatted("""
+    		Paid
+    		""");
+
+    	void f() {
+    		/* a
+                    b */ x = """
+    			hello
+    			""";
+    		/* a
+    b */ /* c
+          * d */ x = 1;
+    		switch (a) {
+    			/* a
+                    b */ case FOO -> formatLabelOf(
+    				orderNum,
+    				customer,
+    				abcdef,
+    				abcdef
+    			);
+    		}
+    	}
+    }
+    "#);
 }
 
 #[test]

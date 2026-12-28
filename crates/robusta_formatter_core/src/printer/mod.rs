@@ -1105,7 +1105,7 @@ impl<'a> Printer<'a> {
             }
 
             self.state.line_width = 0;
-            self.state.line_indent = LineIndention::default();
+            self.state.line_indent.indention = Indention::default();
         } else {
             let char_width = if char == '\t' {
                 // SAFETY: `'\t'` is an valid ASCII character
@@ -1336,12 +1336,16 @@ impl Indention {
 #[derive(Copy, Clone, Debug, Default)]
 struct LineIndention {
     pending: Indention,
+    /// What the line starts with, empty on a line inside a multi-line text.
     indention: Indention,
+    /// The indention [Self::indent_from_line] adds to: on a line inside a multi-line text,
+    /// that of the line the text starts on.
+    base: Indention,
 }
 
 impl LineIndention {
     fn new(pending: Indention) -> Self {
-        Self { pending, indention: pending }
+        Self { pending, indention: pending, base: pending }
     }
 
     /// The line's prefixes and levels, then the rest of the column as [space prefixes](tag::Prefix::spaces),
@@ -1364,7 +1368,7 @@ impl LineIndention {
             .fold(start, |chain, spaces| chain.set_prefix(spaces, nodes, indent_style))
     }
 
-    /// Indent past the line's indention, or align at the column reached when nothing precedes it.
+    /// Indent past the line's [base](Self::base), or align at the column reached when nothing precedes it.
     fn indent_from_line(
         self,
         line_width: usize,
@@ -1376,7 +1380,7 @@ impl LineIndention {
             self.align_to_column(line_width, pending_space, printer)
         } else {
             let indent_style = printer.options.indent_style();
-            (0..levels).fold(self.indention, |indention, _| indention.increment_level(indent_style))
+            (0..levels).fold(self.base, |indention, _| indention.increment_level(indent_style))
         }
     }
 }
@@ -2306,7 +2310,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                         self.state.line_width =
                             TextWidth::from_text(last_line, self.options().indent_width()).value()
                                 as usize;
-                        self.state.line_indent = LineIndention::default();
+                        self.state.line_indent.indention = Indention::default();
                         return Fits::Maybe;
                     }
                     // The width is checked at the `Fits::Yes` exit, see `overflows`
@@ -3272,6 +3276,13 @@ two lines`,
             options,
         );
         assert_eq!("\tx = [a\n\t\tb]", result.as_code());
+
+        // A line inside a text has no indention of its own.
+        let result = format_simple(
+            &allocator,
+            &indent(&format_args!(hard_line_break(), text("/* a\nb */"), space(), block)),
+        );
+        assert_eq!("  /* a\nb */ [a\n    b]", result.as_code());
     }
 
     #[test]
@@ -4855,6 +4866,25 @@ Group 1 breaks"
         assert_eq!(print("body", ", fits"), "{\n  body\n}, fits");
         assert_eq!(print("a body too long", ", fits"), "{\n  a body too long\n}, fits");
         assert_eq!(print("body", ", too long"), "expanded");
+    }
+
+    #[test]
+    fn fits_last_line_group_indents_from_the_line_a_multiline_text_starts_on() {
+        let allocator = Allocator::default();
+        let print = |rest| {
+            print_fits_last_line(
+                &allocator,
+                &indent(&format_args!(
+                    hard_line_break(),
+                    text("/* a\nb */"),
+                    indent_from_line(&format_args!(token("["), hard_line_break(), token("c]")))
+                )),
+                &token(rest),
+            )
+        };
+
+        assert_eq!(print(", ok"), "  /* a\nb */[\n    c], ok");
+        assert_eq!(print(", long"), "expanded");
     }
 
     #[test]
