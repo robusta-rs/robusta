@@ -5261,10 +5261,9 @@ fn code_after_a_chain_of_one_call_whose_head_ends_with_other_code_follows_its_cl
         return orders[order.index()].at(
           order.x()
         ) > limit ? SHIP : HOLD;
-        return orders[order.index()].size()
-            > limitOfIt
-          ? SHIP
-          : HOLD;
+        return orders[
+          order.index()
+        ].size() > limitOfIt ? SHIP : HOLD;
       }
     }
     ");
@@ -6702,6 +6701,66 @@ fn an_array_creations_closing_brace_keeps_the_code_after_it() {
           {customer.region(), today} == regions
           ? ship(order)
           : hold(order);
+      }
+    }
+    ");
+}
+
+#[test]
+fn the_closing_bracket_of_an_array_access_keeps_the_code_after_it() {
+    // An array that can break before the brackets instead, such as a field in
+    // an initializer or an element of another array, or a comment before them
+    // leaves the code after them as after a name.
+    let source = "class A { void m() { \
+                  return orders[order.indexOfTheCustomerAndTheRegion()] ? SHIP : HOLD; \
+                  return orders[order.indexOfTheCustomerAndTheRegion()].isPositive().isEqualTo(expected); \
+                  return orders[order.indexOfTheCustomerAndTheRegion()].size() > limitForTheRegionOfTheCustomer; \
+                  if (orders[order.indexOfTheCustomerAndTheRegion()]) return x; \
+                  if (this.shop.orders[order.index()].isShippable(customer)) return x; \
+                  boolean theDeliverable = this.shop.orders[order.indexOfTheCustomer()] && inStock; \
+                  return orders[order.indexOfTheCustomer()][order.region()] ? SHIP : HOLD; \
+                  return orders // ready\n [order.indexOfTheCustomerAndTheRegion()] ? SHIP : HOLD; } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return orders[
+          order.indexOfTheCustomerAndTheRegion()
+        ] ? SHIP : HOLD;
+        return orders[
+            order
+              .indexOfTheCustomerAndTheRegion()
+          ]
+          .isPositive()
+          .isEqualTo(expected);
+        return orders[
+            order
+              .indexOfTheCustomerAndTheRegion()
+          ].size()
+          > limitForTheRegionOfTheCustomer;
+        if (orders[
+          order.indexOfTheCustomerAndTheRegion()
+        ]) return x;
+        if (this.shop.orders[
+          order.index()
+        ].isShippable(customer)) return x;
+        boolean theDeliverable = this.shop
+          .orders[order.indexOfTheCustomer()]
+          && inStock;
+        return orders[
+          order.indexOfTheCustomer()
+        ][order.region()]
+          ? SHIP
+          : HOLD;
+        return orders // ready
+          [
+            order
+              .indexOfTheCustomerAndTheRegion()
+          ]
+          ? SHIP
+          : HOLD;
       }
     }
     ");

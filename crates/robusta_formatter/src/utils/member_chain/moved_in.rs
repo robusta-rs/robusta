@@ -8,6 +8,7 @@ use crate::print::call_like_expression::arguments::{
     arguments_grouped_layout, can_group_array_argument,
 };
 use crate::print::lambda_expression::GroupedCallArgumentLayout;
+use crate::print::member_expression::MemberLayout;
 use crate::print::text_block::{breaks_before_text_block, closing_delimiter_starts_line};
 use crate::utils::operator_indent::OperatorIndent;
 use robusta_allocator::Vec;
@@ -290,7 +291,7 @@ pub fn one_call_after_brackets<'a>(
             return false;
         }
         let chain = MemberChain::new(f, call.in_arena(f.allocator()));
-        chain.is_one_call_chain(f) && !chain.head_is_name(f)
+        chain.is_one_call_chain(f) && !chain.head_is_name()
     })
 }
 
@@ -517,8 +518,8 @@ impl<'p, 'a> MemberChain<'p, 'a> {
     }
 
     /// Whether the head is a name, or fields after one, which hold no brackets.
-    pub(super) fn head_is_name(&self, f: &JavaFormatter<'_, 'a>) -> bool {
-        is_name(self.head_object(f).inner())
+    pub(super) fn head_is_name(&self) -> bool {
+        is_name(self.head.inner())
     }
 
     /// The head without the field accesses after its object.
@@ -562,14 +563,15 @@ impl<'p, 'a> MemberChain<'p, 'a> {
 
 /// Whether `expression` ends with closing brackets that start their line
 /// whenever it breaks, so the code after them can follow them: those of a
-/// call, class instance creation, or array initializer, with nothing before
-/// them that breaks instead, parentheses that break inside, close a
-/// conditional, or hug an expression that ends so, or a text block's closing
-/// `"""` that starts its line, also behind a prefix operator, a cast with no
-/// comment before its operand, or [an assignment](value_with_closing_brackets).
-/// A cast can break after its `)` instead, and an assignment after its
-/// operator, so behind one they start their line only where the group that
-/// [its operand or its value takes](closing_brackets_owner) breaks.
+/// call, class instance creation, array initializer, or access to an element
+/// of a [named](is_name) array, with nothing before them that breaks instead,
+/// parentheses that break inside, close a conditional, or hug an expression
+/// that ends so, or a text block's closing `"""` that starts its line, also
+/// behind a prefix operator, a cast with no comment before its operand, or [an
+/// assignment](value_with_closing_brackets). A cast can break after its `)`
+/// instead, and an assignment after its operator, so behind one they start
+/// their line only where the group that [its operand or its value
+/// takes](closing_brackets_owner) breaks.
 pub fn closes_on_own_line<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -597,6 +599,10 @@ pub fn closes_on_own_line<'a>(
             can_group_array_argument(init.span, init.elements.is_empty(), f)
                 && !f.comments().has_any_comment_in_range(start, end)
         })
+    } else if let Some(access) = expression.as_array_access() {
+        let bracket_end = f.comments().position_after_character(access.array.span().end, b'[');
+        is_name_on_one_line(&access.array())
+            && !f.comments().has_any_comment_in_range(access.span.start, bracket_end)
     } else if let Some(unary) = expression.as_unary() {
         closes_behind_prefix_operator(unary.span.start, &unary.operand(), f)
     } else if let Some(cast) = expression.as_cast() {
@@ -735,19 +741,15 @@ pub fn can_close_on_own_line<'a>(
 /// parentheses before it. Names before an empty argument list hold none, which
 /// tells so without building the chain.
 fn has_brackets(call: &MethodCall<'_>) -> bool {
-    if !call.args.is_empty() {
-        return true;
-    }
-    let mut target = call.target();
-    while let Some(Expression::FieldAccess(access)) = target {
-        target = Some(&access.target);
-    }
-    target.is_some_and(|head| !is_name(head))
+    !call.args.is_empty() || call.target().is_some_and(|target| !is_name(target))
 }
 
-/// Whether `expression` is a name, which holds no brackets: an identifier,
-/// `this`, a qualified `this`, or a class literal.
-fn is_name(expression: &Expression<'_>) -> bool {
+/// Whether `expression` is a name, or fields after one, which hold no
+/// brackets: an identifier, `this`, a qualified `this`, or a class literal.
+fn is_name(mut expression: &Expression<'_>) -> bool {
+    while let Expression::FieldAccess(access) = expression {
+        expression = &access.target;
+    }
     matches!(
         expression,
         Expression::Identifier(_)
@@ -755,6 +757,19 @@ fn is_name(expression: &Expression<'_>) -> bool {
             | Expression::QualifiedThis(_)
             | Expression::ClassLiteral(_)
     )
+}
+
+/// Whether `expression` is a [name](is_name) that the line does not break
+/// before a field of.
+fn is_name_on_one_line(expression: &AstNode<'_, '_, Expression<'_>>) -> bool {
+    is_name(expression.inner())
+        && match expression.inner() {
+            Expression::FieldAccess(access) => matches!(
+                MemberLayout::new(Some(&access.target), expression.parent(), false),
+                MemberLayout::NoBreak
+            ),
+            _ => true,
+        }
 }
 
 /// Whether the `)` after `args` starts its line when they break: not after a
