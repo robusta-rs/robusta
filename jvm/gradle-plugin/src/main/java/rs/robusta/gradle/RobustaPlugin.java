@@ -26,18 +26,20 @@ public final class RobustaPlugin implements Plugin<Project> {
         File cacheRoot = new File(project.getGradle().getGradleUserHomeDir(), "caches/robusta");
         String pluginVersion = pluginVersion();
         Configuration binaryJar = binaryJar(project, pluginVersion);
-        Provider<RobustaSourceRuns> sourceRuns = project
+        Provider<RobustaLock> lock = project
             .getGradle()
             .getSharedServices()
             .registerIfAbsent(
-                "robustaSourceRuns",
-                RobustaSourceRuns.class,
+                "robustaLock",
+                RobustaLock.class,
                 spec -> spec.getMaxParallelUsages().set(1)
             );
+        Provider<RobustaSourceRuns> sourceRuns = RobustaSourceRuns.registerIfAbsent(project);
         project
             .getTasks()
             .withType(AbstractRobustaTask.class)
             .configureEach(task -> {
+                task.usesService(lock);
                 task.usesService(sourceRuns);
                 task.getBinaryJar().from(binaryJar);
                 task.getCacheRoot().fileValue(cacheRoot);
