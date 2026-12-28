@@ -50,6 +50,11 @@ impl<'a, T> StackedStack<'a, T> {
         self.stack
     }
 
+    /// The items that have been pushed since the creation of this stack
+    pub(super) fn pushed_mut(&mut self) -> &mut [T] {
+        &mut self.stack
+    }
+
     /// From the top down
     pub(super) fn iter_rev(&self) -> impl Iterator<Item = &T> {
         self.stack.iter().rev().chain(self.original.iter().rev())

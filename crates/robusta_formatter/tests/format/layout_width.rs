@@ -5306,6 +5306,69 @@ fn a_right_operand_after_closing_brackets_stays_whole_before_a_conditional() {
 }
 
 #[test]
+fn code_after_a_block_that_an_argument_ends_with_fits_after_all_of_its_closing_brackets() {
+    let source = r#"class A { void m() {
+return new Total(o -> { ship(o); }).value(order.xx(), order.yy()) ? SHIP : HOLD;
+return Total.of(o -> { ship(o); }).value(order.xx(), order.yy()) ? SHIP : HOLD;
+return new Total(o -> { ship(o); }).value(order.x()) && readyToday;
+return linesOf(() -> { return a; }).size() > limitForEveryCustomer;
+return new Or(a).at(new Total() { int x; }) instanceof Box t ? SHIP : HOLD;
+return new Or(a).at(f(new A() { int x; })) instanceof Box t ? SHIP : HOLD;
+return new Total("""
+  a
+  """).value(order.x()) ? SHIP : HOLD;
+return new Total(new int[] { 1, 2, 3 }).value() > limitForEveryCustomer;
+} }"#;
+    let options =
+        Options { line_width: line_width(37), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @r#"
+    class A {
+      void m() {
+        return new Total(o -> {
+          ship(o);
+        }).value(
+          order.xx(),
+          order.yy()
+        ) ? SHIP : HOLD;
+        return Total.of(o -> {
+          ship(o);
+        }).value(
+          order.xx(),
+          order.yy()
+        ) ? SHIP : HOLD;
+        return new Total(o -> {
+            ship(o);
+          }).value(order.x())
+          && readyToday;
+        return linesOf(() -> {
+            return a;
+          }).size()
+          > limitForEveryCustomer;
+        return new Or(a).at(new Total() {
+            int x;
+          }) instanceof Box t
+          ? SHIP
+          : HOLD;
+        return new Or(a).at(f(new A() {
+            int x;
+          })) instanceof Box t
+          ? SHIP
+          : HOLD;
+        return new Total("""
+          a
+          """).value(order.x())
+          ? SHIP
+          : HOLD;
+        return new Total(
+            new int[] {1, 2, 3}
+          ).value()
+          > limitForEveryCustomer;
+      }
+    }
+    "#);
+}
+
+#[test]
 fn a_line_comment_in_a_conditional_after_a_call_breaks_before_both_operators() {
     let source = "class A { void m() {\n\
                   return ready ? SHIP // c\n: HOLD;\n\

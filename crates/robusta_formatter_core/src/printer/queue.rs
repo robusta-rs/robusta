@@ -237,7 +237,7 @@ impl<'a> Queue<'a> for PrintQueue<'a> {
 /// The queue is a view on top of the [PrintQueue] because no elements should be removed
 /// from the [PrintQueue] while measuring.
 #[must_use]
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct FitsQueue<'a, 'print> {
     current: &'a [FormatElement<'a>],
     stack: StackedStack<'print, &'a [FormatElement<'a>]>,
