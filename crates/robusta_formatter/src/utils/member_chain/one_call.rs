@@ -24,7 +24,7 @@ impl<'a> MemberChain<'_, 'a> {
         // brackets that end the chain move in with the lines inside them. A
         // call on its own line lines up with that operator already.
         let moved_in = self.moved_in_operand;
-        let holds_head = self.head_is_name(f);
+        let holds_head = self.head_is_name();
         let brackets = self.brackets.filter(|brackets| brackets.layouts.is_some() && !holds_head);
         // Where brackets move in, or the code after the chain chooses among
         // layouts, the call is written for more than one of its lines, so it
