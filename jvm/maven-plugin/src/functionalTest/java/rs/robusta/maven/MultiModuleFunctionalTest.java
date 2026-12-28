@@ -189,6 +189,8 @@ class MultiModuleFunctionalTest {
     @Test
     void aLifecycleBindingInOnlyOneModuleIsNotCoveredByAnUnboundAncestor() throws Exception {
         Path root = reactor();
+        String withoutPhase = validateExecution("format").replace("<phase>validate</phase>", "");
+        writeProject(root.resolve("app"), modules("inner"), robustaBuild(withoutPhase));
         writeProject(root.resolve("app/inner"), robustaBuild(validateExecution("format")));
         maven(root).withArguments("validate").runNoError();
         assertEquals(
@@ -197,6 +199,59 @@ class MultiModuleFunctionalTest {
                     root.toRealPath(),
                     List.of("format", Path.of(".").resolve("app/inner").toString())
                 )
+            ),
+            readInvocations(record)
+        );
+    }
+
+    @Test
+    void modulesInheritingALifecycleBindingSkip() throws Exception {
+        Path root = reactorWithNestedRepository();
+        writeProject(root.resolve("app"), parent("../pom.xml"), modules("inner"));
+        for (String module : List.of("app/inner", "ext/common", "ext/core")) {
+            writeProject(root.resolve(module), parent("../../pom.xml"));
+        }
+        String common = Path.of(".").resolve("ext/common").toString();
+        String core = Path.of(".").resolve("ext/core").toString();
+        Map<String, List<String>> commands =
+            Map.of("format", List.of("format", ".", common, core), "config", List.of("config"));
+        for (Map.Entry<String, List<String>> command : commands.entrySet()) {
+            writeProject(
+                root,
+                modules("app", "sibling", "ext/common", "ext/core"),
+                robustaBuild(validateExecution(command.getKey()))
+            );
+            Files.deleteIfExists(record);
+            maven(root).withArguments("validate").runNoError();
+            assertEquals(
+                List.of(new Invocation(root.toRealPath(), command.getValue())),
+                readInvocations(record)
+            );
+        }
+    }
+
+    @Test
+    void lifecycleBindingsOfOneCommandSkipOnlyInTheSamePhaseWithTheSameArguments()
+            throws Exception {
+        Path root = reactor();
+        writeProject(root, modules("app", "sibling"), binding("outer", "validate", "--threads=1"));
+        writeProject(
+            root.resolve("app"),
+            modules("inner"),
+            binding("outer", "initialize", "--threads=1")
+        );
+        writeProject(root.resolve("app/inner"), binding("inner", "validate", "--threads=1"));
+        writeProject(root.resolve("sibling"), binding("outer", "validate", "--threads=2"));
+        maven(root).withArguments("initialize").runNoError();
+        String app = Path.of(".").resolve("app").toString();
+        String sibling = Path.of(".").resolve("sibling").toString();
+        assertEquals(
+            List.of(
+                new Invocation(root.toRealPath(), List.of("format", app, "--threads=1")),
+                new Invocation(root.resolve("app").toRealPath(), List.of("config", "--threads=1")),
+                new Invocation(root.toRealPath(), List.of("format", sibling, "--threads=2")),
+                new Invocation(root.toRealPath(), List.of("format", "--threads=1")),
+                new Invocation(root.toRealPath(), List.of("config", "--threads=1"))
             ),
             readInvocations(record)
         );
@@ -622,6 +677,17 @@ class MultiModuleFunctionalTest {
             <version>1.0.0</version><relativePath>%s</relativePath></parent>
             """
             .formatted(relativePath);
+    }
+
+    /** The {@code <build>} that binds the format and config goals to {@code phase}. */
+    private static String binding(String id, String phase, String args) {
+        return robustaBuild(
+            """
+            <executions><execution><id>%s</id><phase>%s</phase>
+            <goals><goal>format</goal><goal>config</goal></goals>%s</execution></executions>
+            """
+                .formatted(id, phase, argsConfiguration(args))
+        );
     }
 
     private static String extraProperty(String value) {
