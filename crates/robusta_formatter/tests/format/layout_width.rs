@@ -8574,7 +8574,7 @@ fn assert_messages_and_method_references_wrap_before_a_multiline_suffix() {
     let source = r#"class C {
         void check() {
             assert pendingJobIsReady : message((Object x) -> { return x; });
-            assert isReady // rides past colon
+            assert isReady // trails the condition
             : "failure";
         }
         Object reference() {
@@ -8593,8 +8593,8 @@ fn assert_messages_and_method_references_wrap_before_a_multiline_suffix() {
               return x;
             }
           );
-        assert isReady : // rides past colon
-        "failure";
+        assert isReady // trails the condition
+          : "failure";
       }
 
       Object reference() {

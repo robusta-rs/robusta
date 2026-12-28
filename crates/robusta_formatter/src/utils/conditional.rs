@@ -27,7 +27,7 @@ use crate::utils::small_expression::is_small_one_line_expression;
 /// before the next operand at `end`: those up to the first that ends its line,
 /// or else those before `operator`. A comment on a later line leads the next
 /// operand.
-fn format_trailing_comments(start: u32, end: u32, operator: u8, f: &mut JavaFormatter<'_, '_>) {
+pub fn format_trailing_comments(start: u32, end: u32, operator: u8, f: &mut JavaFormatter<'_, '_>) {
     let count = trailing_comment_count(start, end, operator, f);
     let comments = &f.comments().unprinted_comments()[..count];
     FormatTrailingComments::Comments(comments).fmt(f);
