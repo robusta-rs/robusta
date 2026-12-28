@@ -13,7 +13,7 @@ use robusta_formatter::{JavadocOptions, Options};
 
 use crate::fixtures::{
     check_contract_at_widths_and_modes, format_source as fmt, format_source_with_options,
-    line_width,
+    indent_width, line_width,
 };
 
 // Seam 1: `if (...)` `)` → then body.
@@ -267,9 +267,8 @@ fn own_line_comments_stay_before_label_and_resource_terminators() {
 fn line_comments_ride_past_terminators() {
     let source = "class A { void f(int x) throws Exception { label // label\n: for (;;) break label; \
                   switch (x) { case 1 // one\n: case 2, 3 // two\n: y(); } \
-                  assert x > 0 // condition\n: \"m\"; \
                   try (R r = open() // first\n; S s = open(); // second\n) {} } }";
-    assert_snapshot!(fmt(source), @r#"
+    assert_snapshot!(fmt(source), @"
     class A {
       void f(int x) throws Exception {
         label: // label
@@ -279,12 +278,57 @@ fn line_comments_ride_past_terminators() {
           case 2, 3: // two
             y();
         }
-        assert x > 0 : // condition
-        "m";
         try (
           R r = open(); // first
           S s = open(); // second
         ) {}
+      }
+    }
+    ");
+}
+
+/// The `:` of an `assert` starts its line as a conditional's does: a comment on
+/// the condition's line trails it, and one on a line of its own stays above the
+/// `:`. The length of a comment changes no line.
+#[test]
+fn comments_around_an_assert_colon_trail_the_condition_or_keep_their_line() {
+    let source = "class A { void f() { \
+                  assert first > secondOperand // a rather long comment\n: message; \
+                  assert first > secondOperand: // a rather long comment\nmessage; \
+                  assert first\n// own line\n: message; \
+                  assert first:\n/* own line */\nmessage; \
+                  assert first > second // moved\n++ : message; \
+                  assert first // one\n: // two\nsecond + thirdOperand + fourthOperand; \
+                  assert first // text\n: \"\"\"\n        text\n        \"\"\"; \
+                  assert first /* c */ : /* d */ message; } }";
+    let options =
+        Options { line_width: line_width(40), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_source_with_options(source, &options), @r#"
+    class A {
+      void f() {
+        assert first > secondOperand // a rather long comment
+          : message;
+        assert first > secondOperand // a rather long comment
+          : message;
+        assert first
+          // own line
+          : message;
+        assert first
+          /* own line */
+          : message;
+        assert first > second++ // moved
+          : message;
+        assert first // one
+          // two
+          : second
+            + thirdOperand
+            + fourthOperand;
+        assert first // text
+          : """
+            text
+            """;
+        assert first /* c */
+          : /* d */ message;
       }
     }
     "#);
