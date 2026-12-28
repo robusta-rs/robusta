@@ -4,6 +4,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -11,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.apache.maven.execution.MavenSession;
+import org.apache.maven.model.ConfigurationContainer;
 import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
 import org.apache.maven.plugin.MojoExecution;
@@ -23,7 +25,6 @@ import rs.robusta.plugin.common.SourceDirectories;
 final class RobustaReactor {
     private final File root;
     private final List<Module> modules = new ArrayList<>();
-    private final List<File> configDirectories;
 
     private RobustaReactor(MavenSession session) throws MojoExecutionException {
         File start = directory(new File(session.getExecutionRootDirectory()));
@@ -35,33 +36,9 @@ final class RobustaReactor {
             }
         }
         root = discovered;
-        List<File> selected = new ArrayList<>();
         for (MavenProject project : session.getProjects()) {
-            Module module = new Module(project);
-            modules.add(module);
-            if (!selected.contains(module.directory)) {
-                selected.add(module.directory);
-            }
+            modules.add(new Module(project));
         }
-        configDirectories = outermost(selected);
-    }
-
-    // An enclosing module's configuration and CLI version apply to the modules inside it.
-    private static List<File> outermost(List<File> selected) {
-        List<File> outermost = new ArrayList<>();
-        for (File candidate : selected) {
-            boolean covered = false;
-            for (File outer : selected) {
-                if (!outer.equals(candidate) && candidate.toPath().startsWith(outer.toPath())) {
-                    covered = true;
-                    break;
-                }
-            }
-            if (!covered) {
-                outermost.add(candidate);
-            }
-        }
-        return outermost;
     }
 
     static RobustaReactor get(MavenSession session) throws MojoExecutionException {
@@ -90,16 +67,16 @@ final class RobustaReactor {
 
     boolean skips(MavenProject project, MojoExecution execution, boolean source)
             throws MojoExecutionException {
-        if (execution.getSource() != MojoExecution.Source.CLI) {
-            return false;
-        }
         Module inner = new Module(project);
-        if (!source) {
-            return !configDirectories.contains(inner.directory);
-        }
+        String phase = inner.phase(execution);
+        List<String> arguments = inner.arguments(execution);
         for (Module outer : modules) {
-            if (outer.covers(inner, execution)) {
-                return true;
+            if (outer.encloses(inner)) {
+                List<List<String>> runs = outer.runs(execution, phase);
+                // An enclosing module's configuration and CLI version apply whatever the arguments.
+                if (source ? runs.contains(arguments) : !runs.isEmpty()) {
+                    return true;
+                }
             }
         }
         return false;
@@ -112,41 +89,17 @@ final class RobustaReactor {
     Set<File> directoriesInDifferentRepositories(MavenProject project, MojoExecution execution)
             throws MojoExecutionException {
         Set<File> directories = new LinkedHashSet<>();
-        if (execution.getSource() == MojoExecution.Source.CLI) {
-            Module outer = new Module(project);
-            for (Module inner : modules) {
-                if (outer.covers(inner, execution)
-                        && SourceDirectories.inDifferentRepository(
-                            outer.directory,
-                            inner.directory
-                        )) {
-                    directories.add(inner.directory);
-                }
+        Module outer = new Module(project);
+        String phase = outer.phase(execution);
+        List<String> arguments = outer.arguments(execution);
+        for (Module inner : modules) {
+            if (outer.encloses(inner)
+                    && inner.runs(execution, phase).contains(arguments)
+                    && SourceDirectories.inDifferentRepository(outer.directory, inner.directory)) {
+                directories.add(inner.directory);
             }
         }
         return directories;
-    }
-
-    // Source goals run from the root, so equal arguments run the same command.
-    private static List<String> configuredArguments(MavenProject project, MojoExecution execution) {
-        String key = execution.getPlugin().getKey();
-        Plugin plugin = project.getPlugin(key);
-        if (plugin == null && project.getPluginManagement() != null) {
-            plugin = project.getPluginManagement().getPluginsAsMap().get(key);
-        }
-        Xpp3Dom args = null;
-        if (plugin != null) {
-            PluginExecution pluginExecution =
-                plugin.getExecutionsAsMap().get(execution.getExecutionId());
-            Xpp3Dom configuration = (Xpp3Dom) (pluginExecution != null
-                ? pluginExecution.getConfiguration()
-                : plugin.getConfiguration());
-            args = configuration == null ? null : configuration.getChild("args");
-        }
-        return Arrays.asList(
-            args == null ? null : args.getValue(),
-            project.getProperties().getProperty("robusta.args")
-        );
     }
 
     static File directory(File file) throws MojoExecutionException {
@@ -166,11 +119,64 @@ final class RobustaReactor {
             directory = directory(project.getBasedir());
         }
 
-        boolean covers(Module inner, MojoExecution execution) {
+        boolean encloses(Module inner) {
             return !inner.directory.equals(directory)
-                && inner.directory.toPath().startsWith(directory.toPath())
-                && configuredArguments(inner.project, execution)
-                    .equals(configuredArguments(project, execution));
+                && inner.directory.toPath().startsWith(directory.toPath());
+        }
+
+        /** Returns the arguments of each run of the goal in this module, if bound in {@code phase}. */
+        List<List<String>> runs(MojoExecution execution, String phase) {
+            // Maven runs a goal named on the command line in every module.
+            if (execution.getSource() == MojoExecution.Source.CLI) {
+                return Collections.singletonList(arguments(execution));
+            }
+            List<List<String>> runs = new ArrayList<>();
+            Plugin plugin = project.getPlugin(execution.getPlugin().getKey());
+            if (plugin != null) {
+                for (PluginExecution bound : plugin.getExecutions()) {
+                    if (bound.getPhase() != null
+                            && bound.getPhase().equals(phase)
+                            && bound.getGoals().contains(execution.getGoal())) {
+                        runs.add(arguments(bound));
+                    }
+                }
+            }
+            return runs;
+        }
+
+        // Maven 4 renames some phases in the execution, so the POM's phases are compared.
+        String phase(MojoExecution execution) {
+            ConfigurationContainer declaration = declaration(execution);
+            return declaration instanceof PluginExecution
+                ? ((PluginExecution) declaration).getPhase()
+                : null;
+        }
+
+        List<String> arguments(MojoExecution execution) {
+            return arguments(declaration(execution));
+        }
+
+        /** Returns the POM's execution, else its plugin, or {@code null} without either. */
+        private ConfigurationContainer declaration(MojoExecution execution) {
+            String key = execution.getPlugin().getKey();
+            Plugin plugin = project.getPlugin(key);
+            if (plugin == null && project.getPluginManagement() != null) {
+                plugin = project.getPluginManagement().getPluginsAsMap().get(key);
+            }
+            PluginExecution pluginExecution =
+                plugin == null ? null : plugin.getExecutionsAsMap().get(execution.getExecutionId());
+            return pluginExecution == null ? plugin : pluginExecution;
+        }
+
+        // Source goals run from the root, so equal arguments run the same command.
+        private List<String> arguments(ConfigurationContainer container) {
+            Xpp3Dom configuration =
+                container == null ? null : (Xpp3Dom) container.getConfiguration();
+            Xpp3Dom args = configuration == null ? null : configuration.getChild("args");
+            return Arrays.asList(
+                args == null ? null : args.getValue(),
+                project.getProperties().getProperty("robusta.args")
+            );
         }
     }
 }
