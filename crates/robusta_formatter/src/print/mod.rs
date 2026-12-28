@@ -220,6 +220,7 @@ fn format_prefix_operand<'a>(
     if spaced {
         space().fmt(f);
     }
+    FormatLeadingComments::Inline(glued).fmt(f);
     operand.fmt(f);
 }
 

@@ -241,11 +241,11 @@ pub fn call_follows_closing_brackets<'a>(
 }
 
 /// The span of the chain of one call, which `expression` is or a prefix
-/// operator or a cast with no comment before its operand applies to, whose
-/// head is not a name, so its call stays on the line of the closing brackets
-/// that end the head where they break. Like a [chain of two
-/// calls](two_call_chain), it chooses whether they break, so it takes their
-/// group.
+/// operator or a cast that [no comment
+/// breaks](comment_breaks_line_before_operand) applies to, whose head is not a
+/// name, so its call stays on the line of the closing brackets that end the
+/// head where they break. Like a [chain of two calls](two_call_chain), it
+/// chooses whether they break, so it takes their group.
 pub fn one_call_after_brackets<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -283,9 +283,10 @@ pub fn keeps_code_after_closing_brackets<'a>(
 }
 
 /// The span of the chain of two calls, which `expression` is or a prefix
-/// operator or a cast with no comment before its operand applies to, whose
-/// head ends with closing brackets that keep the second call on their line
-/// where they break. It chooses whether they break, so it takes their group.
+/// operator or a cast that [no comment
+/// breaks](comment_breaks_line_before_operand) applies to, whose head ends with
+/// closing brackets that keep the second call on their line where they break.
+/// It chooses whether they break, so it takes their group.
 pub fn two_call_chain<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -297,9 +298,9 @@ pub fn two_call_chain<'a>(
 }
 
 /// The span of the chain, which `expression` is or a prefix operator or a
-/// cast with no comment before its operand applies to, that breaks before its
-/// calls, and whose last call's arguments close on their own line where they
-/// break.
+/// cast that [no comment breaks](comment_breaks_line_before_operand) applies
+/// to, that breaks before its calls, and whose last call's arguments close on
+/// their own line where they break.
 pub fn last_call_chain<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -329,9 +330,10 @@ pub fn lined_up_chain<'a>(
 }
 
 /// The span of the chain, which `expression` is or a prefix operator or a
-/// cast with no comment before its operand applies to, also as [the value of
-/// an assignment](value_with_closing_brackets) or in [parentheses that hug
-/// it](AstNode::hugged_expression), where `matches` holds for its last call.
+/// cast that [no comment breaks](comment_breaks_line_before_operand) applies
+/// to, also as [the value of an assignment](value_with_closing_brackets) or in
+/// [parentheses that hug it](AstNode::hugged_expression), where `matches` holds
+/// for its last call.
 fn chain_behind_operators<'a>(
     expression: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
@@ -344,7 +346,7 @@ fn chain_behind_operators<'a>(
         return chain_behind_operators(&parenthesized.hugged_expression(f)?, f, matches);
     }
     if let Some(cast) = expression.as_cast() {
-        return (!has_comment_before_cast_operand(&cast, f))
+        return (!comment_breaks_line_before_operand(cast_types_end(&cast), &cast.operand, f))
             .then(|| chain_behind_operators(&cast.operand(), f, matches))
             .flatten();
     }
@@ -535,7 +537,8 @@ impl<'p, 'a> MemberChain<'p, 'a> {
 /// of a [named](is_name) array, with nothing before them that breaks instead,
 /// parentheses that break inside, close a conditional, or hug an expression
 /// that ends so, or a text block's closing `"""` that starts its line, also
-/// behind a prefix operator, a cast with no comment before its operand, or [an
+/// behind a prefix operator or a cast that [no comment
+/// breaks](comment_breaks_line_before_operand), or [an
 /// assignment](value_with_closing_brackets). A cast can break after its `)`
 /// instead, and an assignment after its operator, so behind one they start
 /// their line only where the group that [its operand or its value
@@ -574,7 +577,7 @@ pub fn closes_on_own_line<'a>(
     } else if let Some(unary) = expression.as_unary() {
         closes_behind_prefix_operator(unary.span.start, &unary.operand(), f)
     } else if let Some(cast) = expression.as_cast() {
-        !has_comment_before_cast_operand(&cast, f) && closes_on_own_line(&cast.operand(), f)
+        closes_behind_prefix_operator(cast_types_end(&cast), &cast.operand(), f)
     } else if let Some(assignment) = expression.as_assignment() {
         value_with_closing_brackets(&assignment, f)
             .is_some_and(|value| closes_on_own_line(&value, f))
@@ -586,21 +589,35 @@ pub fn closes_on_own_line<'a>(
 }
 
 /// Whether a prefix operator ends with `operand`'s closing brackets, with no
-/// comment from `start` to the operand.
+/// comment that breaks the line from `start` to the operand.
 fn closes_behind_prefix_operator<'a>(
     start: u32,
     operand: &AstNode<'_, 'a, Expression<'a>>,
     f: &JavaFormatter<'_, 'a>,
 ) -> bool {
-    !f.comments().has_any_comment_in_range(start, operand.span().start)
-        && closes_on_own_line(operand, f)
+    !comment_breaks_line_before_operand(start, operand.inner(), f) && closes_on_own_line(operand, f)
 }
 
-/// Whether a comment comes between the types of `cast` and its operand. One
-/// inside the parentheses before the types stays there.
-fn has_comment_before_cast_operand(cast: &CastExpression<'_>, f: &JavaFormatter<'_, '_>) -> bool {
-    let types_end = cast.additional_bounds.last().map_or(cast.ty.span(), GetSpan::span).end;
-    f.comments().has_any_comment_in_range(types_end, cast.operand.span().start)
+/// Whether a comment from `start` to `operand`, which a prefix operator or a
+/// cast applies to, breaks the line. A single-line block comment that starts a
+/// line breaks it only where one from there on also ends a line.
+fn comment_breaks_line_before_operand(
+    start: u32,
+    operand: &Expression<'_>,
+    f: &JavaFormatter<'_, '_>,
+) -> bool {
+    let end = operand.span().start;
+    let comments = f.comments().all_comments_in_range(start, end);
+    comments.clone().any(|comment| comment.is_line() || comment.is_multiline_block())
+        || comments.skip_while(|comment| !comment.preceded_by_newline()).any(|comment| {
+            f.source_text().lines_after_skipping_terminators(comment.span.end, Some(end)) > 0
+        })
+}
+
+/// Where the types of `cast` end. A comment inside the parentheses before them
+/// stays there.
+fn cast_types_end(cast: &CastExpression<'_>) -> u32 {
+    cast.additional_bounds.last().map_or(cast.ty.span(), GetSpan::span).end
 }
 
 /// The value of `assignment` where it can start on the operator's line, with no

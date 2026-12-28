@@ -4881,6 +4881,109 @@ fn an_operator_after_a_call_on_the_closing_brackets_line_stays_only_where_it_fit
 }
 
 #[test]
+fn a_comment_after_a_prefix_operator_that_breaks_no_line_moves_no_closing_brackets() {
+    // A comment that starts or ends a line and prints on the operator's line
+    // breaks no line either.
+    let source = "class A { void m() { \
+                  return (int) /* c */ countOf(order.customer(), order.region(), order.total()) > limitFor(order.region()); \
+                  return (int) countOf(order.customer(), order.region(), order.total()) > limitFor(order.region()); \
+                  return (int /* c */) countOf(order.customer(), order.region(), order.total()) > limitFor(order.region()); \
+                  return (int)\n/* c */ countOf(order.customer(), order.region(), order.total()) > limitFor(order.region()); \
+                  return -/* c */ countOf(order.customer(), order.region(), order.total()) > limitFor(order.region()); \
+                  return - /* c */\ncountOf(order.customer(), order.region(), order.total()) > limitFor(order.region()); \
+                  return (int) /* c */ countOf(order.customer(), order.region(), order.total()) > limit; \
+                  return (int) /* c */ orders.pending().reduce(order.customer(), order.region(), a) > limitFor(order.region()); \
+                  return (Boolean) /* c */ isShippable(order.customer(), order.region()) ? ship(order) : hold(order); \
+                  if (!/* c */ isShippable(order.customer(), order.region())) return ship(order); \
+                  return (int\n/* c */)\n(x = countOf(order.customer(), order.region(), a)) > limitFor(order.region()); \
+                  return (Boolean)\n/* c */\nisShippable(order.customer()) ? shipOrder(order) : hold(order); } }";
+    check_contract_at_widths_and_modes(source);
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return (int) /* c */ countOf(
+            order.customer(),
+            order.region(),
+            order.total()
+          )
+          > limitFor(order.region());
+        return (int) countOf(
+            order.customer(),
+            order.region(),
+            order.total()
+          )
+          > limitFor(order.region());
+        return (int /* c */) countOf(
+            order.customer(),
+            order.region(),
+            order.total()
+          )
+          > limitFor(order.region());
+        return (int) /* c */ countOf(
+            order.customer(),
+            order.region(),
+            order.total()
+          )
+          > limitFor(order.region());
+        return -/* c */ countOf(
+            order.customer(),
+            order.region(),
+            order.total()
+          )
+          > limitFor(order.region());
+        return -/* c */ countOf(
+            order.customer(),
+            order.region(),
+            order.total()
+          )
+          > limitFor(order.region());
+        return (int) /* c */ countOf(
+          order.customer(),
+          order.region(),
+          order.total()
+        ) > limit;
+        return (int) /* c */ orders
+          .pending()
+          .reduce(
+            order.customer(),
+            order.region(),
+            a
+          )
+          > limitFor(order.region());
+        return (Boolean) /* c */ isShippable(
+          order.customer(),
+          order.region()
+        ) ? ship(order) : hold(order);
+        if (!/* c */ isShippable(
+          order.customer(),
+          order.region()
+        )) return ship(order);
+        return (int)
+          /* c */
+          (x = countOf(
+            order.customer(),
+            order.region(),
+            a
+          )) > limitFor(order.region());
+        return (Boolean)
+          /* c */
+          isShippable(order.customer())
+          ? shipOrder(order)
+          : hold(order);
+      }
+    }
+    ");
+    // One that spans lines breaks its line.
+    format_stable_with_options(
+        "class A { void m() { \
+         return (int) /* c\n d */\ncountOf(order.customer(), order.region(), order.total()) > limitFor(order.region()); } }",
+        &options,
+    );
+}
+
+#[test]
 fn code_after_a_cast_chain_of_one_call_follows_its_closing_brackets_as_without_the_cast() {
     // The call stays on the brackets' line, and the code after it stays only
     // where it fits there. Where the line breaks after the cast's `)`, the

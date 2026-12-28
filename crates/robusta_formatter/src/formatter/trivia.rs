@@ -55,6 +55,9 @@ pub enum FormatLeadingComments<'c> {
     /// A run a printer selected that is not a node's leading pass, so no
     /// separator printed elsewhere sits between it and what follows.
     Comments(&'c [Comment]),
+    /// Block comments a printer keeps on the line of what follows: those after
+    /// a prefix operator on its line.
+    Inline(&'c [Comment]),
 }
 
 impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> {
@@ -64,6 +67,7 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> 
             // The following node's start, which bounds each comment's line
             // count (see `lines_after_skipping_terminators`).
             following_start: Option<u32>,
+            inline: bool,
             f: &mut JavaFormatter<'_, '_>,
         ) {
             // Whether code comes before the comment on its line, not only comments.
@@ -79,9 +83,12 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> 
                 let next = comments.get(index + 1).copied();
                 let nestle =
                     next.is_some_and(|next| should_nestle_adjacent_comments(comment, next, f));
-                let line_count = f
-                    .source_text()
-                    .lines_after_skipping_terminators(comment.span.end, following_start);
+                let line_count = if inline {
+                    0
+                } else {
+                    f.source_text()
+                        .lines_after_skipping_terminators(comment.span.end, following_start)
+                };
                 format_comment_text(comment).fmt(f);
                 match line_count {
                     0 if comment.is_block() => maybe_space(!nestle).fmt(f),
@@ -95,12 +102,13 @@ impl<'a> Format<'a, crate::JavaFormatContext<'a>> for FormatLeadingComments<'_> 
 
         let (comments, following_start) = match *self {
             Self::Node(span) => (f.comments().comments_before(span.start), Some(span.start)),
-            Self::Comments(comments) => (comments, None),
+            Self::Comments(comments) | Self::Inline(comments) => (comments, None),
         };
         if comments.is_empty() {
             return;
         }
-        format_leading_comments_impl(comments, following_start, f);
+        let inline = matches!(self, Self::Inline(_));
+        format_leading_comments_impl(comments, following_start, inline, f);
     }
 }
 
