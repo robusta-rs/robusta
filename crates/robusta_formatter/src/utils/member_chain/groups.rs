@@ -1,6 +1,6 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/f9ed53b1e82cb35a1118de673be637791d60676d/crates/oxc_formatter/src/utils/member_chain/groups.rs
 
-use super::moved_in::{MovedInOperand, write_moved_in_chain};
+use super::moved_in::{MovedInOperand, write_moved_in};
 use crate::formatter::Comments;
 use crate::formatter::prelude::*;
 use robusta_ast::{ArrayAccess, Expression};
@@ -78,7 +78,7 @@ impl<'a> TailLines<'_, 'a> {
                 f.write_element(comments.clone());
             }
             let moved_in = self.moved_in.filter(|_| index + 1 == self.tail.len());
-            write_moved_in_chain(&group.format_members(), moved_in, f);
+            write_moved_in(&group.format_members(), moved_in, f);
         }
     }
 

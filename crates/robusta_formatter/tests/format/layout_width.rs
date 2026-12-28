@@ -4799,6 +4799,92 @@ fn code_after_a_cast_chain_of_one_call_follows_its_closing_brackets_as_without_t
 }
 
 #[test]
+fn a_chain_or_call_behind_a_cast_lines_up_with_the_code_after_it() {
+    // A call on its own line lines up with the operator or `?` after it, as
+    // without the cast. Where the line breaks after the cast's `)`, the
+    // brackets move in past it to line up with an operator that indents
+    // further. Where an operator can stay on their line, they move in only as
+    // far as the operators around it.
+    let source = "class A { void m() { \
+                  return (int) new Total(order.customer(), order.region()).valueOfTheOrderInTheRegionOfTheCust() ? SHIP : HOLD; \
+                  return (int) new Total(order.customer(), order.region()).valueOfTheOrderInTheRegionOfTheCust() && order.isPaidByThe(customer.a()); \
+                  return (int) new Total(order.customer(), order.region()).valueOfTheOrderInTheRegionOfTheCust() > limit; \
+                  return (int) linesOf(x).valueOfTheOrderInTheRegionOfTheCust() > limit; \
+                  ship(order, (ShippablePolicyHolders) linesOf(x).value() > limit); \
+                  return (ShippableOrderPolicyHolders) countOf(order.customer(), order.region()) > limitFor(order.region()) && ready; \
+                  return (ShippableOrderPolicyHolders) o.countOf(order.customer(), order.region()) > limitFor(order.region()) && ready; \
+                  return (ShippableOrderPolicyHolders) linesOf(order.customer(), order.region()).size() > limitFor(order.region()) && ready; \
+                  return (CustomerOfTheOrderInTheRegion) linesOf(order.customer(), order.region()).size() > limit && isReady(order.customer()); \
+                  return (CustomerOfTheOrderInTheRegion) linesOf(order.customer(), order.region()).size() > limit && isReady(order.customer()) || isDone(order.customer()); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return (int) new Total(
+            order.customer(),
+            order.region()
+          )
+          .valueOfTheOrderInTheRegionOfTheCust()
+          ? SHIP
+          : HOLD;
+        return (int) new Total(
+            order.customer(),
+            order.region()
+          )
+          .valueOfTheOrderInTheRegionOfTheCust()
+          && order.isPaidByThe(customer.a());
+        return (int) new Total(
+            order.customer(),
+            order.region()
+          )
+          .valueOfTheOrderInTheRegionOfTheCust()
+          > limit;
+        return (int) linesOf(x)
+          .valueOfTheOrderInTheRegionOfTheCust()
+          > limit;
+        ship(
+          order,
+          (ShippablePolicyHolders) linesOf(x)
+            .value() > limit
+        );
+        return (ShippableOrderPolicyHolders)
+          countOf(
+              order.customer(),
+              order.region()
+            )
+            > limitFor(order.region()) && ready;
+        return (ShippableOrderPolicyHolders)
+          o.countOf(
+              order.customer(),
+              order.region()
+            )
+            > limitFor(order.region()) && ready;
+        return (ShippableOrderPolicyHolders)
+          linesOf(
+              order.customer(),
+              order.region()
+            ).size()
+            > limitFor(order.region()) && ready;
+        return (CustomerOfTheOrderInTheRegion)
+          linesOf(
+            order.customer(),
+            order.region()
+          ).size() > limit
+          && isReady(order.customer());
+        return (CustomerOfTheOrderInTheRegion)
+          linesOf(
+              order.customer(),
+              order.region()
+            ).size() > limit
+            && isReady(order.customer())
+          || isDone(order.customer());
+      }
+    }
+    ");
+}
+
+#[test]
 fn an_operator_after_a_call_on_moved_in_closing_brackets_stays_only_where_it_fits() {
     // Where a conditional or an operator after these operands takes its own
     // line and the brackets move in to line up with it, the operator after
