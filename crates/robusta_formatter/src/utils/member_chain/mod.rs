@@ -34,7 +34,7 @@ use crate::utils::small_expression::is_small_expression;
 use crate::utils::{is_header_condition, starts_header_condition, starts_line};
 use fast_glob::glob_match;
 use groups::{Group, TailGroup, TailLines, will_break, write_group};
-use moved_in::{MovedIn, write_moved_in, write_moved_in_chain};
+use moved_in::{MovedIn, write_moved_in};
 use robusta_ast::{Expression, MethodCall};
 use robusta_formatter_core::{GroupId, IndentWidth, LabelId, best_fitting, text_width, write};
 use robusta_span::GetSpan;
@@ -592,7 +592,7 @@ impl<'a> MemberChain<'_, 'a> {
                     write_group(f, group);
                 }
             });
-            write_moved_in_chain(&chain, moved_in_operand, f);
+            write_moved_in(&chain, moved_in_operand, f);
         });
 
         // The first line of a broken chain is its first operand, which stays

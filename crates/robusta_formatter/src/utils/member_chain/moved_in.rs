@@ -73,7 +73,7 @@ pub struct MovedInOperand {
     /// after them chooses among layouts.
     pub layouts: Option<BracketsLayouts>,
     /// The group that breaks after the `)` of the innermost cast before the
-    /// brackets, where the code after them, or the chain they end, reads it.
+    /// brackets, whose lines then indent once already.
     pub cast_line: Option<GroupId>,
     /// The group that breaks after the operator of an assignment that ends
     /// with the brackets, whose lines then indent once already.
@@ -101,30 +101,46 @@ impl MovedInOperand {
 
     /// The operand where the lines that hold its brackets indent once already.
     pub(super) const fn past_indented_lines(self) -> Self {
-        Self { indent: self.indent.past_indented_lines(), ..self }
+        Self {
+            indent: self.indent.past_indented_lines(),
+            around: self.around.past_indented_lines(),
+            ..self
+        }
     }
 
     /// Writes `content`, which ends with the brackets, with its lines after
-    /// the first moved in.
+    /// the first moved in, and one indent less where the line breaks after an
+    /// [assignment's operator](Self::assignment_line) or a [cast's
+    /// `)`](Self::cast_line), which indents them already.
     pub fn write<'a>(
         self,
         content: &impl Format<'a, JavaFormatContext<'a>>,
         f: &mut JavaFormatter<'_, 'a>,
     ) {
-        let Some(line) = self.assignment_line else {
+        let (line, moved_in, past_line) = if let Some(line) = self.assignment_line {
+            let moved_in = Self { assignment_line: None, ..self };
+            (line, moved_in, moved_in)
+        } else if let Some(line) = self.cast_line {
+            let moved_in = Self { cast_line: None, ..self };
+            // Code that chooses among layouts takes its line there only after
+            // the brackets print, so they move in as where it stays on theirs.
+            let past_line =
+                if self.joined.is_some() { Self::new(self.span, self.around) } else { moved_in };
+            (line, moved_in, past_line)
+        } else {
             self.write_from_first_line(content, f);
             return;
         };
         let Some(content) = f.intern(content) else { return };
         let content = format_with(|f| f.write_element(content.clone()));
-        let around = self.around.past_indented_lines();
-        let past_operator = Self { around, ..self.past_indented_lines() };
+        let content: &dyn Format<'a, JavaFormatContext<'a>> = &content;
+        let past_line = past_line.past_indented_lines();
         write!(
             f,
             [
-                if_group_breaks(&format_with(|f| past_operator.write_from_first_line(&content, f)))
+                if_group_breaks(&format_with(|f| past_line.write(&content, f)))
                     .with_group_id(Some(line)),
-                if_group_fits_on_line(&format_with(|f| self.write_from_first_line(&content, f)))
+                if_group_fits_on_line(&format_with(|f| moved_in.write(&content, f)))
                     .with_group_id(Some(line)),
             ]
         );
@@ -189,32 +205,6 @@ pub fn write_moved_in<'a>(
     }
 }
 
-/// Writes `content`, a chain that ends with the brackets or its last call, as
-/// [`write_moved_in`] does, and one indent less where the [line breaks after a
-/// cast's `)`](MovedInOperand::cast_line), which indents it.
-pub(super) fn write_moved_in_chain<'a>(
-    content: &impl Format<'a, JavaFormatContext<'a>>,
-    moved_in: Option<MovedInOperand>,
-    f: &mut JavaFormatter<'_, 'a>,
-) {
-    let Some(line) = moved_in.and_then(|moved_in| moved_in.cast_line) else {
-        write_moved_in(content, moved_in, f);
-        return;
-    };
-    let Some(content) = f.intern(content) else { return };
-    let content = format_with(|f| f.write_element(content.clone()));
-    let past_cast = moved_in.map(MovedInOperand::past_indented_lines);
-    let past_cast = format_with(|f| write_moved_in(&content, past_cast, f));
-    let moved_in = format_with(|f| write_moved_in(&content, moved_in, f));
-    write!(
-        f,
-        [
-            if_group_breaks(&past_cast).with_group_id(Some(line)),
-            if_group_fits_on_line(&moved_in).with_group_id(Some(line)),
-        ]
-    );
-}
-
 /// Writes `formatted`, the code of `node`, with the closing brackets of the
 /// operand that `moved_in` names moved in: `node` itself, or an operand
 /// inside it, or the head of a chain of two calls, which moves in where it
@@ -231,9 +221,7 @@ pub fn write_moved_in_operand<'a>(
         .then(|| {
             outermost_assignment(node.inner())
                 .or_else(|| innermost_cast_or_assignment(node.inner()).map(GetSpan::span))
-                .or_else(|| lined_up_chain(node, f))
-                .or_else(|| one_call_chain(node, f))
-                .or_else(|| two_call_chain(node, f))
+                .or_else(|| chain_that_moves_in(node, f))
         })
         .flatten();
     if let Some(owner) = owner {
@@ -246,6 +234,18 @@ pub fn write_moved_in_operand<'a>(
         formatted.fmt(f);
         f.context_mut().moved_in_operand = previous;
     }
+}
+
+/// The span of the chain that `expression` is, also in parentheses or behind a
+/// prefix operator, that can break before a call, and so moves its closing
+/// brackets in itself: a call on a line of its own indents already.
+fn chain_that_moves_in<'a>(
+    expression: &AstNode<'_, 'a, Expression<'a>>,
+    f: &JavaFormatter<'_, 'a>,
+) -> Option<Span> {
+    lined_up_chain(expression, f)
+        .or_else(|| one_call_chain(expression, f))
+        .or_else(|| two_call_chain(expression, f))
 }
 
 /// The span of the chain of one call that can break before it, which
@@ -392,9 +392,10 @@ fn chain_behind_operators<'a>(
 }
 
 /// Writes `formatted`, the code of `operand`, a cast's operand after the group
-/// `line` that breaks after the cast's `)`, with its lines after the first
-/// indented. Where `line` stays flat, they move in as `moved_in` says. A
-/// [chain that lines up](lined_up_chain) moves in where it formats.
+/// `line` that breaks after the cast's `)`, with its closing brackets moved in
+/// as `moved_in` says, and its lines after the first indented where `line`
+/// breaks. A [chain that can break before a call](chain_that_moves_in) moves
+/// them in where it formats.
 pub fn write_moved_in_cast_operand<'a>(
     operand: &AstNode<'_, 'a, Expression<'a>>,
     formatted: &impl Format<'a, JavaFormatContext<'a>>,
@@ -402,23 +403,16 @@ pub fn write_moved_in_cast_operand<'a>(
     moved_in: MovedInOperand,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    if let Some(span) = lined_up_chain(operand, f) {
-        let moved_in = MovedInOperand { span, cast_line: Some(line), ..moved_in };
+    let moved_in = MovedInOperand { cast_line: Some(line), ..moved_in };
+    if let Some(span) = chain_that_moves_in(operand, f) {
+        let moved_in = MovedInOperand { span, ..moved_in };
         let previous = f.context_mut().moved_in_operand.replace(moved_in);
         indent_if_group_breaks(formatted, line).fmt(f);
         f.context_mut().moved_in_operand = previous;
         return;
     }
-    let Some(operand) = f.intern(formatted) else { return };
-    let operand = format_with(|f| f.write_element(operand.clone()));
-    let moved_in = format_with(|f| moved_in.write(&operand, f));
-    write!(
-        f,
-        [
-            if_group_breaks(&indent(&operand)).with_group_id(Some(line)),
-            if_group_fits_on_line(&moved_in).with_group_id(Some(line))
-        ]
-    );
+    let operand = format_with(|f| moved_in.write(formatted, f));
+    indent_if_group_breaks(&operand, line).fmt(f);
 }
 
 /// What moves in to line up with a broken chain's lines after its head.
