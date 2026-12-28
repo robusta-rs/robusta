@@ -1,3 +1,4 @@
+use super::cast_breaks::{CastBreaks, write_cast_breaks};
 use super::closing_brackets::BracketsLayouts;
 use super::{MemberChain, MemberChainSegment};
 use crate::ast_nodes::AstNode;
@@ -13,6 +14,7 @@ use robusta_allocator::Vec;
 use robusta_ast::{AssignmentExpression, CastExpression, Expression, MethodCall};
 use robusta_formatter_core::{GroupId, write};
 use robusta_span::{GetSpan, Span};
+use std::iter::successors;
 
 /// The arguments of a call, or an array initializer, that end a broken
 /// chain's head where they break onto lines of their own. Broken that way,
@@ -72,9 +74,8 @@ pub struct MovedInOperand {
     /// The layouts that decide whether the brackets break, where the code
     /// after them chooses among layouts.
     pub layouts: Option<BracketsLayouts>,
-    /// The group that breaks after the `)` of the innermost cast before the
-    /// brackets, whose lines then indent once already.
-    pub cast_line: Option<GroupId>,
+    /// The groups that tell whether a cast before the brackets breaks.
+    pub cast_breaks: Option<CastBreaks>,
     /// The group that breaks after the operator of an assignment that ends
     /// with the brackets, whose lines then indent once already.
     pub assignment_line: Option<GroupId>,
@@ -93,7 +94,7 @@ impl MovedInOperand {
             around: OperatorIndent::NONE,
             joined: None,
             layouts: None,
-            cast_line: None,
+            cast_breaks: None,
             assignment_line: None,
             joined_value: None,
         }
@@ -111,22 +112,16 @@ impl MovedInOperand {
     /// Writes `content`, which ends with the brackets, with its lines after
     /// the first moved in, and one indent less where the line breaks after an
     /// [assignment's operator](Self::assignment_line) or a [cast's
-    /// `)`](Self::cast_line), which indents them already.
+    /// `)`](CastBreaks::line), which indents them already.
     pub fn write<'a>(
         self,
         content: &impl Format<'a, JavaFormatContext<'a>>,
         f: &mut JavaFormatter<'_, 'a>,
     ) {
-        let (line, moved_in, past_line) = if let Some(line) = self.assignment_line {
-            let moved_in = Self { assignment_line: None, ..self };
-            (line, moved_in, moved_in)
-        } else if let Some(line) = self.cast_line {
-            let moved_in = Self { cast_line: None, ..self };
-            // Code that chooses among layouts takes its line there only after
-            // the brackets print, so they move in as where it stays on theirs.
-            let past_line =
-                if self.joined.is_some() { Self::new(self.span, self.around) } else { moved_in };
-            (line, moved_in, past_line)
+        let (line, moved_in) = if let Some(line) = self.assignment_line {
+            (line, Self { assignment_line: None, ..self })
+        } else if let Some(breaks) = self.cast_breaks {
+            (breaks.line, Self { cast_breaks: None, ..self })
         } else {
             self.write_from_first_line(content, f);
             return;
@@ -134,7 +129,7 @@ impl MovedInOperand {
         let Some(content) = f.intern(content) else { return };
         let content = format_with(|f| f.write_element(content.clone()));
         let content: &dyn Format<'a, JavaFormatContext<'a>> = &content;
-        let past_line = past_line.past_indented_lines();
+        let past_line = moved_in.past_indented_lines();
         write!(
             f,
             [
@@ -226,6 +221,9 @@ pub fn write_moved_in_operand<'a>(
         .flatten();
     if let Some(owner) = owner {
         moved_in.span = owner;
+    }
+    if moved_in.cast_breaks.is_none() {
+        moved_in.cast_breaks = write_cast_breaks(node.inner(), f);
     }
     if owner.is_none() && node.span() == moved_in.span && closes_on_own_line(node, f) {
         moved_in.write(formatted, f);
@@ -391,28 +389,23 @@ fn chain_behind_operators<'a>(
     matches(call).then_some(span)
 }
 
-/// Writes `formatted`, the code of `operand`, a cast's operand after the group
-/// `line` that breaks after the cast's `)`, with its closing brackets moved in
-/// as `moved_in` says, and its lines after the first indented where `line`
-/// breaks. A [chain that can break before a call](chain_that_moves_in) moves
-/// them in where it formats.
+/// Writes `formatted`, the code of `operand`, a cast's operand, with its
+/// closing brackets moved in as `moved_in` says. A [chain that can break before
+/// a call](chain_that_moves_in) moves them in where it formats.
 pub fn write_moved_in_cast_operand<'a>(
     operand: &AstNode<'_, 'a, Expression<'a>>,
     formatted: &impl Format<'a, JavaFormatContext<'a>>,
-    line: GroupId,
     moved_in: MovedInOperand,
     f: &mut JavaFormatter<'_, 'a>,
 ) {
-    let moved_in = MovedInOperand { cast_line: Some(line), ..moved_in };
     if let Some(span) = chain_that_moves_in(operand, f) {
         let moved_in = MovedInOperand { span, ..moved_in };
         let previous = f.context_mut().moved_in_operand.replace(moved_in);
-        indent_if_group_breaks(formatted, line).fmt(f);
+        formatted.fmt(f);
         f.context_mut().moved_in_operand = previous;
-        return;
+    } else {
+        moved_in.write(formatted, f);
     }
-    let operand = format_with(|f| moved_in.write(formatted, f));
-    indent_if_group_breaks(&operand, line).fmt(f);
 }
 
 /// What moves in to line up with a broken chain's lines after its head.
@@ -683,33 +676,36 @@ pub fn closing_brackets_owner<'a>(
     }
 }
 
+/// `expression` and each operand inside it that ends where it does: what
+/// parentheses hold, or a prefix operator, a cast, or an assignment applies to.
+pub(super) fn operands_before_brackets<'e, 'a>(
+    expression: &'e Expression<'a>,
+) -> impl Iterator<Item = &'e Expression<'a>> {
+    successors(Some(expression), |expression| match expression {
+        Expression::Unary(unary) => Some(&unary.operand),
+        Expression::Parenthesized(parenthesized) => Some(&parenthesized.expression),
+        Expression::Cast(cast) => Some(&cast.operand),
+        Expression::Assignment(assignment) => Some(&assignment.value),
+        _ => None,
+    })
+}
+
 /// The innermost cast or assignment that `expression` is, or that parentheses
 /// hold, or a prefix operator or another cast or assignment applies to.
 pub fn innermost_cast_or_assignment<'e, 'a>(
     expression: &'e Expression<'a>,
 ) -> Option<&'e Expression<'a>> {
-    let operand = match expression {
-        Expression::Unary(unary) => &unary.operand,
-        Expression::Parenthesized(parenthesized) => &parenthesized.expression,
-        Expression::Cast(cast) => &cast.operand,
-        Expression::Assignment(assignment) => &assignment.value,
-        _ => return None,
-    };
-    innermost_cast_or_assignment(operand).or_else(|| {
-        matches!(expression, Expression::Cast(_) | Expression::Assignment(_)).then_some(expression)
-    })
+    operands_before_brackets(expression)
+        .filter(|expression| matches!(expression, Expression::Cast(_) | Expression::Assignment(_)))
+        .last()
 }
 
 /// The span of the outermost assignment that `expression` is, or that
 /// parentheses hold, or a prefix operator or a cast applies to.
 pub fn outermost_assignment(expression: &Expression<'_>) -> Option<Span> {
-    match expression {
-        Expression::Unary(unary) => outermost_assignment(&unary.operand),
-        Expression::Parenthesized(parenthesized) => outermost_assignment(&parenthesized.expression),
-        Expression::Cast(cast) => outermost_assignment(&cast.operand),
-        Expression::Assignment(assignment) => Some(assignment.span),
-        _ => None,
-    }
+    operands_before_brackets(expression)
+        .find(|expression| matches!(expression, Expression::Assignment(_)))
+        .map(GetSpan::span)
 }
 
 /// Whether `expression` ends with closing brackets that start their line

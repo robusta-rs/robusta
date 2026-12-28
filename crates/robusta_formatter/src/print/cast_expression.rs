@@ -36,6 +36,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
             );
             FormatTrailingComments::Comments(left_trailing_comments(types_end, b')', f)).fmt(f);
         });
+        let groups = f.context_mut().take_cast_groups(self.span);
         "(".fmt(f);
         // Only a comment breaks the line inside the parentheses. The types
         // break only when they do not fit before the break after the `)`,
@@ -44,9 +45,11 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
             && let Some(types) = f.intern(&format_types)
         {
             let will_break = types.will_break();
-            let types = format_once(|f| f.write_element(types));
+            let types = format_with(|f| f.write_element(types.clone()));
             if will_break {
                 block_indent(&types).fmt(f);
+            } else if let Some(groups) = groups {
+                groups.write_types(&types, f);
             } else {
                 group(&types).last_resort().fmt(f);
             }
@@ -72,15 +75,15 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
             // The line breaks after the `)` only when it does not fit up to the operand's first
             // break once the breaks around the cast are taken.
             OperandLayout::Inline if !breaks_before_operand => {
-                if let Some(moved_in) = moved_in {
-                    let id =
-                        moved_in.cast_line.unwrap_or_else(|| f.state().group_id("cast_operand"));
-                    let line = soft_line_break_or_space();
-                    let line = wrapped_indent(in_header, &line);
-                    group(&line).with_group_id(Some(id)).measure_flat().fmt(f);
-                    write_moved_in_cast_operand(&node, &operand, id, moved_in, f);
+                let line = soft_line_break_or_space();
+                if let Some(groups) = groups {
+                    let id = groups.write_line(&wrapped_indent(in_header, &line), f);
+                    let operand = format_with(|f| match moved_in {
+                        Some(moved_in) => write_moved_in_cast_operand(&node, &operand, moved_in, f),
+                        None => operand.fmt(f),
+                    });
+                    indent_if_group_breaks(&operand, id).fmt(f);
                 } else {
-                    let line = soft_line_break_or_space();
                     format_wrapped_continuation(
                         line,
                         &operand,

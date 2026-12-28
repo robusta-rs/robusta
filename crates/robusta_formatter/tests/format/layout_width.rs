@@ -4476,9 +4476,7 @@ fn a_conditional_stays_after_the_closing_brackets_of_the_last_call_of_a_chain() 
           ordersOfTheRegion.reduce(
             order.customer(),
             order.region()
-          )
-          ? SHIP
-          : HOLD;
+          ) ? SHIP : HOLD;
         return orders.stream()
           .filter(order -> order.isOpen())
           .anyMatch(order ->
@@ -4775,9 +4773,7 @@ fn code_after_a_cast_chain_of_one_call_follows_its_closing_brackets_as_without_t
           new TotalOf(
             order.customer(),
             order.region()
-          ).value() > limit
-          ? SHIP
-          : HOLD;
+          ).value() > limit ? SHIP : HOLD;
         return (CustomerOfTheOrderInTheRegion)
           linesOf(
             order.customer(),
@@ -4879,6 +4875,138 @@ fn a_chain_or_call_behind_a_cast_lines_up_with_the_code_after_it() {
             ).size() > limit
             && isReady(order.customer())
           || isDone(order.customer());
+      }
+    }
+    ");
+}
+
+#[test]
+fn code_after_a_cast_that_breaks_follows_its_closing_brackets_as_without_the_break() {
+    // Where the types break, the brackets move in only where the code after
+    // them takes its own line. Where the line breaks after an outer cast's
+    // `)`, the lines of an inner cast's operand indent past it already. An
+    // assignment breaks after its operator before a cast in its value does,
+    // which then breaks after its `)` before inside its types.
+    let source = "class A { void m() { \
+                  return (Map<CustomerOfTheOrder, RegionOfTheOrder>) new Total(order.customer(), order.region()) ? SHIP : HOLD; \
+                  return (Map<CustomerOfTheOrder, RegionOfTheOrder>) new Total(order.customer(), order.region()) ? ship(order.customer()) : HOLD; \
+                  return (Map<CustomerOfTheOrder, RegionOfTheOrder>) new Total(order.customer(), order.region()).value() == limit; \
+                  return (Map<CustomerOfTheOrder, RegionOfTheOrder>) new Total(order.customer(), order.region()).value() == limitForTheRegionOfTheCustomer; \
+                  return (Map<CustomerOfTheOrder, RegionOfTheOrder>) new Total(order.customer(), order.region()).value().next() == limit; \
+                  return (Map<CustomerOfTheOrder, RegionOfTheOrder>) linesOf(x) ? SHIP : HOLD; \
+                  return (CustomerOfTheOrderInTheRegion) (int) new TotalOf(order.customer(), order.region()).value() > limit; \
+                  return (CustomerOfTheOrderInTheRegion) (int) linesOf(order.customer(), order.region()) > limitFor(order.region()); \
+                  return (CustomerOfTheOrderInTheRegion) (int) linesOf(order.customer(), order.region()).a(x).b(y).c(z) > limitFor(order.region()); \
+                  return (CustomerOfTheOrderInTheRegion) linesOf(order.customer(), order.region()) ? SHIP : HOLD; \
+                  return (CustomerOfTheOrderInTheRegion) linesOf(x).value() > limit; \
+                  return (CustomerOfTheOrderInTheRegion) linesOf(order.customer(), order.region()).value() > limitForTheRegionOfTheOrder && ready(order.customer()); \
+                  return (total = (CustomerOfTheOrderInTheRegion) linesOf(order.customer(), order.region())) > limitFor(order.region()); \
+                  return (total = (CustomerOfTheOrderInTheRegion) linesOf(order.customer(), order.region())) ? SHIP : HOLD; \
+                  return (total = (Map<Customer, RegionOfOrders>) linesOf(order.customer(), order.region())) > limitFor(order.region()); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        return (Map<
+          CustomerOfTheOrder,
+          RegionOfTheOrder
+        >) new Total(
+          order.customer(),
+          order.region()
+        ) ? SHIP : HOLD;
+        return (Map<
+          CustomerOfTheOrder,
+          RegionOfTheOrder
+        >) new Total(
+            order.customer(),
+            order.region()
+          )
+          ? ship(order.customer())
+          : HOLD;
+        return (Map<
+          CustomerOfTheOrder,
+          RegionOfTheOrder
+        >) new Total(
+          order.customer(),
+          order.region()
+        ).value() == limit;
+        return (Map<
+          CustomerOfTheOrder,
+          RegionOfTheOrder
+        >) new Total(
+            order.customer(),
+            order.region()
+          ).value()
+          == limitForTheRegionOfTheCustomer;
+        return (Map<
+          CustomerOfTheOrder,
+          RegionOfTheOrder
+        >) new Total(
+            order.customer(),
+            order.region()
+          )
+          .value()
+          .next() == limit;
+        return (Map<
+          CustomerOfTheOrder,
+          RegionOfTheOrder
+        >) linesOf(x)
+          ? SHIP
+          : HOLD;
+        return (CustomerOfTheOrderInTheRegion)
+          (int) new TotalOf(
+            order.customer(),
+            order.region()
+          ).value() > limit;
+        return (CustomerOfTheOrderInTheRegion)
+          (int) linesOf(
+            order.customer(),
+            order.region()
+          )
+          > limitFor(order.region());
+        return (CustomerOfTheOrderInTheRegion)
+          (int) linesOf(
+              order.customer(),
+              order.region()
+            )
+            .a(x)
+            .b(y)
+            .c(z) > limitFor(order.region());
+        return (CustomerOfTheOrderInTheRegion)
+          linesOf(
+            order.customer(),
+            order.region()
+          ) ? SHIP : HOLD;
+        return (CustomerOfTheOrderInTheRegion)
+          linesOf(x).value() > limit;
+        return (CustomerOfTheOrderInTheRegion)
+          linesOf(
+              order.customer(),
+              order.region()
+            ).value()
+            > limitForTheRegionOfTheOrder
+          && ready(order.customer());
+        return (total =
+          (CustomerOfTheOrderInTheRegion)
+            linesOf(
+              order.customer(),
+              order.region()
+            ))
+          > limitFor(order.region());
+        return (total =
+          (CustomerOfTheOrderInTheRegion)
+            linesOf(
+              order.customer(),
+              order.region()
+            )) ? SHIP : HOLD;
+        return (total =
+          (Map<Customer, RegionOfOrders>)
+            linesOf(
+              order.customer(),
+              order.region()
+            ))
+          > limitFor(order.region());
       }
     }
     ");
