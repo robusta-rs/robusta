@@ -108,7 +108,6 @@ See `crates/robusta_parser/examples/` for the example programs.
 - AST: Start with `robusta_ast`, use `robusta_ast_visit` for traversal
 - Linting rules: `crates/robusta_linter/src/rules/`
 - The [parser](crates/robusta_parser/src/lib.rs) has its grammar in [`src/java/`](crates/robusta_parser/src/java/). The lexer lives in [`robusta_lexer`](crates/robusta_lexer/).
-- CLI: arguments in `apps/robusta/src/command/`, dispatch in `apps/robusta/src/run.rs`
 
 ### Conventions
 
