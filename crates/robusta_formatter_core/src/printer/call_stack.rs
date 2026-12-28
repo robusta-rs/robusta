@@ -222,6 +222,19 @@ impl<'print> FitsCallStack<'print> {
     pub(super) fn finish(self) -> Vec<StackFrame> {
         self.stack.into_vec()
     }
+
+    /// The same stack with the arguments that the printer pushes, which has no flags of a measurement.
+    pub(super) fn as_printed(&self) -> Self {
+        let mut stack = self.stack.clone();
+        for frame in stack.pushed_mut() {
+            frame.args = PrintElementArgs {
+                mode: frame.args.mode,
+                indented: frame.args.indented,
+                ..PrintElementArgs::default()
+            };
+        }
+        Self { stack }
+    }
 }
 
 impl<'a> CallStack for FitsCallStack<'a> {
@@ -341,6 +354,7 @@ impl SuffixStack for PrintIndentStack {
 /// Indent stack used for storing the history of indention when measuring fits on the line.
 ///
 /// The stack is a view on top of the [PrintIndentStack] because the stack frames are still necessary when printing.
+#[derive(Clone)]
 pub(super) struct FitsIndentStack<'print> {
     indentions: StackedStack<'print, Indention>,
     history_indentions: StackedStack<'print, Indention>,

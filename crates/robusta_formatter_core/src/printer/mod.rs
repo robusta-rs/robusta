@@ -1389,6 +1389,8 @@ struct FitsMeasurer<'a, 'print> {
     printer: &'print mut Printer<'a>,
     must_be_flat: bool,
     allow_fallback_breaks: bool,
+    /// Whether this measurement tests a variant for [`Self::fitting_flat_variant`].
+    tests_variant: bool,
     /// Copy of [PrinterState::fill_separator_mode]:
     /// the decided print mode for the separator entry following the fill item the measurement starts in.
     /// Consumed (single-shot) by the first `StartEntry` the walk sees at the printed fill's own level, see [Self::fits_element].
@@ -1524,7 +1526,16 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         let fits_indent_stack =
             FitsIndentStack::new(print_indent_stack, saved_indent_stack, saved_stack_tem_indent);
 
-        let fits_state = FitsState {
+        Self::with_stacks(fits_queue, fits_stack, fits_indent_stack, printer)
+    }
+
+    fn with_stacks(
+        queue: FitsQueue<'a, 'print>,
+        stack: FitsCallStack<'print>,
+        indent_stack: FitsIndentStack<'print>,
+        printer: &'print mut Printer<'a>,
+    ) -> Self {
+        let state = FitsState {
             line_indent: printer.state.line_indent,
             // Already printed, so it counts like Prettier's `pos` even if it came from a `line`
             pending_space: printer.state.pending_space,
@@ -1535,17 +1546,15 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             skips_lines: false,
         };
 
-        let fill_separator_mode = printer.state.fill_separator_mode;
-        let prefix_nodes_len = printer.state.prefix_nodes.len();
-
         Self {
-            state: fits_state,
-            queue: fits_queue,
-            stack: fits_stack,
-            indent_stack: fits_indent_stack,
+            state,
+            queue,
+            stack,
+            indent_stack,
             must_be_flat: false,
             allow_fallback_breaks: false,
-            fill_separator_mode,
+            tests_variant: false,
+            fill_separator_mode: printer.state.fill_separator_mode,
             fill_depth: 0,
             layout: None,
             content: None,
@@ -1554,7 +1563,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             group_break_ahead: false,
             break_ahead_depth: 0,
             flat_groups_ahead: false,
-            prefix_nodes_len,
+            prefix_nodes_len: printer.state.prefix_nodes.len(),
             printer,
         }
     }
@@ -1736,6 +1745,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                             }
                             self.start_line();
                         }
+                        _ if args.fits_last_line() => return Ok(self.fits_to_next_line()),
                         // A hard or empty line (soft lines are leaves)
                         _ => {
                             // Even in flat mode, content that _directly_ contains a hard or empty
@@ -1801,13 +1811,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     if !args.fits_last_line() {
                         return Ok(Fits::Yes);
                     }
-                    // The measurement goes on past the line it ends, so check that line here
-                    if self.overflows() {
-                        return Ok(Fits::No);
-                    }
-                    self.state.has_line_suffix = false;
-                    self.state.line_suffix_after_content = false;
-                    self.skip_line();
+                    return Ok(self.fits_to_next_line());
                 }
             }
 
@@ -1838,7 +1842,17 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
             FormatElement::BestFitting(best_fitting) => {
                 let slice = match args.mode() {
                     PrintMode::Flat => best_fitting.most_flat(),
-                    PrintMode::Expanded => best_fitting.most_expanded(),
+                    PrintMode::Expanded => {
+                        if args.fits_last_line()
+                            && let Some(variant) = self.fitting_flat_variant(best_fitting)?
+                        {
+                            // Skip the start tag, whose content is measured flat, as it prints.
+                            self.queue.extend_back(&variant[1..]);
+                            self.stack.push(TagKind::Entry, args.with_print_mode(PrintMode::Flat));
+                            return Ok(Fits::Maybe);
+                        }
+                        best_fitting.most_expanded()
+                    }
                 };
 
                 if !matches!(slice.first(), Some(FormatElement::Tag(Tag::StartEntry))) {
@@ -2151,6 +2165,43 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         Ok(Fits::Maybe)
     }
 
+    /// The variant that `best_fitting` prints as from here on, `None` for its most expanded one:
+    /// the line that a `fits_last_line` group ends on can start with the variant's last characters.
+    ///
+    /// A best fitting element met while testing a variant counts as its most expanded variant,
+    /// so that nested ones are not tested again at every level.
+    fn fitting_flat_variant(
+        &mut self,
+        best_fitting: &'a BestFittingElement,
+    ) -> PrintResult<Option<&'a [FormatElement<'a>]>> {
+        if self.tests_variant {
+            return Ok(None);
+        }
+        let (_, flat_variants) = best_fitting.split_to_most_expanded_and_flat_variants();
+        for variant in flat_variants {
+            if !matches!(variant.first(), Some(FormatElement::Tag(Tag::StartEntry))) {
+                return invalid_start_tag(TagKind::Entry, variant.first());
+            }
+            let mut measure = FitsMeasurer::with_stacks(
+                self.queue.clone(),
+                self.stack.as_printed(),
+                self.indent_stack.clone(),
+                self.printer,
+            );
+            measure.state = FitsState { skips_lines: false, ..self.state };
+            measure.tests_variant = true;
+            measure.queue.extend_back(&variant[1..]);
+            let args = measure.stack.top().with_print_mode(PrintMode::Flat);
+            measure.stack.push(TagKind::Entry, args);
+            let fits = measure.fits(&mut AllPredicate);
+            measure.finish();
+            if fits? {
+                return Ok(Some(variant));
+            }
+        }
+        Ok(None)
+    }
+
     /// Measures the content of a group printed flat, which the queue starts with, by its flat summary,
     /// and skips it up to and including its end tag.
     /// `None` for a group holding a group with an id: nothing is skipped, and the caller measures it element by element.
@@ -2270,6 +2321,18 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
         self.state.pending_space = false;
         self.state.pending_line_space = false;
         self.state.line_indent = LineIndention::new(self.indent_stack.indention());
+    }
+
+    /// Measures a line break in a `fits_last_line` group: the measurement goes on past the line it ends,
+    /// so that line is checked here.
+    fn fits_to_next_line(&mut self) -> Fits {
+        if self.overflows() {
+            return Fits::No;
+        }
+        self.state.has_line_suffix = false;
+        self.state.line_suffix_after_content = false;
+        self.skip_line();
+        Fits::Maybe
     }
 
     /// Starts a line that counts only if the `fits_last_line` group ends on it.
@@ -4789,6 +4852,41 @@ Group 1 breaks"
         assert_eq!(print(", fits", ", fits"), "{\n  a body too long\n}, fits\nb, fits");
         assert_eq!(print(", too long", ", fits"), "expanded");
         assert_eq!(print(", fits", ", too long"), "expanded");
+    }
+
+    #[test]
+    fn fits_last_line_group_measures_the_variant_that_prints() {
+        let allocator = Allocator::default();
+        let print = |open, rest| {
+            let content = test_format_with(|f| {
+                let hugged = best_fitting_variant(f, |f| {
+                    let block = test_format_with(|f| {
+                        write!(
+                            f,
+                            [token("{"), block_indent(&token("a body too long")), token("}")]
+                        );
+                    });
+                    write!(f, [token(open), group(&block).should_expand(true), token(")")]);
+                });
+                let lines = best_fitting_variant(f, |f| {
+                    write!(f, [token("("), hard_line_break(), token("{}")]);
+                    write!(f, [hard_line_break(), token(")")]);
+                });
+                let expanded = best_fitting_variant(f, |f| token("expanded)").fmt(f));
+                let variants = ArenaVec::from_array_in([hugged, lines, expanded], f);
+                // SAFETY: There are three variants.
+                f.write_element(FormatElement::BestFitting(unsafe {
+                    BestFittingElement::from_vec_unchecked(variants)
+                }));
+            });
+            print_fits_last_line(&allocator, &content, &token(rest))
+        };
+
+        assert_eq!(print("(", ", is fit"), "({\n  a body too long\n}), is fit");
+        assert_eq!(print("(", ", too long"), "expanded");
+        // The first variant's first line does not fit, and the second ends after hard line breaks.
+        assert_eq!(print("too long (", ", too long"), "expanded");
+        assert_eq!(print("too long (", ", it fits"), "(\n{}\n), it fits");
     }
 
     /// Its end checks the line with a `Space` it ends with, which the end of a fill entry does not,
