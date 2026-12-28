@@ -1,0 +1,17 @@
+---
+source: apps/robusta/tests/cli/reporters.rs
+expression: streams
+---
+{ "diagnostics": [{"message": "expected a member name","severity": "error","filename": "Broken.java","labels": [{"label": "a member name expected here","span": {"offset": 19,"length": 1,"line": 1,"column": 20}}]},
+{"message": "file is not formatted; run `robusta format --fix`","code": "format","severity": "error","filename": "Example.java","labels": [{"span": {"offset": 0,"length": 0,"line": 1,"column": 1}}]},
+{"message": "modifiers are not in the canonical order","code": "modifier-order","severity": "warning","url": "https://robusta.rs/docs/guide/usage/linter/rules/modifier-order","help": "Reorder the modifiers into Java's customary sequence.","filename": "Example.java","labels": [{"label": "reorder this modifier run","span": {"offset": 18,"length": 15,"line": 2,"column": 3}},{"label": "`static` currently appears first","span": {"offset": 18,"length": 6,"line": 2,"column": 3}},{"label": "`public` should appear earlier","span": {"offset": 27,"length": 6,"line": 3,"column": 3}}]},
+{"message": "use uppercase `L` for the long literal suffix","code": "uppercase-long-suffix","severity": "error","url": "https://robusta.rs/docs/guide/usage/linter/rules/uppercase-long-suffix","help": "Replace the lowercase suffix with `L`.","filename": "Example.java","labels": [{"span": {"offset": 49,"length": 1,"line": 3,"column": 25}}]},
+{"message": "Latin1.java: stream did not contain valid UTF-8","severity": "error","filename": "Latin1.java","labels": []}],
+              "number_of_files": 4,
+              "number_of_rules": 2,
+              "threads_count": <measured>,
+              "start_time": <measured>
+            }
+            
+stderr:
+Error: Latin1.java: stream did not contain valid UTF-8

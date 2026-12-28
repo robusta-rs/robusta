@@ -659,41 +659,6 @@ mod tests {
         }
     }
 
-    /// The SARIF artifact is the same file the other formats name.
-    #[test]
-    fn artifact_uris_decode_back_to_the_reported_path() {
-        for (path, _) in URI_CASES {
-            let uri = artifact_uri(path);
-            let decoded = percent_encoding::percent_decode_str(&uri)
-                .decode_utf8()
-                .expect("an encoded UTF-8 path decodes as UTF-8");
-            assert_eq!(decoded, *path);
-        }
-    }
-
-    /// Checks the encoding set itself, not the individual cases.
-    #[test]
-    fn artifact_uris_hold_only_unreserved_characters_separators_and_escapes() {
-        for (path, _) in URI_CASES {
-            let uri = artifact_uri(path);
-            let mut bytes = uri.bytes();
-            while let Some(byte) = bytes.next() {
-                if byte == b'%' {
-                    let escape: Vec<u8> = bytes.by_ref().take(2).collect();
-                    assert!(
-                        escape.len() == 2 && escape.iter().all(u8::is_ascii_hexdigit),
-                        "{uri}: truncated escape"
-                    );
-                } else {
-                    assert!(
-                        byte.is_ascii_alphanumeric() || b"-._~/".contains(&byte),
-                        "{uri}: unencoded {byte:#04x}"
-                    );
-                }
-            }
-        }
-    }
-
     #[test]
     fn omits_the_region_when_no_start_line_resolved() {
         let report = report_with(

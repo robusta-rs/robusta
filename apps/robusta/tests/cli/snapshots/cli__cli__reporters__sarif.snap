@@ -1,0 +1,245 @@
+---
+source: apps/robusta/tests/cli/reporters.rs
+expression: streams
+---
+{
+  "version": "2.1.0",
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "robusta",
+          "version": "<version>",
+          "semanticVersion": "<version>",
+          "informationUri": "https://robusta.rs",
+          "rules": [
+            {
+              "id": "RBS0001",
+              "name": "robusta-diagnostic",
+              "shortDescription": {
+                "text": "Robusta diagnostic"
+              },
+              "fullDescription": {
+                "text": "A Robusta diagnostic that is associated with an artifact but not with a lint rule."
+              },
+              "help": {
+                "text": "Fix the problem the message describes, such as a syntax error."
+              }
+            },
+            {
+              "id": "format",
+              "name": "format",
+              "shortDescription": {
+                "text": "Reports files whose contents differ from the project's configured format."
+              },
+              "fullDescription": {
+                "text": "Reports files that `robusta format --fix` would change under the project's formatter options."
+              },
+              "help": {
+                "text": "Run `robusta format --fix` to format the file."
+              }
+            },
+            {
+              "id": "modifier-order",
+              "name": "modifier-order",
+              "shortDescription": {
+                "text": "Reports keyword modifiers that are not in Java's customary order."
+              },
+              "fullDescription": {
+                "text": "Reorders contiguous keyword modifiers into Java's customary order.\n\nAnnotations end a run. This keeps their source position stable and mirrors\ngoogle-java-format's discipline of reordering modifier tokens without\nmoving annotations or the trivia between modifier positions."
+              },
+              "help": {
+                "text": "Reports keyword modifiers that are not in Java's customary order."
+              },
+              "helpUri": "https://robusta.rs/docs/guide/usage/linter/rules/modifier-order",
+              "properties": {
+                "category": "style",
+                "fix": "fixable_fix"
+              }
+            },
+            {
+              "id": "uppercase-long-suffix",
+              "name": "uppercase-long-suffix",
+              "shortDescription": {
+                "text": "Reports integer literals with the visually ambiguous lowercase `l` long suffix."
+              },
+              "fullDescription": {
+                "text": "Replaces the visually ambiguous lowercase `l` suffix on integer literals."
+              },
+              "help": {
+                "text": "Reports integer literals with the visually ambiguous lowercase `l` long suffix."
+              },
+              "helpUri": "https://robusta.rs/docs/guide/usage/linter/rules/uppercase-long-suffix",
+              "properties": {
+                "category": "style",
+                "fix": "fixable_fix"
+              }
+            }
+          ],
+          "notifications": [
+            {
+              "id": "RBS0999",
+              "name": "robusta-execution",
+              "shortDescription": {
+                "text": "Robusta execution diagnostic"
+              },
+              "fullDescription": {
+                "text": "A Robusta diagnostic about a file that could not be read, written, or transformed."
+              },
+              "help": {
+                "text": "Fix the problem the message describes and run Robusta again."
+              }
+            }
+          ]
+        }
+      },
+      "artifacts": [
+        {
+          "location": {
+            "uri": "Broken.java"
+          }
+        },
+        {
+          "location": {
+            "uri": "Example.java"
+          }
+        },
+        {
+          "location": {
+            "uri": "Latin1.java"
+          }
+        }
+      ],
+      "results": [
+        {
+          "ruleId": "RBS0001",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "expected a member name"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Broken.java",
+                  "index": 0
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 20,
+                  "endLine": 1,
+                  "endColumn": 21
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "format",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {
+            "text": "file is not formatted; run `robusta format --fix`"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Example.java",
+                  "index": 1
+                },
+                "region": {
+                  "startLine": 1,
+                  "startColumn": 1,
+                  "endLine": 1,
+                  "endColumn": 1
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "modifier-order",
+          "ruleIndex": 2,
+          "level": "warning",
+          "message": {
+            "text": "modifiers are not in the canonical order"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Example.java",
+                  "index": 1
+                },
+                "region": {
+                  "startLine": 2,
+                  "startColumn": 3,
+                  "endLine": 3,
+                  "endColumn": 9
+                }
+              }
+            }
+          ]
+        },
+        {
+          "ruleId": "uppercase-long-suffix",
+          "ruleIndex": 3,
+          "level": "error",
+          "message": {
+            "text": "use uppercase `L` for the long literal suffix"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "Example.java",
+                  "index": 1
+                },
+                "region": {
+                  "startLine": 3,
+                  "startColumn": 25,
+                  "endLine": 3,
+                  "endColumn": 26
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "descriptor": {
+                "id": "RBS0999",
+                "index": 0
+              },
+              "level": "error",
+              "message": {
+                "text": "Latin1.java: stream did not contain valid UTF-8"
+              },
+              "locations": [
+                {
+                  "physicalLocation": {
+                    "artifactLocation": {
+                      "uri": "Latin1.java",
+                      "index": 2
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "columnKind": "unicodeCodePoints"
+    }
+  ]
+}
+
+stderr:
+Error: Latin1.java: stream did not contain valid UTF-8

@@ -1,0 +1,31 @@
+---
+source: apps/robusta/tests/cli/reporters.rs
+expression: streams
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="Robusta" tests="5" failures="1" errors="4">
+    <testsuite name="Broken.java" tests="1" disabled="0" errors="1" failures="0">
+        <testcase name="">
+            <error message="expected a member name">line 1, column 20, expected a member name</error>
+        </testcase>
+    </testsuite>
+    <testsuite name="Example.java" tests="3" disabled="0" errors="2" failures="1">
+        <testcase name="format">
+            <error message="file is not formatted; run `robusta format --fix`">line 1, column 1, file is not formatted; run `robusta format --fix`</error>
+        </testcase>
+        <testcase name="modifier-order">
+            <failure message="modifiers are not in the canonical order">line 2, column 3, modifiers are not in the canonical order</failure>
+        </testcase>
+        <testcase name="uppercase-long-suffix">
+            <error message="use uppercase `L` for the long literal suffix">line 3, column 25, use uppercase `L` for the long literal suffix</error>
+        </testcase>
+    </testsuite>
+    <testsuite name="Latin1.java" tests="1" disabled="0" errors="1" failures="0">
+        <testcase name="">
+            <error message="Latin1.java: stream did not contain valid UTF-8">line 0, column 0, Latin1.java: stream did not contain valid UTF-8</error>
+        </testcase>
+    </testsuite>
+</testsuites>
+
+stderr:
+Error: Latin1.java: stream did not contain valid UTF-8

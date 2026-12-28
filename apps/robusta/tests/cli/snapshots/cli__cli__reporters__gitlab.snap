@@ -1,0 +1,74 @@
+---
+source: apps/robusta/tests/cli/reporters.rs
+expression: streams
+---
+[
+  {
+    "description": "expected a member name",
+    "check_name": "",
+    "fingerprint": "56debd0ae0f79108",
+    "severity": "critical",
+    "location": {
+      "path": "Broken.java",
+      "lines": {
+        "begin": 1,
+        "end": 1
+      }
+    }
+  },
+  {
+    "description": "file is not formatted; run `robusta format --fix`",
+    "check_name": "format",
+    "fingerprint": "ed0ce621b88c90ea",
+    "severity": "critical",
+    "location": {
+      "path": "Example.java",
+      "lines": {
+        "begin": 1,
+        "end": 1
+      }
+    }
+  },
+  {
+    "description": "modifiers are not in the canonical order",
+    "check_name": "modifier-order",
+    "fingerprint": "8256092adb92ec69",
+    "severity": "major",
+    "location": {
+      "path": "Example.java",
+      "lines": {
+        "begin": 2,
+        "end": 3
+      }
+    }
+  },
+  {
+    "description": "use uppercase `L` for the long literal suffix",
+    "check_name": "uppercase-long-suffix",
+    "fingerprint": "f8ac1174ad43c840",
+    "severity": "critical",
+    "location": {
+      "path": "Example.java",
+      "lines": {
+        "begin": 3,
+        "end": 3
+      }
+    }
+  },
+  {
+    "description": "Latin1.java: stream did not contain valid UTF-8",
+    "check_name": "",
+    "fingerprint": "4601a5313017d029",
+    "severity": "critical",
+    "location": {
+      "path": "Latin1.java",
+      "lines": {
+        "begin": 0,
+        "end": 0
+      }
+    }
+  }
+]
+
+stderr:
+Error: Latin1.java: stream did not contain valid UTF-8

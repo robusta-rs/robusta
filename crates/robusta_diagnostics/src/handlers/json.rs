@@ -131,7 +131,8 @@ mod tests {
 
     #[test]
     fn renders_every_part_of_each_diagnostic() {
-        let source = Arc::new(NamedSource::new("A.java", "class A {\r\n  é b;\n}\n".to_owned()));
+        let source =
+            Arc::new(NamedSource::new(r"src\A.java", "class A {\r\n  é b;\n}\n".to_owned()));
         let diagnostics: [Error; 3] = [
             RobustaDiagnostic::warn("two labels")
                 .with_labels([Span::new(16, 17).label("`b` is here"), Span::new(6, 7).into()])
@@ -153,8 +154,8 @@ mod tests {
         }
 
         insta::assert_snapshot!(output, @r#"
-        {"message": "two labels","code": "demo","severity": "warning","url": "https://robusta.rs/demo","help": "Fix it.","note": "Seen \"twice\".","filename": "A.java","labels": [{"label": "`b` is here","span": {"offset": 16,"length": 1,"line": 2,"column": 5}},{"span": {"offset": 6,"length": 1,"line": 1,"column": 7}}]}
-        {"message": "no label","severity": "error","filename": "A.java","labels": []}
+        {"message": "two labels","code": "demo","severity": "warning","url": "https://robusta.rs/demo","help": "Fix it.","note": "Seen \"twice\".","filename": "src\\A.java","labels": [{"label": "`b` is here","span": {"offset": 16,"length": 1,"line": 2,"column": 5}},{"span": {"offset": 6,"length": 1,"line": 1,"column": 7}}]}
+        {"message": "no label","severity": "error","filename": "src\\A.java","labels": []}
         {"message": "no source","severity": "error","labels": [{"span": {"offset": 1,"length": 2,"line": null,"column": null}}]}
         "#);
     }

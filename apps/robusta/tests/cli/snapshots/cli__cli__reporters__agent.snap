@@ -1,0 +1,12 @@
+---
+source: apps/robusta/tests/cli/reporters.rs
+expression: streams
+---
+Broken.java:1:20: error: expected a member name
+Example.java:1:1: error format: file is not formatted; run `robusta format --fix`
+Example.java:2:3: warning modifier-order: modifiers are not in the canonical order help: Reorder the modifiers into Java's customary sequence.
+Example.java:3:25: error uppercase-long-suffix: use uppercase `L` for the long literal suffix help: Replace the lowercase suffix with `L`.
+Latin1.java: error: Latin1.java: stream did not contain valid UTF-8
+
+stderr:
+Error: Latin1.java: stream did not contain valid UTF-8
