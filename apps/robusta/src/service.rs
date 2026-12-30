@@ -42,7 +42,7 @@ impl Fault {
 }
 
 /// A failure that ends processing of one file.
-enum FileFailure {
+pub enum FileFailure {
     /// Java that parsing or semantic analysis rejected. Once a fix has run,
     /// `source` is the fixed text the errors point into.
     Rejected { source: String, errors: Vec<RobustaDiagnostic> },
@@ -382,10 +382,10 @@ pub fn source_text<'a>(source: &mut Source<'a>) -> io::Result<&'a str> {
 
 /// What every lint pass over one file shares.
 #[derive(Clone, Copy)]
-struct LintPass<'run> {
-    linter: &'run Linter,
-    options: LintOptions<'run>,
-    allocator_pool: &'run AllocatorPool,
+pub struct LintPass<'run> {
+    pub linter: &'run Linter,
+    pub options: LintOptions<'run>,
+    pub allocator_pool: &'run AllocatorPool,
 }
 
 impl LintPass<'_> {
@@ -405,8 +405,9 @@ impl LintPass<'_> {
     }
 }
 
-/// Lint a text that fixing or formatting produced, in an arena of its own.
-fn lint_text(text: &str, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
+/// Lint a text that fixing or formatting produced, or that an editor holds, in
+/// an arena of its own.
+pub fn lint_text(text: &str, pass: LintPass<'_>) -> Result<Vec<LintDiagnostic>, FileFailure> {
     let allocator = pass.allocator_pool.get();
     pass.run(&parse_source(Source::from_str(text, &allocator))?)
 }

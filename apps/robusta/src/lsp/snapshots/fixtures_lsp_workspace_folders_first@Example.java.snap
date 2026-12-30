@@ -1,0 +1,7 @@
+---
+source: apps/robusta/src/lsp/tester.rs
+---
+########## 
+Linted file: fixtures/lsp/workspace_folders/first/Example.java
+----------
+No diagnostics / Files are ignored

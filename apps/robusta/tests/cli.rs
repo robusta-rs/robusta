@@ -9,6 +9,7 @@ mod cli {
     mod debug_timings;
     mod format;
     mod lint;
+    mod lsp;
     mod reporters;
     mod rule_filters;
     mod selection;

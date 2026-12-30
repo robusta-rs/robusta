@@ -1,0 +1,21 @@
+---
+source: apps/robusta/src/lsp/tester.rs
+---
+########## 
+Linted file: fixtures/lsp/ignore_patterns/Ignored.java
+----------
+No diagnostics / Files are ignored
+########## 
+Linted file: fixtures/lsp/ignore_patterns/nested/NotIgnored.java
+----------
+
+code: "unused-import"
+code_description.href: "https://robusta.rs/docs/guide/usage/linter/rules/unused-import"
+message: String("imported name `List` is never used\nhelp: Remove the unused import.")
+range: Range { start: Position { line: 0, character: 17 }, end: Position { line: 0, character: 21 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/ignore_patterns/nested/NotIgnored.java"
+related_information[0].location.range: Range { start: Position { line: 0, character: 17 }, end: Position { line: 0, character: 21 } }
+severity: Some(Warning)
+source: Some("robusta")
+tags: None

@@ -1,0 +1,848 @@
+use std::{collections::VecDeque, sync::Arc};
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
+use tower_lsp_server::{
+    Client, Server,
+    gen_lsp_types::*,
+    jsonrpc::{Id, Request, Response},
+};
+
+use crate::{
+    DiagnosticMode, TextDocument, Tool, ToolBuildResult, ToolBuilder, WorkerManager,
+    backend::Backend,
+    build_lsp_service,
+    tool::{ClientMessage, DiagnosticResult},
+    worker::WorkspaceWorker,
+};
+
+#[derive(Default)]
+pub struct FakeToolBuilder {
+    diagnostic_mode: DiagnosticMode,
+    pub build_client_message: Vec<ClientMessage>,
+}
+
+impl FakeToolBuilder {
+    pub fn new(diagnostic_mode: DiagnosticMode) -> Self {
+        Self { diagnostic_mode, build_client_message: Vec::new() }
+    }
+}
+
+impl ToolBuilder for FakeToolBuilder {
+    fn build(&self, root_uri: &Uri) -> ToolBuildResult {
+        ToolBuildResult {
+            tool: Box::new(FakeTool { root_uri: root_uri.clone() }),
+            client_messages: self.build_client_message.clone(),
+        }
+    }
+
+    fn server_capabilities(
+        &self,
+        capabilities: &mut ServerCapabilities,
+        backend_capabilities: &mut crate::Capabilities,
+    ) {
+        backend_capabilities.diagnostic_mode = self.diagnostic_mode.clone();
+
+        // tell the client we support pull diagnostics
+        capabilities.diagnostic_provider =
+            if backend_capabilities.diagnostic_mode == DiagnosticMode::Pull {
+                Some(DiagnosticProvider::DiagnosticOptions(DiagnosticOptions::default()))
+            } else {
+                None
+            };
+    }
+}
+
+pub struct FakeTool {
+    root_uri: Uri,
+}
+
+const WORKSPACE: &str = "file:///path/to/workspace";
+
+const NESTED_WORKSPACE: &str = "file:///path/to/workspace/nested";
+
+const OUTSIDE: &str = "file:///path/to/outside";
+
+impl Tool for FakeTool {
+    fn run_diagnostic(&self, document: TextDocument) -> DiagnosticResult {
+        if document.uri.0.ends_with("error.config") {
+            return Err("Fake diagnostic error".to_string());
+        }
+        if !document.uri.0.ends_with("diagnostics.config") {
+            return Ok(None);
+        }
+
+        let text = document.text.as_deref().unwrap_or("<no content>");
+        Ok(Some(vec![Diagnostic {
+            message: Message::String(format!("{}: {text}", self.root_uri)),
+            ..Default::default()
+        }]))
+    }
+
+    fn run_diagnostic_on_change(&self, document: TextDocument) -> DiagnosticResult {
+        // For this fake tool, we use the same logic as run_diagnostic
+        self.run_diagnostic(document)
+    }
+
+    fn run_diagnostic_on_save(&self, document: TextDocument) -> DiagnosticResult {
+        // For this fake tool, we use the same logic as run_diagnostic
+        self.run_diagnostic(document)
+    }
+}
+
+// A test server that can send requests and receive responses.
+struct TestServer {
+    req_stream: DuplexStream,
+    res_stream: DuplexStream,
+    responses: VecDeque<String>,
+    response_buffer: Vec<u8>,
+}
+
+impl TestServer {
+    fn new<F>(init: F) -> Self
+    where
+        F: FnOnce(Client) -> Backend,
+    {
+        async fn test_workers_handler(
+            service: &Backend,
+            _params: Value,
+        ) -> Result<Value, tower_lsp_server::jsonrpc::Error> {
+            let workers = service.worker_manager.read_workers().await;
+            Ok(json!(workers.iter().map(WorkspaceWorker::get_root_uri).collect::<Vec<_>>()))
+        }
+
+        let (req_client, req_server) = tokio::io::duplex(1024);
+        let (res_server, res_client) = tokio::io::duplex(1024);
+
+        let (service, socket) =
+            build_lsp_service(init).custom_method("test/workers", test_workers_handler).finish();
+
+        tokio::spawn(Server::new(req_server, res_server, socket).serve(service));
+
+        Self {
+            req_stream: req_client,
+            res_stream: res_client,
+            responses: VecDeque::new(),
+            response_buffer: Vec::new(),
+        }
+    }
+
+    fn encode(payload: &str) -> String {
+        format!("Content-Length: {}\r\n\r\n{}", payload.len(), payload)
+    }
+
+    fn decode(buffer: &mut Vec<u8>) -> Vec<String> {
+        let mut ret = Vec::new();
+
+        while !buffer.is_empty() {
+            let Some(p) = buffer.windows(4).position(|window| window == b"\r\n\r\n") else {
+                break;
+            };
+
+            let header = std::str::from_utf8(&buffer[..p + 4]).unwrap();
+            let len =
+                header.strip_prefix("Content-Length: ").unwrap().strip_suffix("\r\n\r\n").unwrap();
+            let len: usize = len.parse().unwrap();
+            let body_start = p + 4;
+            let body_end = body_start + len;
+            if buffer.len() < body_end {
+                break;
+            }
+
+            let body = String::from_utf8(buffer[body_start..body_end].to_vec()).unwrap();
+            ret.push(body);
+            buffer.drain(..body_end);
+        }
+
+        ret
+    }
+
+    async fn read_more_messages(&mut self) {
+        let mut buf = vec![0; 1024];
+        let n = self.res_stream.read(&mut buf).await.unwrap();
+        assert_ne!(n, 0);
+        self.response_buffer.extend_from_slice(&buf[..n]);
+        for x in Self::decode(&mut self.response_buffer) {
+            self.responses.push_front(x);
+        }
+    }
+
+    async fn read_until_message(&mut self) {
+        while self.responses.is_empty() {
+            self.read_more_messages().await;
+        }
+    }
+
+    async fn send_request(&mut self, req: Request) {
+        let req = serde_json::to_string(&req).unwrap();
+        let req = Self::encode(&req);
+        self.req_stream.write_all(req.as_bytes()).await.unwrap();
+    }
+
+    async fn send_ack(&mut self, id: &Id) {
+        let req = Response::from_ok(id.clone(), None::<serde_json::Value>.into());
+        let req = serde_json::to_string(&req).unwrap();
+        let req = Self::encode(&req);
+        self.req_stream.write_all(req.as_bytes()).await.unwrap();
+    }
+
+    async fn recv_response(&mut self) -> Response {
+        if self.responses.is_empty() {
+            self.read_until_message().await;
+        }
+        let res = self.responses.pop_back().unwrap();
+        serde_json::from_str(&res).unwrap()
+    }
+
+    async fn recv_notification(&mut self) -> Request {
+        let mut skipped_responses = Vec::new();
+        loop {
+            self.read_until_message().await;
+
+            let res = self.responses.pop_back().unwrap();
+            let val: serde_json::Value = serde_json::from_str(&res).unwrap();
+            if val.get("method").is_some() {
+                for response in skipped_responses.into_iter().rev() {
+                    self.responses.push_back(response);
+                }
+                return serde_json::from_value(val).unwrap();
+            }
+
+            skipped_responses.push(res);
+        }
+    }
+
+    /// Creates a new TestServer and performs the initialize and initialized sequence.
+    /// The `init` closure is used to create the LanguageServer instance.
+    async fn new_initialized<F>(init: F, initialize: Request) -> Self
+    where
+        F: FnOnce(Client) -> Backend,
+    {
+        let mut server = Self::new(init);
+        let initialize_id = initialize.id().cloned();
+        // Send initialize request
+        server.send_request(initialize).await;
+        let initialize_response = server.recv_response().await;
+        assert!(initialize_response.is_ok());
+        assert_eq!(Some(initialize_response.id()), initialize_id.as_ref());
+
+        // Send initialized notification
+        server.send_request(initialized_notification()).await;
+
+        server
+    }
+
+    async fn shutdown(&mut self, id: i64) {
+        self.send_request(shutdown_request(id)).await;
+        let shutdown_result = self.recv_response().await;
+        assert!(shutdown_result.is_ok());
+        assert_eq!(shutdown_result.id(), &Id::Number(id));
+    }
+
+    async fn shutdown_with_diagnostic_clear(&mut self, id: i64, uris_to_clear: Vec<Uri>) {
+        self.send_request(shutdown_request(id)).await;
+
+        for uri in uris_to_clear {
+            let publish_diagnostics = self.recv_notification().await;
+            assert_eq!(publish_diagnostics.method(), "textDocument/publishDiagnostics");
+            let params: PublishDiagnosticsParams =
+                serde_json::from_value(publish_diagnostics.params().unwrap().clone()).unwrap();
+            assert_eq!(params.uri, uri);
+            assert_eq!(params.diagnostics, []);
+        }
+
+        let shutdown_result = self.recv_response().await;
+        assert!(shutdown_result.is_ok());
+        assert_eq!(shutdown_result.id(), &Id::Number(id));
+    }
+
+    /// The root URIs of the server's workers. Also ensures that every notification sent before
+    /// this request was processed.
+    async fn workers(&mut self, id: i64) -> Vec<String> {
+        self.send_request(Request::build("test/workers").id(id).params(json!(null)).finish()).await;
+        let response = self.recv_response().await;
+        assert_eq!(response.id(), &Id::Number(id));
+        serde_json::from_value(response.result().unwrap().clone()).unwrap()
+    }
+
+    /// Receive the messages of the diagnostics published for `uri`.
+    async fn recv_diagnostics(&mut self, uri: &str) -> Vec<Message> {
+        let notification = self.recv_notification().await;
+        assert_eq!(notification.method(), "textDocument/publishDiagnostics");
+        let params: PublishDiagnosticsParams =
+            serde_json::from_value(notification.params().unwrap().clone()).unwrap();
+        assert_eq!(params.uri.to_string(), uri);
+        params.diagnostics.into_iter().map(|diagnostic| diagnostic.message).collect()
+    }
+}
+
+#[derive(Default)]
+struct InitializeRequestOptions {
+    pull_mode: bool,
+    workspace_folders: Option<Vec<WorkspaceFolder>>,
+    root_uri: Option<Uri>,
+}
+
+fn initialize_request_workspace_folders(options: InitializeRequestOptions) -> Request {
+    let params = InitializeParams {
+        workspace_folders_initialize_params: WorkspaceFoldersInitializeParams {
+            workspace_folders: options.workspace_folders.map(WorkspaceFolders::WorkspaceFolderList),
+        },
+        capabilities: ClientCapabilities {
+            text_document: Some(TextDocumentClientCapabilities {
+                diagnostic: if options.pull_mode {
+                    Some(DiagnosticClientCapabilities::default())
+                } else {
+                    None
+                },
+                ..Default::default()
+            }),
+            workspace: Some(WorkspaceClientCapabilities {
+                diagnostics: Some(DiagnosticWorkspaceClientCapabilities {
+                    refresh_support: Some(options.pull_mode),
+                }),
+                ..Default::default()
+            }),
+            ..Default::default()
+        },
+        #[expect(deprecated)]
+        root_uri: options.root_uri,
+        ..Default::default()
+    };
+
+    Request::build("initialize").params(json!(params)).id(1).finish()
+}
+
+fn workspace_folder(uri: &str) -> WorkspaceFolder {
+    WorkspaceFolder { uri: Uri::from(uri), name: "workspace".to_string() }
+}
+
+fn initialize_request(mut options: InitializeRequestOptions) -> Request {
+    options.workspace_folders = Some(vec![workspace_folder(WORKSPACE)]);
+
+    initialize_request_workspace_folders(options)
+}
+
+fn initialized_notification() -> Request {
+    let params = InitializedParams {};
+
+    Request::build("initialized").params(json!(params)).finish()
+}
+
+fn shutdown_request(id: i64) -> Request {
+    Request::build("shutdown").id(id).finish()
+}
+
+fn workspace_folders_changed(
+    added: Vec<WorkspaceFolder>,
+    removed: Vec<WorkspaceFolder>,
+) -> Request {
+    let params =
+        DidChangeWorkspaceFoldersParams { event: WorkspaceFoldersChangeEvent { added, removed } };
+
+    Request::build("workspace/didChangeWorkspaceFolders").params(json!(params)).finish()
+}
+
+async fn acknowledge_diagnostic_refresh(server: &mut TestServer) {
+    let diagnostic_refresh_request = server.recv_notification().await;
+    assert_eq!(diagnostic_refresh_request.method(), "workspace/diagnostic/refresh");
+    server.send_ack(diagnostic_refresh_request.id().unwrap()).await;
+}
+
+fn did_open(uri: &str, text: &str) -> Request {
+    let params = DidOpenTextDocumentParams {
+        text_document: TextDocumentItem {
+            uri: Uri::from(uri),
+            language_id: LanguageKind::Java,
+            version: 1,
+            text: text.to_string(),
+        },
+    };
+
+    Request::build("textDocument/didOpen").params(json!(params)).finish()
+}
+
+fn did_change(uri: &str, text: &str) -> Request {
+    let params = DidChangeTextDocumentParams {
+        text_document: VersionedTextDocumentIdentifier {
+            text_document_identifier: TextDocumentIdentifier { uri: Uri::from(uri) },
+            version: 2,
+        },
+        content_changes: vec![
+            TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
+                TextDocumentContentChangeWholeDocument { text: text.to_string() },
+            ),
+        ],
+    };
+
+    Request::build("textDocument/didChange").params(json!(params)).finish()
+}
+
+fn did_save(uri: &str, text: &str) -> Request {
+    let params = DidSaveTextDocumentParams {
+        text_document: TextDocumentIdentifier { uri: Uri::from(uri) },
+        text: Some(text.to_string()),
+    };
+
+    Request::build("textDocument/didSave").params(json!(params)).finish()
+}
+
+fn did_close(uri: &str) -> Request {
+    let params = DidCloseTextDocumentParams {
+        text_document: TextDocumentIdentifier { uri: Uri::from(uri) },
+    };
+
+    Request::build("textDocument/didClose").params(json!(params)).finish()
+}
+
+fn diagnostic(id: i64, uri: &str) -> Request {
+    let params = DocumentDiagnosticParams {
+        text_document: TextDocumentIdentifier { uri: Uri::from(uri) },
+        identifier: None,
+        previous_result_id: None,
+        work_done_progress_params: WorkDoneProgressParams::default(),
+        partial_result_params: PartialResultParams::default(),
+    };
+
+    Request::build("textDocument/diagnostic").id(id).params(json!(params)).finish()
+}
+
+fn create_backend(client: Client, builder: FakeToolBuilder) -> Backend {
+    let server_info = ServerInfo { name: "robusta".to_owned(), version: Some("1.0.0".to_owned()) };
+    Backend::new(client, server_info, WorkerManager::new(Arc::new(builder)))
+}
+
+mod test_suite {
+    use tower_lsp_server::{
+        gen_lsp_types::MessageType,
+        jsonrpc::{Error, ErrorCode},
+    };
+
+    use super::*;
+
+    fn fake_client_message() -> ClientMessage {
+        ClientMessage {
+            message: "Fake misconfiguration message".to_string(),
+            r#type: MessageType::Warning,
+        }
+    }
+
+    async fn new_push_server(initialize: Request) -> TestServer {
+        TestServer::new_initialized(
+            |client| create_backend(client, FakeToolBuilder::new(DiagnosticMode::Push)),
+            initialize,
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn test_client_message_deferred_until_initialized() {
+        let builder = FakeToolBuilder {
+            build_client_message: vec![fake_client_message()],
+            ..Default::default()
+        };
+        let mut server = TestServer::new(|client| create_backend(client, builder));
+
+        // initialize: worker starts here, message must NOT be sent yet
+        server.send_request(initialize_request(InitializeRequestOptions::default())).await;
+        let initialize_result = server.recv_response().await;
+        assert!(initialize_result.is_ok());
+
+        // initialized: message must be sent now
+        server.send_request(initialized_notification()).await;
+        let show_message = server.recv_notification().await;
+        assert_eq!(show_message.method(), "window/showMessage");
+        let params = show_message.params().unwrap();
+        assert_eq!(params["message"], "Fake misconfiguration message");
+
+        server.shutdown(2).await;
+    }
+
+    #[tokio::test]
+    async fn test_client_message_cap_max_messages() {
+        let builder = FakeToolBuilder {
+            build_client_message: (1..=6)
+                .map(|index| ClientMessage {
+                    message: format!("Fake misconfiguration message {index}"),
+                    r#type: MessageType::Warning,
+                })
+                .collect(),
+            ..Default::default()
+        };
+        let mut server = TestServer::new_initialized(
+            |client| create_backend(client, builder),
+            initialize_request(InitializeRequestOptions::default()),
+        )
+        .await;
+
+        // initialized: messages are capped to 5 with the last one being an overflow warning
+        for index in 1..=4 {
+            let show_message = server.recv_notification().await;
+            assert_eq!(show_message.method(), "window/showMessage");
+            let params = show_message.params().unwrap();
+            assert_eq!(params["message"], format!("Fake misconfiguration message {index}"));
+            assert_eq!(params["type"], json!(MessageType::Warning));
+        }
+
+        let show_message = server.recv_notification().await;
+        assert_eq!(show_message.method(), "window/showMessage");
+        let params = show_message.params().unwrap();
+        assert_eq!(params["message"], "2 more messages not shown. See LSP logs for details.");
+        assert_eq!(params["type"], json!(MessageType::Warning));
+
+        server.shutdown(2).await;
+    }
+
+    #[tokio::test]
+    async fn test_basic_start_and_shutdown_flow() {
+        let mut server =
+            TestServer::new(|client| create_backend(client, FakeToolBuilder::default()));
+        // initialize request
+        server.send_request(initialize_request(InitializeRequestOptions::default())).await;
+        let initialize_result = server.recv_response().await;
+
+        assert!(initialize_result.is_ok());
+        let initialize_result: InitializeResult =
+            serde_json::from_value(initialize_result.result().unwrap().clone()).unwrap();
+
+        assert_eq!((initialize_result.server_info.unwrap().name), "robusta");
+        assert!(initialize_result.capabilities.text_document_sync.is_some());
+
+        // initialized notification
+        server.send_request(initialized_notification()).await;
+
+        // shutdown request
+        server.shutdown(2).await;
+
+        // exit notification
+        // is handled by the lsp service itself
+    }
+
+    #[tokio::test]
+    async fn test_initialize_with_deprecated_root_uri() {
+        let init_options =
+            InitializeRequestOptions { root_uri: Some(Uri::from(WORKSPACE)), ..Default::default() };
+        let mut server = new_push_server(initialize_request_workspace_folders(init_options)).await;
+
+        assert_eq!(server.workers(2).await, [WORKSPACE]);
+
+        server.shutdown(3).await;
+    }
+
+    #[tokio::test]
+    async fn test_initialize_non_file_workspace_uri() {
+        let init_options = InitializeRequestOptions {
+            workspace_folders: Some(vec![workspace_folder("file://")]),
+            ..Default::default()
+        };
+
+        let mut server =
+            TestServer::new(|client| create_backend(client, FakeToolBuilder::default()));
+        server.send_request(initialize_request_workspace_folders(init_options)).await;
+        let initialize_response = server.recv_response().await;
+
+        assert!(initialize_response.is_error());
+        assert_eq!(
+            *initialize_response.error().unwrap(),
+            Error {
+                code: ErrorCode::InvalidParams,
+                message: "workspace URI is not a valid file path: file://".into(),
+                data: None,
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn test_workspace_added_shows_client_message() {
+        let builder = FakeToolBuilder {
+            build_client_message: vec![fake_client_message()],
+            ..Default::default()
+        };
+        let mut server = TestServer::new_initialized(
+            |client| create_backend(client, builder),
+            initialize_request(InitializeRequestOptions::default()),
+        )
+        .await;
+
+        // Initial worker startup message is sent on initialized; consume it first.
+        let show_message = server.recv_notification().await;
+        assert_eq!(show_message.method(), "window/showMessage");
+
+        server
+            .send_request(workspace_folders_changed(
+                vec![workspace_folder("file:///path/to/new_folder")],
+                vec![],
+            ))
+            .await;
+
+        // Adding a workspace starts a new worker and should surface its client message.
+        let show_message = server.recv_notification().await;
+        assert_eq!(show_message.method(), "window/showMessage");
+        let params = show_message.params().unwrap();
+        assert_eq!(params["message"], "Fake misconfiguration message");
+        assert_eq!(params["type"], json!(MessageType::Warning));
+
+        server.shutdown(4).await;
+    }
+
+    #[tokio::test]
+    async fn test_diagnostic_on_open_change_and_save() {
+        let mut server =
+            new_push_server(initialize_request(InitializeRequestOptions::default())).await;
+        let file = format!("{WORKSPACE}/diagnostics.config");
+
+        for (notification, content) in [
+            (did_open(&file, "opened"), "opened"),
+            (did_change(&file, "changed"), "changed"),
+            (did_save(&file, "saved"), "saved"),
+        ] {
+            server.send_request(notification).await;
+            let expected = Message::String(format!("{WORKSPACE}: {content}"));
+            assert_eq!(server.recv_diagnostics(&file).await, [expected]);
+        }
+
+        // The closed file stays in the workspace, and so do its diagnostics.
+        server.send_request(did_close(&file)).await;
+        server.shutdown_with_diagnostic_clear(4, vec![Uri::from(file.as_str())]).await;
+    }
+
+    #[tokio::test]
+    async fn test_diagnostic_error_shows_client_message() {
+        let mut server =
+            new_push_server(initialize_request(InitializeRequestOptions::default())).await;
+
+        server.send_request(did_open(&format!("{WORKSPACE}/error.config"), "some text")).await;
+        let show_message = server.recv_notification().await;
+        assert_eq!(show_message.method(), "window/showMessage");
+        let params = show_message.params().unwrap();
+        assert_eq!(params["message"], "Fake diagnostic error");
+        assert_eq!(params["type"], json!(MessageType::Error));
+
+        server.shutdown(2).await;
+    }
+
+    /// This test verifies that the tool is not requested to provide diagnostics,
+    /// when it does not change diagnostics mode.
+    #[tokio::test]
+    async fn test_diagnostic_on_open_no_backend_capability() {
+        let mut server = TestServer::new_initialized(
+            |client| create_backend(client, FakeToolBuilder::new(DiagnosticMode::None)),
+            initialize_request(InitializeRequestOptions::default()),
+        )
+        .await;
+
+        let file = format!("{WORKSPACE}/diagnostics.config");
+        server.send_request(did_open(&file, "some text")).await;
+
+        server.shutdown(3).await;
+    }
+
+    #[tokio::test]
+    async fn test_diagnostics_push_mode_request() {
+        let mut server =
+            new_push_server(initialize_request(InitializeRequestOptions::default())).await;
+
+        let file = format!("{WORKSPACE}/diagnostics.config");
+        server.send_request(diagnostic(3, &file)).await;
+
+        let report = server.recv_response().await.result().unwrap().clone();
+        assert_eq!(report["kind"], "full");
+        assert_eq!(report["items"], json!([]));
+
+        server.shutdown(4).await;
+    }
+
+    #[tokio::test]
+    async fn test_diagnostics_pull_mode() {
+        let init_options = InitializeRequestOptions { pull_mode: true, ..Default::default() };
+        let mut server = TestServer::new_initialized(
+            |client| create_backend(client, FakeToolBuilder::new(DiagnosticMode::Pull)),
+            initialize_request(init_options),
+        )
+        .await;
+        let file = format!("{WORKSPACE}/diagnostics.config");
+
+        // Without an open document, the tool reads the file itself.
+        server.send_request(diagnostic(2, &file)).await;
+        let report = server.recv_response().await.result().unwrap().clone();
+        assert_eq!(report["items"][0]["message"], format!("{WORKSPACE}: <no content>"));
+
+        // No diagnostics are pushed.
+        server.send_request(did_open(&file, "old text")).await;
+        server.send_request(did_change(&file, "new text")).await;
+        server.send_request(did_save(&file, "pull mode text")).await;
+
+        server.send_request(diagnostic(3, &file)).await;
+        let report = server.recv_response().await.result().unwrap().clone();
+        assert_eq!(report["kind"], "full");
+        assert_eq!(report["items"].as_array().unwrap().len(), 1);
+        assert_eq!(report["items"][0]["message"], format!("{WORKSPACE}: pull mode text"));
+
+        server.send_request(diagnostic(4, &format!("{WORKSPACE}/error.config"))).await;
+        let response = server.recv_response().await;
+        assert_eq!(response.error().unwrap().message, "Fake diagnostic error");
+
+        // A file in an added folder has to be pulled again.
+        server
+            .send_request(workspace_folders_changed(
+                vec![workspace_folder(NESTED_WORKSPACE)],
+                vec![],
+            ))
+            .await;
+        acknowledge_diagnostic_refresh(&mut server).await;
+
+        server.shutdown(5).await;
+    }
+
+    #[tokio::test]
+    async fn test_nested_workspace_added_and_removed() {
+        let mut server =
+            new_push_server(initialize_request(InitializeRequestOptions::default())).await;
+        let file = format!("{NESTED_WORKSPACE}/diagnostics.config");
+        server.send_request(did_open(&file, "text")).await;
+        let expected = Message::String(format!("{WORKSPACE}: text"));
+        assert_eq!(server.recv_diagnostics(&file).await, [expected]);
+
+        server
+            .send_request(workspace_folders_changed(
+                vec![workspace_folder(NESTED_WORKSPACE)],
+                vec![],
+            ))
+            .await;
+        let expected = Message::String(format!("{NESTED_WORKSPACE}: text"));
+        assert_eq!(server.recv_diagnostics(&file).await, [expected]);
+
+        server
+            .send_request(workspace_folders_changed(
+                vec![],
+                vec![workspace_folder(NESTED_WORKSPACE)],
+            ))
+            .await;
+        assert_eq!(server.recv_diagnostics(&file).await, []);
+        let expected = Message::String(format!("{WORKSPACE}: text"));
+        assert_eq!(server.recv_diagnostics(&file).await, [expected]);
+
+        server.shutdown_with_diagnostic_clear(4, vec![Uri::from(file.as_str())]).await;
+    }
+
+    // ── Files outside every workspace folder ──────────────────────────────────
+    #[cfg(not(target_os = "windows"))] // the parent directory of a non-windows path has another URI there
+    mod outside_workspace_folders {
+        use super::*;
+
+        #[tokio::test]
+        async fn test_worker_lives_while_a_file_of_its_directory_is_open() {
+            for folders in [None, Some(vec![workspace_folder(WORKSPACE)])] {
+                let expected = |outside: &[&str]| {
+                    let folders: &[&str] = if folders.is_some() { &[WORKSPACE] } else { &[] };
+                    [folders, outside].concat().iter().map(ToString::to_string).collect::<Vec<_>>()
+                };
+                let mut server = new_push_server(initialize_request_workspace_folders(
+                    InitializeRequestOptions {
+                        workspace_folders: folders.clone(),
+                        ..Default::default()
+                    },
+                ))
+                .await;
+                assert_eq!(server.workers(2).await, expected(&[]));
+
+                // Two files in one directory share a worker, one in a subdirectory has its own.
+                let file_a = format!("{OUTSIDE}/a.txt");
+                let file_b = format!("{OUTSIDE}/b.txt");
+                let subdirectory = format!("{OUTSIDE}/sub");
+                let file_c = format!("{subdirectory}/c.txt");
+                for file in [&file_a, &file_b, &file_c] {
+                    server.send_request(did_open(file, "text")).await;
+                }
+                assert_eq!(server.workers(3).await, expected(&[OUTSIDE, &subdirectory]));
+
+                server.send_request(did_close(&file_a)).await;
+                assert_eq!(server.workers(4).await, expected(&[OUTSIDE, &subdirectory]));
+
+                server.send_request(did_close(&file_c)).await;
+                assert_eq!(server.workers(5).await, expected(&[OUTSIDE]));
+
+                server.send_request(did_close(&file_b)).await;
+                assert_eq!(server.workers(6).await, expected(&[]));
+
+                server.shutdown(7).await;
+            }
+        }
+
+        #[tokio::test]
+        async fn test_worker_shows_client_message() {
+            let builder = FakeToolBuilder {
+                build_client_message: vec![fake_client_message()],
+                ..Default::default()
+            };
+            let mut server = TestServer::new_initialized(
+                |client| create_backend(client, builder),
+                initialize_request_workspace_folders(InitializeRequestOptions::default()),
+            )
+            .await;
+
+            server.send_request(did_open(&format!("{OUTSIDE}/a.txt"), "a")).await;
+            let show_message = server.recv_notification().await;
+            assert_eq!(show_message.method(), "window/showMessage");
+            let params = show_message.params().unwrap();
+            assert_eq!(params["message"], "Fake misconfiguration message");
+
+            server.shutdown(4).await;
+        }
+
+        #[tokio::test]
+        async fn test_non_file_uri_skipped() {
+            let mut server =
+                new_push_server(initialize_request(InitializeRequestOptions::default())).await;
+
+            let file = "untitled:///diagnostics.config";
+            server.send_request(did_open(file, "content")).await;
+            server.send_request(did_change(file, "changed")).await;
+            assert_eq!(server.workers(2).await, [WORKSPACE]);
+
+            server.shutdown(3).await;
+        }
+
+        #[tokio::test]
+        async fn test_push_diagnostics_cleared_on_close() {
+            let mut server =
+                new_push_server(initialize_request(InitializeRequestOptions::default())).await;
+
+            let file = format!("{OUTSIDE}/diagnostics.config");
+            server.send_request(did_open(&file, "content")).await;
+            let expected = Message::String(format!("{OUTSIDE}: content"));
+            assert_eq!(server.recv_diagnostics(&file).await, [expected]);
+
+            // Closing the file shuts down its worker and clears the pushed diagnostics.
+            server.send_request(did_close(&file)).await;
+            assert_eq!(server.recv_diagnostics(&file).await, []);
+
+            server.shutdown(2).await;
+        }
+
+        #[tokio::test]
+        async fn test_open_file_follows_workspace_folder_changes() {
+            let mut server =
+                new_push_server(initialize_request(InitializeRequestOptions::default())).await;
+
+            let file = format!("{OUTSIDE}/sub/diagnostics.config");
+            let subdirectory = format!("{OUTSIDE}/sub");
+            server.send_request(did_open(&file, "text")).await;
+            let expected = Message::String(format!("{subdirectory}: text"));
+            assert_eq!(server.recv_diagnostics(&file).await, [expected]);
+
+            for (added, removed, root) in [
+                (vec![workspace_folder(OUTSIDE)], vec![], OUTSIDE),
+                (vec![], vec![workspace_folder(OUTSIDE)], &subdirectory),
+            ] {
+                server.send_request(workspace_folders_changed(added, removed)).await;
+                assert_eq!(server.recv_diagnostics(&file).await, []);
+                let expected = Message::String(format!("{root}: text"));
+                assert_eq!(server.recv_diagnostics(&file).await, [expected]);
+                assert_eq!(server.workers(2).await, [WORKSPACE, root]);
+            }
+
+            server.shutdown_with_diagnostic_clear(4, vec![Uri::from(file.as_str())]).await;
+        }
+    }
+}

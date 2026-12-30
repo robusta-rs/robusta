@@ -1,0 +1,17 @@
+---
+source: apps/robusta/src/lsp/tester.rs
+---
+########## 
+Linted file: fixtures/lsp/unused_suppressions/UnusedSuppression.java
+----------
+
+code: "unused-suppression"
+code_description.href: "None"
+message: String("unused suppression for rule `uppercase-long-suffix`\nhelp: Remove this unused suppression.")
+range: Range { start: Position { line: 1, character: 20 }, end: Position { line: 1, character: 51 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/unused_suppressions/UnusedSuppression.java"
+related_information[0].location.range: Range { start: Position { line: 1, character: 20 }, end: Position { line: 1, character: 51 } }
+severity: Some(Warning)
+source: Some("robusta")
+tags: None

@@ -1,0 +1,17 @@
+---
+source: apps/robusta/src/lsp/tester.rs
+---
+########## 
+Linted file: fixtures/lsp/non_bmp/NonBmp.java
+----------
+
+code: "redundant-semicolons"
+code_description.href: "https://robusta.rs/docs/guide/usage/linter/rules/redundant-semicolons"
+message: String("redundant semicolon\nhelp: Remove this semicolon.")
+range: Range { start: Position { line: 1, character: 22 }, end: Position { line: 1, character: 23 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/non_bmp/NonBmp.java"
+related_information[0].location.range: Range { start: Position { line: 1, character: 22 }, end: Position { line: 1, character: 23 } }
+severity: Some(Warning)
+source: Some("robusta")
+tags: None

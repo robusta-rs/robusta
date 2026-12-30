@@ -43,6 +43,7 @@ Avoid editing `generated` subdirectories.
 - `robusta_formatter` - Java formatting
 - `robusta_formatter_core` - Language-agnostic formatting IR and printer
 - `robusta_javadoc` - Javadoc recognition and tags for the formatter and linter
+- `robusta_language_server` - LSP server for editor integration
 - `robusta_config` - Configuration discovery, glob lists, and Git ignore rules
 - `robusta_diagnostics` - Error reporting
 - `robusta_syntax` - Operators, semantic index types, and symbol and reference kinds
@@ -140,6 +141,7 @@ Follow the [Insta snapshot skill](.agents/skills/insta-snapshots/SKILL.md) to re
 | Linter               | [Rules and fix fixtures](crates/robusta_linter/AGENTS.md)           |
 | Formatter            | [Inline snapshots and fixtures](crates/robusta_formatter/AGENTS.md) |
 | CLI                  | `apps/robusta/tests/cli/`                                           |
+| Language Server      | Inline tests and [fixtures](apps/robusta/fixtures/lsp/)             |
 | Gradle/Maven plugins | [Unit tests and real builds](jvm/AGENTS.md)                         |
 
 ## Pull request guidance

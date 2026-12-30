@@ -17,6 +17,8 @@ pub enum CliRunResult {
     FilesListed,
     /// `init` wrote the scaffold.
     ConfigFileCreated,
+    /// `lsp` served its client until the client disconnected.
+    LanguageServerExited,
 
     /// Diagnostics of error severity were reported.
     FindingsReported,
@@ -69,7 +71,8 @@ impl Termination for CliRunResult {
             | Self::RunSucceeded
             | Self::ConfigPrinted
             | Self::FilesListed
-            | Self::ConfigFileCreated => ExitCode::SUCCESS,
+            | Self::ConfigFileCreated
+            | Self::LanguageServerExited => ExitCode::SUCCESS,
             Self::FindingsReported
             | Self::WarningsDenied
             | Self::MaxWarningsExceeded

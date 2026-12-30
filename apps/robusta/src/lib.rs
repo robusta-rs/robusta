@@ -7,6 +7,7 @@ mod config_file;
 mod config_loader;
 mod core;
 mod lint;
+mod lsp;
 mod mode;
 mod output;
 mod output_formatter;

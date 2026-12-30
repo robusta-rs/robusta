@@ -1,0 +1,133 @@
+use std::sync::Arc;
+
+use rustc_hash::FxHashSet;
+use tokio::sync::{Mutex, RwLock};
+use tower_lsp_server::gen_lsp_types::Uri;
+
+use crate::{
+    TextDocument,
+    capabilities::DiagnosticMode,
+    tool::{ClientMessage, DiagnosticResult, Tool, ToolBuilder},
+};
+
+/// Which files a worker's root directory makes it responsible for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WorkerScope {
+    /// The files directly in a directory outside every workspace folder.
+    Directory,
+    /// The files at any depth in a workspace folder.
+    WorkspaceFolder,
+}
+
+/// A worker that manages the individual tool for a specific workspace
+/// and returns back the results of the running tool.
+///
+/// Each worker is responsible for a specific root URI and configures the tool's `cwd` to that root URI.
+/// The [`WorkerManager`](crate::worker_manager::WorkerManager) is responsible to target the correct worker for a given file URI.
+pub struct WorkspaceWorker {
+    root_uri: Uri,
+    scope: WorkerScope,
+    tool: RwLock<Option<Box<dyn Tool>>>,
+    builder: Arc<dyn ToolBuilder>,
+    // Whether the client is in diagnostic pull mode / push mode, or not supporting diagnostics at all
+    diagnostic_mode: DiagnosticMode,
+    // Keep track of published diagnostics to clear them on shutdown (only in push mode)
+    published_diagnostics: Mutex<FxHashSet<Uri>>,
+}
+
+impl WorkspaceWorker {
+    /// Create a new workspace worker.
+    /// This will not start any programs, use [`start_worker`](Self::start_worker) for that.
+    pub fn new(
+        root_uri: Uri,
+        scope: WorkerScope,
+        builder: Arc<dyn ToolBuilder>,
+        diagnostic_mode: DiagnosticMode,
+    ) -> Self {
+        Self {
+            root_uri,
+            scope,
+            tool: RwLock::new(None),
+            builder,
+            diagnostic_mode,
+            published_diagnostics: Mutex::new(FxHashSet::default()),
+        }
+    }
+
+    /// Get the root URI of the worker
+    pub fn get_root_uri(&self) -> &Uri {
+        &self.root_uri
+    }
+
+    pub fn scope(&self) -> WorkerScope {
+        self.scope
+    }
+
+    /// Start the tool for the worker.
+    ///
+    /// Returns messages to be sent to the client.
+    pub async fn start_worker(&self) -> Vec<ClientMessage> {
+        let result = self.builder.build(&self.root_uri);
+        *self.tool.write().await = Some(result.tool);
+        result.client_messages
+    }
+
+    /// Common aggregator for tool-provided diagnostics.
+    async fn collect_diagnostics_with<F>(
+        &self,
+        document: TextDocument<'_>,
+        run: F,
+    ) -> DiagnosticResult
+    where
+        F: Fn(&dyn Tool, TextDocument) -> DiagnosticResult,
+    {
+        let uri = document.uri;
+        let diagnostics = match self.tool.read().await.as_deref() {
+            Some(tool) => run(tool, document)?,
+            None => None,
+        };
+
+        // In push mode, keep track of published diagnostics to clear them on shutdown
+        if self.diagnostic_mode == DiagnosticMode::Push && diagnostics.is_some() {
+            self.published_diagnostics.lock().await.insert(uri.clone());
+        }
+
+        Ok(diagnostics)
+    }
+
+    /// Run the tool to collect diagnostics.
+    ///
+    /// # Errors
+    /// When calling `Tool::run_diagnostic` results into an error.
+    pub async fn run_diagnostic(&self, document: TextDocument<'_>) -> DiagnosticResult {
+        self.collect_diagnostics_with(document, |tool, document| tool.run_diagnostic(document))
+            .await
+    }
+
+    /// Run the tool to collect diagnostics on change.
+    ///
+    /// # Errors
+    /// When calling `Tool::run_diagnostic_on_change` results into an error.
+    pub async fn run_diagnostic_on_change(&self, document: TextDocument<'_>) -> DiagnosticResult {
+        self.collect_diagnostics_with(document, |tool, document| {
+            tool.run_diagnostic_on_change(document)
+        })
+        .await
+    }
+
+    /// Run the tool to collect diagnostics on save.
+    ///
+    /// # Errors
+    /// When calling `Tool::run_diagnostic_on_save` results into an error.
+    pub async fn run_diagnostic_on_save(&self, document: TextDocument<'_>) -> DiagnosticResult {
+        self.collect_diagnostics_with(document, |tool, document| {
+            tool.run_diagnostic_on_save(document)
+        })
+        .await
+    }
+
+    /// Shutdown the worker and return the URIs that need to have their diagnostics removed.
+    pub async fn shutdown(&self) -> Vec<Uri> {
+        self.published_diagnostics.lock().await.drain().collect()
+    }
+}
