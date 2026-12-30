@@ -162,7 +162,7 @@ impl FormatPolicy {
 fn main_config_path(cwd: &Path, explicit_config: Option<&Path>) -> Option<PathBuf> {
     match explicit_config {
         Some(config_path) => Some(normalize_path(cwd.join(config_path))),
-        None => robusta_config::discover_config_path(cwd),
+        None => cwd.ancestors().find_map(robusta_config::find_config),
     }
 }
 
