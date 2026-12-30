@@ -61,8 +61,6 @@ const WORKSPACE: &str = "file:///path/to/workspace";
 
 const NESTED_WORKSPACE: &str = "file:///path/to/workspace/nested";
 
-const OUTSIDE: &str = "file:///path/to/outside";
-
 impl Tool for FakeTool {
     fn run_diagnostic(&self, document: TextDocument) -> DiagnosticResult {
         if document.uri.0.ends_with("error.config") {
@@ -729,6 +727,8 @@ mod test_suite {
     #[cfg(not(target_os = "windows"))] // the parent directory of a non-windows path has another URI there
     mod outside_workspace_folders {
         use super::*;
+
+        const OUTSIDE: &str = "file:///path/to/outside";
 
         #[tokio::test]
         async fn test_worker_lives_while_a_file_of_its_directory_is_open() {
