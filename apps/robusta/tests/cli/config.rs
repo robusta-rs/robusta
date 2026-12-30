@@ -439,6 +439,20 @@ lint:
 }
 
 #[test]
+fn config_uses_the_nearest_config_above_the_current_directory() {
+    let temp = TempProject::new();
+    temp.write("robusta.yaml", "format:\n  line-width: 120\n");
+    temp.write("project/robusta.yaml", "format:\n  line-width: 88\n");
+    temp.write("project/src/Example.java", "class Example {}\n");
+
+    let output = robusta_in_dir(&["config"], &temp.dir.join("project/src"));
+
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert!(stdout(&output).contains("line-width: 88\n"), "{}", stdout(&output));
+    assert_eq!(output.stderr.len(), 0);
+}
+
+#[test]
 fn config_materializes_editorconfig_fallbacks_for_the_current_directory() {
     let temp = TempProject::new();
     temp.write(

@@ -9,7 +9,7 @@ mod repository_rules;
 mod scalar;
 mod walk;
 
-pub use discovery::{CONFIG_FILE_NAME, discover_config_path, find_config};
+pub use discovery::{CONFIG_FILE_NAME, find_config};
 pub use glob_set::GlobSet;
 pub use ignore_patterns::IgnorePatterns;
 pub use null::deserialize_null_as_default;

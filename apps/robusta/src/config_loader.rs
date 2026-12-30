@@ -110,9 +110,9 @@ pub fn load_path(path: &Path) -> Result<LoadedConfig, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{load_config, load_path, parse_config};
+    use super::{load_config, parse_config};
     use crate::mode::to_yaml;
-    use robusta_config::{IgnorePatterns, discover_config_path};
+    use robusta_config::IgnorePatterns;
     use robusta_diagnostics::Severity;
     use robusta_linter::RunOptions;
 
@@ -347,32 +347,5 @@ lint:
                 assert!(error.contains(&format!("line {line} column")), "{error}");
             }
         }
-    }
-
-    #[test]
-    fn discovered_config_loads_its_options_and_ignore_patterns() {
-        let temp = tempfile::tempdir().expect("create temp directory");
-        let input_dir = temp.path().join("src");
-        std::fs::create_dir_all(&input_dir).expect("failed to create input dir");
-        let config_path = temp.path().join("robusta.yaml");
-        std::fs::write(
-            &config_path,
-            r#"
-format:
-  line-width: 88
-  indent-width: 2
-ignore-patterns: ["generated/"]
-"#,
-        )
-        .expect("failed to write config");
-
-        let discovered = discover_config_path(&input_dir.join("Example.java"))
-            .expect("config should be discovered");
-        let loaded = load_path(&discovered).expect("loading should not fail");
-
-        assert_eq!(discovered, config_path);
-        assert_eq!(loaded.config.options.line_width.value(), 88);
-        assert_eq!(loaded.config.options.indent_width.value(), 2);
-        assert_eq!(loaded.config.ignore_patterns, IgnorePatterns::new(["generated/"]));
     }
 }
