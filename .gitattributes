@@ -1,5 +1,9 @@
 crates/robusta_formatter/tests/fixtures/** text=auto eol=lf
 
+# A release merges the copies of all its platforms into one file.
+LICENSE text=auto eol=lf
+THIRD-PARTY-LICENSE text=auto eol=lf
+
 # This input deliberately exercises formatter normalization of blank lines at EOF.
 crates/robusta_formatter/tests/fixtures/java/comments-and-trivia/blank-line-normalization.java whitespace=-blank-at-eof
 

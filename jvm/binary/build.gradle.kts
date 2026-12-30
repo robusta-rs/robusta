@@ -17,6 +17,7 @@ val robustaTriples = listOf(
 
 val publishedArtifactId = "robusta-binary"
 val projectLicense = repositoryRoot.resolve("LICENSE")
+val thirdPartyLicense = repositoryRoot.resolve("THIRD-PARTY-LICENSE")
 
 fun binaryName(triple: String): String =
     "robusta-$triple${if (triple.endsWith("windows-msvc")) ".exe" else ""}"
@@ -183,7 +184,8 @@ val binaryJars = robustaTriples.associateWith { triple ->
         from(stageBinaries) {
             include(binaryNames.getValue(triple), "${binaryNames.getValue(triple)}.sha256")
         }
-        from(projectLicense) {
+        // The binary holds code ported from other projects.
+        from(listOf(projectLicense, thirdPartyLicense)) {
             into("META-INF")
         }
     }
@@ -217,7 +219,7 @@ publishing {
 }
 
 val verifyBinaryJars = tasks.register("verifyBinaryJars") {
-    description = "Verifies each release binary jar holds its target's binary and checksum."
+    description = "Verifies each release binary jar holds its target's binary, checksum, and license files."
     group = LifecycleBasePlugin.VERIFICATION_GROUP
     dependsOn(binaryJars.values)
     doLast {
@@ -242,9 +244,7 @@ val verifyBinaryJars = tasks.register("verifyBinaryJars") {
                         "Binary jar for $triple contains stale $name"
                     }
                 }
-                requireNotNull(archive.getEntry("META-INF/LICENSE")) {
-                    "Binary jar for $triple is missing META-INF/LICENSE"
-                }
+                archive.verifyLicenses("Binary jar for $triple", projectLicense, thirdPartyLicense)
             }
         }
     }
