@@ -192,9 +192,9 @@ jobs:
           mkdir -p "$artifact_dir"
           cp "$source" "$artifact_dir/$artifact_name"
 
-          # The binary carries Robusta's own code compiled into it, so the
-          # archive ships the licence that covers it.
-          cp LICENSE "$artifact_dir/LICENSE"
+          # The binary holds Robusta's own code and code ported from other
+          # projects, so the artifact ships the licenses of both.
+          cp LICENSE THIRD-PARTY-LICENSE "$artifact_dir/"
 
           if command -v sha256sum >/dev/null 2>&1; then
             (cd "$artifact_dir" && sha256sum "$artifact_name") > "$artifact_dir/$artifact_name.sha256"

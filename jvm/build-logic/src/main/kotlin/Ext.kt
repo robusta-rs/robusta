@@ -1,4 +1,5 @@
 import java.io.File
+import java.util.zip.ZipFile
 import org.gradle.api.Project
 import org.gradle.api.file.Directory
 import org.gradle.api.provider.Provider
@@ -46,6 +47,19 @@ val LOCAL_REPOSITORIES = listOf("functionalTest", "releaseRehearsal")
 
 fun Project.localRepository(name: String): Provider<Directory> =
     rootProject.layout.buildDirectory.dir("repositories/$name")
+
+fun ZipFile.verifyLicenses(jarName: String, vararg licenses: File) {
+    licenses.forEach { license ->
+        val path = "META-INF/${license.name}"
+        val entry = requireNotNull(getEntry(path)) {
+            "$jarName is missing $path"
+        }
+        val actual = getInputStream(entry).use { it.readBytes() }
+        require(actual.contentEquals(license.readBytes())) {
+            "$jarName contains stale $path"
+        }
+    }
+}
 
 fun String.capitalized(): String = replaceFirstChar(Char::uppercase)
 

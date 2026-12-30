@@ -85,18 +85,7 @@ val verifyDistributionLicenses = tasks.register("verifyDistributionLicenses") {
     inputs.file(tasks.jar.flatMap { it.archiveFile })
     doLast {
         ZipFile(tasks.jar.get().archiveFile.get().asFile).use { archive ->
-            mapOf(
-                "META-INF/LICENSE" to projectLicense,
-                "META-INF/THIRD-PARTY-LICENSE" to thirdPartyLicense,
-            ).forEach { (path, expected) ->
-                val entry = requireNotNull(archive.getEntry(path)) {
-                    "Plugin jar is missing $path"
-                }
-                val actual = archive.getInputStream(entry).use { it.readBytes() }
-                require(actual.contentEquals(expected.readBytes())) {
-                    "Plugin jar contains stale $path"
-                }
-            }
+            archive.verifyLicenses("Plugin jar", projectLicense, thirdPartyLicense)
         }
     }
 }
