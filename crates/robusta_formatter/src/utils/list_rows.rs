@@ -63,6 +63,8 @@ pub fn list_row_width<T: GetSpan>(items: &[T], f: &JavaFormatter<'_, '_>) -> Opt
 pub struct RowEntry<'a> {
     /// Whether the source has a blank line before the element.
     pub blank_before: bool,
+    /// The line before the element where the list or its row fills its lines.
+    pub separator: Line,
     /// The comments before an element that starts a row, which stay outside
     /// the row's indent.
     pub leading_comments: Option<FormatElement<'a>>,
@@ -116,6 +118,7 @@ impl<'a> RowEntry<'a> {
     ) -> Self {
         let Rows { count, width, end } = rows;
         let blank_before = index > 0 && f.lines_before(element.span()) > 1;
+        let separator = element_separator(element.span(), f);
         let leading_comments = index
             .is_multiple_of(width)
             .then(|| {
@@ -128,6 +131,7 @@ impl<'a> RowEntry<'a> {
             let element = f.intern(content);
             return Self {
                 blank_before,
+                separator,
                 leading_comments,
                 element,
                 comments_on_line: None,
@@ -154,6 +158,7 @@ impl<'a> RowEntry<'a> {
         let comments_after = f.intern(&FormatTrailingComments::Dangling(after));
         Self {
             blank_before,
+            separator,
             leading_comments,
             element,
             comments_on_line,
@@ -234,7 +239,7 @@ pub fn write_filled_row<'a>(
         let mut filler = f.fill();
         for (index, entry) in entries.iter().enumerate() {
             filler.entry(
-                &element_separator(entry.blank_before),
+                &entry.separator,
                 &format_with(|f| {
                     entry.write_in_row(f);
                     if comma_after_last || index + 1 < entries.len() {
@@ -248,8 +253,15 @@ pub fn write_filled_row<'a>(
     .fmt(f);
 }
 
-/// The line before a list element as many to a line as fit: a blank line
-/// where `blank_before`, and otherwise a space or a line break.
-pub fn element_separator(blank_before: bool) -> Line {
-    if blank_before { empty_line() } else { soft_line_break_or_space() }
+/// The line before the list element at `span`, as many to a line as fit: a
+/// blank line where the source has one, a line break where a comment before the
+/// element ends its line, and otherwise a space or a line break.
+pub fn element_separator(span: Span, f: &JavaFormatter<'_, '_>) -> Line {
+    if f.lines_before(span) > 1 {
+        empty_line()
+    } else if f.comments().has_leading_own_line_comment(span.start) {
+        hard_line_break()
+    } else {
+        soft_line_break_or_space()
+    }
 }

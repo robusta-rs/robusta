@@ -67,7 +67,7 @@ where
             ArrayLayout::Fill => write_filled(
                 f,
                 count,
-                |f, index| f.lines_before(self.elements[index].span()) > 1,
+                |f, index| element_separator(self.elements[index].span(), f),
                 |f, index| self.elements.get(index).expect("element").fmt(f),
                 &trailing_comma,
             ),
@@ -81,19 +81,19 @@ where
 }
 
 /// Writes `count` elements with `element`, as many to a line as fit, and
-/// `trailing_comma` after the last. A blank line stays before an element
-/// where `blank_before` tells the source has one, and breaks the list.
+/// `trailing_comma` after the last. `separator` gives the line before an
+/// element.
 pub fn write_filled<'a>(
     f: &mut JavaFormatter<'_, 'a>,
     count: usize,
-    blank_before: impl Fn(&JavaFormatter<'_, 'a>, usize) -> bool,
+    separator: impl Fn(&JavaFormatter<'_, 'a>, usize) -> Line,
     element: impl Fn(&mut JavaFormatter<'_, 'a>, usize),
     trailing_comma: &dyn Format<'a, JavaFormatContext<'a>>,
 ) {
     let mut filler = f.fill();
     for index in 0..count {
         filler.entry(
-            &format_with(|f| element_separator(blank_before(f, index)).fmt(f)),
+            &format_with(|f| separator(f, index).fmt(f)),
             &format_with(|f| {
                 element(f, index);
                 if index + 1 < count {

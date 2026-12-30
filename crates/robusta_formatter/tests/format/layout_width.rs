@@ -3090,7 +3090,7 @@ put(500 /* a */, /* b */
 () -> { ping(); });
 put(
   1, 500 /* a */
-     , /* b */
+     , // b
      () -> { ping(); },
   2, 600, () -> { ping(); });
 } }"#;
@@ -3147,7 +3147,9 @@ put(
           ping();
         });
         put(
-          1, 500 /* a */, /* b */ () -> {
+          1, 500 /* a */,
+            // b
+            () -> {
               ping();
             },
           2, 600, () -> {
@@ -3160,8 +3162,10 @@ put(
 }
 
 #[test]
-fn comments_after_a_comma_that_starts_a_line_in_a_row_move_before_it_on_the_second_pass() {
-    let source = "class C { void f() {
+fn comments_that_end_their_line_before_an_item_of_a_filled_line_start_a_line() {
+    // `1` takes the first comment that ends its line, and the item after the
+    // comma the others.
+    let source = r#"class C { void f() {
 put(
   1 /* a */
     , /* b */ // c
@@ -3172,36 +3176,198 @@ put(
     , /* b */ // c
     () -> ping(two),
   3, two);
-} }";
-    assert_snapshot!(fmt(source), @"
+put(
+  1 /* a */
+    , /* b */ // c
+    () -> { ping(two); },
+  3, two);
+put(
+  1 /* a */
+    , /* b */ // c
+    (Runnable) () -> ping(two),
+  3, two);
+put(
+  1 /* a */
+    , /* b */ // c
+    new R() { int a; },
+  3, two);
+put(
+  1 /* a */
+    , /* b */ // c
+    new int[] {1, 2},
+  3, two);
+put(
+  1 /* a */
+    , /* b */ // c
+    """
+    text
+    """,
+  3, two);
+put(
+  1 /* a */
+    , /* b */
+    /* c */
+    two,
+  3, two);
+put(
+  1 /* a */
+    , /* b */
+
+    two,
+  3, two);
+}
+int[] rows = {
+  1 /* a */
+    , /* b */
+    /* c */
+    2,
+  3, 4 };
+int[] filled = { 1 /* a */
+    , /* b */
+    /* c */
+    2, 3 };
+}"#;
+    assert_snapshot!(format_stable(source), @r#"
     class C {
       void f() {
         put(
-          1 /* a */, /* b */ // c
+          1 /* a */,
+            /* b */ // c
             two,
           3, two
         );
         put(
-          1 /* a */, /* b */ // c
+          1 /* a */,
+            /* b */ // c
             () -> ping(two),
           3, two
         );
+        put(
+          1 /* a */,
+            /* b */ // c
+            () -> {
+              ping(two);
+            },
+          3, two
+        );
+        put(
+          1 /* a */,
+            /* b */ // c
+            (Runnable) () -> ping(two),
+          3, two
+        );
+        put(
+          1 /* a */,
+            /* b */ // c
+            new R() {
+              int a;
+            },
+          3, two
+        );
+        put(
+          1 /* a */,
+            /* b */ // c
+            new int[] {1, 2},
+          3, two
+        );
+        put(
+          1 /* a */,
+            /* b */ // c
+            """
+            text
+            """,
+          3, two
+        );
+        put(
+          1 /* a */,
+            /* b */ /* c */
+            two,
+          3, two
+        );
+        put(
+          1 /* a */,
+            /* b */
+
+            two,
+          3, two
+        );
       }
+
+      int[] rows = {
+        1 /* a */,
+          /* b */ /* c */
+          2,
+        3, 4,
+      };
+      int[] filled = {
+        1 /* a */,
+        /* b */ /* c */
+        2, 3,
+      };
+    }
+    "#);
+}
+
+#[test]
+fn a_block_comment_that_ends_its_line_in_a_filled_line_joins_the_item_on_the_second_pass() {
+    let source = "class C { void f() {
+put(
+  1 /* a */
+    , /* b */
+    two,
+  3, two);
+put(
+  1, 500 /* a */
+     , /* b */
+     () -> { ping(); },
+  2, 600, () -> { ping(); });
+}
+int[] filled = { 1 /* a */
+    , /* b */
+    2, 3 };
+}";
+    assert_snapshot!(fmt(source), @"
+    class C {
+      void f() {
+        put(
+          1 /* a */,
+            /* b */ two,
+          3, two
+        );
+        put(
+          1, 500 /* a */,
+            /* b */ () -> {
+              ping();
+            },
+          2, 600, () -> {
+            ping();
+          }
+        );
+      }
+
+      int[] filled = {
+        1 /* a */,
+        /* b */ 2, 3,
+      };
     }
     ---------- Not idempotent (second pass) ----------
     class C {
       void f() {
         put(
-          1 /* a */ /* b */, // c
-            two,
+          1 /* a */, /* b */ two,
           3, two
         );
         put(
-          1 /* a */ /* b */, // c
-            () -> ping(two),
-          3, two
+          1, 500 /* a */, /* b */ () -> {
+              ping();
+            },
+          2, 600, () -> {
+            ping();
+          }
         );
       }
+
+      int[] filled = {1 /* a */, /* b */ 2, 3};
     }
     ");
 }
