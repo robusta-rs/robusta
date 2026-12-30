@@ -1,0 +1,31 @@
+---
+source: apps/robusta/src/lsp/tester.rs
+---
+########## 
+Linted file: fixtures/lsp/invalid_syntax/Unclosed.java
+----------
+
+code: "None"
+code_description.href: "None"
+message: String("expected `}` but found `EOF`")
+range: Range { start: Position { line: 1, character: 0 }, end: Position { line: 1, character: 0 } }
+related_information[0].message: "`}` expected"
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/invalid_syntax/Unclosed.java"
+related_information[0].location.range: Range { start: Position { line: 1, character: 0 }, end: Position { line: 1, character: 0 } }
+related_information[1].message: "Opened here"
+related_information[1].location.uri: "file://<variable>/fixtures/lsp/invalid_syntax/Unclosed.java"
+related_information[1].location.range: Range { start: Position { line: 0, character: 15 }, end: Position { line: 0, character: 16 } }
+severity: Some(Error)
+source: Some("robusta")
+tags: None
+
+code: "None"
+code_description.href: "None"
+message: String("Opened here")
+range: Range { start: Position { line: 0, character: 15 }, end: Position { line: 0, character: 16 } }
+related_information[0].message: "original diagnostic"
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/invalid_syntax/Unclosed.java"
+related_information[0].location.range: Range { start: Position { line: 1, character: 0 }, end: Position { line: 1, character: 0 } }
+severity: Some(Hint)
+source: Some("robusta")
+tags: None

@@ -139,6 +139,7 @@ pub enum Command {
     Lint(LintCommand),
     Init(InitCommand),
     Config(ConfigCommand),
+    Lsp(LspCommand),
 }
 
 /// The `robusta` parser over `commands`. The CLI takes every command; the
@@ -156,7 +157,8 @@ pub fn command() -> OptionParser<Command> {
     let lint = lint_command().map(Command::Lint);
     let init = init_command().map(Command::Init);
     let config = config_command().map(Command::Config);
-    robusta(bpaf::construct!([check, format, lint, init, config]))
+    let lsp = lsp_command().map(Command::Lsp);
+    robusta(bpaf::construct!([check, format, lint, init, config, lsp]))
 }
 
 // The options `check`, `format`, and `lint` end with. Not a doc comment, which bpaf would render as
@@ -261,6 +263,11 @@ pub struct ConfigCommand {
     #[bpaf(external(file_listing), optional)]
     pub files: Option<FileListing>,
 }
+
+/// Start the language server for an editor, over standard input and output.
+#[derive(Debug, Clone, Bpaf)]
+#[bpaf(command("lsp"))]
+pub struct LspCommand;
 
 fn source_paths() -> impl Parser<Vec<PathBuf>> {
     bpaf::positional::<PathBuf>("PATH")

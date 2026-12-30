@@ -1,0 +1,5 @@
+lint:
+  options:
+    report-unused-suppressions: warn
+  rules:
+    uppercase-long-suffix: warn

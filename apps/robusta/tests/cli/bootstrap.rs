@@ -37,6 +37,7 @@ fn generated_help_defines_the_public_command_surface() {
         lint           Verify enabled lint rules; optionally preview or apply transformations.
         init           Create `robusta.yaml` in the current directory, failing if it exists.
         config         Print the resolved configuration for the current directory as YAML.
+        lsp            Start the language server for an editor, over standard input and output.
     ");
     assert_eq!(output.stderr.len(), 0);
 }

@@ -77,7 +77,7 @@ pub fn robusta_in_dir_with_env(args: &[&str], dir: &Path, env: &[(&str, &str)]) 
         .expect("failed to run robusta")
 }
 
-fn robusta_command() -> Command {
+pub fn robusta_command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_robusta"));
     command.env_clear();
     command

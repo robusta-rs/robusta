@@ -2,6 +2,7 @@ mod java_files;
 
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use cow_utils::CowUtils;
 use robusta_formatter::Options;
@@ -15,7 +16,7 @@ use crate::{
         global_ignore::IgnoreMatcher,
     },
     output::Output,
-    utils::{normalize_path, working_directory},
+    utils::normalize_path,
 };
 
 pub use java_files::PRUNED_TRAVERSAL_DIRS;
@@ -56,18 +57,19 @@ pub struct SelectionScope {
 }
 
 impl SelectionScope {
-    /// Load the main configuration and the run's ignore lists.
+    /// Load the main configuration and the ignore lists of a run in
+    /// `working_directory`, an absolute path.
     ///
     /// # Errors
     ///
     /// Returns a message ready to print if one of them is invalid.
     pub fn load(
+        working_directory: PathBuf,
         config_options: &ConfigOptions,
         ignore_options: &IgnoreOptions,
         features: SelectionFeatures,
         filters: &[LintFilter],
     ) -> Result<Self, String> {
-        let working_directory = working_directory()?;
         let ignore_matcher = IgnoreMatcher::new(
             &ignore_options.ignore_path,
             &ignore_options.ignore_pattern,
@@ -88,6 +90,22 @@ impl SelectionScope {
             configs,
             reported: FxHashSet::default(),
         })
+    }
+
+    /// Load the scope of `lint` run in `directory`, an absolute path, without
+    /// arguments, for a caller that selects one file at a time.
+    ///
+    /// # Errors
+    ///
+    /// See [`load`](Self::load).
+    pub fn load_directory(directory: PathBuf) -> Result<Self, String> {
+        let config_options = ConfigOptions { config: None, no_nested_config: false };
+        let ignore_options = IgnoreOptions { ignore_path: Vec::new(), ignore_pattern: Vec::new() };
+        let root = WalkRoot::new(directory.clone());
+        let mut scope =
+            Self::load(directory, &config_options, &ignore_options, SelectionFeatures::LINT, &[])?;
+        scope.roots.push(root);
+        Ok(scope)
     }
 
     /// The main configuration's run-wide options.
@@ -153,10 +171,25 @@ impl SelectionScope {
     }
 
     fn policy(&mut self, out: &mut Output, path: &Path) -> Result<Option<SelectedPolicy>, ()> {
-        self.configs.select(path).map_err(|message| {
-            if self.reported.insert(message.clone()) {
+        self.try_policy(path).map_err(|message| {
+            if let Some(message) = message {
                 out.stderr_line(&message);
             }
+        })
+    }
+
+    /// Resolve the policy for `path`, or fail with the configuration's error,
+    /// which is `None` once it has been returned.
+    fn try_policy(&mut self, path: &Path) -> Result<Option<SelectedPolicy>, Option<String>> {
+        self.configs
+            .select(path)
+            .map_err(|message| self.reported.insert(message.clone()).then_some(message))
+    }
+
+    /// Whether a walk of a root reaches `path`, whatever its name.
+    fn is_walked(&self, path: &Path) -> bool {
+        self.roots.iter().any(|root| {
+            path.starts_with(root.path()) && !self.ignore_matcher.is_ignored_by_walk(path, root)
         })
     }
 
@@ -164,12 +197,24 @@ impl SelectionScope {
     /// excluded, and given a linter by its configuration. Its name is not checked,
     /// so a baseline entry for a deleted file can be pruned whatever it was called.
     pub fn lints(&mut self, out: &mut Output, path: &Path) -> Result<bool, ()> {
-        if !self.roots.iter().any(|root| {
-            path.starts_with(root.path()) && !self.ignore_matcher.is_ignored_by_walk(path, root)
-        }) {
+        if !self.is_walked(path) {
             return Ok(false);
         }
         self.policy(out, path).map(|policy| policy.is_some_and(|policy| policy.linter.is_some()))
+    }
+
+    /// The linter for the file at `path`, which need not be on disk, or `None`
+    /// if the run does not lint it.
+    ///
+    /// # Errors
+    ///
+    /// Fails if a configuration file governing `path` is invalid, with its
+    /// error only the first time.
+    pub fn select_linter(&mut self, path: &Path) -> Result<Option<Arc<Linter>>, Option<String>> {
+        if !is_java_path(path) || !self.is_walked(path) {
+            return Ok(None);
+        }
+        Ok(self.try_policy(path)?.and_then(|policy| policy.linter))
     }
 }
 

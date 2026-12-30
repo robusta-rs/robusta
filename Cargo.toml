@@ -132,6 +132,7 @@ robusta_formatter = { path = "crates/robusta_formatter" } # Code formatting
 robusta_formatter_core = { path = "crates/robusta_formatter_core" } # Language-agnostic formatter core
 robusta_formatter_tests = { path = "crates/robusta_formatter_tests" } # Formatter test infrastructure (fixture harness)
 robusta_javadoc = { path = "crates/robusta_javadoc" } # Javadoc parsing
+robusta_language_server = { path = "crates/robusta_language_server" } # LSP server
 robusta_lexer = { path = "crates/robusta_lexer" } # Java lexer
 robusta_linter = { path = "crates/robusta_linter" } # Linting engine
 robusta_macros = { path = "crates/robusta_macros" } # Proc macros
@@ -164,6 +165,7 @@ cow-utils = "0.1.3" # Copy-on-write utilities
 criterion2 = { version = "3.2.0", default-features = false } # Benchmarking
 editorconfig-parser = "0.0.5" # EditorConfig parsing
 fast-glob = "1.1.1" # Fast glob matching
+futures-util = "0.3.32" # Async utilities
 handlebars = "6.4.2" # Template engine
 hashbrown = { version = "0.17.1", default-features = false, features = ["allocator-api2"] } # Fast hash map
 humansize = "2.1.3" # Human-readable sizes
@@ -177,6 +179,7 @@ markdown = "1.0.0" # Markdown parsing
 memchr = "2.8.2" # Fast byte searching
 mimalloc-safe = "0.2.0" # Fast allocator
 oxc_index = { version = "5.0.0", features = ["nonmax"] } # Type-safe indices
+papaya = { version = "0.2.5", default-features = false } # Concurrent hash map
 percent-encoding = "2.3.2" # URL encoding
 phf = "0.14.0" # Perfect hash function
 phf_codegen = "0.14.0" # PHF codegen
@@ -198,6 +201,10 @@ similar = "3.1.1" # Text diffing
 smallvec = { version = "1.15.2", features = ["union"] } # Stack-allocated vectors
 tempfile = "3.27.0" # Temporary files
 textwrap = "0.16.2" # Text wrapping
+tokio = { version = "1.52.3", default-features = false } # Async runtime
+tower-lsp-server = "0.24.0-rc.1" # LSP server framework
+tracing = "0.1.44" # Tracing framework
+tracing-subscriber = "0.3.23" # Tracing implementation
 unicode-width = "0.2" # Unicode display width
 walkdir = "3.0.0" # Directory traversal
 

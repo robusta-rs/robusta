@@ -19,6 +19,7 @@ use crate::output_formatter::{
 };
 use crate::result::CliRunResult;
 use crate::service::{Fault, FileOutcome, FileRun, process_one, source_text};
+use crate::utils::working_directory;
 use crate::walk::{SelectedFile, SelectionScope};
 use crate::{command, mode, parallel};
 
@@ -411,14 +412,16 @@ impl CliRunner {
             if input.stdin_filepath.is_some() { Some(1) } else { runtime_options.threads };
         parallel::init_rayon(threads);
         let features = execution.selection_features();
-        let mut scope =
-            match SelectionScope::load(&config_options, &ignore_options, features, &filters) {
-                Ok(scope) => scope,
-                Err(message) => {
-                    out.stderr_line(&message);
-                    return CliRunResult::FileSelectionFailed;
-                }
-            };
+        let scope = working_directory().and_then(|cwd| {
+            SelectionScope::load(cwd, &config_options, &ignore_options, features, &filters)
+        });
+        let mut scope = match scope {
+            Ok(scope) => scope,
+            Err(message) => {
+                out.stderr_line(&message);
+                return CliRunResult::FileSelectionFailed;
+            }
+        };
         let run_options = scope.run_options();
         let files = match &input.stdin_filepath {
             Some(path) => scope.select_stdin(out, path),

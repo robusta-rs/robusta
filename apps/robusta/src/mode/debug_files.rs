@@ -4,6 +4,7 @@ use crate::core::config::SelectionFeatures;
 use crate::output::Output;
 use crate::parallel;
 use crate::result::CliRunResult;
+use crate::utils::working_directory;
 use crate::walk::SelectionScope;
 
 pub fn run_debug_files(
@@ -12,10 +13,18 @@ pub fn run_debug_files(
     options: &ConfigOptions,
 ) -> CliRunResult {
     parallel::init_rayon(None);
-    let files =
-        SelectionScope::load(options, &listing.ignore_options, SelectionFeatures::LIST, &[])
-            .map_err(|message| out.stderr_line(&message))
-            .and_then(|mut scope| scope.select_files(out, &listing.paths));
+    let files = working_directory()
+        .and_then(|cwd| {
+            SelectionScope::load(
+                cwd,
+                options,
+                &listing.ignore_options,
+                SelectionFeatures::LIST,
+                &[],
+            )
+        })
+        .map_err(|message| out.stderr_line(&message))
+        .and_then(|mut scope| scope.select_files(out, &listing.paths));
     let Ok(files) = files else {
         return CliRunResult::FileSelectionFailed;
     };

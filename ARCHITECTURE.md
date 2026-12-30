@@ -19,7 +19,7 @@ Robusta is a fast, Rust-native Java formatter and linter. One native binary owns
 ┌─────────────────────────────────────────────────────────────────┐
 │                          Applications                           │
 ├─────────────────────────────────────────────────────────────────┤
-│   robusta CLI   │   Gradle Plugin   │   Maven Plugin            │
+│  robusta CLI  │ Language Server │ Gradle Plugin │ Maven Plugin  │
 ├─────────────────────────────────────────────────────────────────┤
 │                        Core Libraries                           │
 ├─────────────────────────────────────────────────────────────────┤
@@ -175,7 +175,7 @@ This distinction follows how the Java Language Specification gives names their m
 
 - **Purpose**: The native `robusta` executable
 - **Key Features**:
-  - Verbs `check`, `format`, `lint`, `init`, and `config`
+  - Verbs `check`, `format`, `lint`, `init`, `config`, and `lsp`
   - Command-specific execution variants
   - Nearest `robusta.yaml` per Java file, covering formatting and linting
   - Java file discovery below the given paths, following Git ignore rules and `ignore-patterns`
@@ -184,6 +184,15 @@ This distinction follows how the Java Language Specification gives names their m
   - `.editorconfig` fallback for omitted formatter values
   - One terminal-outcome to exit-code mapping
 - **Dependencies**: All core components
+
+#### Language Server (crates/robusta_language_server)
+
+- **Purpose**: LSP implementation for editor integration, which `robusta lsp` runs
+- **Key Features**:
+  - Lint diagnostics for the text in the editor, pushed or pulled
+  - One worker per workspace folder, and per directory of an open file outside every folder
+  - Protocol handling only; the CLI provides the linter as its tool
+- **Dependencies**: None
 
 #### Gradle Plugin (jvm/gradle-plugin)
 

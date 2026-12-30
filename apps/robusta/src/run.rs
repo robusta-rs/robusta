@@ -1,5 +1,6 @@
 use crate::command::{self, Command};
 use crate::lint::{CliRunner, Execution, SourceCommand, format_execution, rule_execution};
+use crate::lsp;
 use crate::mode;
 use crate::output::Output;
 use crate::result::CliRunResult;
@@ -81,6 +82,7 @@ pub fn run(command: Command, out: &mut Output) -> CliRunResult {
         }) => {
             return mode::run_debug_files(out, &listing, &config_options);
         }
+        Command::Lsp(command::LspCommand) => return lsp::run_lsp(),
     };
     match source_command {
         Ok(source_command) => CliRunner::new(source_command).run(out),

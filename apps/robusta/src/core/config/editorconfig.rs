@@ -1,6 +1,6 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
+use std::sync::Arc;
 
 use editorconfig_parser::{
     EditorConfig, EditorConfigProperties, EditorConfigProperty, EndOfLine, IndentStyle,
@@ -62,7 +62,7 @@ impl ConfigFile {
 #[derive(Debug)]
 pub struct Resolver {
     /// Farthest first, so a closer file's sections apply later and win.
-    files: Vec<Rc<ConfigFile>>,
+    files: Vec<Arc<ConfigFile>>,
     /// The `[*]` sections of every file, which apply to every path.
     root_properties: EditorConfigProperties,
 }
@@ -75,7 +75,7 @@ impl Resolver {
             override_supported_properties(&mut root_properties, &section.properties);
         }
         let mut files = parent.map_or_default(|parent| parent.files.clone());
-        files.push(Rc::new(file));
+        files.push(Arc::new(file));
         Self { files, root_properties }
     }
 
