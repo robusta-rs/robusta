@@ -127,7 +127,7 @@ fn write_number_rows<'a, 'b, T: AstNodeListElement>(
             write_filled(
                 f,
                 entries.len(),
-                |_, index| entries[index].blank_before,
+                |_, index| entries[index].separator,
                 element,
                 &trailing_comma,
             );
