@@ -9,7 +9,7 @@ use tower_lsp_server::{
 };
 
 use crate::{
-    DiagnosticMode, TextDocument, Tool, ToolBuildResult, ToolBuilder, WorkerManager,
+    DiagnosticMode, TextDocument, Tool, ToolBuildResult, ToolBuilder, WorkerManager, WorkerScope,
     backend::Backend,
     build_lsp_service,
     tool::{ClientMessage, DiagnosticResult},
@@ -29,7 +29,7 @@ impl FakeToolBuilder {
 }
 
 impl ToolBuilder for FakeToolBuilder {
-    fn build(&self, root_uri: &Uri) -> ToolBuildResult {
+    fn build(&self, root_uri: &Uri, _scope: WorkerScope) -> ToolBuildResult {
         ToolBuildResult {
             tool: Box::new(FakeTool { root_uri: root_uri.clone() }),
             client_messages: self.build_client_message.clone(),

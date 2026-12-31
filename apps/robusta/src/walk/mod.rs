@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub use java_files::PRUNED_TRAVERSAL_DIRS;
-use java_files::{WalkRoot, collect_java_files, is_java_path};
+use java_files::{WalkRoot, collect_config_directories, collect_java_files, is_java_path};
 
 /// A file selected for processing, with only the command features resolved
 /// from its governing config.
@@ -93,18 +93,34 @@ impl SelectionScope {
 
     /// Load the scope of `format` and `lint` run in `directory`, an absolute
     /// path, without arguments, for a caller that selects one file at a time.
+    /// Unless `is_recursive`, that caller selects only files directly in it.
     ///
-    /// # Errors
-    ///
-    /// See [`load`](Self::load).
-    pub fn load_directory(directory: PathBuf) -> Result<Self, String> {
-        let config_options = ConfigOptions { config: None, no_nested_config: false };
-        let ignore_options = IgnoreOptions { ignore_path: Vec::new(), ignore_pattern: Vec::new() };
-        let root = WalkRoot::new(directory.clone());
-        let mut scope =
-            Self::load(directory, &config_options, &ignore_options, SelectionFeatures::CHECK, &[])?;
-        scope.roots.push(root);
-        Ok(scope)
+    /// Also returns the error of each invalid configuration file that governs a
+    /// file the caller can select.
+    pub fn load_directory(directory: PathBuf, is_recursive: bool) -> (Self, Vec<String>) {
+        let features = SelectionFeatures::CHECK;
+        let configs = ConfigScopes::load(&directory, None, true, features, &[])
+            .unwrap_or_else(|err| ConfigScopes::with_invalid_main(&directory, features, err));
+        let mut scope = Self {
+            roots: vec![WalkRoot::new(directory.clone())],
+            working_directory: directory.clone(),
+            ignore_matcher: IgnoreMatcher::default(),
+            configs,
+            reported: FxHashSet::default(),
+        };
+
+        let mut directories = vec![directory];
+        if is_recursive {
+            directories.extend(collect_config_directories(&directories[0], &scope.ignore_matcher));
+        }
+        let mut errors = Vec::new();
+        for directory in directories {
+            let loaded = scope.configs.preload(&directory);
+            if let Err(Some(message)) = scope.report_once(loaded) {
+                errors.push(message);
+            }
+        }
+        (scope, errors)
     }
 
     /// The main configuration's run-wide options.
@@ -206,18 +222,23 @@ impl SelectionScope {
     ///
     /// # Errors
     ///
-    /// Fails if a configuration file governing `path` is invalid, with its
-    /// error only the first time.
+    /// Returns the error of an invalid configuration file governing `path`, unless
+    /// it was reported before. The file is then selected without a policy.
     pub fn select_file(
         &mut self,
         path: PathBuf,
         features: SelectionFeatures,
-    ) -> Result<Option<SelectedFile>, Option<String>> {
+    ) -> Result<Option<SelectedFile>, String> {
         if !is_java_path(&path) || !self.is_walked(&path) {
             return Ok(None);
         }
         let policy = self.configs.select_for(&path, features);
-        Ok(self.report_once(policy)?.map(|policy| self.selected_file(path, policy)))
+        let policy = match self.report_once(policy) {
+            Ok(policy) => policy,
+            Err(None) => Some(SelectedPolicy::default()),
+            Err(Some(message)) => return Err(message),
+        };
+        Ok(policy.map(|policy| self.selected_file(path, policy)))
     }
 }
 

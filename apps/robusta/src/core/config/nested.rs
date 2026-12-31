@@ -18,8 +18,8 @@ impl<T> Default for ConfigCache<T> {
 }
 
 impl<T> ConfigCache<T> {
-    pub fn insert(&mut self, path: PathBuf, config: T) {
-        self.configs.insert(path, Ok(config));
+    pub fn insert(&mut self, path: PathBuf, config: Result<T, String>) {
+        self.configs.insert(path, config);
     }
 
     /// The config at or nearest above `directory`, loaded on first use. `find`

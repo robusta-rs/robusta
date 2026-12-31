@@ -67,7 +67,7 @@ impl WorkspaceWorker {
     ///
     /// Returns messages to be sent to the client.
     pub async fn start_worker(&self) -> Vec<ClientMessage> {
-        let result = self.builder.build(&self.root_uri);
+        let result = self.builder.build(&self.root_uri, self.scope);
         *self.tool.write().await = Some(result.tool);
         result.client_messages
     }

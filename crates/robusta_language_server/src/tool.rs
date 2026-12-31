@@ -2,7 +2,7 @@ use tower_lsp_server::gen_lsp_types::{
     CodeActionResponse, Diagnostic, MessageType, ServerCapabilities, TextEdit, Uri,
 };
 
-use crate::{CodeActionParams, TextDocument, capabilities::Capabilities};
+use crate::{CodeActionParams, TextDocument, WorkerScope, capabilities::Capabilities};
 
 pub trait ToolBuilder: Send + Sync {
     /// Modify the server capabilities to include capabilities provided by this tool.
@@ -13,8 +13,8 @@ pub trait ToolBuilder: Send + Sync {
     ) {
     }
 
-    /// Build a boxed instance of the tool for the given root URI.
-    fn build(&self, root_uri: &Uri) -> ToolBuildResult;
+    /// Build a boxed instance of the tool for the files that `scope` gives the root URI.
+    fn build(&self, root_uri: &Uri, scope: WorkerScope) -> ToolBuildResult;
 }
 
 /// The diagnostics of one document. `None` leaves the ones already shown in place.
