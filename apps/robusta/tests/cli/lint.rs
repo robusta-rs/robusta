@@ -75,14 +75,14 @@ fn block_disable_comments_suppress_and_prune_like_line_comments() {
 
     let temp = TempJava::new(concat!(
         "class Example {\n",
-        "    int value; /* robusta-disable-line unused-import -- retained reason */ int other;\n",
+        "    int value; /* robusta-disable-line unused-import -- reason */ int other;\n",
         "}\n",
     ));
     let output = robusta_with_path(&["lint", "--report-unused-suppressions", "--fix"], &temp.file);
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     assert_eq!(
         std::fs::read_to_string(&temp.file).unwrap(),
-        "class Example {\n    int value; /* retained reason */ int other;\n}\n"
+        "class Example {\n    int value; int other;\n}\n"
     );
 }
 
@@ -109,7 +109,7 @@ fn suppression_fixes_keep_shared_and_foreign_annotation_values() {
     let source = concat!(
         "class Example {\n",
         "    @SuppressWarnings({\"all\", \"robusta:uppercase-long-suffix\", \"unchecked\"})\n",
-        "    int value; // robusta-disable-line uppercase-long-suffix -- retained reason\n",
+        "    int value; // robusta-disable-line uppercase-long-suffix -- reason\n",
         "}\n",
     );
     for command in ["lint", "check"] {
@@ -119,9 +119,8 @@ fn suppression_fixes_keep_shared_and_foreign_annotation_values() {
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let fixed = std::fs::read_to_string(&temp.file).unwrap();
         assert!(fixed.contains("@SuppressWarnings({\"all\", \"unchecked\"})"), "{fixed}");
-        assert!(fixed.contains("// retained reason"), "{fixed}");
         assert!(!fixed.contains("robusta:"), "{fixed}");
-        assert!(!fixed.contains("robusta-disable"), "{fixed}");
+        assert!(!fixed.contains("//"), "{fixed}");
         let again = robusta_with_path(
             &[command, "--report-unused-suppressions-severity", "deny"],
             &temp.file,
