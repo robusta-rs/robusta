@@ -32,6 +32,7 @@ declare_robusta_lint!(
     PreferExpressionLambda,
     style,
     safe_fix_or_unsafe_fix,
+    version = "0.1.0",
     short_description = "Reports lambda blocks that only return a value.",
 );
 

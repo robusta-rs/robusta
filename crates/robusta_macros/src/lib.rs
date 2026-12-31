@@ -8,15 +8,16 @@ mod declare_robusta_lint;
 
 /// Macro used to declare a Robusta lint rule
 ///
-/// Every lint declaration consists of 5 parts:
+/// Every lint declaration consists of 6 parts:
 ///
 /// 1. The documentation
 /// 2. The lint's struct
 /// 3. The lint's category
 /// 4. What kind of auto-fixes the lint supports, if any
-/// 5. A short description, which editors and reports show
+/// 5. The version of Robusta that first has the lint, or `"next"` until it is released
+/// 6. A short description, which editors and reports show
 ///
-/// And optionally, a 6th part for the type that holds the rule's settings, if it has any.
+/// And optionally, a 7th part for the type that holds the rule's settings, if it has any.
 ///
 /// The rule name is the struct name in kebab case, and must match the rule's file name (with
 /// `-` for `_`), which `cargo lintgen` reads the struct name from.
@@ -63,6 +64,7 @@ mod declare_robusta_lint;
 ///     correctness,
 ///     safe_fix_or_unsafe_fix,
 ///     config = UnusedLocalVariableConfig,
+///     version = "next",
 ///     short_description = "Reports local variables whose value is never read.",
 /// );
 /// ```

@@ -17,6 +17,8 @@ pub struct LintRuleMeta {
     /// Rule configuration
     /// This is the path to a type implementing `schemars::JsonSchema`
     config: Option<Path>,
+    /// The version of Robusta in which this rule was first available.
+    version: LitStr,
     /// A short, one-line summary of what the rule does.
     short_description: LitStr,
 }
@@ -46,6 +48,7 @@ impl Parse for LintRuleMeta {
         // the RuleMeta impl, falling back on default set by RuleMeta itself.
         let mut fix = None;
         let mut config = None;
+        let mut version = None;
         let mut short_description = None;
 
         // Remaining options are `key = value` pairs or a standalone fix kind.
@@ -60,6 +63,11 @@ impl Parse for LintRuleMeta {
                 "config" => {
                     input.parse::<Token!(=)>()?;
                     config.replace(input.parse()?);
+                }
+                // version = "x.y.z" or version = "next"
+                "version" => {
+                    input.parse::<Token!(=)>()?;
+                    version.replace(input.parse()?);
                 }
                 // short_description = "One-line summary."
                 "short_description" => {
@@ -86,6 +94,12 @@ impl Parse for LintRuleMeta {
             ));
         }
 
+        let Some(version) = version else {
+            return Err(Error::new(
+                struct_name.span(),
+                "missing `version = \"x.y.z\"` or `version = \"next\"` in `declare_robusta_lint!`",
+            ));
+        };
         let Some(short_description) = short_description else {
             return Err(Error::new(
                 struct_name.span(),
@@ -108,7 +122,15 @@ impl Parse for LintRuleMeta {
             ));
         }
 
-        Ok(Self { name: struct_name, category, fix, documentation, config, short_description })
+        Ok(Self {
+            name: struct_name,
+            category,
+            fix,
+            documentation,
+            config,
+            version,
+            short_description,
+        })
     }
 }
 
@@ -117,7 +139,8 @@ pub fn rule_name_converter() -> Converter {
 }
 
 pub fn declare_robusta_lint(metadata: LintRuleMeta) -> TokenStream {
-    let LintRuleMeta { name, category, fix, documentation, config, short_description } = metadata;
+    let LintRuleMeta { name, category, fix, documentation, config, version, short_description } =
+        metadata;
 
     let canonical_name = rule_name_converter().convert(name.to_string());
     let fix = fix.map(|fix| {
@@ -150,6 +173,8 @@ pub fn declare_robusta_lint(metadata: LintRuleMeta) -> TokenStream {
             }
 
             #config
+
+            const VERSION: &'static str = #version;
 
             const INFO: RuleInfo = RuleInfo {
                 short_description: #short_description,

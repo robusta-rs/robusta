@@ -131,6 +131,8 @@ fn generate_rule_enum_impl(rule_entries: &[RuleEntry<'_>]) -> TokenStream {
         rule_entries,
         |rule| quote! { Self::#rule(_) => #rule::config_schema(generator) },
     );
+    let version_arms =
+        generate_arms(rule_entries, |rule| quote! { Self::#rule(_) => #rule::VERSION });
     let info_arms = generate_arms(rule_entries, |rule| quote! { Self::#rule(_) => #rule::INFO });
     let from_configuration_arms = generate_arms(
         rule_entries,
@@ -180,6 +182,11 @@ fn generate_rule_enum_impl(rule_entries: &[RuleEntry<'_>]) -> TokenStream {
                 generator: &mut schemars::SchemaGenerator,
             ) -> Option<schemars::schema::Schema> {
                 match self { #schema_arms }
+            }
+
+            /// The version of Robusta in which this rule was first available.
+            pub fn version(&self) -> &'static str {
+                match self { #version_arms }
             }
 
             /// Additional information about this rule.

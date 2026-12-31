@@ -6,66 +6,77 @@ expression: snapshot
   {
     "value": "broken-null-check",
     "category": "correctness",
+    "version": "0.1.0",
     "fix": "none",
     "default": true
   },
   {
     "value": "duplicate-import",
     "category": "correctness",
+    "version": "0.1.0",
     "fix": "fixable_safe_fix_or_unsafe_fix",
     "default": true
   },
   {
     "value": "modifier-order",
     "category": "style",
+    "version": "0.1.0",
     "fix": "fixable_fix",
     "default": false
   },
   {
     "value": "prefer-expression-lambda",
     "category": "style",
+    "version": "0.1.0",
     "fix": "fixable_safe_fix_or_unsafe_fix",
     "default": false
   },
   {
     "value": "redundant-lambda-parameter-parentheses",
     "category": "style",
+    "version": "0.1.0",
     "fix": "fixable_fix",
     "default": false
   },
   {
     "value": "redundant-return",
     "category": "pedantic",
+    "version": "0.1.0",
     "fix": "fixable_fix",
     "default": false
   },
   {
     "value": "redundant-semicolons",
     "category": "correctness",
+    "version": "0.1.0",
     "fix": "fixable_fix",
     "default": true
   },
   {
     "value": "redundant-super-call",
     "category": "pedantic",
+    "version": "0.1.0",
     "fix": "fixable_safe_fix_or_unsafe_fix",
     "default": false
   },
   {
     "value": "unused-import",
     "category": "correctness",
+    "version": "0.1.0",
     "fix": "fixable_safe_fix_or_unsafe_fix",
     "default": true
   },
   {
     "value": "unused-local-variable",
     "category": "correctness",
+    "version": "0.1.0",
     "fix": "fixable_safe_fix_or_unsafe_fix",
     "default": true
   },
   {
     "value": "uppercase-long-suffix",
     "category": "style",
+    "version": "0.1.0",
     "fix": "fixable_fix",
     "default": false
   }
@@ -78,6 +89,7 @@ export default { load() { return "main" } }
 title: "broken-null-check"
 rule: "broken-null-check"
 category: "Correctness"
+version: "0.1.0"
 default: true
 fix: "none"
 source: "crates/robusta_linter/src/rules/broken_null_check.rs"
@@ -106,6 +118,9 @@ reported.
 ## How to use
 <RuleHowToUse />
 
+## Version
+This rule was added in v0.1.0.
+
 ## References
 <RuleReferences />
 
@@ -115,6 +130,7 @@ reported.
 title: "duplicate-import"
 rule: "duplicate-import"
 category: "Correctness"
+version: "0.1.0"
 default: true
 fix: "fixable_safe_fix_or_unsafe_fix"
 source: "crates/robusta_linter/src/rules/duplicate_import.rs"
@@ -134,6 +150,9 @@ not repeats, because Java cannot combine them into one.
 ## How to use
 <RuleHowToUse />
 
+## Version
+This rule was added in v0.1.0.
+
 ## References
 <RuleReferences />
 
@@ -143,6 +162,7 @@ not repeats, because Java cannot combine them into one.
 title: "redundant-semicolons"
 rule: "redundant-semicolons"
 category: "Correctness"
+version: "0.1.0"
 default: true
 fix: "fixable_fix"
 source: "crates/robusta_linter/src/rules/redundant_semicolons.rs"
@@ -163,6 +183,9 @@ declaration, where a `@deprecated` tag would mark it deprecated.
 ## How to use
 <RuleHowToUse />
 
+## Version
+This rule was added in v0.1.0.
+
 ## References
 <RuleReferences />
 
@@ -172,6 +195,7 @@ declaration, where a `@deprecated` tag would mark it deprecated.
 title: "unused-import"
 rule: "unused-import"
 category: "Correctness"
+version: "0.1.0"
 default: true
 fix: "fixable_safe_fix_or_unsafe_fix"
 source: "crates/robusta_linter/src/rules/unused_import.rs"
@@ -194,6 +218,9 @@ deliberately leaves them alone.
 ## How to use
 <RuleHowToUse />
 
+## Version
+This rule was added in v0.1.0.
+
 ## References
 <RuleReferences />
 
@@ -203,6 +230,7 @@ deliberately leaves them alone.
 title: "unused-local-variable"
 rule: "unused-local-variable"
 category: "Correctness"
+version: "0.1.0"
 default: true
 fix: "fixable_safe_fix_or_unsafe_fix"
 source: "crates/robusta_linter/src/rules/unused_local_variable/mod.rs"
@@ -232,6 +260,9 @@ Regular expression matching names the rule should ignore.
 ## How to use
 <RuleHowToUse />
 
+## Version
+This rule was added in v0.1.0.
+
 ## References
 <RuleReferences />
 
@@ -241,6 +272,7 @@ Regular expression matching names the rule should ignore.
 title: "redundant-return"
 rule: "redundant-return"
 category: "Pedantic"
+version: "0.1.0"
 default: false
 fix: "fixable_fix"
 source: "crates/robusta_linter/src/rules/redundant_return.rs"
@@ -273,6 +305,9 @@ complete normally.
 ## How to use
 <RuleHowToUse />
 
+## Version
+This rule was added in v0.1.0.
+
 ## References
 <RuleReferences />
 
@@ -282,6 +317,7 @@ complete normally.
 title: "redundant-super-call"
 rule: "redundant-super-call"
 category: "Pedantic"
+version: "0.1.0"
 default: false
 fix: "fixable_safe_fix_or_unsafe_fix"
 source: "crates/robusta_linter/src/rules/redundant_super_call.rs"
@@ -313,6 +349,9 @@ comment to that declaration.
 ## How to use
 <RuleHowToUse />
 
+## Version
+This rule was added in v0.1.0.
+
 ## References
 <RuleReferences />
 
@@ -322,6 +361,7 @@ comment to that declaration.
 title: "modifier-order"
 rule: "modifier-order"
 category: "Style"
+version: "0.1.0"
 default: false
 fix: "fixable_fix"
 source: "crates/robusta_linter/src/rules/modifier_order.rs"
@@ -340,6 +380,9 @@ moving annotations or the trivia between modifier positions.
 ## How to use
 <RuleHowToUse />
 
+## Version
+This rule was added in v0.1.0.
+
 ## References
 <RuleReferences />
 
@@ -349,6 +392,7 @@ moving annotations or the trivia between modifier positions.
 title: "prefer-expression-lambda"
 rule: "prefer-expression-lambda"
 category: "Style"
+version: "0.1.0"
 default: false
 fix: "fixable_safe_fix_or_unsafe_fix"
 source: "crates/robusta_linter/src/rules/prefer_expression_lambda.rs"
@@ -373,6 +417,9 @@ expression keeps the same targets, so its fix is safe.
 ## How to use
 <RuleHowToUse />
 
+## Version
+This rule was added in v0.1.0.
+
 ## References
 <RuleReferences />
 
@@ -382,6 +429,7 @@ expression keeps the same targets, so its fix is safe.
 title: "redundant-lambda-parameter-parentheses"
 rule: "redundant-lambda-parameter-parentheses"
 category: "Style"
+version: "0.1.0"
 default: false
 fix: "fixable_fix"
 source: "crates/robusta_linter/src/rules/redundant_lambda_parameter_parentheses.rs"
@@ -402,6 +450,9 @@ grammar productions.
 ## How to use
 <RuleHowToUse />
 
+## Version
+This rule was added in v0.1.0.
+
 ## References
 <RuleReferences />
 
@@ -411,6 +462,7 @@ grammar productions.
 title: "uppercase-long-suffix"
 rule: "uppercase-long-suffix"
 category: "Style"
+version: "0.1.0"
 default: false
 fix: "fixable_fix"
 source: "crates/robusta_linter/src/rules/uppercase_long_suffix.rs"
@@ -424,6 +476,9 @@ Replaces the visually ambiguous lowercase `l` suffix on integer literals.
 
 ## How to use
 <RuleHowToUse />
+
+## Version
+This rule was added in v0.1.0.
 
 ## References
 <RuleReferences />

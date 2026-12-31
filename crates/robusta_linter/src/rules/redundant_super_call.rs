@@ -38,6 +38,7 @@ declare_robusta_lint!(
     RedundantSuperCall,
     pedantic,
     safe_fix_or_unsafe_fix,
+    version = "0.1.0",
     short_description =
         "Reports an explicit leading `super()` equivalent to the implicit constructor invocation.",
 );

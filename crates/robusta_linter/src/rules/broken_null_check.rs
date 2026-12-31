@@ -53,6 +53,7 @@ declare_robusta_lint!(
     correctness,
     // Changing the comparison or the connective repairs the code, with different results.
     none,
+    version = "0.1.0",
     short_description = "Reports a null comparison whose short-circuited operand dereferences the value just proved null.",
 );
 

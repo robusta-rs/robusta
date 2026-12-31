@@ -29,6 +29,7 @@ declare_robusta_lint!(
     UnusedImport,
     correctness,
     safe_fix_or_unsafe_fix,
+    version = "0.1.0",
     short_description = "Reports single imports whose imported name is never referenced.",
 );
 
