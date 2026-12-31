@@ -16,7 +16,7 @@ mod pattern_scope;
 mod scoping;
 mod stats;
 
-use std::{cell::OnceCell, ops::RangeBounds};
+use std::ops::RangeBounds;
 
 pub use ast_types_bitset::AstTypesBitset;
 pub use builder::{SemanticBuilder, SemanticBuilderReturn};
@@ -32,7 +32,6 @@ pub use robusta_syntax::{
 pub use scoping::{Redeclaration, Scoping};
 
 use robusta_ast::Comment;
-use robusta_javadoc::JavadocBuilder;
 use robusta_span::Span;
 
 /// Shared file-local analysis for one compilation unit, built by [`SemanticBuilder`].
@@ -42,7 +41,7 @@ use robusta_span::Span;
 pub struct Semantic<'a> {
     source_text: &'a str,
     comments: &'a [Comment],
-    javadocs: OnceCell<JavadocFinder<'a>>,
+    javadocs: JavadocFinder<'a>,
     nodes: AstNodes<'a>,
     scoping: Scoping<'a>,
 }
@@ -70,14 +69,8 @@ impl<'a> Semantic<'a> {
 
     /// The unit's Javadoc, the documentation comments that document a
     /// declaration, with lazily cached structure.
-    pub fn javadocs(&self) -> &JavadocFinder<'a> {
-        self.javadocs.get_or_init(|| {
-            let mut builder = JavadocBuilder::new(self.source_text, self.comments);
-            for node in self.nodes.iter() {
-                builder.retrieve_attached_javadoc(node.kind());
-            }
-            JavadocFinder::new(builder.build())
-        })
+    pub const fn javadocs(&self) -> &JavadocFinder<'a> {
+        &self.javadocs
     }
 
     pub const fn nodes(&self) -> &AstNodes<'a> {

@@ -88,6 +88,7 @@ impl<'a> Iterator for Javadocs<'a, '_> {
 }
 
 /// Attaches a file's documentation comments to the declarations they document.
+#[derive(Default)]
 pub struct JavadocBuilder<'a> {
     /// By the start of the token each attaches to.
     not_attached_docs: FxHashMap<u32, Javadoc<'a>>,
