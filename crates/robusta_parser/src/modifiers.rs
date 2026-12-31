@@ -43,7 +43,7 @@ impl ModifierKinds {
         Self(Self::new(kinds).0 ^ ALL.0)
     }
 
-    const fn contains(self, kind: ModifierKind) -> bool {
+    pub const fn contains(self, kind: ModifierKind) -> bool {
         self.0 & (1 << (kind as u8)) != 0
     }
 
@@ -255,7 +255,7 @@ impl<'a> Parser<'a> {
         &mut self,
         modifiers: &Modifiers<'a>,
         allowed: ModifierKinds,
-        create_diagnostic: fn(ModifierKind, ModifierKinds, Span) -> ParserDiagnostic,
+        create_diagnostic: fn(ModifierKind, ModifierKinds, Span) -> ParserDiagnostic<'a>,
     ) {
         if modifiers.kinds.has_any_not_in(allowed) {
             self.disallowed_modifiers_error(modifiers, allowed, create_diagnostic);
@@ -268,7 +268,7 @@ impl<'a> Parser<'a> {
         &mut self,
         modifiers: &Modifiers<'a>,
         allowed: ModifierKinds,
-        create_diagnostic: fn(ModifierKind, ModifierKinds, Span) -> ParserDiagnostic,
+        create_diagnostic: fn(ModifierKind, ModifierKinds, Span) -> ParserDiagnostic<'a>,
     ) {
         for modifier in &modifiers.list {
             if let Modifier::Keyword(modifier) = modifier

@@ -30,7 +30,7 @@ macro_rules! parser_diagnostics {
     ) => {
         #[derive(Debug, Clone)]
         #[expect(non_camel_case_types)]
-        pub enum ParserDiagnostic {
+        pub enum ParserDiagnostic<'a> {
             $(
                 $name { $($parameter: $ty),* },
             )*
@@ -38,7 +38,7 @@ macro_rules! parser_diagnostics {
             Eager(Box<RobustaDiagnostic>),
         }
 
-        impl ParserDiagnostic {
+        impl<'a> ParserDiagnostic<'a> {
             /// Materialize the diagnostic, allocating its strings and labels.
             #[cold]
             pub fn into_diagnostic(self) -> RobustaDiagnostic {
@@ -67,7 +67,7 @@ macro_rules! parser_diagnostics {
 
         $(
             #[inline]
-            pub fn $name($($parameter: $ty),*) -> ParserDiagnostic {
+            pub fn $name<'a>($($parameter: $ty),*) -> ParserDiagnostic<'a> {
                 ParserDiagnostic::$name { $($parameter),* }
             }
         )*
@@ -497,6 +497,26 @@ parser_diagnostics! {
         .with_allowed_modifier_help(allowed)
     };
 
+    method_cannot_have_implementation(
+        name: &'a str,
+        modifier: ModifierKind,
+        span: Span,
+    ) @ span => {
+        RobustaDiagnostic::error(format!(
+            "method `{name}` cannot have an implementation because it is marked `{}`",
+            modifier.as_str()
+        ))
+        .with_label(span)
+    };
+
+    interface_method_cannot_have_implementation(name: &'a str, span: Span) @ span => {
+        RobustaDiagnostic::error(format!(
+            "interface method `{name}` cannot have an implementation"
+        ))
+        .with_label(span)
+        .with_help("Remove the body, or mark the method `default`, `static` or `private`.")
+    };
+
     // Adapted from https://github.com/rust-lang/rust/blob/f516a2cf64d7968acca0ca006efd395506af700e/compiler/rustc_parse/src/parser/diagnostics.rs
     merge_conflict_marker(
         start_span: Span,
@@ -549,7 +569,7 @@ parser_diagnostics! {
     };
 }
 
-impl ParserDiagnostic {
+impl ParserDiagnostic<'_> {
     /// Whether both report the same message at the same place. Labels and help may differ.
     pub fn same_identity(&self, other: &Self) -> bool {
         self.primary_span() == other.primary_span()

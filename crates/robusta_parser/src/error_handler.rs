@@ -6,9 +6,9 @@
 use super::*;
 
 /// Fatal parsing error.
-pub struct FatalError {
+pub struct FatalError<'a> {
     /// The fatal error
-    pub error: ParserDiagnostic,
+    pub error: ParserDiagnostic<'a>,
     /// Length of `errors` at time fatal error is recorded
     pub errors_len: usize,
     /// Index of the token at time fatal error is recorded, where recovery continues
@@ -28,7 +28,7 @@ enum SkipAction {
 impl<'a> Parser<'a> {
     /// Suppress duplicate diagnostics and cascades within lexer error spans.
     /// An error at the start of a merge conflict stops parsing instead.
-    pub(crate) fn record_error(&mut self, diagnostic: ParserDiagnostic) {
+    pub(crate) fn record_error(&mut self, diagnostic: ParserDiagnostic<'a>) {
         let span = diagnostic.primary_span();
         if let Ok(idx) = self.tokens.binary_search_by_key(&span.start, |token| token.span.start)
             && let Some(start_span) = self.merge_conflict_marker(idx, b'<')
@@ -53,7 +53,7 @@ impl<'a> Parser<'a> {
 
     /// Move the cursor to end of file, where every list ends, until the error is recovered from.
     #[cold]
-    pub(crate) fn set_fatal_error(&mut self, error: ParserDiagnostic) {
+    pub(crate) fn set_fatal_error(&mut self, error: ParserDiagnostic<'a>) {
         if self.fatal_error.is_none() {
             self.fatal_error =
                 Some(FatalError { error, errors_len: self.errors.len(), idx: self.idx });
@@ -62,7 +62,7 @@ impl<'a> Parser<'a> {
     }
 
     #[cold]
-    pub(crate) fn fatal_error<T: Dummy<'a>>(&mut self, error: ParserDiagnostic) -> T {
+    pub(crate) fn fatal_error<T: Dummy<'a>>(&mut self, error: ParserDiagnostic<'a>) -> T {
         self.set_fatal_error(error);
         Dummy::dummy(self.allocator())
     }
@@ -73,7 +73,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Take the fatal error and move the cursor back to it. Leave the error when recovery is off.
-    fn take_recoverable_error(&mut self) -> Option<ParserDiagnostic> {
+    fn take_recoverable_error(&mut self) -> Option<ParserDiagnostic<'a>> {
         if !self.recovery_enabled {
             return None;
         }
