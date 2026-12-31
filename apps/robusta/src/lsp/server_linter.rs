@@ -5,7 +5,7 @@ use robusta_language_server::{
     Capabilities, CodeActionParams, ConcurrentHashMap, DiagnosticMode, DiagnosticResult,
     ExecuteCommandParams, LineIndex, TextDocument, Tool,
 };
-use robusta_linter::{FixKind, LintDiagnostic, LintOptions, Linter, RunOptions};
+use robusta_linter::{FixKind, LintOptions, Linter, RuleSeverityConfig, RunOptions};
 use tower_lsp_server::{
     gen_lsp_types::{
         CodeAction, CodeActionKind, CodeActionOptions, CodeActionProvider, CodeActionResponse,
@@ -26,9 +26,10 @@ use crate::{
         },
         commands::FIX_ALL_COMMAND_ID,
         error_with_position::{
-            LinterCodeAction, generate_inverted_diagnostics, hidden_message_to_lsp_diagnostic,
-            message_to_code_action, message_to_lsp_diagnostic,
+            LinterCodeAction, finding_to_lsp_diagnostic, generate_inverted_diagnostics,
+            hidden_message_to_lsp_diagnostic, message_to_code_action, message_to_lsp_diagnostic,
         },
+        options::{Run, ServerOptions},
         server_formatter::minimal_text_edit,
         server_tool::{ServerScope, read_text},
     },
@@ -41,6 +42,7 @@ pub struct ServerLinter {
     scope: Arc<ServerScope>,
     /// The root directory's baseline, or the error that keeps it from being read.
     baseline: Result<Option<Baseline>, String>,
+    options: Arc<ServerOptions>,
     allocator_pool: AllocatorPool,
     /// The code actions of each open file, with the text whose lint they come from.
     code_actions: ConcurrentHashMap<Uri, (Arc<str>, CodeActions)>,
@@ -97,6 +99,16 @@ impl Tool for ServerLinter {
     }
 
     fn run_diagnostic_on_change(&self, document: TextDocument) -> DiagnosticResult {
+        if self.options.run != Run::OnType {
+            return Ok(None);
+        }
+        self.run_diagnostic(document)
+    }
+
+    fn run_diagnostic_on_save(&self, document: TextDocument) -> DiagnosticResult {
+        if self.options.run != Run::OnSave {
+            return Ok(None);
+        }
         self.run_diagnostic(document)
     }
 
@@ -111,10 +123,15 @@ fn range_overlaps(a: Range, b: Range) -> bool {
 }
 
 impl ServerLinter {
-    pub fn new(scope: Arc<ServerScope>, baseline: Result<Option<Baseline>, String>) -> Self {
+    pub fn new(
+        scope: Arc<ServerScope>,
+        baseline: Result<Option<Baseline>, String>,
+        options: Arc<ServerOptions>,
+    ) -> Self {
         Self {
             scope,
             baseline,
+            options,
             allocator_pool: AllocatorPool::new(1),
             code_actions: ConcurrentHashMap::default(),
         }
@@ -184,7 +201,10 @@ impl ServerLinter {
         LintPass {
             linter,
             options: LintOptions {
-                report_unused_suppressions,
+                report_unused_suppressions: self
+                    .options
+                    .unused_suppressions
+                    .map_or(report_unused_suppressions, RuleSeverityConfig::severity),
                 with_ignore_fixes: true,
                 timings: None,
             },
@@ -205,13 +225,16 @@ impl ServerLinter {
         }))
     }
 
-    /// The edit that makes the fixes of a fix run, or `None` if there is nothing to fix or the
-    /// edit would make the file fail its baseline.
+    /// The edit that makes the fixes of a fix run, or `None` if there is nothing to fix, the
+    /// options do not permit `fix_kind`, or the edit would make the file fail its baseline.
     fn fix_all(
         &self,
         document: &TextDocument,
         fix_kind: FixKind,
     ) -> Result<Option<TextEdit>, String> {
+        if !FixKind::from(self.options.fix_kind).can_apply(fix_kind) {
+            return Ok(None);
+        }
         let Some(file) = self.scope.select(document.uri, SelectionFeatures::LINT)? else {
             return Ok(None);
         };
@@ -221,9 +244,10 @@ impl ServerLinter {
 
         let source_text = read_text(document, &file.path)?;
         // A fix run lowers the allowances of the errors it fixes, which an edit cannot do.
-        let allowed_rules =
+        let mut unfixed_rules =
             baseline.as_ref().map_or_default(|baseline| baseline.allowed_rules(&file.path));
-        let pass = LintPass { unfixed_rules: &allowed_rules, ..self.lint_pass(linter) };
+        unfixed_rules.extend(self.options.rules_customization.unfixed_rules());
+        let pass = LintPass { unfixed_rules: &unfixed_rules, ..self.lint_pass(linter) };
         let result = lint_text(&source_text, pass).and_then(|found| {
             let fixed =
                 transform_lint_source(&file.display_path, &source_text, &found, pass, fix_kind)?;
@@ -267,11 +291,14 @@ impl ServerLinter {
             // `robusta lint` reports no findings without its configuration or its baseline.
             _ => check_syntax(&source_text, &self.allocator_pool).map(|()| Default::default()),
         };
-        let (errors, found, hidden) = match result {
+        let (errors, mut found, mut hidden) = match result {
             Ok(diagnostics) => diagnostics,
             Err(FileFailure::Rejected { errors, .. }) => (errors, Vec::new(), Vec::new()),
             Err(FileFailure::Tool { message }) => return Err(message),
         };
+        let rules_customization = &self.options.rules_customization;
+        found.retain(|finding| rules_customization.shows(finding));
+        hidden.retain(|finding| rules_customization.shows(finding));
         // `LineIndex` is only created if it's needed
         if errors.is_empty() && found.is_empty() && hidden.is_empty() {
             return Ok(Default::default());
@@ -280,8 +307,11 @@ impl ServerLinter {
         let line_index = LineIndex::new(&source_text);
         let mut diagnostics = errors
             .iter()
-            .chain(found.iter().map(LintDiagnostic::diagnostic))
             .map(|message| message_to_lsp_diagnostic(message, uri, &line_index))
+            .chain(found.iter().map(|finding| {
+                let severity = rules_customization.severity(finding);
+                finding_to_lsp_diagnostic(finding, severity, uri, &line_index)
+            }))
             .chain(hidden.iter().map(|message| {
                 hidden_message_to_lsp_diagnostic(message.diagnostic(), uri, &line_index)
             }))
@@ -290,7 +320,9 @@ impl ServerLinter {
         let code_actions = found
             .iter()
             .chain(&hidden)
-            .filter_map(|message| message_to_code_action(message, &line_index))
+            .filter_map(|message| {
+                message_to_code_action(message, self.options.fix_kind.into(), &line_index)
+            })
             .collect();
         Ok((diagnostics, code_actions))
     }
@@ -344,6 +376,7 @@ mod tests_builder {
 #[cfg(test)]
 mod test {
     use robusta_language_server::{ExecuteCommandParams, TextDocument, Tool};
+    use serde_json::json;
     use tower_lsp_server::{
         gen_lsp_types::{CodeActionKind, MessageType, Position, Range, Uri},
         jsonrpc::ErrorCode,
@@ -593,6 +626,20 @@ mod test {
     fn test_report_unused_suppressions() {
         Tester::new("fixtures/lsp/unused_suppressions")
             .test_and_snapshot_single_file("UnusedSuppression.java");
+    }
+
+    #[test]
+    fn test_options() {
+        let options = json!({
+            "fixKind": "safe",
+            "rulesCustomization": {
+                "unused-import": { "severity": "hint" },
+                "redundant-semicolons": { "severity": "off" },
+            },
+            "unusedSuppressions": "deny",
+        });
+        Tester::with_options("fixtures/lsp/options", options)
+            .test_and_snapshot_single_file("Options.java");
     }
 
     #[test]

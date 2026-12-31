@@ -55,8 +55,8 @@ pub struct ConfigScopes {
     /// The configuration nearest each file, unless one governs every file.
     nested: Option<ConfigCache<LoadedSelection>>,
     /// Governs the files `nested` finds no configuration for: the defaults, or
-    /// without `nested` the main configuration.
-    fallback: LoadedSelection,
+    /// without `nested` the main configuration or its error.
+    fallback: Result<LoadedSelection, String>,
     /// EditorConfig files keyed by the nearest one, loaded once per path for
     /// commands that format.
     editorconfigs: Option<ConfigCache<editorconfig::Resolver>>,
@@ -83,18 +83,25 @@ impl ConfigScopes {
             scopes.run_options = main.run_options;
             match &mut scopes.nested {
                 Some(cache) => cache.insert(path, Ok(main)),
-                None => scopes.fallback = main,
+                None => scopes.fallback = Ok(main),
             }
         }
         Ok(scopes)
     }
 
-    /// The nested scopes of a `cwd` whose main configuration fails to load with
+    /// The scopes of a `cwd` whose main configuration fails to load with
     /// `error`, which every file it governs returns.
-    pub fn with_invalid_main(cwd: &Path, features: SelectionFeatures, error: String) -> Self {
-        let mut scopes = Self::new(true, features, &[]);
-        if let (Some(cache), Some(path)) = (&mut scopes.nested, main_config_path(cwd, None)) {
-            cache.insert(path, Err(error));
+    pub fn with_invalid_main(
+        cwd: &Path,
+        explicit_config: Option<&Path>,
+        use_nested: bool,
+        features: SelectionFeatures,
+        error: String,
+    ) -> Self {
+        let mut scopes = Self::new(use_nested, features, &[]);
+        match (&mut scopes.nested, main_config_path(cwd, explicit_config)) {
+            (Some(cache), Some(path)) => cache.insert(path, Err(error)),
+            _ => scopes.fallback = Err(error),
         }
         scopes
     }
@@ -109,7 +116,7 @@ impl ConfigScopes {
             loader,
             run_options: RunOptions::default(),
             nested: use_nested.then(ConfigCache::default),
-            fallback,
+            fallback: Ok(fallback),
             editorconfigs: features.resolves_format().then(ConfigCache::default),
         }
     }
@@ -121,7 +128,8 @@ impl ConfigScopes {
     ///
     /// See [`select`](Self::select).
     pub fn preload(&mut self, directory: &Path) -> Result<(), String> {
-        self.loader.load_nearest(&mut self.nested, directory).map(drop)
+        let Self { loader, nested, fallback, .. } = self;
+        loader.load_governing(nested, fallback, directory).map(drop)
     }
 
     /// The main configuration's run-wide options.
@@ -151,7 +159,7 @@ impl ConfigScopes {
     ) -> Result<Option<SelectedPolicy>, String> {
         let Self { loader, nested, fallback, editorconfigs, .. } = self;
         let directory = path.parent().unwrap_or(path);
-        let loaded = loader.load_nearest(nested, directory)?.unwrap_or(fallback);
+        let loaded = loader.load_governing(nested, fallback, directory)?;
         // A tool's list cannot re-include a path the shared list skips.
         let skips = |patterns: &IgnoreMatcher| patterns.is_ignored(path, false, true);
         if skips(&loaded.ignore_patterns) {

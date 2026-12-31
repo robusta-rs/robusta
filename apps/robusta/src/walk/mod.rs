@@ -92,15 +92,23 @@ impl SelectionScope {
     }
 
     /// Load the scope of `format` and `lint` run in `directory`, an absolute
-    /// path, without arguments, for a caller that selects one file at a time.
+    /// path, without paths, for a caller that selects one file at a time.
     /// Unless `is_recursive`, that caller selects only files directly in it.
     ///
     /// Also returns the error of each invalid configuration file that governs a
     /// file the caller can select.
-    pub fn load_directory(directory: PathBuf, is_recursive: bool) -> (Self, Vec<String>) {
+    pub fn load_directory(
+        directory: PathBuf,
+        is_recursive: bool,
+        config_options: &ConfigOptions,
+    ) -> (Self, Vec<String>) {
         let features = SelectionFeatures::CHECK;
-        let configs = ConfigScopes::load(&directory, None, true, features, &[])
-            .unwrap_or_else(|err| ConfigScopes::with_invalid_main(&directory, features, err));
+        let config = config_options.config.as_deref();
+        let use_nested = config_options.use_nested_configs();
+        let configs = ConfigScopes::load(&directory, config, use_nested, features, &[])
+            .unwrap_or_else(|err| {
+                ConfigScopes::with_invalid_main(&directory, config, use_nested, features, err)
+            });
         let mut scope = Self {
             roots: vec![WalkRoot::new(directory.clone())],
             working_directory: directory.clone(),
@@ -110,7 +118,7 @@ impl SelectionScope {
         };
 
         let mut directories = vec![directory];
-        if is_recursive {
+        if is_recursive && use_nested {
             directories.extend(collect_config_directories(&directories[0], &scope.ignore_matcher));
         }
         let mut errors = Vec::new();

@@ -16,6 +16,8 @@ pub enum DiagnosticMode {
 pub struct Capabilities {
     /// Whether the client supports the `workspace/applyEdit` request.
     pub workspace_apply_edit: bool,
+    /// Whether the client supports the `workspace/configuration` request.
+    pub workspace_configuration: bool,
     /// Whether the client supports edits that name the version of the document.
     pub versioned_edits: bool,
     /// The diagnostic mode the server should use, should be overridden by the tool implementation.
@@ -33,6 +35,11 @@ impl From<ClientCapabilities> for Capabilities {
             .workspace
             .as_ref()
             .is_some_and(|workspace| workspace.apply_edit.is_some_and(|apply_edit| apply_edit));
+
+        let workspace_configuration = value
+            .workspace
+            .as_ref()
+            .is_some_and(|workspace| workspace.configuration.is_some_and(|config| config));
 
         let versioned_edits = value.workspace.as_ref().is_some_and(|workspace| {
             workspace.workspace_edit.as_ref().is_some_and(|edit| {
@@ -52,6 +59,7 @@ impl From<ClientCapabilities> for Capabilities {
 
         Self {
             workspace_apply_edit,
+            workspace_configuration,
             versioned_edits,
             pull_diagnostics,
             refresh_diagnostics,

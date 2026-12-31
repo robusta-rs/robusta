@@ -23,6 +23,19 @@ impl Client {
     }
 
     fn with_capabilities(workspace_folders: &[&Path], capabilities: &Value) -> Self {
+        Self::initialize(workspace_folders, capabilities, &Value::Null)
+    }
+
+    /// Start a server for the workspace folders `one` and `two` of `project`, with `options` set
+    /// for the first.
+    fn with_options(project: &TempProject, options: &Value) -> Self {
+        let [one, two] = ["one", "two"].map(|folder| project.dir.join(folder));
+        let capabilities = json!({ "workspace": { "workspaceEdit": { "documentChanges": true } } });
+        let options = json!([{ "workspaceUri": file_uri(&one), "options": options }]);
+        Self::initialize(&[&one, &two], &capabilities, &options)
+    }
+
+    fn initialize(workspace_folders: &[&Path], capabilities: &Value, options: &Value) -> Self {
         let mut server = robusta_command()
             .arg("lsp")
             .stdin(Stdio::piped())
@@ -40,7 +53,12 @@ impl Client {
         client.send(&json!({
             "id": 1,
             "method": "initialize",
-            "params": { "processId": null, "capabilities": capabilities, "workspaceFolders": folders },
+            "params": {
+                "processId": null,
+                "capabilities": capabilities,
+                "workspaceFolders": folders,
+                "initializationOptions": options,
+            },
         }));
         assert_eq!(client.receive()["result"]["serverInfo"]["name"], "robusta");
         client.send(&json!({ "method": "initialized", "params": {} }));
@@ -80,6 +98,11 @@ impl Client {
     }
 
     fn change(&mut self, file: &Path, text: &str) -> Vec<Value> {
+        self.send_change(file, text);
+        self.receive_diagnostics(file)
+    }
+
+    fn send_change(&mut self, file: &Path, text: &str) {
         self.send(&json!({
             "method": "textDocument/didChange",
             "params": {
@@ -87,7 +110,13 @@ impl Client {
                 "contentChanges": [{ "text": text }],
             },
         }));
-        self.receive_diagnostics(file)
+    }
+
+    fn send_save(&mut self, file: &Path) {
+        self.send(&json!({
+            "method": "textDocument/didSave",
+            "params": { "textDocument": { "uri": file_uri(file) } },
+        }));
     }
 
     fn receive_diagnostics(&mut self, file: &Path) -> Vec<Value> {
@@ -119,19 +148,34 @@ impl Client {
 
     /// Request the action of `kind`, and return the edits that it makes in version 1 of `file`.
     fn fix_all(&mut self, file: &Path, kind: &str) -> Value {
-        let start = json!({ "line": 0, "character": 0 });
+        let mut actions = self.code_actions(file, kind);
+        Self::take_edits(file, &mut actions[0]["edit"])
+    }
+
+    /// Request the actions of `kind` in the first line of `file`.
+    fn code_actions(&mut self, file: &Path, kind: &str) -> Value {
         self.send(&json!({
             "id": 5,
             "method": "textDocument/codeAction",
             "params": {
                 "textDocument": { "uri": file_uri(file) },
-                "range": { "start": start, "end": start },
+                "range": {
+                    "start": { "line": 0, "character": 0 },
+                    "end": { "line": 1, "character": 0 },
+                },
                 "context": { "diagnostics": [], "only": [kind] },
             },
         }));
         let mut response = self.receive();
         assert_eq!(response["id"], 5, "{response}");
-        Self::take_edits(file, &mut response["result"][0]["edit"])
+        response["result"].take()
+    }
+
+    /// The titles of those actions.
+    fn action_titles(&mut self, file: &Path, kind: &str) -> Vec<String> {
+        let actions = self.code_actions(file, kind);
+        let titles = actions.as_array().into_iter().flatten().map(|action| &action["title"]);
+        titles.map(|title| title.as_str().expect("a title").to_owned()).collect()
     }
 
     /// Execute `robusta.fixAll`, and return the edits that the server asks for in version 1 of
@@ -377,4 +421,305 @@ fn a_file_outside_every_folder_has_no_nested_configuration() {
     let diagnostics = client.open(&project.dir.join("outside/Example.java"), UNUSED_IMPORT);
     assert_eq!(diagnostics.len(), 1);
     client.exit();
+}
+
+/// The code and severity of each diagnostic.
+fn codes(diagnostics: &[Value]) -> Vec<(&str, u64)> {
+    diagnostics
+        .iter()
+        .map(|diagnostic| {
+            let code = diagnostic["code"].as_str().unwrap_or("none");
+            (code, diagnostic["severity"].as_u64().expect("a severity"))
+        })
+        .collect()
+}
+
+/// Each test sets an option in the workspace folder `one` and leaves it alone in `two`.
+mod options {
+    use super::*;
+
+    const DENY: &str = "lint:\n  rules:\n    unused-import: deny\n";
+    const ALLOW: &str = "lint:\n  rules:\n    unused-import: allow\n";
+    /// The first import has a safe fix, the second an unsafe one.
+    const TWO_FIXES: &str =
+        "import java.util.List; import /* comment */ java.util.Map;\n\nclass Example {}\n";
+
+    /// Has an unused import too.
+    const UNFORMATTED: &str = "import java.util.List;\n\nclass Example   {}\n";
+
+    /// A project with `files` in both workspace folders, `one` and `two`.
+    fn two_folders(files: &[(&str, &str)]) -> TempProject {
+        let project = TempProject::new();
+        for folder in ["one", "two"] {
+            std::fs::create_dir_all(project.dir.join(folder)).expect("create the folder");
+            for (file, content) in files {
+                project.write(&format!("{folder}/{file}"), content);
+            }
+        }
+        project
+    }
+
+    #[test]
+    fn config_path_governs_every_file() {
+        let project = two_folders(&[
+            ("robusta.yaml", ALLOW),
+            ("nested/robusta.yaml", ALLOW),
+            ("config/editor.yaml", DENY),
+        ]);
+        let mut client =
+            Client::with_options(&project, &json!({ "configPath": "config/editor.yaml" }));
+        for (file, expected) in [
+            ("one/Example.java", &[("unused-import", 1)][..]),
+            ("one/nested/Example.java", &[("unused-import", 1)]),
+            ("two/Example.java", &[]),
+            ("two/nested/Example.java", &[]),
+        ] {
+            let diagnostics = client.open(&project.dir.join(file), UNUSED_IMPORT);
+            assert_eq!(codes(&diagnostics), expected, "{file}");
+        }
+        client.exit();
+    }
+
+    #[test]
+    fn a_missing_config_path_leaves_only_syntax_errors() {
+        let project = two_folders(&[("nested/robusta.yaml", DENY)]);
+        let mut client = Client::with_options(&project, &json!({ "configPath": "missing.yaml" }));
+        let error = client.receive_error();
+        assert!(error.contains("missing.yaml"), "{error}");
+        for (folder, expected) in [("one", &[][..]), ("two", &[("unused-import", 1)])] {
+            let file = project.dir.join(folder).join("nested/Example.java");
+            assert_eq!(codes(&client.open(&file, UNUSED_IMPORT)), expected, "{folder}");
+            assert_eq!(codes(&client.change(&file, "class A { int; }")), [("none", 1)], "{folder}");
+        }
+        client.exit();
+    }
+
+    #[test]
+    fn disable_nested_config() {
+        let project = two_folders(&[("robusta.yaml", DENY), ("nested/robusta.yaml", ALLOW)]);
+        let mut client = Client::with_options(&project, &json!({ "disableNestedConfig": true }));
+        for (folder, expected) in [("one", &[("unused-import", 1)][..]), ("two", &[])] {
+            let file = project.dir.join(folder).join("nested/Example.java");
+            assert_eq!(codes(&client.open(&file, UNUSED_IMPORT)), expected, "{folder}");
+        }
+        client.exit();
+    }
+
+    #[test]
+    fn fix_kind() {
+        let fix = "Fix unused-import problem";
+        let unsafe_fix = "Fix unused-import problem (unsafe)";
+        let silence = "Disable unused-import for this line";
+        let all = ["source.fixAll.robusta", "source.fixAllUnsafe.robusta"];
+        for (fix_kind, quick_fixes, fix_all) in [
+            ("none", &[silence, silence][..], [0, 0]),
+            ("safe", &[fix, silence, silence], [1, 0]),
+            ("unsafe", &[fix, silence, unsafe_fix, silence], [1, 1]),
+        ] {
+            let project = two_folders(&[]);
+            let mut client = Client::with_options(&project, &json!({ "fixKind": fix_kind }));
+            for (folder, quick_fixes, fix_all) in [
+                ("one", quick_fixes, fix_all),
+                ("two", &[fix, silence, unsafe_fix, silence][..], [1, 1]),
+            ] {
+                let file = project.dir.join(folder).join("Example.java");
+                assert_eq!(client.open(&file, TWO_FIXES).len(), 2);
+                let titles = client.action_titles(&file, "quickfix");
+                assert_eq!(titles, quick_fixes, "{fix_kind} {folder}");
+                let counts = all.map(|kind| client.action_titles(&file, kind).len());
+                assert_eq!(counts, fix_all, "{fix_kind} {folder}");
+            }
+            client.exit();
+        }
+    }
+
+    #[test]
+    fn format_enable() {
+        let project = two_folders(&[]);
+        let mut client = Client::with_options(&project, &json!({ "format.enable": false }));
+        for (folder, formats) in [("one", false), ("two", true)] {
+            let file = project.dir.join(folder).join("Example.java");
+            assert_eq!(codes(&client.open(&file, UNFORMATTED)), [("unused-import", 2)]);
+            assert_eq!(client.format(&file).is_array(), formats, "{folder}");
+        }
+        client.exit();
+    }
+
+    #[test]
+    fn lint_enable() {
+        // Without the linter, its baseline is of no interest.
+        let project = two_folders(&[]);
+        project.write("one/robusta-suppressions.json", "nonsense");
+        let mut client = Client::with_options(&project, &json!({ "lint.enable": false }));
+        for (folder, expected) in [("one", &[][..]), ("two", &[("unused-import", 2)])] {
+            let file = project.dir.join(folder).join("Example.java");
+            assert_eq!(codes(&client.open(&file, UNFORMATTED)), expected, "{folder}");
+            assert!(client.format(&file).is_array(), "{folder}");
+            for kind in ["quickfix", "source.fixAll.robusta"] {
+                let lints = !client.action_titles(&file, kind).is_empty();
+                assert_eq!(lints, !expected.is_empty(), "{folder} {kind}");
+            }
+        }
+        client.exit();
+    }
+
+    #[test]
+    fn rules_customization_severity() {
+        for (severity, shown) in [
+            ("off", None),
+            ("hint", Some(4)),
+            ("info", Some(3)),
+            ("warn", Some(2)),
+            ("error", Some(1)),
+        ] {
+            let project = two_folders(&[
+                ("robusta.yaml", DENY),
+                ("off/robusta.yaml", ALLOW),
+                // The error in `Hidden.java` is allowed.
+                (
+                    "robusta-suppressions.json",
+                    r#"{ "Hidden.java": { "unused-import": { "count": 1 } } }"#,
+                ),
+            ]);
+            let options = json!({ "rulesCustomization": {
+                "unused-import": { "severity": severity },
+            } });
+            let mut client = Client::with_options(&project, &options);
+            for (folder, shown, hidden) in
+                [("one", shown, shown.map(|_| 3)), ("two", Some(1), Some(3))]
+            {
+                for (file, expected) in [
+                    ("Example.java", shown),
+                    ("Hidden.java", hidden),
+                    // The configuration turns the rule off.
+                    ("off/Example.java", None),
+                ] {
+                    let file = project.dir.join(folder).join(file);
+                    let diagnostics = client.open(&file, UNUSED_IMPORT);
+                    let expected = expected.map(|severity| ("unused-import", severity));
+                    assert_eq!(
+                        codes(&diagnostics),
+                        Vec::from_iter(expected),
+                        "{severity} {file:?}"
+                    );
+                    let actions = client.action_titles(&file, "quickfix");
+                    assert_eq!(actions.is_empty(), expected.is_none(), "{severity} {file:?}");
+                }
+                let file = project.dir.join(folder).join("Example.java");
+                let actions = client.action_titles(&file, "source.fixAll.robusta");
+                assert_eq!(actions.is_empty(), shown.is_none(), "{severity} {folder}");
+            }
+            client.exit();
+        }
+    }
+
+    #[test]
+    fn rules_customization_autofix() {
+        let project = two_folders(&[]);
+        let options = json!({ "rulesCustomization": { "unused-import": { "autofix": false } } });
+        let mut client = Client::with_options(&project, &options);
+        let text = "import java.util.List;;\n\nclass Example {}\n";
+        for (folder, fixed) in [
+            ("one", "import java.util.List;\n\nclass Example {}\n"),
+            ("two", "\n\nclass Example {}\n"),
+        ] {
+            let file = project.dir.join(folder).join("Example.java");
+            let diagnostics = client.open(&file, text);
+            let expected = [("unused-import", 2), ("redundant-semicolons", 2)];
+            assert_eq!(codes(&diagnostics), expected, "{folder}");
+            // The finding still has its own fix.
+            let titles = client.action_titles(&file, "quickfix");
+            assert!(titles.contains(&"Fix unused-import problem".to_owned()), "{titles:?}");
+            let edits = client.fix_all(&file, "source.fixAll.robusta");
+            assert_eq!(apply_edit(text, &edits), fixed, "{folder}");
+        }
+        client.exit();
+    }
+
+    #[test]
+    fn run_on_save() {
+        let project = two_folders(&[]);
+        let mut client = Client::with_options(&project, &json!({ "run": "onSave" }));
+        let [one, two] = ["one", "two"].map(|folder| project.dir.join(folder).join("Example.java"));
+        for file in [&one, &two] {
+            assert_eq!(client.open(file, "class Example {}\n"), [] as [Value; 0]);
+        }
+        client.send_change(&one, UNUSED_IMPORT);
+        // The next message is the answer: no diagnostics follow the change, and the fix is made in
+        // the text that the editor holds.
+        let titles = client.action_titles(&one, "quickfix");
+        assert_eq!(titles, ["Fix unused-import problem", "Disable unused-import for this line"]);
+        let actions = client.code_actions(&one, "source.fixAll.robusta");
+        let edits = &actions[0]["edit"]["documentChanges"][0];
+        assert_eq!(edits["textDocument"]["version"], 2);
+        assert_eq!(apply_edit(UNUSED_IMPORT, &edits["edits"]), "\nclass Example {}\n");
+        client.send_save(&one);
+        assert_eq!(codes(&client.receive_diagnostics(&one)), [("unused-import", 2)]);
+
+        assert_eq!(codes(&client.change(&two, UNUSED_IMPORT)), [("unused-import", 2)]);
+        // Nothing follows the save.
+        client.send_save(&two);
+        assert_eq!(client.action_titles(&two, "quickfix").len(), 2);
+        client.exit();
+    }
+
+    #[test]
+    fn unused_suppressions() {
+        for (config, value, one, two) in [
+            ("", "deny", Some(1), None),
+            ("", "warn", Some(2), None),
+            ("lint:\n  options:\n    report-unused-suppressions: deny\n", "allow", None, Some(1)),
+        ] {
+            let project = two_folders(&[("robusta.yaml", config)]);
+            let mut client =
+                Client::with_options(&project, &json!({ "unusedSuppressions": value }));
+            for (folder, expected) in [("one", one), ("two", two)] {
+                let file = project.dir.join(folder).join("Example.java");
+                let text = "// robusta-disable-next-line unused-import\nclass Example {}\n";
+                let diagnostics = client.open(&file, text);
+                let severities = diagnostics.iter().map(|diagnostic| &diagnostic["severity"]);
+                assert!(severities.eq(expected.map(Value::from).iter()), "{value} {folder}");
+            }
+            client.exit();
+        }
+    }
+
+    #[test]
+    fn a_change_takes_effect_in_the_open_files() {
+        let project = two_folders(&[("robusta.yaml", DENY)]);
+        let [one, two] = ["one", "two"].map(|folder| project.dir.join(folder));
+        let mut client = Client::initialize(
+            &[&one, &two],
+            &json!({ "workspace": { "configuration": true } }),
+            &Value::Null,
+        );
+        let answer = |client: &mut Client, options: &Value| {
+            let request = client.receive();
+            assert_eq!(request["method"], "workspace/configuration", "{request}");
+            client.send(&json!({ "id": request["id"], "result": [options, null] }));
+        };
+        answer(&mut client, &json!({ "run": "onSave" }));
+        let [one, two] = [one, two].map(|folder| folder.join("Example.java"));
+        for file in [&one, &two] {
+            assert_eq!(codes(&client.open(file, UNUSED_IMPORT)), [("unused-import", 1)]);
+        }
+
+        for (options, expected) in [
+            (
+                json!({ "rulesCustomization": { "unused-import": { "severity": "hint" } } }),
+                &[("unused-import", 4)][..],
+            ),
+            (json!({ "lint.enable": false }), &[]),
+            (json!(null), &[("unused-import", 1)]),
+        ] {
+            client.send(&json!({
+                "method": "workspace/didChangeConfiguration", "params": { "settings": null },
+            }));
+            answer(&mut client, &options);
+            assert_eq!(codes(&client.receive_diagnostics(&one)), expected, "{options}");
+        }
+        // The other file has been left alone.
+        assert_eq!(client.format(&two), Value::Null);
+        client.exit();
+    }
 }

@@ -5,6 +5,7 @@ use robusta_language_server::{
     ClientMessage, CodeActionParams, DiagnosticResult, TextDocument, Tool, WorkerScope,
     uri_utils::file_path_to_uri,
 };
+use serde_json::Value;
 use tower_lsp_server::gen_lsp_types::{
     Code, CodeAction, CodeActionContext, CodeActionKind, CodeActionResponse, Diagnostic, Position,
     Range, TextEdit, Uri,
@@ -108,11 +109,16 @@ fn get_snapshot_from_format_result(result: &Result<Vec<TextEdit>, String>) -> St
 /// Testing struct for the [server's tool][ServerTool].
 pub struct Tester<'t> {
     relative_root_dir: &'t str,
+    options: Value,
 }
 
 impl<'t> Tester<'t> {
     pub fn new(relative_root_dir: &'t str) -> Self {
-        Self { relative_root_dir }
+        Self::with_options(relative_root_dir, Value::Null)
+    }
+
+    pub fn with_options(relative_root_dir: &'t str, options: Value) -> Self {
+        Self { relative_root_dir, options }
     }
 
     pub fn create_tool(&self) -> ServerTool {
@@ -123,7 +129,7 @@ impl<'t> Tester<'t> {
 
     /// Create the tool of the root as a workspace folder, with its messages to the client.
     pub fn build_tool(&self) -> (ServerTool, Vec<ClientMessage>) {
-        ServerToolBuilder::build(&self.get_root_uri(), WorkerScope::WorkspaceFolder)
+        ServerToolBuilder::build(&self.get_root_uri(), WorkerScope::WorkspaceFolder, &self.options)
     }
 
     pub fn get_root_uri(&self) -> Uri {

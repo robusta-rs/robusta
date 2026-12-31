@@ -14,6 +14,7 @@ use crate::backend::Backend;
 mod backend;
 mod capabilities;
 mod file_system;
+mod options;
 mod position;
 #[cfg(test)]
 mod tests;
@@ -53,6 +54,7 @@ where
     F: FnOnce(Client) -> Backend,
 {
     LspService::build_with_lifecycle_methods(init)
+        .custom_method("workspace/didChangeConfiguration", Backend::did_change_configuration)
         .custom_method("workspace/didChangeWorkspaceFolders", Backend::did_change_workspace_folders)
         .custom_method("workspace/executeCommand", Backend::execute_command)
         .custom_method("textDocument/didSave", Backend::did_save)
