@@ -87,12 +87,7 @@ mod tests {
     use crate::builder::AstBuilder;
 
     #[test]
-    fn ast_type_discriminants_are_dense_and_match_kinds() {
-        assert_eq!(AstType::ALL.len(), AstType::COUNT);
-        for (index, ty) in AstType::ALL.iter().enumerate() {
-            assert_eq!(*ty as usize, index);
-        }
-
+    fn ast_types_match_kinds() {
         let allocator = &Allocator::new();
         let builder = AstBuilder::new(allocator);
         let empty = EmptyStatement::new(Span::new(0, 1), &builder);

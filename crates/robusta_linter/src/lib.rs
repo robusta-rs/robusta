@@ -59,10 +59,8 @@ impl Linter {
         for (index, configured) in rules.iter().enumerate() {
             match configured.rule().types_info() {
                 Some(types) => {
-                    for ty in AstType::ALL {
-                        if types.has(ty) {
-                            buckets[ty as usize].push(index);
-                        }
+                    for ty in types {
+                        buckets[ty as usize].push(index);
                     }
                 }
                 None => {
