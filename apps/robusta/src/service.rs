@@ -236,8 +236,7 @@ fn process_file<'a>(
     };
     let formatted = match (&fixed, options) {
         (Some(fixed), Some(options)) => {
-            let allocator = pass.allocator_pool.get();
-            Some(format_source(Source::from_str(&fixed.code, &allocator), options)?)
+            Some(format_text(&fixed.code, options, pass.allocator_pool)?)
                 .filter(|text| *text != fixed.code)
         }
         _ => formatted,
@@ -327,6 +326,17 @@ fn parse_source(source: Source<'_>) -> Result<ParserReturn<'_>, FileFailure> {
         return Err(FileFailure::rejected(result.unit.source_text, result.diagnostics));
     }
     Ok(result)
+}
+
+/// Format a text that fixing produced, or that an editor holds, in an arena of
+/// its own.
+pub fn format_text(
+    text: &str,
+    options: &Options,
+    allocator_pool: &AllocatorPool,
+) -> Result<String, FileFailure> {
+    let allocator = allocator_pool.get();
+    format_source(Source::from_str(text, &allocator), options)
 }
 
 fn format_source(source: Source<'_>, options: &Options) -> Result<String, FileFailure> {

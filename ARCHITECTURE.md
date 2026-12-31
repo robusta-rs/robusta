@@ -190,8 +190,9 @@ This distinction follows how the Java Language Specification gives names their m
 - **Purpose**: LSP implementation for editor integration, which `robusta lsp` runs
 - **Key Features**:
   - Lint diagnostics for the text in the editor, pushed or pulled
+  - Edits that format the text in the editor
   - One worker per workspace folder, and per directory of an open file outside every folder
-  - Protocol handling only; the CLI provides the linter as its tool
+  - Protocol handling only; the CLI provides the formatter and the linter as its tool
 - **Dependencies**: None
 
 #### Gradle Plugin (jvm/gradle-plugin)

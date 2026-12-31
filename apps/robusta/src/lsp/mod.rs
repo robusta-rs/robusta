@@ -6,10 +6,12 @@ use robusta_language_server::{WorkerManager, run_server};
 use tokio::runtime::Runtime;
 
 use crate::result::CliRunResult;
-use server_linter::ServerLinterBuilder;
+use server_tool::ServerToolBuilder;
 
 mod error_with_position;
+mod server_formatter;
 mod server_linter;
+mod server_tool;
 #[cfg(test)]
 mod tester;
 
@@ -23,7 +25,7 @@ pub fn run_lsp() -> CliRunResult {
     let server = run_server(
         "robusta".to_string(),
         env!("CARGO_PKG_VERSION").to_string(),
-        WorkerManager::new(Arc::new(ServerLinterBuilder)),
+        WorkerManager::new(Arc::new(ServerToolBuilder)),
     );
     // On a worker thread, whose stack is as large as that of `lint`'s threads on every platform.
     runtime.block_on(runtime.spawn(server)).expect("the language server does not panic");

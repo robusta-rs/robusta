@@ -1,49 +1,47 @@
-use std::borrow::Cow;
-use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::Arc;
 
 use robusta_allocator::AllocatorPool;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_language_server::{
-    Capabilities, ClientMessage, DiagnosticMode, DiagnosticResult, LineIndex, ResolvedPath,
-    TextDocument, Tool, ToolBuildResult, ToolBuilder, uri_utils::uri_to_file_path,
+    Capabilities, DiagnosticMode, DiagnosticResult, LineIndex, TextDocument, Tool,
 };
 use robusta_linter::LintOptions;
 use tower_lsp_server::gen_lsp_types::{
-    Diagnostic, DiagnosticOptions, DiagnosticProvider, MessageType, ServerCapabilities, Uri,
+    Diagnostic, DiagnosticOptions, DiagnosticProvider, ServerCapabilities,
 };
 
 use crate::{
-    lsp::error_with_position::{generate_inverted_diagnostics, message_to_lsp_diagnostic},
+    core::config::SelectionFeatures,
+    lsp::{
+        error_with_position::{generate_inverted_diagnostics, message_to_lsp_diagnostic},
+        server_tool::{ServerScope, read_text},
+    },
     service::{FileFailure, LintPass, lint_text},
-    utils::normalize_path,
-    walk::SelectionScope,
 };
 
-pub struct ServerLinterBuilder;
+pub struct ServerLinter {
+    scope: Arc<ServerScope>,
+    allocator_pool: AllocatorPool,
+}
 
-impl ServerLinterBuilder {
-    /// Creates a new `ServerLinter` for the files at and below the root URI.
-    /// Returns a tuple containing the `ServerLinter` instance and optional messages to be sent to the client.
-    /// These messages will be used to inform about misconfiguration.
-    ///
-    /// # Panics
-    /// Panics if the root URI cannot be converted to a file path.
-    pub fn build(root_uri: &Uri) -> (ServerLinter, Vec<ClientMessage>) {
-        let root_path =
-            normalize_path(uri_to_file_path(root_uri).expect("root URI must be a file path"));
-        let (scope, client_messages) = match SelectionScope::load_directory(root_path.clone()) {
-            Ok(scope) => (Some(Mutex::new(scope)), vec![]),
-            Err(message) => (None, vec![ClientMessage { message, r#type: MessageType::Error }]),
-        };
-        let allocator_pool = AllocatorPool::new(1);
-        (ServerLinter { root_path, scope, allocator_pool }, client_messages)
+impl Tool for ServerLinter {
+    /// Lint a file with the current linter
+    /// - If the file is not lintable or ignored, an empty vector is returned
+    fn run_diagnostic(&self, document: TextDocument) -> DiagnosticResult {
+        self.run_file(&document).map(Some)
+    }
+
+    fn run_diagnostic_on_change(&self, document: TextDocument) -> DiagnosticResult {
+        self.run_diagnostic(document)
     }
 }
 
-impl ToolBuilder for ServerLinterBuilder {
-    fn server_capabilities(
-        &self,
+impl ServerLinter {
+    pub fn new(scope: Arc<ServerScope>) -> Self {
+        Self { scope, allocator_pool: AllocatorPool::new(1) }
+    }
+
+    pub fn server_capabilities(
         capabilities: &mut ServerCapabilities,
         backend_capabilities: &mut Capabilities,
     ) {
@@ -65,59 +63,18 @@ impl ToolBuilder for ServerLinterBuilder {
             };
     }
 
-    fn build(&self, root_uri: &Uri) -> ToolBuildResult {
-        let (tool, client_messages) = Self::build(root_uri);
-        ToolBuildResult { tool: Box::new(tool), client_messages }
-    }
-}
-
-pub struct ServerLinter {
-    root_path: PathBuf,
-    /// `None` if the main configuration is invalid, which leaves no file to lint.
-    scope: Option<Mutex<SelectionScope>>,
-    allocator_pool: AllocatorPool,
-}
-
-impl Tool for ServerLinter {
-    /// Lint a file with the current linter
-    /// - If the file is not lintable or ignored, an empty vector is returned
-    fn run_diagnostic(&self, document: TextDocument) -> DiagnosticResult {
-        self.run_file(document.uri, document.text.as_deref()).map(Some)
-    }
-
-    fn run_diagnostic_on_change(&self, document: TextDocument) -> DiagnosticResult {
-        self.run_diagnostic(document)
-    }
-}
-
-impl ServerLinter {
     /// Lint a single file, returning an empty diagnostics list if the file is ignored.
-    fn run_file(&self, uri: &Uri, content: Option<&str>) -> Result<Vec<Diagnostic>, String> {
-        let (Some(scope), Some(path)) = (&self.scope, self.path_below_root(uri)) else {
+    fn run_file(&self, document: &TextDocument) -> Result<Vec<Diagnostic>, String> {
+        let uri = document.uri;
+        let Some(file) = self.scope.select(uri, SelectionFeatures::LINT)? else {
             return Ok(Vec::new());
         };
 
-        let (selected, run_options) = {
-            let mut scope = scope.lock().expect("no selection panicked");
-            (scope.select_linter(&path), scope.run_options())
-        };
-        let linter = match selected {
-            Ok(Some(linter)) => linter,
-            // The client has shown a configuration's error once.
-            Ok(None) | Err(None) => return Ok(Vec::new()),
-            Err(Some(message)) => return Err(message),
-        };
-
-        let source_text = match content {
-            Some(content) => Cow::Borrowed(content),
-            None => Cow::Owned(
-                std::fs::read_to_string(&path).map_err(|e| format!("Failed to read file: {e}"))?,
-            ),
-        };
+        let source_text = read_text(document, &file.path)?;
         let pass = LintPass {
-            linter: &linter,
+            linter: file.linter().expect("selection drops a file that is not linted"),
             options: LintOptions {
-                report_unused_suppressions: run_options.report_unused_suppressions,
+                report_unused_suppressions: self.scope.run_options().report_unused_suppressions,
                 timings: None,
             },
             allocator_pool: &self.allocator_pool,
@@ -140,28 +97,14 @@ impl ServerLinter {
         diagnostics.append(&mut generate_inverted_diagnostics(&diagnostics, uri));
         Ok(diagnostics)
     }
-
-    /// The path of `uri`, spelled so that it starts with the root path.
-    ///
-    /// An editor can write the root in another case in a file's URI.
-    fn path_below_root(&self, uri: &Uri) -> Option<PathBuf> {
-        let path = normalize_path(uri_to_file_path(uri)?);
-        if path.starts_with(&self.root_path) {
-            return Some(path);
-        }
-        let directory = ResolvedPath::from(path.parent()?.to_path_buf());
-        let root = ResolvedPath::from(self.root_path.clone());
-        let directory = directory.as_path().strip_prefix(root.as_path()).ok()?;
-        Some(self.root_path.join(directory).join(path.file_name()?))
-    }
 }
 
 #[cfg(test)]
 mod tests_builder {
-    use robusta_language_server::{Capabilities, DiagnosticMode, ToolBuilder};
+    use robusta_language_server::{Capabilities, DiagnosticMode};
     use tower_lsp_server::gen_lsp_types::ServerCapabilities;
 
-    use crate::lsp::server_linter::ServerLinterBuilder;
+    use crate::lsp::server_linter::ServerLinter;
 
     #[test]
     fn test_server_capabilities_diagnostic_mode() {
@@ -174,7 +117,7 @@ mod tests_builder {
             let mut capabilities =
                 Capabilities { pull_diagnostics, refresh_diagnostics, ..Default::default() };
             let mut server_capabilities = ServerCapabilities::default();
-            ServerLinterBuilder.server_capabilities(&mut server_capabilities, &mut capabilities);
+            ServerLinter::server_capabilities(&mut server_capabilities, &mut capabilities);
 
             let offers_pull = server_capabilities.diagnostic_provider.is_some();
             assert_eq!(offers_pull, expected == DiagnosticMode::Pull);
@@ -188,7 +131,7 @@ mod test {
     use robusta_language_server::{TextDocument, Tool};
     use tower_lsp_server::gen_lsp_types::MessageType;
 
-    use crate::lsp::{server_linter::ServerLinterBuilder, tester::Tester};
+    use crate::lsp::{server_tool::ServerToolBuilder, tester::Tester};
 
     #[test]
     fn test_no_errors() {
@@ -217,6 +160,12 @@ mod test {
             .test_and_snapshot_multiple_file(&["Ignored.java", "nested/NotIgnored.java"]);
     }
 
+    #[test]
+    fn test_lint_ignore_patterns() {
+        Tester::new("fixtures/lsp/tool_ignore_patterns")
+            .test_and_snapshot_multiple_file(&["NotFormatted.java", "NotLinted.java"]);
+    }
+
     /// The ignored file is not in the repository, so linting it would fail to read it.
     #[test]
     fn test_gitignore() {
@@ -227,25 +176,25 @@ mod test {
     #[test]
     fn test_not_a_java_file() {
         let tester = Tester::new("fixtures/lsp/unused_import");
-        let linter = tester.create_linter();
+        let tool = tester.create_tool();
         let content = Some("import java.util.List;\n\nclass Example {}\n".into());
 
         let uri = tester.get_file_uri("Example.java");
-        let diagnostics = linter.run_diagnostic(TextDocument::new(&uri, content.clone()));
+        let diagnostics = tool.run_diagnostic(TextDocument::new(&uri, content.clone()));
         assert_eq!(diagnostics.unwrap().unwrap().len(), 1);
 
         let uri = tester.get_file_uri("Example.txt");
-        assert_eq!(linter.run_diagnostic(TextDocument::new(&uri, content)), Ok(Some(vec![])));
+        assert_eq!(tool.run_diagnostic(TextDocument::new(&uri, content)), Ok(Some(vec![])));
     }
 
     #[test]
     #[cfg(any(target_os = "windows", target_os = "macos"))]
     fn test_root_in_another_case() {
-        let linter = Tester::new("fixtures/lsp/ignore_patterns").create_linter();
+        let tool = Tester::new("fixtures/lsp/ignore_patterns").create_tool();
         let tester = Tester::new("fixtures/LSP/Ignore_Patterns");
         for (file, expected) in [("Ignored.java", 0), ("nested/NotIgnored.java", 1)] {
             let uri = tester.get_file_uri(file);
-            let diagnostics = linter.run_diagnostic(TextDocument::new(&uri, None));
+            let diagnostics = tool.run_diagnostic(TextDocument::new(&uri, None));
             assert_eq!(diagnostics.unwrap().unwrap().len(), expected, "{file}");
         }
     }
@@ -268,24 +217,24 @@ mod test {
     #[test]
     fn test_invalid_config() {
         let tester = Tester::new("fixtures/lsp/invalid_config");
-        let (linter, client_messages) = ServerLinterBuilder::build(&tester.get_root_uri());
+        let (tool, client_messages) = ServerToolBuilder::build(&tester.get_root_uri());
 
         assert_eq!(client_messages.len(), 1);
         assert_eq!(client_messages[0].r#type, MessageType::Error);
         assert!(client_messages[0].message.contains("unknown field `unknown`"));
 
         let uri = tester.get_file_uri("Example.java");
-        assert_eq!(linter.run_diagnostic(TextDocument::new(&uri, None)), Ok(Some(vec![])));
+        assert_eq!(tool.run_diagnostic(TextDocument::new(&uri, None)), Ok(Some(vec![])));
     }
 
     #[test]
     fn test_invalid_nested_config_reported_once() {
         let tester = Tester::new("fixtures/lsp/invalid_nested_config");
-        let linter = tester.create_linter();
+        let tool = tester.create_tool();
         let uri = tester.get_file_uri("nested/Example.java");
 
-        let error = linter.run_diagnostic(TextDocument::new(&uri, None)).unwrap_err();
+        let error = tool.run_diagnostic(TextDocument::new(&uri, None)).unwrap_err();
         assert!(error.contains("unknown field `unknown`"));
-        assert_eq!(linter.run_diagnostic(TextDocument::new(&uri, None)), Ok(Some(vec![])));
+        assert_eq!(tool.run_diagnostic(TextDocument::new(&uri, None)), Ok(Some(vec![])));
     }
 }

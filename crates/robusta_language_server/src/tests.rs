@@ -62,6 +62,18 @@ const WORKSPACE: &str = "file:///path/to/workspace";
 const NESTED_WORKSPACE: &str = "file:///path/to/workspace/nested";
 
 impl Tool for FakeTool {
+    fn run_format(&self, document: TextDocument) -> Result<Vec<TextEdit>, String> {
+        if document.uri.0.ends_with("error.config") {
+            return Err("Fake format error".to_string());
+        }
+        if !document.uri.0.ends_with("format.config") {
+            return Ok(vec![]);
+        }
+
+        let text = document.text.as_deref().unwrap_or("<no content>");
+        Ok(vec![TextEdit::new(Range::default(), format!("{}: {text}", self.root_uri))])
+    }
+
     fn run_diagnostic(&self, document: TextDocument) -> DiagnosticResult {
         if document.uri.0.ends_with("error.config") {
             return Err("Fake diagnostic error".to_string());
@@ -405,6 +417,16 @@ fn diagnostic(id: i64, uri: &str) -> Request {
     Request::build("textDocument/diagnostic").id(id).params(json!(params)).finish()
 }
 
+fn formatting(id: i64, uri: &str) -> Request {
+    let params = DocumentFormattingParams {
+        text_document: TextDocumentIdentifier { uri: Uri::from(uri) },
+        options: FormattingOptions::default(),
+        work_done_progress_params: WorkDoneProgressParams::default(),
+    };
+
+    Request::build("textDocument/formatting").id(id).params(json!(params)).finish()
+}
+
 fn create_backend(client: Client, builder: FakeToolBuilder) -> Backend {
     let server_info = ServerInfo { name: "robusta".to_owned(), version: Some("1.0.0".to_owned()) };
     Backend::new(client, server_info, WorkerManager::new(Arc::new(builder)))
@@ -690,6 +712,39 @@ mod test_suite {
         acknowledge_diagnostic_refresh(&mut server).await;
 
         server.shutdown(5).await;
+    }
+
+    #[tokio::test]
+    async fn test_formatting() {
+        let mut server = TestServer::new_initialized(
+            |client| create_backend(client, FakeToolBuilder::default()),
+            initialize_request(InitializeRequestOptions::default()),
+        )
+        .await;
+        let file = format!("{WORKSPACE}/format.config");
+        let edits =
+            |text: &str| json!([TextEdit::new(Range::default(), format!("{WORKSPACE}: {text}"))]);
+
+        // Without an open document, the tool reads the file itself.
+        server.send_request(formatting(2, &file)).await;
+        assert_eq!(server.recv_response().await.result(), Some(&edits("<no content>")));
+
+        server.send_request(did_open(&file, "opened")).await;
+        server.send_request(did_change(&file, "changed")).await;
+        server.send_request(formatting(3, &file)).await;
+        assert_eq!(server.recv_response().await.result(), Some(&edits("changed")));
+
+        // The tool has no edits for the first file, and no worker is responsible for the second.
+        for file in [&format!("{WORKSPACE}/other.config"), "untitled:///format.config"] {
+            server.send_request(formatting(4, file)).await;
+            assert_eq!(server.recv_response().await.result(), Some(&Value::Null));
+        }
+
+        server.send_request(formatting(5, &format!("{WORKSPACE}/error.config"))).await;
+        let response = server.recv_response().await;
+        assert_eq!(response.error().unwrap().message, "Fake format error");
+
+        server.shutdown(6).await;
     }
 
     #[tokio::test]

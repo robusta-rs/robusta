@@ -1,4 +1,4 @@
-use tower_lsp_server::gen_lsp_types::{Diagnostic, MessageType, ServerCapabilities, Uri};
+use tower_lsp_server::gen_lsp_types::{Diagnostic, MessageType, ServerCapabilities, TextEdit, Uri};
 
 use crate::{TextDocument, capabilities::Capabilities};
 
@@ -19,6 +19,16 @@ pub trait ToolBuilder: Send + Sync {
 pub type DiagnosticResult = Result<Option<Vec<Diagnostic>>, String>;
 
 pub trait Tool: Send + Sync {
+    /// Format the given text document.
+    ///
+    /// Without `document.text`, implementors read the file from disk.
+    ///
+    /// # Errors
+    /// Return [`Err`] when an error occurs; an ignored document has no edits.
+    fn run_format(&self, _document: TextDocument) -> Result<Vec<TextEdit>, String> {
+        Ok(Vec::new())
+    }
+
     /// Run diagnostics on the given text document.
     ///
     /// Without `document.text`, implementors read the file from disk.

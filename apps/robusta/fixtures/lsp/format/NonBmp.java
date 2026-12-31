@@ -1,0 +1,3 @@
+class NonBmp {
+  String face = "😀" ;
+}
