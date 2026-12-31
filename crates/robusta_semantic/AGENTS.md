@@ -10,11 +10,13 @@ Before adding a test, check whether the case is already covered by an existing o
 
 ## Integration tests
 
-Use `crates/robusta_semantic/tests/integration/` for scope, symbol, binding, reference, and node regressions, and for the errors semantic analysis reports. The tests assert through the Rust API.
+Use `crates/robusta_semantic/tests/integration/` for scope, symbol, binding, reference, and node regressions, and for the errors semantic analysis reports. The tests assert through the Rust API, except those of the control-flow graph.
 
 Add the case to the module for its area, such as `scopes.rs`, `symbols.rs`, or `pattern_variables.rs`. Where a test there already checks the same rule over a list of sources, extend its list.
 
 Build the source with the helpers in [`util.rs`](tests/integration/util.rs): `build` for source that must analyze without diagnostics, and `build_with_errors` to assert on the diagnostics.
+
+The control-flow graph of each file in [`cfg_fixtures/`](tests/integration/cfg_fixtures) is a snapshot. To cover more of it, add a file there or extend one, and read the new snapshot.
 
 Run integration tests with:
 

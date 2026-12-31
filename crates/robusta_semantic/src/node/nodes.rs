@@ -1,5 +1,6 @@
 use oxc_index::IndexVec;
 use robusta_ast::*;
+use robusta_cfg::BlockNodeId;
 use robusta_syntax::{node::NodeId, scope::ScopeId};
 
 use super::AstNode;
@@ -14,6 +15,8 @@ pub struct AstNodes<'a> {
     nodes: IndexVec<NodeId, AstNode<'a>>,
     /// `node` -> `parent`
     parent_ids: IndexVec<NodeId, NodeId>,
+    /// `node` -> `cfg_id` (control flow graph node)
+    cfg_ids: IndexVec<NodeId, BlockNodeId>,
 }
 
 impl<'a> AstNodes<'a> {
@@ -77,6 +80,14 @@ impl<'a> AstNodes<'a> {
         &self.nodes[id]
     }
 
+    /// ID of the control flow graph node this node is in.
+    ///
+    /// See [`robusta_cfg::ControlFlowGraph`] for more information.
+    #[inline]
+    pub fn cfg_id(&self, id: NodeId) -> BlockNodeId {
+        self.cfg_ids[id]
+    }
+
     /// The [`CompilationUnit`] that is also the root of the AST.
     #[inline]
     pub fn compilation_unit(&self) -> &'a CompilationUnit<'a> {
@@ -92,6 +103,12 @@ impl<'a> AstNodes<'a> {
     pub(crate) fn reserve(&mut self, additional: usize) {
         self.nodes.reserve(additional);
         self.parent_ids.reserve(additional);
+        self.cfg_ids.reserve(additional);
+    }
+
+    /// The id that the next node added gets.
+    pub(crate) fn next_id(&self) -> NodeId {
+        self.nodes.next_idx()
     }
 
     /// Add a node below `parent_id` and get its id.
@@ -100,15 +117,23 @@ impl<'a> AstNodes<'a> {
         kind: AstKind<'a>,
         scope_id: ScopeId,
         parent_id: NodeId,
+        cfg_id: BlockNodeId,
     ) -> NodeId {
         self.parent_ids.push(parent_id);
+        self.cfg_ids.push(cfg_id);
         self.nodes.push(AstNode::new(kind, scope_id))
     }
 
     /// Add the compilation unit as the root node, which is its own parent.
-    pub(crate) fn add_compilation_unit_node(&mut self, kind: AstKind<'a>, scope_id: ScopeId) {
+    pub(crate) fn add_compilation_unit_node(
+        &mut self,
+        kind: AstKind<'a>,
+        scope_id: ScopeId,
+        cfg_id: BlockNodeId,
+    ) {
         debug_assert!(self.nodes.is_empty() && matches!(kind, AstKind::CompilationUnit(_)));
         self.parent_ids.push(NodeId::ROOT);
+        self.cfg_ids.push(cfg_id);
         self.nodes.push(AstNode::new(kind, scope_id));
     }
 }

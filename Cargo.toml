@@ -126,6 +126,7 @@ robusta_allocator = { path = "crates/robusta_allocator" } # Memory management
 robusta_ast = { path = "crates/robusta_ast" } # AST definitions
 robusta_ast_macros = { path = "crates/robusta_ast_macros" } # AST proc macros
 robusta_ast_visit = { path = "crates/robusta_ast_visit" } # AST visitor pattern
+robusta_cfg = { path = "crates/robusta_cfg" } # Control flow graph
 robusta_config = { path = "crates/robusta_config" } # Config discovery
 robusta_data_structures = { path = "crates/robusta_data_structures" } # Shared data structures
 robusta_diagnostics = { path = "crates/robusta_diagnostics" } # Error reporting
@@ -188,6 +189,7 @@ mimalloc-safe = "0.2.0" # Fast allocator
 oxc_index = { version = "5.0.0", features = ["nonmax"] } # Type-safe indices
 papaya = { version = "0.2.5", default-features = false } # Concurrent hash map
 percent-encoding = "2.3.2" # URL encoding
+petgraph = { version = "0.8.3", default-features = false } # Graph data structures
 phf = "0.14.0" # Perfect hash function
 phf_codegen = "0.14.0" # PHF codegen
 pico-args = "0.5.0" # Minimal argument parser

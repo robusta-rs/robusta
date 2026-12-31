@@ -22,6 +22,7 @@ doctest = false
 robusta_allocator = { workspace = true }
 robusta_ast = { workspace = true }
 robusta_ast_visit = { workspace = true }
+robusta_cfg = { workspace = true }
 robusta_diagnostics = { workspace = true }
 robusta_javadoc = { workspace = true }
 robusta_span = { workspace = true }
@@ -33,3 +34,6 @@ self_cell = { workspace = true }
 
 [dev-dependencies]
 robusta_parser = { workspace = true }
+
+insta = { workspace = true, features = ["glob"] }
+itertools = { workspace = true }

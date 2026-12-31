@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/3db9f297b8aeaf6e7eccff1ba82c348d4c49af7a/crates/oxc_semantic/src/builder.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_semantic/src/builder.rs
 
 //! Semantic Builder
 
@@ -10,14 +10,23 @@ use std::{
 
 use robusta_ast::{
     AnnotationInterfaceDeclaration, AnnotationInterfaceElementDeclaration, ArrayAccess,
-    AssignmentExpression, AssignmentTarget, AstKind, BindingIdentifier, Callee, CatchParameter,
-    ClassDeclaration, CompactConstructorDeclaration, CompilationUnit, CompilationUnitContent,
-    EnumConstant, EnumDeclaration, FieldAccess, FormalParameter, IdentifierReference,
-    ImportDeclaration, InterfaceDeclaration, MethodDeclaration, RecordComponent, RecordDeclaration,
-    SimpleClassType, Statement, TypeDeclarationKind, TypeName, TypeParameter, UpdateExpression,
-    VariableDeclarator,
+    AssertStatement, AssignmentExpression, AssignmentTarget, AstKind, BindingIdentifier, Block,
+    BreakStatement, Callee, CatchParameter, ClassDeclaration, CompactConstructorDeclaration,
+    CompilationUnit, CompilationUnitContent, ConstructorDeclaration, ConstructorInvocation,
+    ContinueStatement, DoStatement, EmptyStatement, EnhancedForStatement, EnumConstant,
+    EnumDeclaration, Expression, ExpressionStatement, FieldAccess, ForStatement, FormalParameter,
+    IdentifierReference, IfStatement, ImportDeclaration, InitializerBlock, InterfaceDeclaration,
+    LabeledStatement, LambdaExpression, LocalVariableDeclaration, MethodDeclaration,
+    RecordComponent, RecordDeclaration, ReturnStatement, SimpleClassType, Statement, SwitchCase,
+    SwitchExpression, SwitchItem, SwitchLabel, SwitchRule, SwitchRuleBody, SwitchStatement,
+    SynchronizedStatement, ThrowStatement, TryStatement, TypeDeclarationKind, TypeName,
+    TypeParameter, UpdateExpression, VariableDeclarator, WhileStatement, YieldStatement,
+    match_expression,
 };
 use robusta_ast_visit::Visit;
+use robusta_cfg::{
+    BlockNodeId, ControlFlowGraphBuilder, CtxFlags, EdgeType, ErrorEdgeKind, InstructionKind,
+};
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_javadoc::JavadocBuilder;
 use robusta_span::{ContentEq, GetSpan, Span};
@@ -53,6 +62,13 @@ pub struct SemanticBuilder<'a> {
     pub(crate) pattern_redeclarations: Vec<(SymbolId, Span)>,
     errors: RefCell<Vec<RobustaDiagnostic>>,
     javadoc: JavadocBuilder<'a>,
+    cfg: ControlFlowGraphBuilder<'a>,
+}
+
+/// The blocks around a separate part of the control-flow graph.
+struct GraphPart {
+    before_graph_ix: BlockNodeId,
+    error_harness: BlockNodeId,
 }
 
 /// Data returned by [`SemanticBuilder::build`].
@@ -84,10 +100,11 @@ impl<'a> SemanticBuilder<'a> {
             pattern_redeclarations: Vec::new(),
             errors: RefCell::new(Vec::new()),
             javadoc: JavadocBuilder::default(),
+            cfg: ControlFlowGraphBuilder::default(),
         }
     }
 
-    /// Build nodes, scopes, symbols, and references in source order.
+    /// Build nodes, scopes, symbols, references, and the control-flow graph in source order.
     pub fn build(mut self, unit: &'a CompilationUnit<'a>) -> SemanticBuilderReturn<'a> {
         self.javadoc = JavadocBuilder::new(unit.source_text, &unit.comments);
 
@@ -115,6 +132,7 @@ impl<'a> SemanticBuilder<'a> {
             javadocs: JavadocFinder::new(self.javadoc.build()),
             nodes: self.nodes,
             scoping: self.scoping,
+            cfg: self.cfg.build(),
         };
         SemanticBuilderReturn { semantic, diagnostics: self.errors.into_inner() }
     }
@@ -227,6 +245,104 @@ impl<'a> SemanticBuilder<'a> {
             is_type,
         );
         scope_id.set(Some(self.current_scope_id));
+    }
+
+    /// Enter a body or initializer that runs apart from the code around it.
+    ///
+    /// Call this before entering its node, so that the node gets the part's first block.
+    fn enter_graph_part(&mut self) -> GraphPart {
+        let before_graph_ix = self.cfg.current_node_ix;
+        self.cfg.push_finalization_stack();
+        let error_harness = self.cfg.attach_error_harness(ErrorEdgeKind::Implicit);
+        let start_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.ctx(None).new_function();
+        self.cfg.add_edge(before_graph_ix, start_graph_ix, EdgeType::NewFunction);
+        GraphPart { before_graph_ix, error_harness }
+    }
+
+    fn leave_graph_part(&mut self, part: &GraphPart) {
+        // If the last is an unreachable instruction, it means there is already an explicit
+        // return or throw statement at the end of the body, we don't need to
+        // insert an implicit return.
+        if !matches!(
+            self.cfg.current_basic_block().instructions().last().map(|inst| &inst.kind),
+            Some(InstructionKind::Unreachable)
+        ) {
+            self.cfg.push_implicit_return();
+        }
+        self.cfg.ctx(None).resolve_expect(CtxFlags::FUNCTION);
+        self.cfg.release_error_harness(part.error_harness);
+        self.cfg.pop_finalization_stack();
+        self.cfg.current_node_ix = part.before_graph_ix;
+    }
+
+    /// Declare a type whose node was just entered. In a block it is also a statement (JLS 14.3).
+    fn enter_type_declaration(&mut self, decl: TypeDeclarationKind<'a>) {
+        if matches!(self.parent_kind(), AstKind::Block(_) | AstKind::SwitchCase(_)) {
+            self.cfg.enter_statement(self.current_node_id);
+        }
+        decl.bind(self);
+    }
+
+    /// Visit the condition of a statement, which starts in the current block.
+    fn visit_condition(&mut self, condition: &'a Expression<'a>) {
+        let condition_graph_ix = self.cfg.current_node_ix;
+        let condition_node_id = self.nodes.next_id();
+        self.visit_expression(condition);
+        self.cfg.append_condition_to(condition_graph_ix, condition_node_id);
+    }
+
+    /// Visit the label of the `switch` rule or statement group that is the current node, and
+    /// start the block of its body.
+    fn enter_switch_item(&mut self, label: Option<&'a SwitchLabel<'a>>) {
+        let label_graph_ix = self.cfg.current_node_ix;
+        let label_node_id = if let Some(label) = label {
+            let label_node_id = self.nodes.next_id();
+            self.visit_switch_label(label);
+            label_node_id
+        } else {
+            self.current_node_id
+        };
+        self.cfg.append_condition_to(label_graph_ix, label_node_id);
+
+        let after_label_graph_ix = self.cfg.current_node_ix;
+        let body_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.add_edge(after_label_graph_ix, body_graph_ix, EdgeType::Jump);
+    }
+
+    /// Visit the rules or statement groups of a `switch`, and connect them to the block after it,
+    /// which this returns.
+    fn visit_switch_block(&mut self, items: &'a [SwitchItem<'a>]) -> BlockNodeId {
+        let selector_graph_ix = self.cfg.current_node_ix;
+        let mut switch_item_graph_spans = Vec::with_capacity(items.len());
+        for item in items {
+            let label_graph_ix = self.cfg.new_basic_block_normal();
+            self.visit_switch_item(item);
+            switch_item_graph_spans.push((label_graph_ix, self.cfg.current_node_ix));
+        }
+
+        let after_switch_graph_ix = self.cfg.new_basic_block_normal();
+        for (i, item) in items.iter().enumerate() {
+            let (label_graph_ix, end_graph_ix) = switch_item_graph_spans[i];
+            self.cfg.add_edge(selector_graph_ix, label_graph_ix, EdgeType::Normal);
+
+            let next_label_graph_ix = switch_item_graph_spans.get(i + 1).map(|&(label, _)| label);
+            if let Some(next_label_graph_ix) = next_label_graph_ix {
+                self.cfg.add_edge(label_graph_ix, next_label_graph_ix, EdgeType::Normal);
+            }
+
+            // A statement group falls into the next one, and a rule does not (JLS 14.11.3).
+            let next_graph_ix = match item {
+                SwitchItem::Case(_) => next_label_graph_ix,
+                SwitchItem::Rule(_) => None,
+            };
+            self.cfg.add_edge(
+                end_graph_ix,
+                next_graph_ix.unwrap_or(after_switch_graph_ix),
+                EdgeType::Normal,
+            );
+        }
+        after_switch_graph_ix
     }
 
     fn reference_identifier(&mut self, name: &IdentifierReference<'a>) {
@@ -450,8 +566,12 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
     #[inline(always)]
     fn enter_node(&mut self, kind: AstKind<'a>) {
         self.javadoc.retrieve_attached_javadoc(kind);
-        self.current_node_id =
-            self.nodes.add_node(kind, self.current_scope_id, self.current_node_id);
+        self.current_node_id = self.nodes.add_node(
+            kind,
+            self.current_scope_id,
+            self.current_node_id,
+            self.cfg.current_node_ix,
+        );
         kind.set_node_id(self.current_node_id);
     }
 
@@ -480,14 +600,19 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
     }
 
     fn visit_compilation_unit(&mut self, unit: &'a CompilationUnit<'a>) {
+        let error_harness = self.cfg.attach_error_harness(ErrorEdgeKind::Implicit);
+        let unit_graph_ix = self.cfg.new_basic_block_normal();
+
         // The root node is its own parent. The root scope has no parent.
         let kind = AstKind::CompilationUnit(unit);
         kind.set_node_id(NodeId::ROOT);
-        self.nodes.add_compilation_unit_node(kind, self.current_scope_id);
+        self.nodes.add_compilation_unit_node(kind, self.current_scope_id, unit_graph_ix);
         self.current_scope_id =
             self.scoping.add_scope(None, self.current_node_id, unit.span, false);
         unit.scope_id.set(Some(self.current_scope_id));
         self.visit_compilation_unit_content(&unit.content);
+
+        self.cfg.release_error_harness(error_harness);
     }
 
     fn visit_import_declaration(&mut self, decl: &'a ImportDeclaration<'a>) {
@@ -504,7 +629,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
     fn visit_class_declaration(&mut self, decl: &'a ClassDeclaration<'a>) {
         let kind = AstKind::ClassDeclaration(decl);
         self.enter_node(kind);
-        TypeDeclarationKind::Class(decl).bind(self);
+        self.enter_type_declaration(TypeDeclarationKind::Class(decl));
         self.visit_modifiers(&decl.modifiers);
         self.visit_binding_identifier(&decl.name);
         self.enter_scope(&decl.scope_id);
@@ -524,7 +649,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
     fn visit_interface_declaration(&mut self, decl: &'a InterfaceDeclaration<'a>) {
         let kind = AstKind::InterfaceDeclaration(decl);
         self.enter_node(kind);
-        TypeDeclarationKind::Interface(decl).bind(self);
+        self.enter_type_declaration(TypeDeclarationKind::Interface(decl));
         self.visit_modifiers(&decl.modifiers);
         self.visit_binding_identifier(&decl.name);
         self.enter_scope(&decl.scope_id);
@@ -541,7 +666,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
     fn visit_enum_declaration(&mut self, decl: &'a EnumDeclaration<'a>) {
         let kind = AstKind::EnumDeclaration(decl);
         self.enter_node(kind);
-        TypeDeclarationKind::Enum(decl).bind(self);
+        self.enter_type_declaration(TypeDeclarationKind::Enum(decl));
         self.visit_modifiers(&decl.modifiers);
         self.visit_binding_identifier(&decl.name);
         self.visit_types(&decl.interfaces);
@@ -555,12 +680,15 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
         constant.bind(self);
         self.visit_modifiers(&constant.modifiers);
         self.visit_binding_identifier(&constant.name);
+        // The arguments and the body are the initializer of an implicit field (JLS 8.9.3).
+        let part = self.enter_graph_part();
         if let Some(args) = &constant.args {
             self.visit_expressions(args);
         }
         if let Some(body) = &constant.body {
             self.visit_class_body(body);
         }
+        self.leave_graph_part(&part);
         self.leave_node(kind);
     }
 
@@ -569,7 +697,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
     fn visit_record_declaration(&mut self, record: &'a RecordDeclaration<'a>) {
         let kind = AstKind::RecordDeclaration(record);
         self.enter_node(kind);
-        TypeDeclarationKind::Record(record).bind(self);
+        self.enter_type_declaration(TypeDeclarationKind::Record(record));
         self.visit_modifiers(&record.modifiers);
         self.visit_binding_identifier(&record.name);
         self.enter_scope(&record.scope_id);
@@ -613,7 +741,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
     ) {
         let kind = AstKind::AnnotationInterfaceDeclaration(decl);
         self.enter_node(kind);
-        TypeDeclarationKind::AnnotationInterface(decl).bind(self);
+        self.enter_type_declaration(TypeDeclarationKind::AnnotationInterface(decl));
         self.visit_modifiers(&decl.modifiers);
         self.visit_binding_identifier(&decl.name);
         self.visit_annotation_interface_body(&decl.body);
@@ -637,7 +765,14 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
         self.leave_node(kind);
     }
 
+    fn visit_initializer_block(&mut self, initializer: &'a InitializerBlock<'a>) {
+        let part = self.enter_graph_part();
+        robusta_ast_visit::walk::walk_initializer_block(self, initializer);
+        self.leave_graph_part(&part);
+    }
+
     fn visit_method_declaration(&mut self, decl: &'a MethodDeclaration<'a>) {
+        let part = decl.body.is_some().then(|| self.enter_graph_part());
         let kind = AstKind::MethodDeclaration(decl);
         self.enter_node(kind);
         decl.bind(self);
@@ -656,12 +791,22 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
         }
         self.leave_scope();
         self.leave_node(kind);
+        if let Some(part) = &part {
+            self.leave_graph_part(part);
+        }
+    }
+
+    fn visit_constructor_declaration(&mut self, decl: &'a ConstructorDeclaration<'a>) {
+        let part = self.enter_graph_part();
+        robusta_ast_visit::walk::walk_constructor_declaration(self, decl);
+        self.leave_graph_part(&part);
     }
 
     fn visit_compact_constructor_declaration(
         &mut self,
         decl: &'a CompactConstructorDeclaration<'a>,
     ) {
+        let part = self.enter_graph_part();
         let kind = AstKind::CompactConstructorDeclaration(decl);
         self.enter_node(kind);
         self.enter_scope(&decl.scope_id);
@@ -671,6 +816,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
         self.visit_block(&decl.body);
         self.leave_scope();
         self.leave_node(kind);
+        self.leave_graph_part(&part);
     }
 
     fn visit_type_parameter(&mut self, param: &'a TypeParameter<'a>) {
@@ -704,9 +850,466 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
         self.visit_binding_identifier(&decl.name);
         self.visit_array_type_dimensions(&decl.dims);
         if let Some(init) = &decl.init {
+            let part = matches!(self.parent_kind(), AstKind::FieldDeclaration(_))
+                .then(|| self.enter_graph_part());
             self.visit_variable_initializer(init);
+            if let Some(part) = &part {
+                self.leave_graph_part(part);
+            }
         }
         self.leave_node(kind);
+    }
+
+    fn visit_block(&mut self, block: &'a Block<'a>) {
+        let kind = AstKind::Block(block);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+        self.enter_scope(&block.scope_id);
+        self.visit_statements(&block.statements);
+        self.leave_scope();
+        self.leave_node(kind);
+    }
+
+    fn visit_empty_statement(&mut self, stmt: &'a EmptyStatement) {
+        let kind = AstKind::EmptyStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+        self.leave_node(kind);
+    }
+
+    fn visit_constructor_invocation(&mut self, invocation: &'a ConstructorInvocation<'a>) {
+        let kind = AstKind::ConstructorInvocation(invocation);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+        if let Some(qualifier) = &invocation.qualifier {
+            self.visit_expression(qualifier);
+        }
+        if let Some(type_args) = &invocation.type_args {
+            self.visit_type_arguments(type_args);
+        }
+        self.visit_expressions(&invocation.args);
+        self.leave_node(kind);
+    }
+
+    fn visit_local_variable_declaration(&mut self, decl: &'a LocalVariableDeclaration<'a>) {
+        let kind = AstKind::LocalVariableDeclaration(decl);
+        self.enter_node(kind);
+        // A pattern's variable is part of a condition.
+        if !matches!(self.parent_kind(), AstKind::TypePattern(_)) {
+            self.cfg.enter_statement(self.current_node_id);
+        }
+        self.visit_modifiers(&decl.modifiers);
+        self.visit_variable_type(&decl.ty);
+        self.visit_variable_declarators(&decl.declarators);
+        self.leave_node(kind);
+    }
+
+    fn visit_expression_statement(&mut self, stmt: &'a ExpressionStatement<'a>) {
+        let kind = AstKind::ExpressionStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+        self.visit_expression(&stmt.expression);
+        self.leave_node(kind);
+    }
+
+    fn visit_assert_statement(&mut self, stmt: &'a AssertStatement<'a>) {
+        let kind = AstKind::AssertStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+        self.visit_expression(&stmt.condition);
+        if let Some(message) = &stmt.message {
+            self.visit_expression(message);
+        }
+        self.leave_node(kind);
+    }
+
+    fn visit_synchronized_statement(&mut self, stmt: &'a SynchronizedStatement<'a>) {
+        let kind = AstKind::SynchronizedStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+        self.visit_expression(&stmt.lock);
+        self.visit_block(&stmt.body);
+        self.leave_node(kind);
+    }
+
+    fn visit_break_statement(&mut self, stmt: &'a BreakStatement<'a>) {
+        let kind = AstKind::BreakStatement(stmt);
+        self.enter_node(kind);
+        let node_id = self.current_node_id;
+        if let Some(label) = &stmt.label {
+            self.visit_label_identifier(label);
+        }
+        self.cfg.append_break(node_id, stmt.label.as_ref().map(|label| label.name));
+        self.leave_node(kind);
+    }
+
+    fn visit_continue_statement(&mut self, stmt: &'a ContinueStatement<'a>) {
+        let kind = AstKind::ContinueStatement(stmt);
+        self.enter_node(kind);
+        let node_id = self.current_node_id;
+        if let Some(label) = &stmt.label {
+            self.visit_label_identifier(label);
+        }
+        self.cfg.append_continue(node_id, stmt.label.as_ref().map(|label| label.name));
+        self.leave_node(kind);
+    }
+
+    fn visit_return_statement(&mut self, stmt: &'a ReturnStatement<'a>) {
+        let kind = AstKind::ReturnStatement(stmt);
+        self.enter_node(kind);
+        let node_id = self.current_node_id;
+        if let Some(value) = &stmt.value {
+            self.visit_expression(value);
+        }
+        self.cfg.append_return(node_id);
+        self.leave_node(kind);
+    }
+
+    fn visit_throw_statement(&mut self, stmt: &'a ThrowStatement<'a>) {
+        let kind = AstKind::ThrowStatement(stmt);
+        self.enter_node(kind);
+        let node_id = self.current_node_id;
+        self.visit_expression(&stmt.value);
+        self.cfg.append_throw(node_id);
+        self.leave_node(kind);
+    }
+
+    fn visit_yield_statement(&mut self, stmt: &'a YieldStatement<'a>) {
+        let kind = AstKind::YieldStatement(stmt);
+        self.enter_node(kind);
+        let node_id = self.current_node_id;
+        self.visit_expression(&stmt.value);
+        self.cfg.append_yield(node_id);
+        self.leave_node(kind);
+    }
+
+    fn visit_if_statement(&mut self, stmt: &'a IfStatement<'a>) {
+        let kind = AstKind::IfStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+
+        let before_if_graph_ix = self.cfg.current_node_ix;
+        let start_of_condition_graph_ix = self.cfg.new_basic_block_normal();
+
+        self.visit_condition(&stmt.condition);
+
+        let after_condition_graph_ix = self.cfg.current_node_ix;
+        let before_then_graph_ix = self.cfg.new_basic_block_normal();
+
+        self.visit_statement(&stmt.then_branch);
+
+        let after_then_graph_ix = self.cfg.current_node_ix;
+
+        let else_graph_ix = stmt.else_branch.as_ref().map(|else_branch| {
+            let before_else_graph_ix = self.cfg.new_basic_block_normal();
+            self.visit_statement(else_branch);
+            (before_else_graph_ix, self.cfg.current_node_ix)
+        });
+
+        let after_if_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.add_edge(before_if_graph_ix, start_of_condition_graph_ix, EdgeType::Normal);
+        self.cfg.add_edge(after_condition_graph_ix, before_then_graph_ix, EdgeType::Jump);
+        self.cfg.add_edge(after_then_graph_ix, after_if_graph_ix, EdgeType::Normal);
+        if let Some((before_else_graph_ix, after_else_graph_ix)) = else_graph_ix {
+            self.cfg.add_edge(after_condition_graph_ix, before_else_graph_ix, EdgeType::Jump);
+            self.cfg.add_edge(after_else_graph_ix, after_if_graph_ix, EdgeType::Normal);
+        } else {
+            self.cfg.add_edge(after_condition_graph_ix, after_if_graph_ix, EdgeType::Jump);
+        }
+
+        self.leave_node(kind);
+    }
+
+    fn visit_while_statement(&mut self, stmt: &'a WhileStatement<'a>) {
+        let kind = AstKind::WhileStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+
+        let before_while_graph_ix = self.cfg.current_node_ix;
+        let condition_graph_ix = self.cfg.new_basic_block_normal();
+
+        self.visit_condition(&stmt.condition);
+
+        let after_condition_graph_ix = self.cfg.current_node_ix;
+        let body_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.ctx(None).default().allow_break().allow_continue();
+
+        self.visit_statement(&stmt.body);
+
+        let after_body_graph_ix = self.cfg.current_node_ix;
+        let after_while_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.add_edge(before_while_graph_ix, condition_graph_ix, EdgeType::Normal);
+        self.cfg.add_edge(after_condition_graph_ix, body_graph_ix, EdgeType::Jump);
+        self.cfg.add_edge(after_body_graph_ix, condition_graph_ix, EdgeType::Backedge);
+        self.cfg.add_edge(after_condition_graph_ix, after_while_graph_ix, EdgeType::Normal);
+        self.cfg
+            .ctx(None)
+            .mark_break(after_while_graph_ix)
+            .mark_continue(condition_graph_ix)
+            .resolve_with_upper_label();
+
+        self.leave_node(kind);
+    }
+
+    fn visit_do_statement(&mut self, stmt: &'a DoStatement<'a>) {
+        let kind = AstKind::DoStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+
+        let before_do_graph_ix = self.cfg.current_node_ix;
+        let start_body_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.ctx(None).default().allow_break().allow_continue();
+
+        self.visit_statement(&stmt.body);
+
+        let after_body_graph_ix = self.cfg.current_node_ix;
+        let start_of_condition_graph_ix = self.cfg.new_basic_block_normal();
+
+        self.visit_condition(&stmt.condition);
+
+        let end_of_condition_graph_ix = self.cfg.current_node_ix;
+        let after_do_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.add_edge(before_do_graph_ix, start_body_graph_ix, EdgeType::Normal);
+        self.cfg.add_edge(after_body_graph_ix, start_of_condition_graph_ix, EdgeType::Normal);
+        self.cfg
+            .ctx(None)
+            .mark_break(after_do_graph_ix)
+            .mark_continue(start_of_condition_graph_ix)
+            .resolve_with_upper_label();
+        self.cfg.add_edge(end_of_condition_graph_ix, after_do_graph_ix, EdgeType::Normal);
+        self.cfg.add_edge(end_of_condition_graph_ix, start_body_graph_ix, EdgeType::Backedge);
+
+        self.leave_node(kind);
+    }
+
+    fn visit_for_statement(&mut self, stmt: &'a ForStatement<'a>) {
+        let kind = AstKind::ForStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+        self.enter_scope(&stmt.scope_id);
+        if let Some(init) = &stmt.init {
+            self.visit_for_init(init);
+        }
+
+        let before_for_graph_ix = self.cfg.current_node_ix;
+        let condition_graph_ix = self.cfg.new_basic_block_normal();
+
+        if let Some(condition) = &stmt.condition {
+            self.visit_condition(condition);
+        }
+
+        let after_condition_graph_ix = self.cfg.current_node_ix;
+        let update_graph_ix = self.cfg.new_basic_block_normal();
+
+        if let Some(update) = &stmt.update {
+            self.visit_statement_expression_list(update);
+        }
+
+        let after_update_graph_ix = self.cfg.current_node_ix;
+        let body_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.ctx(None).default().allow_break().allow_continue();
+
+        self.visit_statement(&stmt.body);
+
+        let after_body_graph_ix = self.cfg.current_node_ix;
+        let after_for_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.add_edge(before_for_graph_ix, condition_graph_ix, EdgeType::Normal);
+        self.cfg.add_edge(after_condition_graph_ix, body_graph_ix, EdgeType::Jump);
+        self.cfg.add_edge(after_body_graph_ix, update_graph_ix, EdgeType::Backedge);
+        self.cfg.add_edge(after_update_graph_ix, condition_graph_ix, EdgeType::Backedge);
+        self.cfg.add_edge(after_condition_graph_ix, after_for_graph_ix, EdgeType::Normal);
+        self.cfg
+            .ctx(None)
+            .mark_break(after_for_graph_ix)
+            .mark_continue(update_graph_ix)
+            .resolve_with_upper_label();
+
+        self.leave_scope();
+        self.leave_node(kind);
+    }
+
+    fn visit_enhanced_for_statement(&mut self, stmt: &'a EnhancedForStatement<'a>) {
+        let kind = AstKind::EnhancedForStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+        self.enter_scope(&stmt.scope_id);
+        self.visit_local_variable_declaration(&stmt.declaration);
+
+        let before_for_graph_ix = self.cfg.current_node_ix;
+        let iterable_graph_ix = self.cfg.new_basic_block_normal();
+
+        let iterable_node_id = self.nodes.next_id();
+        self.visit_expression(&stmt.iterable);
+
+        let after_iterable_graph_ix = self.cfg.current_node_ix;
+        let iteration_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.append_iteration(iterable_node_id);
+        let body_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.ctx(None).default().allow_break().allow_continue();
+
+        self.visit_statement(&stmt.body);
+
+        let after_body_graph_ix = self.cfg.current_node_ix;
+        let after_for_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.add_edge(before_for_graph_ix, iterable_graph_ix, EdgeType::Normal);
+        self.cfg.add_edge(after_iterable_graph_ix, iteration_graph_ix, EdgeType::Normal);
+        self.cfg.add_edge(iteration_graph_ix, body_graph_ix, EdgeType::Jump);
+        self.cfg.add_edge(after_body_graph_ix, iteration_graph_ix, EdgeType::Backedge);
+        self.cfg.add_edge(iteration_graph_ix, after_for_graph_ix, EdgeType::Normal);
+        self.cfg
+            .ctx(None)
+            .mark_break(after_for_graph_ix)
+            .mark_continue(iteration_graph_ix)
+            .resolve_with_upper_label();
+
+        self.leave_scope();
+        self.leave_node(kind);
+    }
+
+    fn visit_labeled_statement(&mut self, stmt: &'a LabeledStatement<'a>) {
+        let kind = AstKind::LabeledStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+
+        let label = Some(stmt.label.name);
+        let ctx = self.cfg.ctx(label).default().allow_break();
+        if stmt.statement.is_iteration_statement() {
+            ctx.allow_continue();
+        }
+
+        self.visit_label_identifier(&stmt.label);
+        self.visit_statement(&stmt.statement);
+
+        let after_body_graph_ix = self.cfg.current_node_ix;
+        let after_labeled_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.add_edge(after_body_graph_ix, after_labeled_graph_ix, EdgeType::Normal);
+        self.cfg.ctx(label).mark_break(after_labeled_graph_ix).resolve();
+
+        self.leave_node(kind);
+    }
+
+    fn visit_switch_statement(&mut self, stmt: &'a SwitchStatement<'a>) {
+        let kind = AstKind::SwitchStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+        self.visit_expression(&stmt.selector);
+        self.enter_scope(&stmt.scope_id);
+
+        let selector_graph_ix = self.cfg.current_node_ix;
+        self.cfg.ctx(None).default().allow_break();
+
+        let after_switch_graph_ix = self.visit_switch_block(&stmt.cases);
+
+        // Without a `default` label there should be an edge from the selector to the end of
+        // the statement.
+        if !stmt.cases.iter().any(SwitchItem::is_default) {
+            self.cfg.add_edge(selector_graph_ix, after_switch_graph_ix, EdgeType::Normal);
+        }
+        self.cfg.ctx(None).mark_break(after_switch_graph_ix).resolve();
+
+        self.leave_scope();
+        self.leave_node(kind);
+    }
+
+    fn visit_switch_expression(&mut self, expr: &'a SwitchExpression<'a>) {
+        let kind = AstKind::SwitchExpression(expr);
+        self.enter_node(kind);
+        self.visit_expression(&expr.selector);
+        self.enter_scope(&expr.scope_id);
+
+        self.cfg.ctx(None).default().allow_yield();
+        let after_switch_graph_ix = self.visit_switch_block(&expr.cases);
+        self.cfg.ctx(None).mark_yield(after_switch_graph_ix).resolve();
+
+        self.leave_scope();
+        self.leave_node(kind);
+    }
+
+    fn visit_switch_rule(&mut self, rule: &'a SwitchRule<'a>) {
+        let kind = AstKind::SwitchRule(rule);
+        self.enter_node(kind);
+        self.enter_switch_item(rule.label.as_ref());
+        if let match_expression!(SwitchRuleBody) = &rule.body {
+            self.cfg.enter_statement(self.nodes.next_id());
+        }
+        self.visit_switch_rule_body(&rule.body);
+        self.leave_node(kind);
+    }
+
+    fn visit_switch_case(&mut self, case: &'a SwitchCase<'a>) {
+        let kind = AstKind::SwitchCase(case);
+        self.enter_node(kind);
+        self.enter_switch_item(case.label.as_ref());
+        self.visit_statements(&case.statements);
+        self.leave_node(kind);
+    }
+
+    fn visit_try_statement(&mut self, stmt: &'a TryStatement<'a>) {
+        let kind = AstKind::TryStatement(stmt);
+        self.enter_node(kind);
+        self.cfg.enter_statement(self.current_node_id);
+
+        let before_try_statement_graph_ix = self.cfg.current_node_ix;
+        let error_harness = (!stmt.catches.is_empty())
+            .then(|| self.cfg.attach_error_harness(ErrorEdgeKind::Explicit));
+        let before_finalizer_graph_ix =
+            stmt.finally_block.as_ref().map(|_| self.cfg.attach_finalizer());
+        let before_try_block_graph_ix = self.cfg.new_basic_block_normal();
+        self.cfg.add_edge(
+            before_try_statement_graph_ix,
+            before_try_block_graph_ix,
+            EdgeType::Normal,
+        );
+
+        self.enter_scope(&stmt.scope_id);
+        self.visit_resources(&stmt.resources);
+        self.visit_block(&stmt.block);
+        self.leave_scope();
+
+        // The ends of the `try` block and of each `catch` clause.
+        let mut end_graph_ixs = vec![self.cfg.current_node_ix];
+        if let Some(error_harness) = error_harness {
+            self.cfg.release_error_harness(error_harness);
+            for clause in &stmt.catches {
+                let catch_block_start_ix = self.cfg.new_basic_block_normal();
+                self.cfg.add_edge(error_harness, catch_block_start_ix, EdgeType::Normal);
+                self.visit_catch_clause(clause);
+                end_graph_ixs.push(self.cfg.current_node_ix);
+            }
+        }
+
+        if let (Some(finally_block), Some(before_finalizer_graph_ix)) =
+            (&stmt.finally_block, before_finalizer_graph_ix)
+        {
+            self.cfg.release_finalizer(before_finalizer_graph_ix);
+            let start_finally_graph_ix = self.cfg.new_basic_block_normal();
+            self.cfg.add_edge(before_finalizer_graph_ix, start_finally_graph_ix, EdgeType::Normal);
+
+            self.visit_block(finally_block);
+
+            let finally_block_end_ix = self.cfg.current_node_ix;
+            let after_try_statement_block_ix = self.cfg.new_basic_block_normal();
+            let is_unreachable =
+                end_graph_ixs.iter().all(|&end| self.cfg.basic_block(end).is_unreachable());
+            self.cfg.add_edge(
+                finally_block_end_ix,
+                after_try_statement_block_ix,
+                if is_unreachable { EdgeType::Unreachable } else { EdgeType::Join },
+            );
+        } else {
+            let after_try_statement_block_ix = self.cfg.new_basic_block_normal();
+            for end_graph_ix in end_graph_ixs {
+                self.cfg.add_edge(end_graph_ix, after_try_statement_block_ix, EdgeType::Normal);
+            }
+        }
+
+        self.leave_node(kind);
+    }
+
+    fn visit_lambda_expression(&mut self, lambda: &'a LambdaExpression<'a>) {
+        let part = self.enter_graph_part();
+        robusta_ast_visit::walk::walk_lambda_expression(self, lambda);
+        self.leave_graph_part(&part);
     }
 
     fn visit_catch_parameter(&mut self, param: &'a CatchParameter<'a>) {

@@ -49,13 +49,17 @@ class RedundantReturn {
         }
     }
 
-    void labels(int mode) {
-        switch (mode) {
-            case 1:
-                System.out.println("one");
-                return;
-            case 2:
-            default:
+    void leave(boolean ready) {
+        while (ready) {
+            try {
+                if (ready) {
+                    System.out.println("flush");
+                    return;
+                }
+                break;
+            } finally {
+                System.out.println("done");
+            }
         }
     }
 

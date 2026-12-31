@@ -9,6 +9,7 @@ mod checker;
 mod completion;
 mod constant_evaluation;
 mod diagnostics;
+pub mod dot;
 mod javadoc;
 mod multi_index_vec;
 mod node;
@@ -32,6 +33,7 @@ pub use robusta_syntax::{
 pub use scoping::{Redeclaration, Scoping};
 
 use robusta_ast::Comment;
+use robusta_cfg::ControlFlowGraph;
 use robusta_span::Span;
 
 /// Shared file-local analysis for one compilation unit, built by [`SemanticBuilder`].
@@ -44,6 +46,7 @@ pub struct Semantic<'a> {
     javadocs: JavadocFinder<'a>,
     nodes: AstNodes<'a>,
     scoping: Scoping<'a>,
+    cfg: ControlFlowGraph,
 }
 
 impl<'a> Semantic<'a> {
@@ -79,6 +82,11 @@ impl<'a> Semantic<'a> {
 
     pub const fn scoping(&self) -> &Scoping<'a> {
         &self.scoping
+    }
+
+    /// The control flow graph of the unit's statements.
+    pub const fn cfg(&self) -> &ControlFlowGraph {
+        &self.cfg
     }
 
     /// Get all resolved references for a symbol

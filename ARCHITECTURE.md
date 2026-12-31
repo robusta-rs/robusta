@@ -143,13 +143,14 @@ This distinction follows how the Java Language Specification gives names their m
 
 #### robusta_semantic
 
-- **Purpose**: Flattened nodes and file-local scopes, symbols, and references
+- **Purpose**: Flattened nodes, file-local scopes, symbols, and references, and a control-flow graph
 - **Key Features**:
   - One preorder traversal per compilation unit
   - Flattened AST nodes with parent links
   - Arena-owned relationship indexes
+  - Control-flow graph of the file's statements, built in the same traversal
   - Analysis bounded by the compilation unit
-- **Dependencies**: `robusta_ast`, `robusta_ast_visit`, `robusta_allocator`, `robusta_diagnostics`, `robusta_javadoc`, `robusta_span`, `robusta_str`, `robusta_syntax`
+- **Dependencies**: `robusta_ast`, `robusta_ast_visit`, `robusta_cfg`, `robusta_allocator`, `robusta_diagnostics`, `robusta_javadoc`, `robusta_span`, `robusta_str`, `robusta_syntax`
 
 #### robusta_formatter
 
@@ -168,7 +169,7 @@ This distinction follows how the Java Language Specification gives names their m
   - Dispatch bucketed by AST node kind
   - Non-overlapping span replacements
   - Safe and unsafe fixes, with unsafe fixes written and previewed only under `--unsafe-fixes`
-- **Dependencies**: `robusta_semantic`, `robusta_ast`, `robusta_config`, `robusta_diagnostics`, `robusta_lexer`, `robusta_macros`, `robusta_allocator`, `robusta_span`, `robusta_str`, `robusta_syntax`
+- **Dependencies**: `robusta_semantic`, `robusta_ast`, `robusta_cfg`, `robusta_config`, `robusta_diagnostics`, `robusta_lexer`, `robusta_macros`, `robusta_allocator`, `robusta_span`, `robusta_str`, `robusta_syntax`
 
 ### Application Layer
 
@@ -230,7 +231,7 @@ This distinction follows how the Java Language Specification gives names their m
 2. **Discovery**: Configuration resolution and file selection
 3. **Lexing/Parsing**: `robusta_lexer` → `robusta_parser` → typed AST + comments
 4. **Formatting**: `robusta_formatter` → formatting IR → `robusta_formatter_core` printer, working from the parsed AST
-5. **Linting**: `robusta_semantic` → flattened nodes, scopes, symbols, references → `robusta_linter` rules, built only for runs that lint
+5. **Linting**: `robusta_semantic` → flattened nodes, scopes, symbols, references, control-flow graph → `robusta_linter` rules, built only for runs that lint
 6. **Output**: Diagnostics and text edits, reported in input order
 
 ### Memory Management Flow
