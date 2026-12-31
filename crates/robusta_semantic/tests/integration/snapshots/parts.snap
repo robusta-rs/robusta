@@ -1,0 +1,363 @@
+---
+source: crates/robusta_semantic/tests/integration/cfg.rs
+expression: snapshot
+input_file: crates/robusta_semantic/tests/integration/cfg_fixtures/parts.java
+---
+bb0: {
+
+}
+
+bb1: {
+
+}
+
+bb2: {
+
+}
+
+bb3: {
+	return <implicit>
+}
+
+bb4: {
+
+}
+
+bb5: {
+	return <implicit>
+}
+
+bb6: {
+
+}
+
+bb7: {
+	return <implicit>
+}
+
+bb8: {
+
+}
+
+bb9: {
+	statement
+	statement
+	return <implicit>
+}
+
+bb10: {
+
+}
+
+bb11: {
+	statement
+	statement
+	return <implicit>
+}
+
+bb12: {
+
+}
+
+bb13: {
+	statement
+	statement
+	statement
+}
+
+bb14: {
+	condition
+}
+
+bb15: {
+	return
+}
+
+bb16: {
+	unreachable
+}
+
+bb17: {
+	statement
+	statement
+	return <implicit>
+}
+
+bb18: {
+
+}
+
+bb19: {
+	statement
+	statement
+	return <implicit>
+}
+
+bb20: {
+
+}
+
+bb21: {
+	statement
+	statement
+}
+
+bb22: {
+
+}
+
+bb23: {
+	statement
+	statement
+}
+
+bb24: {
+
+}
+
+bb25: {
+	return <implicit>
+}
+
+bb26: {
+
+}
+
+bb27: {
+	statement
+	throw
+}
+
+bb28: {
+	unreachable
+}
+
+bb29: {
+	statement
+	statement
+}
+
+bb30: {
+	return <implicit>
+}
+
+bb31: {
+
+}
+
+bb32: {
+	return <implicit>
+}
+
+bb33: {
+
+}
+
+bb34: {
+	return <implicit>
+}
+
+bb35: {
+
+}
+
+bb36: {
+	return <implicit>
+}
+
+bb37: {
+
+}
+
+bb38: {
+	return <implicit>
+}
+
+bb39: {
+
+}
+
+bb40: {
+	statement
+	statement
+	return <implicit>
+}
+
+bb41: {
+
+}
+
+bb42: {
+	statement
+	return <implicit>
+}
+
+bb43: {
+
+}
+
+bb44: {
+	statement
+	return <implicit>
+}
+
+bb45: {
+
+}
+
+bb46: {
+	statement
+	statement
+	return <implicit>
+}
+
+digraph {
+    0 [ label = "bb0" shape = box]
+    1 [ label = "bb1" shape = box]
+    2 [ label = "bb2" shape = box]
+    3 [ label = "bb3
+return <implicit>" shape = box]
+    4 [ label = "bb4" shape = box]
+    5 [ label = "bb5
+return <implicit>" shape = box]
+    6 [ label = "bb6" shape = box]
+    7 [ label = "bb7
+return <implicit>" shape = box]
+    8 [ label = "bb8" shape = box]
+    9 [ label = "bb9
+Block
+ExpressionStatement
+return <implicit>" shape = box]
+    10 [ label = "bb10" shape = box]
+    11 [ label = "bb11
+Block
+ExpressionStatement
+return <implicit>" shape = box]
+    12 [ label = "bb12" shape = box]
+    13 [ label = "bb13
+Block
+ConstructorInvocation
+IfStatement" shape = box]
+    14 [ label = "bb14
+Condition(BinaryExpression)" shape = box]
+    15 [ label = "bb15
+return" shape = box]
+    16 [ label = "bb16
+unreachable" shape = box]
+    17 [ label = "bb17
+ExpressionStatement
+ExpressionStatement
+return <implicit>" shape = box]
+    18 [ label = "bb18" shape = box]
+    19 [ label = "bb19
+Block
+ExpressionStatement
+return <implicit>" shape = box]
+    20 [ label = "bb20" shape = box]
+    21 [ label = "bb21
+Block
+TryStatement" shape = box]
+    22 [ label = "bb22" shape = box]
+    23 [ label = "bb23
+Block
+ExpressionStatement" shape = box]
+    24 [ label = "bb24" shape = box]
+    25 [ label = "bb25
+return <implicit>" shape = box]
+    26 [ label = "bb26" shape = box]
+    27 [ label = "bb27
+Block
+throw" shape = box]
+    28 [ label = "bb28
+unreachable" shape = box]
+    29 [ label = "bb29
+Block
+ExpressionStatement" shape = box]
+    30 [ label = "bb30
+return <implicit>" shape = box]
+    31 [ label = "bb31" shape = box]
+    32 [ label = "bb32
+return <implicit>" shape = box]
+    33 [ label = "bb33" shape = box]
+    34 [ label = "bb34
+return <implicit>" shape = box]
+    35 [ label = "bb35" shape = box]
+    36 [ label = "bb36
+return <implicit>" shape = box]
+    37 [ label = "bb37" shape = box]
+    38 [ label = "bb38
+return <implicit>" shape = box]
+    39 [ label = "bb39" shape = box]
+    40 [ label = "bb40
+Block
+ExpressionStatement
+return <implicit>" shape = box]
+    41 [ label = "bb41" shape = box]
+    42 [ label = "bb42
+Block
+return <implicit>" shape = box]
+    43 [ label = "bb43" shape = box]
+    44 [ label = "bb44
+Block
+return <implicit>" shape = box]
+    45 [ label = "bb45" shape = box]
+    46 [ label = "bb46
+Block
+ExpressionStatement
+return <implicit>" shape = box]
+    1 -> 0 [ label="Error(Implicit)", color=red, style=dashed]
+    3 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 3 [ label="NewFunction"]
+    5 -> 4 [ label="Error(Implicit)", color=red, style=dashed]
+    3 -> 5 [ label="NewFunction"]
+    7 -> 6 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 7 [ label="NewFunction"]
+    9 -> 8 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 9 [ label="NewFunction"]
+    11 -> 10 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 11 [ label="NewFunction"]
+    13 -> 12 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 13 [ label="NewFunction"]
+    14 -> 12 [ label="Error(Implicit)", color=red, style=dashed]
+    15 -> 12 [ label="Error(Implicit)", color=red, style=dashed]
+    16 -> 12 [ label="Error(Implicit)", style=dashed, color=red]
+    15 -> 16 [ label="Unreachable", style="dotted"]
+    17 -> 12 [ label="Error(Implicit)", color=red, style=dashed]
+    13 -> 14 [ label="Normal"]
+    14 -> 15 [ label="Jump", color=green]
+    16 -> 17 [ label="Normal", style="dotted"]
+    14 -> 17 [ label="Jump", color=green]
+    19 -> 18 [ label="Error(Implicit)", color=red, style=dashed]
+    17 -> 19 [ label="NewFunction"]
+    21 -> 20 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 21 [ label="NewFunction"]
+    23 -> 20 [ label="Error(Implicit)", color=red, style=dashed]
+    23 -> 22 [ label="Finalize"]
+    21 -> 23 [ label="Normal"]
+    25 -> 24 [ label="Error(Implicit)", color=red, style=dashed]
+    23 -> 25 [ label="NewFunction"]
+    27 -> 26 [ label="Error(Implicit)", color=red, style=dashed]
+    23 -> 27 [ label="NewFunction"]
+    28 -> 26 [ label="Error(Implicit)", style=dashed, color=red]
+    27 -> 28 [ label="Unreachable", style="dotted"]
+    29 -> 20 [ label="Error(Implicit)", color=red, style=dashed]
+    22 -> 29 [ label="Normal"]
+    30 -> 20 [ label="Error(Implicit)", color=red, style=dashed]
+    29 -> 30 [ label="Join"]
+    32 -> 31 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 32 [ label="NewFunction"]
+    34 -> 33 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 34 [ label="NewFunction"]
+    36 -> 35 [ label="Error(Implicit)", color=red, style=dashed]
+    34 -> 36 [ label="NewFunction"]
+    38 -> 37 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 38 [ label="NewFunction"]
+    40 -> 39 [ label="Error(Implicit)", color=red, style=dashed]
+    38 -> 40 [ label="NewFunction"]
+    42 -> 41 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 42 [ label="NewFunction"]
+    44 -> 43 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 44 [ label="NewFunction"]
+    46 -> 45 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 46 [ label="NewFunction"]
+}

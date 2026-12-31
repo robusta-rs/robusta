@@ -1,0 +1,139 @@
+---
+source: crates/robusta_semantic/tests/integration/cfg.rs
+expression: snapshot
+input_file: crates/robusta_semantic/tests/integration/cfg_fixtures/enhanced_for.java
+---
+bb0: {
+
+}
+
+bb1: {
+
+}
+
+bb2: {
+
+}
+
+bb3: {
+	statement
+	statement
+	statement
+}
+
+bb4: {
+
+}
+
+bb5: {
+	iteration
+}
+
+bb6: {
+	statement
+	statement
+}
+
+bb7: {
+	condition
+}
+
+bb8: {
+	break
+}
+
+bb9: {
+	unreachable
+}
+
+bb10: {
+	statement
+}
+
+bb11: {
+	condition
+}
+
+bb12: {
+	continue
+}
+
+bb13: {
+	unreachable
+}
+
+bb14: {
+	statement
+}
+
+bb15: {
+	statement
+	return <implicit>
+}
+
+digraph {
+    0 [ label = "bb0" shape = box]
+    1 [ label = "bb1" shape = box]
+    2 [ label = "bb2" shape = box]
+    3 [ label = "bb3
+Block
+EnhancedForStatement
+LocalVariableDeclaration" shape = box]
+    4 [ label = "bb4" shape = box]
+    5 [ label = "bb5
+Iteration(IdentifierReference)" shape = box]
+    6 [ label = "bb6
+Block
+IfStatement" shape = box]
+    7 [ label = "bb7
+Condition(BinaryExpression)" shape = box]
+    8 [ label = "bb8
+break" shape = box]
+    9 [ label = "bb9
+unreachable" shape = box]
+    10 [ label = "bb10
+IfStatement" shape = box]
+    11 [ label = "bb11
+Condition(BinaryExpression)" shape = box]
+    12 [ label = "bb12
+continue" shape = box]
+    13 [ label = "bb13
+unreachable" shape = box]
+    14 [ label = "bb14
+ExpressionStatement" shape = box]
+    15 [ label = "bb15
+ExpressionStatement
+return <implicit>" shape = box]
+    1 -> 0 [ label="Error(Implicit)", color=red, style=dashed]
+    3 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    1 -> 3 [ label="NewFunction"]
+    4 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    5 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    6 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    7 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    8 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    9 -> 2 [ label="Error(Implicit)", style=dashed, color=red]
+    8 -> 9 [ label="Unreachable", style="dotted"]
+    10 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    6 -> 7 [ label="Normal"]
+    7 -> 8 [ label="Jump", color=green]
+    9 -> 10 [ label="Normal", style="dotted"]
+    7 -> 10 [ label="Jump", color=green]
+    11 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    12 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    13 -> 2 [ label="Error(Implicit)", style=dashed, color=red]
+    12 -> 13 [ label="Unreachable", style="dotted"]
+    14 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    10 -> 11 [ label="Normal"]
+    11 -> 12 [ label="Jump", color=green]
+    13 -> 14 [ label="Normal", style="dotted"]
+    11 -> 14 [ label="Jump", color=green]
+    15 -> 2 [ label="Error(Implicit)", color=red, style=dashed]
+    3 -> 4 [ label="Normal"]
+    4 -> 5 [ label="Normal"]
+    5 -> 6 [ label="Jump", color=green]
+    14 -> 5 [ label="Backedge", color=grey]
+    5 -> 15 [ label="Normal"]
+    8 -> 15 [ label="Jump", color=green]
+    12 -> 5 [ label="Jump", color=green]
+}

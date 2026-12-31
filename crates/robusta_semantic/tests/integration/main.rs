@@ -1,3 +1,4 @@
+mod cfg;
 mod classes;
 mod compilation_units;
 mod labels;

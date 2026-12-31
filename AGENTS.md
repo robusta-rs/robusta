@@ -37,6 +37,7 @@ Avoid editing `generated` subdirectories.
 - `robusta_lexer` - Java tokenizer and comment table
 - `robusta_ast` - AST definitions
 - `robusta_ast_visit` - AST traversal
+- `robusta_cfg` - Control-flow graph
 - `robusta_ast_macros` - AST attribute macro
 - `robusta_semantic` - Semantic analysis/symbols/scopes
 - `robusta_linter` - Linting engine/rules

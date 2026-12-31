@@ -288,19 +288,18 @@ Falling through from the return leaves every enclosing statement
 without running anything it skips:
 `void f() { if (ready) { g(); return; } }` is `void f() { if (ready) { g(); } }`.
 
-The walk outward stops at a following statement, at a statement group
-that falls into a later group's statements, at a loop, whose condition
-or update falling through would run, and at a `finally` block, where a
-return discards a pending exception. A return that a `break` follows is
-kept.
+A `break` on the way out does not keep the return: what runs at its
+target decides. Any other statement keeps it, and so do another round
+of a loop and a later `case` or `default` label, which falling through
+would reach. A return in a `finally` block is kept, since it discards a
+pending exception.
 
 The return transfers control exactly where falling off the end of the
 body does (JLS §14.17). With it, a lambda block is void-compatible and
 not value-compatible (JLS §15.27.2), and stays so without it if the
 block can then complete normally. Only a `finally` block that cannot
-complete normally could prevent that, so in a lambda the walk also
-stops at a `try` statement whose `finally` block is not known to
-complete normally.
+complete normally could prevent that, so a lambda also keeps a return
+that runs a `finally` block not known to complete normally.
 
 ## How to use
 <RuleHowToUse />

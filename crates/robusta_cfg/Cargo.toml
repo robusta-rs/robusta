@@ -1,0 +1,29 @@
+[package]
+name = "robusta_cfg"
+version = "0.0.0"
+authors.workspace = true
+categories.workspace = true
+edition.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+license.workspace = true
+publish = false
+repository.workspace = true
+rust-version.workspace = true
+description.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+robusta_syntax = { workspace = true }
+
+bitflags = { workspace = true }
+itertools = { workspace = true }
+oxc_index = { workspace = true }
+petgraph = { workspace = true, features = ["std", "stable_graph"] }
+rustc-hash = { workspace = true }
