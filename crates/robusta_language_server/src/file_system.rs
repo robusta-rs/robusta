@@ -7,7 +7,7 @@ use std::{
 
 use tower_lsp_server::gen_lsp_types::Uri;
 
-use crate::{ConcurrentHashMap, TextDocument, uri_utils::uri_to_file_path};
+use crate::{ConcurrentHashMap, LanguageId, TextDocument, uri_utils::uri_to_file_path};
 
 #[derive(Debug, Default)]
 pub struct LSPFileSystem {
@@ -16,6 +16,7 @@ pub struct LSPFileSystem {
 
 #[derive(Debug)]
 struct OpenDocument {
+    language_id: LanguageId,
     version: i32,
     text: Arc<str>,
 }
@@ -91,7 +92,24 @@ impl LSPFileSystem {
     }
 
     pub fn set_with_version(&self, uri: Uri, version: i32, content: String) {
-        self.files.pin().insert(uri, OpenDocument { version, text: Arc::from(content) });
+        let language_id = self.get_language_id(&uri).unwrap_or_default();
+        self.set_with_language(uri, language_id, version, content);
+    }
+
+    pub fn set_with_language(
+        &self,
+        uri: Uri,
+        language_id: LanguageId,
+        version: i32,
+        content: String,
+    ) {
+        self.files
+            .pin()
+            .insert(uri, OpenDocument { language_id, version, text: Arc::from(content) });
+    }
+
+    fn get_language_id(&self, uri: &Uri) -> Option<LanguageId> {
+        self.files.pin().get(uri).map(|document| document.language_id.clone())
     }
 
     fn get_version(&self, uri: &Uri) -> Option<i32> {
@@ -100,9 +118,10 @@ impl LSPFileSystem {
 
     pub fn get_document<'a>(&self, uri: &'a Uri) -> TextDocument<'a> {
         self.files.pin().get(uri).map_or_else(
-            || TextDocument::new(uri, None),
+            || TextDocument::new(uri, LanguageId::default(), None),
             |document| TextDocument {
                 uri,
+                language_id: document.language_id.clone(),
                 text: Some(Arc::clone(&document.text)),
                 version: Some(document.version),
             },
@@ -133,6 +152,23 @@ mod tests {
 
     fn path_to_lossy_string(path: &Path) -> Cow<'_, str> {
         path.as_os_str().to_string_lossy()
+    }
+
+    #[test]
+    fn test_changes_keep_the_language() {
+        let fs = LSPFileSystem::default();
+        let uri = Uri::from("untitled:Untitled-1");
+        assert_eq!(fs.get_document(&uri).language_id, LanguageId::default());
+
+        let language_id = LanguageId::new("java".to_string());
+        fs.set_with_language(uri.clone(), language_id.clone(), 1, "a".into());
+        fs.set_with_version(uri.clone(), 2, "b".into());
+        fs.set(uri.clone(), "c".into());
+
+        let document = fs.get_document(&uri);
+        assert_eq!(document.language_id, language_id);
+        assert_eq!(document.version, Some(2));
+        assert_eq!(document.text.as_deref(), Some("c"));
     }
 
     #[test]

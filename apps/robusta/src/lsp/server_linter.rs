@@ -375,7 +375,7 @@ mod tests_builder {
 
 #[cfg(test)]
 mod test {
-    use robusta_language_server::{ExecuteCommandParams, TextDocument, Tool};
+    use robusta_language_server::{ExecuteCommandParams, LanguageId, TextDocument, Tool};
     use serde_json::json;
     use tower_lsp_server::{
         gen_lsp_types::{CodeActionKind, MessageType, Position, Range, Uri},
@@ -392,7 +392,7 @@ mod test {
             "class Example { int; }\n",
         ]
         .map(|text| {
-            let document = TextDocument::new(uri, Some(text.into()));
+            let document = TextDocument::new(uri, LanguageId::default(), Some(text.into()));
             tool.run_diagnostic(document).unwrap().unwrap().len()
         })
     }
@@ -425,7 +425,7 @@ mod test {
         let tool = tester.create_tool();
         let uri = tester.get_file_uri("UnusedImport.java");
         let count = |start, end, only| {
-            let document = TextDocument::new(&uri, None);
+            let document = TextDocument::new(&uri, LanguageId::default(), None);
             Tester::get_code_actions(&tool, document, Range::new(start, end), only).len()
         };
 
@@ -450,7 +450,7 @@ mod test {
         let text =
             "import java.util.List;\nimport /* comment */ java.util.Map;\n\nclass UnsafeFix {}\n";
         let kinds = |only: &[&'static str]| {
-            let document = TextDocument::new(&uri, Some(text.into()));
+            let document = TextDocument::new(&uri, LanguageId::default(), Some(text.into()));
             let only = only.iter().map(|&kind| CodeActionKind::from(kind)).collect();
             // Before both findings, which a source action fixes all the same.
             let actions = Tester::get_code_actions(&tool, document, Range::default(), Some(only));
@@ -484,7 +484,7 @@ mod test {
         // The lines that the edit removes text from.
         let edited_lines = |imports: &str, class: &str| {
             let text = format!("{imports}{class}\n");
-            let document = TextDocument::new(&uri, Some(text.into()));
+            let document = TextDocument::new(&uri, LanguageId::default(), Some(text.into()));
             let only = Some(vec!["source.fixAllUnsafe.robusta".into()]);
             let actions = Tester::get_code_actions(&tool, document, Range::default(), only);
             actions.into_iter().next().map(|action| {
@@ -520,13 +520,13 @@ mod test {
         let execute = |command: &str, text: &str| {
             tool.execute_command(ExecuteCommandParams {
                 command: command.to_owned(),
-                document: TextDocument::new(&uri, Some(text.into())),
+                document: TextDocument::new(&uri, LanguageId::default(), Some(text.into())),
                 versioned_edits: false,
             })
         };
 
         let text = "import java.util.List;\nimport java.util.Map;\n\nclass UnusedImport {}\n";
-        let document = TextDocument::new(&uri, Some(text.into()));
+        let document = TextDocument::new(&uri, LanguageId::default(), Some(text.into()));
         let only = Some(vec![CodeActionKind::SourceFixAll]);
         let actions = Tester::get_code_actions(&tool, document, Range::default(), only);
         assert_eq!(execute("robusta.fixAll", text), Ok(actions[0].edit.clone()));
@@ -544,13 +544,14 @@ mod test {
         let uri = tester.get_file_uri("UnusedImport.java");
         let range = Range::new(Position::new(0, 0), Position::new(9, 0));
         let titles = |text: &str| {
-            let document = TextDocument::new(&uri, Some(text.into()));
+            let document = TextDocument::new(&uri, LanguageId::default(), Some(text.into()));
             let actions = Tester::get_code_actions(&tool, document, range, None);
             actions.into_iter().map(|action| action.title).collect::<Vec<_>>()
         };
 
         let linted = "import java.util.List;\n\nclass Example {}\n";
-        tool.run_diagnostic(TextDocument::new(&uri, Some(linted.into()))).unwrap();
+        tool.run_diagnostic(TextDocument::new(&uri, LanguageId::default(), Some(linted.into())))
+            .unwrap();
         assert_eq!(titles("class Example {}\n"), [""; 0]);
         assert_eq!(
             titles("class Example { ; }\n"),
@@ -594,11 +595,15 @@ mod test {
         let content = Some("import java.util.List;\n\nclass Example {}\n".into());
 
         let uri = tester.get_file_uri("Example.java");
-        let diagnostics = tool.run_diagnostic(TextDocument::new(&uri, content.clone()));
+        let diagnostics =
+            tool.run_diagnostic(TextDocument::new(&uri, LanguageId::default(), content.clone()));
         assert_eq!(diagnostics.unwrap().unwrap().len(), 1);
 
         let uri = tester.get_file_uri("Example.txt");
-        assert_eq!(tool.run_diagnostic(TextDocument::new(&uri, content)), Ok(Some(vec![])));
+        assert_eq!(
+            tool.run_diagnostic(TextDocument::new(&uri, LanguageId::default(), content)),
+            Ok(Some(vec![]))
+        );
     }
 
     #[test]
@@ -608,7 +613,8 @@ mod test {
         let tester = Tester::new("fixtures/LSP/Ignore_Patterns");
         for (file, expected) in [("Ignored.java", 0), ("nested/NotIgnored.java", 1)] {
             let uri = tester.get_file_uri(file);
-            let diagnostics = tool.run_diagnostic(TextDocument::new(&uri, None));
+            let diagnostics =
+                tool.run_diagnostic(TextDocument::new(&uri, LanguageId::default(), None));
             assert_eq!(diagnostics.unwrap().unwrap().len(), expected, "{file}");
         }
     }

@@ -21,7 +21,8 @@ use crate::{
 /// Which files a worker's root directory makes it responsible for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum WorkerScope {
-    /// The files directly in a directory outside every workspace folder.
+    /// The files directly in a directory outside every workspace folder. The file system's root
+    /// also has the documents that are not files, while no workspace folder is open.
     Directory,
     /// The files at any depth in a workspace folder.
     WorkspaceFolder,

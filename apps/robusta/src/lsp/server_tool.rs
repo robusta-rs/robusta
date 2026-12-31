@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use robusta_config::CONFIG_FILE_NAME;
 use robusta_language_server::{
     Capabilities, ClientMessage, CodeActionParams, DiagnosticResult, ExecuteCommandParams,
-    ResolvedPath, TextDocument, Tool, ToolBuildResult, ToolBuilder, WorkerScope,
+    LanguageId, ResolvedPath, TextDocument, Tool, ToolBuildResult, ToolBuilder, WorkerScope,
     uri_utils::uri_to_file_path, utils::path_to_watch_pattern,
 };
 use robusta_linter::RunOptions;
@@ -20,7 +20,10 @@ use tower_lsp_server::{
 use crate::{
     baseline::{self, Baseline, Mode},
     core::config::{SelectionFeatures, editorconfig},
-    lsp::{options::ServerOptions, server_formatter::ServerFormatter, server_linter::ServerLinter},
+    lsp::{
+        create_fake_file_path, options::ServerOptions, server_formatter::ServerFormatter,
+        server_linter::ServerLinter,
+    },
     utils::normalize_path,
     walk::{SelectedFile, SelectionScope},
 };
@@ -189,6 +192,21 @@ impl ServerScope {
     ) -> Result<Option<SelectedFile>, String> {
         let Some(path) = self.path_below_root(uri) else { return Ok(None) };
         self.selection.lock().expect("no selection panicked").select_file(path, features)
+    }
+
+    /// Select an in-memory document as a file in the root directory, or `None` if its language is
+    /// not Java or the configuration excludes it.
+    pub fn select_in_memory(
+        &self,
+        uri: &Uri,
+        language_id: &LanguageId,
+        features: SelectionFeatures,
+    ) -> Result<Option<SelectedFile>, String> {
+        if language_id.as_str() != "java" {
+            return Ok(None);
+        }
+        let path = create_fake_file_path(&self.root_path, uri);
+        self.selection.lock().expect("no selection panicked").select_virtual_file(path, features)
     }
 
     /// Whether a run reads the file of `uri`, or would if it existed, for the Java files that it

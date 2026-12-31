@@ -1,9 +1,13 @@
 // Directory adapted from https://github.com/oxc-project/oxc/tree/36f13e868abfde5d6281e71a31409e9b8ac1e36c/apps/oxlint/src/lsp
 
-use std::sync::Arc;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
-use robusta_language_server::{WorkerManager, run_server};
+use robusta_language_server::{WorkerManager, run_server, uri_utils::split_authority_and_path};
 use tokio::runtime::Runtime;
+use tower_lsp_server::gen_lsp_types::Uri;
 
 use crate::result::CliRunResult;
 use server_tool::ServerToolBuilder;
@@ -17,6 +21,24 @@ mod server_linter;
 mod server_tool;
 #[cfg(test)]
 mod tester;
+
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/apps/oxfmt/src/lsp/mod.rs
+/// The path of an in-memory document,
+/// so that `ignore-patterns` and `overrides` see it as a Java file.
+fn create_fake_file_path(root: &Path, uri: &Uri) -> PathBuf {
+    let (authority, path) = split_authority_and_path(uri).unwrap_or_default();
+    // Use the authority (if available) or the last segment of the path as the file name, defaulting to "Untitled" if neither is available
+    let mut name = if authority.is_empty() {
+        path.rsplit_once('/').map_or("Untitled", |(_, segment)| segment)
+    } else {
+        authority
+    };
+    // if the last character is `/`, the name will be empty, so we need to check for that as well
+    if name.is_empty() {
+        name = "Untitled";
+    }
+    root.join(format!("{name}.java"))
+}
 
 /// Run the language server until its client disconnects.
 ///
@@ -55,4 +77,26 @@ fn init_tracing() {
                 .with_writer(std::io::stderr),
         )
         .init();
+}
+
+#[cfg(test)]
+mod test {
+    use std::path::Path;
+
+    use tower_lsp_server::gen_lsp_types::Uri;
+
+    use super::create_fake_file_path;
+
+    #[test]
+    fn test_create_fake_file_path() {
+        let root = Path::new("root");
+        for (uri, name) in [
+            ("untitled:Untitled-1", "Untitled.java"),
+            ("untitled://Untitled-1", "Untitled-1.java"),
+            ("vscode-userdata:/c%3A/Users/User/Example", "Example.java"),
+            ("untitled:/directory/", "Untitled.java"),
+        ] {
+            assert_eq!(create_fake_file_path(root, &Uri::from(uri)), root.join(name), "{uri}");
+        }
+    }
 }

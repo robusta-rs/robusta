@@ -31,7 +31,7 @@ fn capitalize_drive_letter(path: &str) -> String {
 }
 
 /// Split a URI into its authority and path, both still percent-encoded.
-fn split_authority_and_path(uri: &Uri) -> Option<(&str, &str)> {
+pub fn split_authority_and_path(uri: &Uri) -> Option<(&str, &str)> {
     let (_scheme, rest) = uri.0.split_once(':')?;
     let rest = rest.split(['?', '#']).next()?;
     Some(match rest.strip_prefix("//") {

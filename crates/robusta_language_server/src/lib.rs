@@ -14,6 +14,7 @@ use crate::backend::Backend;
 mod backend;
 mod capabilities;
 mod file_system;
+mod language_id;
 mod options;
 mod position;
 #[cfg(test)]
@@ -27,6 +28,7 @@ mod worker_manager;
 
 pub use crate::capabilities::{Capabilities, DiagnosticMode};
 pub use crate::file_system::ResolvedPath;
+pub use crate::language_id::LanguageId;
 pub use crate::position::{LineIndex, offset_to_position};
 pub use crate::tool::{ClientMessage, DiagnosticResult, Tool, ToolBuildResult, ToolBuilder};
 pub use crate::tool_params::{CodeActionParams, ExecuteCommandParams};
@@ -38,6 +40,7 @@ pub type ConcurrentHashMap<K, V> = papaya::HashMap<K, V, FxBuildHasher>;
 #[derive(Debug)]
 pub struct TextDocument<'a> {
     pub uri: &'a Uri,
+    pub language_id: LanguageId,
     /// `None` for a document that the client has not opened.
     pub text: Option<Arc<str>>,
     /// Version of `text` reported by the client, `None` for a document that it has not opened.
@@ -45,8 +48,8 @@ pub struct TextDocument<'a> {
 }
 
 impl<'a> TextDocument<'a> {
-    pub fn new(uri: &'a Uri, text: Option<Arc<str>>) -> Self {
-        Self { uri, text, version: None }
+    pub fn new(uri: &'a Uri, language_id: LanguageId, text: Option<Arc<str>>) -> Self {
+        Self { uri, language_id, text, version: None }
     }
 }
 

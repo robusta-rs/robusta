@@ -2,7 +2,7 @@ use std::{fmt::Write, path::Path};
 
 use cow_utils::CowUtils;
 use robusta_language_server::{
-    ClientMessage, CodeActionParams, DiagnosticResult, TextDocument, Tool, WorkerScope,
+    ClientMessage, CodeActionParams, DiagnosticResult, LanguageId, TextDocument, Tool, WorkerScope,
     uri_utils::file_path_to_uri,
 };
 use serde_json::Value;
@@ -174,7 +174,12 @@ impl<'t> Tester<'t> {
             let uri = document.uri;
             let mut snapshot = get_snapshot_from_diagnostic_result(&tool.run_diagnostic(document));
             let range = Range::new(Position::new(0, 0), Position::new(u32::MAX, u32::MAX));
-            let actions = Self::get_code_actions(tool, TextDocument::new(uri, None), range, None);
+            let actions = Self::get_code_actions(
+                tool,
+                TextDocument::new(uri, LanguageId::default(), None),
+                range,
+                None,
+            );
             if !actions.is_empty() {
                 snapshot.push_str("\n########## Code Actions\n");
                 snapshot.push_str(
@@ -211,7 +216,7 @@ impl<'t> Tester<'t> {
                 snapshot_result,
                 "########## \n{action} file: {}/{relative_file_path}\n----------\n{}\n",
                 self.relative_root_dir,
-                run(&tool, TextDocument::new(&uri, None))
+                run(&tool, TextDocument::new(&uri, LanguageId::default(), None))
             );
         }
 
