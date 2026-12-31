@@ -19,7 +19,7 @@ pub fn has_type_binding(semantic: &Semantic<'_>, name: &IdentifierReference<'_>)
 pub fn names_java_lang_type(semantic: &Semantic<'_>, name: &IdentifierReference<'_>) -> bool {
     type_symbol(semantic, name.reference_id(), &mut Vec::new()).is_none_or(|symbol_id| {
         matches!(
-            semantic.nodes().kind(semantic.scoping().symbol_declaration(symbol_id)),
+            semantic.symbol_declaration(symbol_id).kind(),
             AstKind::ImportDeclaration(import) if imports_java_lang_type(import)
         )
     })
@@ -32,7 +32,7 @@ fn type_symbol<'a>(
     lookups: &mut Vec<(ScopeId, Ident<'a>)>,
 ) -> Option<SymbolId> {
     let scoping = semantic.scoping();
-    let reference = scoping.reference(reference_id);
+    let reference = scoping.get_reference(reference_id);
     let binding = reference.symbol_id();
     // A class between the name and its binding may inherit a member type that
     // hides the binding (JLS §6.4.1).
@@ -120,20 +120,16 @@ fn type_body<'a>(
             member_type(semantic, qualifier, Ident::from(qualified.name.name), lookups)?
         }
     };
-    let scoping = semantic.scoping();
-    if scoping.symbol_kind(symbol_id) != SymbolKind::Type {
+    if semantic.scoping().symbol_kind(symbol_id) != SymbolKind::Type {
         return None;
     }
-    let body_scope_id = match semantic
-        .nodes()
-        .kind(scoping.symbol_declaration(symbol_id))
-        .as_type_declaration_kind()?
-    {
-        TypeDeclarationKind::Class(declaration) => &declaration.body.scope_id,
-        TypeDeclarationKind::Interface(declaration) => &declaration.body.scope_id,
-        TypeDeclarationKind::Enum(declaration) => &declaration.body.scope_id,
-        TypeDeclarationKind::Record(declaration) => &declaration.body.scope_id,
-        TypeDeclarationKind::AnnotationInterface(declaration) => &declaration.body.scope_id,
-    };
+    let body_scope_id =
+        match semantic.symbol_declaration(symbol_id).kind().as_type_declaration_kind()? {
+            TypeDeclarationKind::Class(declaration) => &declaration.body.scope_id,
+            TypeDeclarationKind::Interface(declaration) => &declaration.body.scope_id,
+            TypeDeclarationKind::Enum(declaration) => &declaration.body.scope_id,
+            TypeDeclarationKind::Record(declaration) => &declaration.body.scope_id,
+            TypeDeclarationKind::AnnotationInterface(declaration) => &declaration.body.scope_id,
+        };
     body_scope_id.get()
 }

@@ -50,10 +50,10 @@ fn methods_of_one_name_share_a_binding() {
             assert_eq!(method.name.symbol_id(), log, "{source}");
         }
 
-        let reference = scoping.references_for_symbol(log).next().expect("call reference");
+        let reference = scoping.get_resolved_references(log).next().expect("call reference");
         assert_eq!(reference.kind(), ReferenceKind::Method, "{source}");
         assert_eq!(reference.span().source_text(source), "log", "{source}");
-        assert_eq!(scoping.references_for_symbol(log).count(), 1, "{source}");
+        assert_eq!(scoping.get_resolved_references(log).count(), 1, "{source}");
     }
 }
 
@@ -87,7 +87,7 @@ fn a_nested_class_binds_its_own_methods() {
     assert_ne!(scoping.symbol_scope_id(methods[0]), scoping.symbol_scope_id(methods[1]));
     for id in methods {
         assert_eq!(scoping.symbol_declarations(id).count(), 2);
-        assert_eq!(scoping.references_for_symbol(id).count(), 1);
+        assert_eq!(scoping.get_resolved_references(id).count(), 1);
     }
     let calls: Vec<_> =
         scoping.references().iter().filter(|reference| reference.name() == "f").collect();
@@ -225,20 +225,18 @@ fn compact_constructor_parameters_shadow_record_components() {
     ";
     let semantic = build(&allocator, source);
     let scoping = semantic.scoping();
-    let nodes = semantic.nodes();
 
     for name in ["value", "names"] {
         let component = symbol(scoping, SymbolKind::RecordComponent, name);
         let parameter = symbol(scoping, SymbolKind::Parameter, name);
         assert_eq!(scoping.symbol_span(parameter), scoping.symbol_span(component));
-        let AstKind::RecordComponent(declaration) =
-            nodes.kind(scoping.symbol_declaration(component))
+        let AstKind::RecordComponent(declaration) = semantic.symbol_declaration(component).kind()
         else {
             panic!("the component symbol belongs to the record component");
         };
         assert_eq!(declaration.name.symbol_id.get(), Some(component));
         let AstKind::CompactConstructorDeclaration(constructor) =
-            nodes.kind(scoping.symbol_declaration(parameter))
+            semantic.symbol_declaration(parameter).kind()
         else {
             panic!("implicit parameter belongs to the compact constructor");
         };

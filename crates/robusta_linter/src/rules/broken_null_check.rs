@@ -164,7 +164,7 @@ fn local_or_parameter(
     context: &LintContext<'_, '_>,
 ) -> Option<SymbolId> {
     let scoping = context.scoping();
-    let symbol = scoping.reference(name.reference_id()).symbol_id()?;
+    let symbol = scoping.get_reference(name.reference_id()).symbol_id()?;
     scoping.symbol_kind(symbol).is_local_or_parameter().then_some(symbol)
 }
 
@@ -189,8 +189,7 @@ fn references_within<'a>(
     context: &'a LintContext<'_, '_>,
 ) -> impl Iterator<Item = (NodeId, ReferenceKind)> + 'a {
     context
-        .scoping()
-        .references_for_symbol(symbol)
+        .symbol_references(symbol)
         .filter(move |reference| operand.contains_inclusive(reference.span()))
         .map(|reference| (reference.node_id(), reference.kind()))
 }
@@ -341,11 +340,10 @@ fn operand_type(expression: &Expression<'_>, context: &LintContext<'_, '_>) -> O
 /// The type a local variable or parameter is declared with. `var`, an array,
 /// and a compact constructor's implicit parameter are not looked through.
 fn declared_type(symbol: SymbolId, context: &LintContext<'_, '_>) -> OperandType {
-    let nodes = context.nodes();
-    let declaration = context.scoping().symbol_declaration(symbol);
-    let ty = match nodes.kind(declaration) {
+    let declaration = context.symbol_declaration(symbol);
+    let ty = match declaration.kind() {
         AstKind::VariableDeclarator(declarator) if declarator.dims.is_empty() => {
-            match nodes.parent_kind(declaration) {
+            match context.nodes().parent_kind(declaration.id()) {
                 AstKind::LocalVariableDeclaration(local) => local.ty.as_type(),
                 _ => None,
             }

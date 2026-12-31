@@ -1,3 +1,5 @@
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_semantic/src/lib.rs
+
 //! File-local Java semantic analysis.
 
 mod ast_types_bitset;
@@ -85,6 +87,19 @@ impl<'a> Semantic<'a> {
     pub const fn scoping(&self) -> &Scoping<'a> {
         &self.scoping
     }
+
+    /// Get all resolved references for a symbol
+    pub fn symbol_references(
+        &self,
+        symbol_id: SymbolId,
+    ) -> impl Iterator<Item = &Reference<'a>> + '_ {
+        self.scoping.get_resolved_references(symbol_id)
+    }
+
+    /// Get the AST node that declares `symbol_id`.
+    pub fn symbol_declaration(&self, symbol_id: SymbolId) -> &AstNode<'a> {
+        self.nodes.get_node(self.scoping.symbol_declaration(symbol_id))
+    }
 }
 
 #[cfg(test)]
@@ -135,12 +150,12 @@ mod tests {
                     (reference.symbol_id() == Some(symbol_id)).then_some(id)
                 })
                 .collect();
-            assert_eq!(scoping.resolved_reference_ids(symbol_id), expected);
+            assert_eq!(scoping.get_resolved_reference_ids(symbol_id), expected);
         }
         let overloads: Vec<_> =
             scoping.symbol_ids().filter(|&id| scoping.symbol_name(id) == "use").collect();
         assert_eq!(overloads.len(), 1);
-        assert_eq!(scoping.references_for_symbol(overloads[0]).count(), 2);
+        assert_eq!(scoping.get_resolved_references(overloads[0]).count(), 2);
         assert_eq!(scoping.symbol_declarations(overloads[0]).count(), 2);
     }
 
@@ -170,9 +185,9 @@ mod tests {
 
         let scoping = result.scoping();
         let shared = scoping.symbol_ids().find(|&id| scoping.symbol_name(id) == "shared").unwrap();
-        assert_eq!(scoping.references_for_symbol(shared).count(), 32);
+        assert_eq!(scoping.get_resolved_references(shared).count(), 32);
         for id in scoping.symbol_ids().filter(|&id| scoping.symbol_name(id).starts_with("first")) {
-            let references: Vec<_> = scoping.references_for_symbol(id).collect();
+            let references: Vec<_> = scoping.get_resolved_references(id).collect();
             assert_eq!(references.len(), 1);
             assert_eq!(references[0].symbol_id(), Some(id));
         }

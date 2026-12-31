@@ -18,7 +18,7 @@ impl Local<'_, '_> {
         let source = self.semantic.source_text();
         let (mut kind, mut edits) = self.fix_declaration(declarator);
         let mut seen = FxHashSet::default();
-        for reference in self.semantic.scoping().references_for_symbol(self.symbol_id) {
+        for reference in self.semantic.symbol_references(self.symbol_id) {
             if let Some(id) = self.update(reference)
                 && seen.insert(id)
             {
@@ -149,8 +149,7 @@ impl Local<'_, '_> {
     /// Whether the variable is referenced inside `span`.
     fn is_referenced_in(&self, span: Span) -> bool {
         self.semantic
-            .scoping()
-            .references_for_symbol(self.symbol_id)
+            .symbol_references(self.symbol_id)
             .any(|reference| span.contains_inclusive(reference.span()))
     }
 

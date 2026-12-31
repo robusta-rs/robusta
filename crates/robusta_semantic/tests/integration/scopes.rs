@@ -306,9 +306,9 @@ fn semantic_type_parameters_shadow_imported_types() {
     let scoping = semantic.scoping();
 
     let parameter = symbol(scoping, SymbolKind::TypeParameter, "T");
-    assert!(scoping.symbol_is_referenced(parameter));
+    assert!(!scoping.symbol_is_unused(parameter));
     let import = symbol(scoping, SymbolKind::TypeImport, "T");
-    assert!(!scoping.symbol_is_referenced(import));
+    assert!(scoping.symbol_is_unused(import));
 }
 
 #[test]
@@ -317,5 +317,5 @@ fn a_class_of_the_file_wins_over_a_static_import_of_its_name() {
     let semantic = build(&allocator, "import static p.C.L; class L { L next; }");
     let scoping = semantic.scoping();
     let class = symbol(scoping, SymbolKind::Type, "L");
-    assert_eq!(scoping.references_for_symbol(class).count(), 1);
+    assert_eq!(scoping.get_resolved_references(class).count(), 1);
 }
