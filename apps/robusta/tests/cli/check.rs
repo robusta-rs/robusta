@@ -377,7 +377,7 @@ fn check_fix_formats_file_in_place() {
 
 #[test]
 fn check_fix_fixes_enabled_lints_then_formats_the_file() {
-    let temp = TempJava::new("; static public class Example { long value=10l; } ;\n");
+    let temp = TempJava::new("; abstract public class Example { long value=10l; } ;\n");
     std::fs::write(
         temp.dir.join("robusta.yaml"),
         "lint:\n  rules:\n    redundant-semicolons: warn\n    uppercase-long-suffix: warn\n    modifier-order: warn\n",
@@ -390,7 +390,7 @@ fn check_fix_fixes_enabled_lints_then_formats_the_file() {
     assert_eq!(stdout_without_summary(&output), "");
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
     insta::assert_snapshot!(std::fs::read_to_string(&temp.file).unwrap(), @"
-    public static class Example {
+    public abstract class Example {
       long value = 10L;
     }
     ");

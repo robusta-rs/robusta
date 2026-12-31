@@ -110,7 +110,7 @@ impl<'a> Parser<'a> {
             return self.concise_lambda_parameter();
         }
         let start = self.cur_start();
-        let modifiers = self.modifiers();
+        let modifiers = self.parameter_modifiers();
         let ty = self.variable_type();
         self.formal_parameter(start, modifiers, ty, "the lambda parameter name")
     }

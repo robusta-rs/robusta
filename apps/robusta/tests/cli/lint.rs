@@ -588,7 +588,7 @@ fn lint_respects_source_suppressions_and_disabled_rules() {
 
 #[test]
 fn lint_defaults_allow_style_findings() {
-    let source = "static public class Example { long value = 10l; }\n";
+    let source = "abstract public class Example { long value = 10l; }\n";
     let temp = TempJava::new(source);
 
     let output = robusta_with_path(&["lint"], &temp.file);
@@ -601,7 +601,7 @@ fn lint_defaults_allow_style_findings() {
 
 #[test]
 fn lint_fix_applies_enabled_safe_fixes_without_formatting() {
-    let source = "; static public class Example { long value = 10l; } ;\n";
+    let source = "; abstract public class Example { long value = 10l; } ;\n";
     let temp = TempJava::new(source);
     std::fs::write(
         temp.dir.join("robusta.yaml"),
@@ -616,7 +616,7 @@ fn lint_fix_applies_enabled_safe_fixes_without_formatting() {
     assert!(output.stderr.is_empty(), "{}", stderr(&output));
     assert_eq!(
         std::fs::read_to_string(&temp.file).unwrap(),
-        "public static class Example { long value = 10L; }\n"
+        "public abstract class Example { long value = 10L; }\n"
     );
 }
 

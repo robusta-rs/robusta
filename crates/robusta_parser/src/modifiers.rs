@@ -1,6 +1,15 @@
 // Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_parser/src/modifiers.rs
 
+use std::fmt::{self, Display};
+
 use super::*;
+
+/// The modifiers before a declaration.
+pub struct Modifiers<'a> {
+    /// The kinds of the keywords in `list`.
+    pub kinds: ModifierKinds,
+    pub list: Vec<'a, Modifier<'a>>,
+}
 
 #[derive(Clone, Copy)]
 enum ModifierContext {
@@ -10,7 +19,7 @@ enum ModifierContext {
 }
 
 /// A set of modifier kinds, stored as a bitfield.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy)]
 pub struct ModifierKinds(u16);
 
 impl ModifierKinds {
@@ -18,7 +27,7 @@ impl ModifierKinds {
         Self(0)
     }
 
-    const fn new<const N: usize>(kinds: [ModifierKind; N]) -> Self {
+    pub const fn new<const N: usize>(kinds: [ModifierKind; N]) -> Self {
         let mut out = Self::none();
         let mut i = 0;
         while i < N {
@@ -28,24 +37,51 @@ impl ModifierKinds {
         out
     }
 
+    /// Create a set containing all modifier kinds EXCEPT the ones listed.
+    pub const fn all_except<const N: usize>(kinds: [ModifierKind; N]) -> Self {
+        const ALL: ModifierKinds = ModifierKinds::new(ModifierKind::VARIANTS);
+        Self(Self::new(kinds).0 ^ ALL.0)
+    }
+
     const fn contains(self, kind: ModifierKind) -> bool {
         self.0 & (1 << (kind as u8)) != 0
     }
 
-    const fn intersects(self, other: Self) -> bool {
+    pub const fn intersects(self, other: Self) -> bool {
         self.0 & other.0 != 0
+    }
+
+    /// Check if this set contains any kinds not present in `other`.
+    const fn has_any_not_in(self, other: Self) -> bool {
+        self.0 & !other.0 != 0
     }
 
     pub const fn with(self, kind: ModifierKind) -> Self {
         Self(self.0 | (1 << (kind as u8)))
     }
 
-    const fn intersection(self, other: Self) -> Self {
+    pub const fn intersection(self, other: Self) -> Self {
         Self(self.0 & other.0)
     }
 
+    pub const fn count(self) -> usize {
+        self.0.count_ones() as usize
+    }
+
     fn iter(self) -> impl Iterator<Item = ModifierKind> {
-        MODIFIER_KINDS.into_iter().filter(move |&kind| self.contains(kind))
+        ModifierKind::VARIANTS.into_iter().filter(move |&kind| self.contains(kind))
+    }
+}
+
+impl Display for ModifierKinds {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (i, kind) in self.iter().enumerate() {
+            if i != 0 {
+                f.write_str(", ")?;
+            }
+            write!(f, "`{}`", kind.as_str())?;
+        }
+        Ok(())
     }
 }
 
@@ -97,20 +133,42 @@ impl<'a> Parser<'a> {
         }
     }
 
-    pub(crate) fn modifiers(&mut self) -> Vec<'a, Modifier<'a>> {
+    pub(crate) fn modifiers(&mut self) -> Modifiers<'a> {
         self.parse_modifiers(ModifierContext::Declaration)
     }
 
+    /// Parse the modifiers of a variable, which can only be `final` (JLS §14.4).
+    pub(crate) fn variable_modifiers(&mut self) -> Vec<'a, Modifier<'a>> {
+        let modifiers = self.modifiers();
+        self.verify_modifiers(
+            &modifiers,
+            VARIABLE_KINDS,
+            diagnostics::modifier_cannot_be_used_here,
+        );
+        modifiers.list
+    }
+
+    /// Parse the modifiers of a lambda or exception parameter (JLS §15.27.1, §14.20).
+    pub(crate) fn parameter_modifiers(&mut self) -> Vec<'a, Modifier<'a>> {
+        let modifiers = self.modifiers();
+        self.verify_modifiers(
+            &modifiers,
+            VARIABLE_KINDS,
+            diagnostics::cannot_appear_on_a_parameter,
+        );
+        modifiers.list
+    }
+
     pub(crate) fn record_component_modifiers(&mut self) -> Vec<'a, Modifier<'a>> {
-        self.parse_modifiers(ModifierContext::RecordComponent)
+        self.parse_modifiers(ModifierContext::RecordComponent).list
     }
 
     pub(crate) fn enum_constant_modifiers(&mut self) -> Vec<'a, Modifier<'a>> {
-        self.parse_modifiers(ModifierContext::EnumConstant)
+        self.parse_modifiers(ModifierContext::EnumConstant).list
     }
 
-    fn parse_modifiers(&mut self, context: ModifierContext) -> Vec<'a, Modifier<'a>> {
-        let mut modifiers = Vec::new_in(self);
+    fn parse_modifiers(&mut self, context: ModifierContext) -> Modifiers<'a> {
+        let mut list = Vec::new_in(self);
         let mut kinds = ModifierKinds::none();
         loop {
             if self.kind() == TokenKind::At
@@ -118,7 +176,7 @@ impl<'a> Parser<'a> {
                     || self.nth_kind(1).is_identifier())
             {
                 let annotation = self.annotation();
-                modifiers.push(Modifier::Annotation(self.alloc(annotation)));
+                list.push(Modifier::Annotation(self.alloc(annotation)));
                 continue;
             }
             if matches!(context, ModifierContext::RecordComponent | ModifierContext::EnumConstant) {
@@ -145,9 +203,9 @@ impl<'a> Parser<'a> {
             let modifier = KeywordModifier::new(span, kind, self);
             self.check_modifier(kinds, modifier);
             kinds = kinds.with(kind);
-            modifiers.push(Modifier::Keyword(modifier));
+            list.push(Modifier::Keyword(modifier));
         }
-        modifiers
+        Modifiers { kinds, list }
     }
 
     /// Check the modifier just parsed against the ones before it.
@@ -191,6 +249,36 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Report each modifier that is not in `allowed`.
+    #[inline]
+    pub(crate) fn verify_modifiers(
+        &mut self,
+        modifiers: &Modifiers<'a>,
+        allowed: ModifierKinds,
+        create_diagnostic: fn(ModifierKind, ModifierKinds, Span) -> ParserDiagnostic,
+    ) {
+        if modifiers.kinds.has_any_not_in(allowed) {
+            self.disallowed_modifiers_error(modifiers, allowed, create_diagnostic);
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn disallowed_modifiers_error(
+        &mut self,
+        modifiers: &Modifiers<'a>,
+        allowed: ModifierKinds,
+        create_diagnostic: fn(ModifierKind, ModifierKinds, Span) -> ParserDiagnostic,
+    ) {
+        for modifier in &modifiers.list {
+            if let Modifier::Keyword(modifier) = modifier
+                && !allowed.contains(modifier.kind)
+            {
+                self.record_error(create_diagnostic(modifier.kind, allowed, modifier.span));
+            }
+        }
+    }
+
     fn is_non_sealed_modifier_at(&self, n: usize) -> bool {
         self.nth_kind(n) == TokenKind::Non
             && self.nth_kind(n + 1) == TokenKind::Minus
@@ -200,39 +288,22 @@ impl<'a> Parser<'a> {
     }
 }
 
-const ACCESS_KINDS: ModifierKinds =
+pub const ACCESS_KINDS: ModifierKinds =
     ModifierKinds::new([ModifierKind::Public, ModifierKind::Protected, ModifierKind::Private]);
 
-/// Every modifier kind, in discriminant order.
-const MODIFIER_KINDS: [ModifierKind; 15] = [
-    ModifierKind::Public,
-    ModifierKind::Protected,
-    ModifierKind::Private,
-    ModifierKind::Abstract,
-    ModifierKind::Default,
-    ModifierKind::Static,
-    ModifierKind::Final,
-    ModifierKind::Native,
-    ModifierKind::Sealed,
-    ModifierKind::NonSealed,
-    ModifierKind::Strictfp,
-    ModifierKind::Synchronized,
-    ModifierKind::Transient,
-    ModifierKind::Volatile,
-    ModifierKind::Transitive,
-];
+/// The only modifier of a local variable or parameter (JLS §8.4.1, §14.4).
+pub const VARIABLE_KINDS: ModifierKinds = ModifierKinds::new([ModifierKind::Final]);
 
 /// Lookup table for which modifiers are illegal preceding another modifier,
 /// indexed by the [`ModifierKind`] discriminant of the later modifier.
-static ILLEGAL_PRECEDING_MODIFIERS: [ModifierKinds; MODIFIER_KINDS.len()] = {
-    let mut illegal = [ModifierKinds::none(); MODIFIER_KINDS.len()];
+static ILLEGAL_PRECEDING_MODIFIERS: [ModifierKinds; ModifierKind::VARIANTS.len()] = {
+    let mut illegal = [ModifierKinds::none(); ModifierKind::VARIANTS.len()];
     let mut i = 0;
     while i < illegal.len() {
-        let kind = MODIFIER_KINDS[i];
-        assert!(kind as usize == i, "`MODIFIER_KINDS` is in discriminant order");
+        let kind = ModifierKind::VARIANTS[i];
         let illegal_kinds = illegal_preceding_modifiers(kind);
         assert!(illegal_kinds.contains(kind), "Same modifier twice is always illegal");
-        illegal[i] = illegal_kinds;
+        illegal[kind as usize] = illegal_kinds;
         i += 1;
     }
     illegal

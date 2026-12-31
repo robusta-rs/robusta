@@ -57,7 +57,16 @@ impl<'a> Parser<'a> {
             {
                 let start = self.cur_start();
                 let modifiers = self.modifiers();
-                Statement::from(self.local_type_declaration_rest(start, modifiers))
+                Statement::from(self.local_type_declaration_rest(
+                    start,
+                    modifiers,
+                    // JLS §14.3
+                    ModifierKinds::new([
+                        ModifierKind::Abstract,
+                        ModifierKind::Final,
+                        ModifierKind::Strictfp,
+                    ]),
+                ))
             }
             _ if in_list && self.at_variable_declaration() => Statement::LocalVariable(
                 self.local_variable_declaration(VariableDeclarationParent::Statement),
@@ -322,7 +331,7 @@ impl<'a> Parser<'a> {
         let open = self.expect(TokenKind::LParen).span;
         if self.at_enhanced_for() {
             let declaration_start = self.cur_start();
-            let modifiers = self.modifiers();
+            let modifiers = self.variable_modifiers();
             let ty = self.variable_type();
             let name = self.binding_identifier("the loop variable name");
             let dims = self.array_type_dimensions();
@@ -480,7 +489,7 @@ impl<'a> Parser<'a> {
     fn resource(&mut self) -> Resource<'a> {
         if self.at_variable_declaration() {
             let start = self.cur_start();
-            let modifiers = self.modifiers();
+            let modifiers = self.variable_modifiers();
             let ty = self.variable_type();
             let name = self.binding_identifier("the resource name");
             self.expect(TokenKind::Assign);
@@ -514,7 +523,7 @@ impl<'a> Parser<'a> {
     /// Parse `{VariableModifier} CatchType VariableDeclaratorId` (JLS §14.20).
     fn catch_parameter(&mut self) -> CatchParameter<'a> {
         let start = self.cur_start();
-        let modifiers = self.modifiers();
+        let modifiers = self.parameter_modifiers();
         let first = self.class_type();
         let ty = if self.kind() == TokenKind::Pipe {
             let types_start = first.span().start;

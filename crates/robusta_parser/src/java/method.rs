@@ -227,11 +227,21 @@ impl<'a> Parser<'a> {
                         return self
                             .fatal_error(diagnostics::receiver_parameter_first(self.cur().span));
                     }
-                    receiver = Some(self.receiver_parameter(start, modifiers, ty));
+                    self.verify_modifiers(
+                        &modifiers,
+                        ModifierKinds::none(),
+                        diagnostics::cannot_appear_on_a_parameter,
+                    );
+                    receiver = Some(self.receiver_parameter(start, modifiers.list, ty));
                     false
                 } else {
+                    self.verify_modifiers(
+                        &modifiers,
+                        VARIABLE_KINDS,
+                        diagnostics::cannot_appear_on_a_parameter,
+                    );
                     let param =
-                        self.formal_parameter(start, modifiers, ty.into(), "a parameter name");
+                        self.formal_parameter(start, modifiers.list, ty.into(), "a parameter name");
                     let varargs = param.varargs;
                     params.push(param);
                     varargs

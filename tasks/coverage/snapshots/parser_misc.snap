@@ -1,7 +1,7 @@
 parser_misc Summary:
-AST Parsed     : 38/38 (100.00%)
-Positive Passed: 38/38 (100.00%)
-Negative Passed: 217/217 (100.00%)
+AST Parsed     : 40/40 (100.00%)
+Positive Passed: 40/40 (100.00%)
+Negative Passed: 223/223 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -454,6 +454,15 @@ Negative Passed: 217/217 (100.00%)
  1 | void main() {} static {}
    :                ^^^^^^
    `----
+
+  x `transient` modifier cannot be used here
+   ,-[misc/fail/compact-source-file-modifiers.java:3:1]
+ 2 | 
+ 3 | transient void f() {}
+   : ^^^^^^^^^
+ 4 | 
+   `----
+  help: Allowed modifiers are: `public`, `protected`, `private`, `abstract`, `static`, `final`, `native`, `strictfp`, `synchronized`
 
   x expected `:` but found `integer literal`
    ,-[misc/fail/conditional-missing-colon-nested.java:4:17]
@@ -1482,6 +1491,506 @@ Negative Passed: 217/217 (100.00%)
    :                    ^
    `----
 
+  x expected a member name
+   ,-[misc/fail/modifier-before-missing-name.java:2:28]
+ 1 | abstract class ModifierBeforeMissingName {
+ 2 |     protected abstract int ;
+   :                            |
+   :                            `-- a member name expected here
+ 3 | 
+   `----
+
+  x expected a member name
+   ,-[misc/fail/modifier-before-missing-name.java:4:23]
+ 3 | 
+ 4 |     synchronized void ;
+   :                       |
+   :                       `-- a member name expected here
+ 5 | 
+   `----
+
+  x `public` modifier cannot be used here
+   ,-[misc/fail/modifier-on-local-type.java:3:9]
+ 2 |     void f() {
+ 3 |         public class Local0 {}
+   :         ^^^^^^
+ 4 |         protected class Local1 {}
+   `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `protected` modifier cannot be used here
+   ,-[misc/fail/modifier-on-local-type.java:4:9]
+ 3 |         public class Local0 {}
+ 4 |         protected class Local1 {}
+   :         ^^^^^^^^^
+ 5 |         private class Local2 {}
+   `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `private` modifier cannot be used here
+   ,-[misc/fail/modifier-on-local-type.java:5:9]
+ 4 |         protected class Local1 {}
+ 5 |         private class Local2 {}
+   :         ^^^^^^^
+ 6 |         default class Local3 {}
+   `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `default` modifier cannot be used here
+   ,-[misc/fail/modifier-on-local-type.java:6:9]
+ 5 |         private class Local2 {}
+ 6 |         default class Local3 {}
+   :         ^^^^^^^
+ 7 |         static class Local4 {}
+   `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `static` modifier cannot be used here
+   ,-[misc/fail/modifier-on-local-type.java:7:9]
+ 6 |         default class Local3 {}
+ 7 |         static class Local4 {}
+   :         ^^^^^^
+ 8 |         native class Local5 {}
+   `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `native` modifier cannot be used here
+   ,-[misc/fail/modifier-on-local-type.java:8:9]
+ 7 |         static class Local4 {}
+ 8 |         native class Local5 {}
+   :         ^^^^^^
+ 9 |         synchronized class Local6 {}
+   `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `synchronized` modifier cannot be used here
+    ,-[misc/fail/modifier-on-local-type.java:9:9]
+  8 |         native class Local5 {}
+  9 |         synchronized class Local6 {}
+    :         ^^^^^^^^^^^^
+ 10 |         transient class Local7 {}
+    `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `transient` modifier cannot be used here
+    ,-[misc/fail/modifier-on-local-type.java:10:9]
+  9 |         synchronized class Local6 {}
+ 10 |         transient class Local7 {}
+    :         ^^^^^^^^^
+ 11 |         volatile class Local8 {}
+    `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `volatile` modifier cannot be used here
+    ,-[misc/fail/modifier-on-local-type.java:11:9]
+ 10 |         transient class Local7 {}
+ 11 |         volatile class Local8 {}
+    :         ^^^^^^^^
+ 12 |         sealed class Local9 {}
+    `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `sealed` modifier cannot be used here
+    ,-[misc/fail/modifier-on-local-type.java:12:9]
+ 11 |         volatile class Local8 {}
+ 12 |         sealed class Local9 {}
+    :         ^^^^^^
+ 13 |         non-sealed class Local10 {}
+    `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `non-sealed` modifier cannot be used here
+    ,-[misc/fail/modifier-on-local-type.java:13:9]
+ 12 |         sealed class Local9 {}
+ 13 |         non-sealed class Local10 {}
+    :         ^^^^^^^^^^
+ 14 |         static interface Local11 {}
+    `----
+  help: Allowed modifiers are: `abstract`, `final`, `strictfp`
+
+  x `static` modifier cannot be used here
+    ,-[misc/fail/modifier-on-local-type.java:14:9]
+ 13 |         non-sealed class Local10 {}
+ 14 |         static interface Local11 {}
+    :         ^^^^^^
+ 15 |         final interface Local12 {}
+    `----
+  help: Allowed modifiers are: `abstract`, `strictfp`
+
+  x `final` modifier cannot be used here
+    ,-[misc/fail/modifier-on-local-type.java:15:9]
+ 14 |         static interface Local11 {}
+ 15 |         final interface Local12 {}
+    :         ^^^^^
+ 16 |         abstract enum Local13 {}
+    `----
+  help: Allowed modifiers are: `abstract`, `strictfp`
+
+  x `abstract` modifier cannot be used here
+    ,-[misc/fail/modifier-on-local-type.java:16:9]
+ 15 |         final interface Local12 {}
+ 16 |         abstract enum Local13 {}
+    :         ^^^^^^^^
+ 17 |         static record Local14() {}
+    `----
+  help: Only `strictfp` modifier is allowed here.
+
+  x `static` modifier cannot be used here
+    ,-[misc/fail/modifier-on-local-type.java:17:9]
+ 16 |         abstract enum Local13 {}
+ 17 |         static record Local14() {}
+    :         ^^^^^^
+ 18 |     }
+    `----
+  help: Allowed modifiers are: `final`, `strictfp`
+
+  x `synchronized` modifier cannot be used here
+   ,-[misc/fail/modifier-on-member.java:2:5]
+ 1 | class ModifierOnMember {
+ 2 |     synchronized int a;
+   :     ^^^^^^^^^^^^
+ 3 |     native transient int b, c;
+   `----
+  help: Allowed modifiers are: `public`, `protected`, `private`, `static`, `final`, `transient`, `volatile`
+
+  x `native` modifier cannot be used here
+   ,-[misc/fail/modifier-on-member.java:3:5]
+ 2 |     synchronized int a;
+ 3 |     native transient int b, c;
+   :     ^^^^^^
+ 4 |     transient volatile void d() {}
+   `----
+  help: Allowed modifiers are: `public`, `protected`, `private`, `static`, `final`, `transient`, `volatile`
+
+  x `transient` modifier cannot be used here
+   ,-[misc/fail/modifier-on-member.java:4:5]
+ 3 |     native transient int b, c;
+ 4 |     transient volatile void d() {}
+   :     ^^^^^^^^^
+ 5 |     default void e() {}
+   `----
+  help: Allowed modifiers are: `public`, `protected`, `private`, `abstract`, `static`, `final`, `native`, `strictfp`, `synchronized`
+
+  x `volatile` modifier cannot be used here
+   ,-[misc/fail/modifier-on-member.java:4:15]
+ 3 |     native transient int b, c;
+ 4 |     transient volatile void d() {}
+   :               ^^^^^^^^
+ 5 |     default void e() {}
+   `----
+  help: Allowed modifiers are: `public`, `protected`, `private`, `abstract`, `static`, `final`, `native`, `strictfp`, `synchronized`
+
+  x `default` modifier cannot be used here
+   ,-[misc/fail/modifier-on-member.java:5:5]
+ 4 |     transient volatile void d() {}
+ 5 |     default void e() {}
+   :     ^^^^^^^
+ 6 |     static ModifierOnMember() {}
+   `----
+  help: Allowed modifiers are: `public`, `protected`, `private`, `abstract`, `static`, `final`, `native`, `strictfp`, `synchronized`
+
+  x `static` modifier cannot be used here
+   ,-[misc/fail/modifier-on-member.java:6:5]
+ 5 |     default void e() {}
+ 6 |     static ModifierOnMember() {}
+   :     ^^^^^^
+ 7 | }
+   `----
+  help: Allowed modifiers are: `public`, `protected`, `private`
+
+  x `private` modifier cannot be used here
+    ,-[misc/fail/modifier-on-member.java:9:5]
+  8 | interface ModifierOnInterfaceMember {
+  9 |     private int A = 1;
+    :     ^^^^^^^
+ 10 |     final void b();
+    `----
+  help: Allowed modifiers are: `public`, `static`, `final`
+
+  x `final` modifier cannot be used here
+    ,-[misc/fail/modifier-on-member.java:10:5]
+  9 |     private int A = 1;
+ 10 |     final void b();
+    :     ^^^^^
+ 11 |     strictfp void c();
+    `----
+  help: Allowed modifiers are: `public`, `private`, `abstract`, `default`, `static`
+
+  x `strictfp` modifier cannot be used here
+    ,-[misc/fail/modifier-on-member.java:11:5]
+ 10 |     final void b();
+ 11 |     strictfp void c();
+    :     ^^^^^^^^
+ 12 |     protected default void d() {}
+    `----
+  help: Allowed modifiers are: `public`, `private`, `abstract`, `default`, `static`
+
+  x `protected` modifier cannot be used here
+    ,-[misc/fail/modifier-on-member.java:12:5]
+ 11 |     strictfp void c();
+ 12 |     protected default void d() {}
+    :     ^^^^^^^^^
+ 13 | }
+    `----
+  help: Allowed modifiers are: `public`, `private`, `abstract`, `default`, `static`, `strictfp`
+
+  x `static` modifier cannot be used here
+    ,-[misc/fail/modifier-on-member.java:15:5]
+ 14 | @interface ModifierOnAnnotationMember {
+ 15 |     static int a();
+    :     ^^^^^^
+ 16 |     volatile int B = 1;
+    `----
+  help: Allowed modifiers are: `public`, `abstract`
+
+  x `volatile` modifier cannot be used here
+    ,-[misc/fail/modifier-on-member.java:16:5]
+ 15 |     static int a();
+ 16 |     volatile int B = 1;
+    :     ^^^^^^^^
+ 17 | }
+    `----
+  help: Allowed modifiers are: `public`, `static`, `final`
+
+  x `public` modifier cannot be used here
+    ,-[misc/fail/modifier-on-member.java:21:5]
+ 20 | 
+ 21 |     public ModifierOnEnumMember() {}
+    :     ^^^^^^
+ 22 | }
+    `----
+  help: Only `private` modifier is allowed here.
+
+  x `final` modifier cannot be used here
+    ,-[misc/fail/modifier-on-member.java:24:5]
+ 23 | record ModifierOnRecordMember(int a) {
+ 24 |     final ModifierOnRecordMember {}
+    :     ^^^^^
+ 25 | 
+    `----
+  help: Allowed modifiers are: `public`, `protected`, `private`
+
+  x `native` modifier cannot be used here
+    ,-[misc/fail/modifier-on-member.java:26:5]
+ 25 | 
+ 26 |     native void b();
+    :     ^^^^^^
+ 27 | }
+    `----
+  help: Allowed modifiers are: `public`, `protected`, `private`, `abstract`, `static`, `final`, `strictfp`, `synchronized`
+
+  x `private` modifier cannot be used here
+   ,-[misc/fail/modifier-on-type.java:1:1]
+ 1 | private static class TopLevelClass {}
+   : ^^^^^^^
+ 2 | final interface TopLevelInterface {}
+   `----
+  help: Allowed modifiers are: `public`, `abstract`, `final`, `sealed`, `non-sealed`, `strictfp`
+
+  x `static` modifier cannot be used here
+   ,-[misc/fail/modifier-on-type.java:1:9]
+ 1 | private static class TopLevelClass {}
+   :         ^^^^^^
+ 2 | final interface TopLevelInterface {}
+   `----
+  help: Allowed modifiers are: `public`, `abstract`, `final`, `sealed`, `non-sealed`, `strictfp`
+
+  x `final` modifier cannot be used here
+   ,-[misc/fail/modifier-on-type.java:2:1]
+ 1 | private static class TopLevelClass {}
+ 2 | final interface TopLevelInterface {}
+   : ^^^^^
+ 3 | abstract final enum TopLevelEnum {}
+   `----
+  help: Allowed modifiers are: `public`, `abstract`, `sealed`, `non-sealed`, `strictfp`
+
+  x `abstract` modifier cannot be used here
+   ,-[misc/fail/modifier-on-type.java:3:1]
+ 2 | final interface TopLevelInterface {}
+ 3 | abstract final enum TopLevelEnum {}
+   : ^^^^^^^^
+ 4 | abstract record TopLevelRecord() {}
+   `----
+  help: Allowed modifiers are: `public`, `strictfp`
+
+  x `final` modifier cannot be used with `abstract` modifier
+   ,-[misc/fail/modifier-on-type.java:3:10]
+ 2 | final interface TopLevelInterface {}
+ 3 | abstract final enum TopLevelEnum {}
+   :          ^^^^^
+ 4 | abstract record TopLevelRecord() {}
+   `----
+
+  x `final` modifier cannot be used here
+   ,-[misc/fail/modifier-on-type.java:3:10]
+ 2 | final interface TopLevelInterface {}
+ 3 | abstract final enum TopLevelEnum {}
+   :          ^^^^^
+ 4 | abstract record TopLevelRecord() {}
+   `----
+  help: Allowed modifiers are: `public`, `strictfp`
+
+  x `abstract` modifier cannot be used here
+   ,-[misc/fail/modifier-on-type.java:4:1]
+ 3 | abstract final enum TopLevelEnum {}
+ 4 | abstract record TopLevelRecord() {}
+   : ^^^^^^^^
+ 5 | final @interface TopLevelAnnotation {}
+   `----
+  help: Allowed modifiers are: `public`, `final`, `strictfp`
+
+  x `final` modifier cannot be used here
+   ,-[misc/fail/modifier-on-type.java:5:1]
+ 4 | abstract record TopLevelRecord() {}
+ 5 | final @interface TopLevelAnnotation {}
+   : ^^^^^
+ 6 | class ModifierOnType {
+   `----
+  help: Allowed modifiers are: `public`, `abstract`, `strictfp`
+
+  x `transient` modifier cannot be used here
+   ,-[misc/fail/modifier-on-type.java:7:5]
+ 6 | class ModifierOnType {
+ 7 |     transient class MemberClass {}
+   :     ^^^^^^^^^
+ 8 |     private static final @Deprecated interface MemberInterface {}
+   `----
+  help: Allowed modifiers are: `public`, `protected`, `private`, `abstract`, `static`, `final`, `sealed`, `non-sealed`, `strictfp`
+
+  x `final` modifier cannot be used here
+   ,-[misc/fail/modifier-on-type.java:8:20]
+ 7 |     transient class MemberClass {}
+ 8 |     private static final @Deprecated interface MemberInterface {}
+   :                    ^^^^^
+ 9 | }
+   `----
+  help: Allowed modifiers are: `public`, `protected`, `private`, `abstract`, `static`, `sealed`, `non-sealed`, `strictfp`
+
+  x `private` modifier cannot be used here
+    ,-[misc/fail/modifier-on-type.java:11:5]
+ 10 | interface ModifierOnInterfaceMemberType {
+ 11 |     private class PrivateClass {}
+    :     ^^^^^^^
+ 12 |     protected enum ProtectedEnum {}
+    `----
+  help: Allowed modifiers are: `public`, `abstract`, `static`, `final`, `sealed`, `non-sealed`, `strictfp`
+
+  x `protected` modifier cannot be used here
+    ,-[misc/fail/modifier-on-type.java:12:5]
+ 11 |     private class PrivateClass {}
+ 12 |     protected enum ProtectedEnum {}
+    :     ^^^^^^^^^
+ 13 | }
+    `----
+  help: Allowed modifiers are: `public`, `static`, `strictfp`
+
+  x `private` modifier cannot be used here
+    ,-[misc/fail/modifier-on-type.java:15:5]
+ 14 | @interface ModifierOnAnnotationMemberType {
+ 15 |     private record PrivateRecord() {}
+    :     ^^^^^^^
+ 16 | }
+    `----
+  help: Allowed modifiers are: `public`, `static`, `final`, `strictfp`
+
+  x `static` modifier cannot appear on a parameter
+   ,-[misc/fail/modifier-on-variable.java:2:12]
+ 1 | class ModifierOnVariable {
+ 2 |     void f(static ModifierOnVariable a, final volatile int... b) throws Exception {
+   :            ^^^^^^
+ 3 |         public final int c = 0;
+   `----
+  help: Only `final` modifier is allowed here.
+
+  x `volatile` modifier cannot be used with `final` modifier
+   ,-[misc/fail/modifier-on-variable.java:2:47]
+ 1 | class ModifierOnVariable {
+ 2 |     void f(static ModifierOnVariable a, final volatile int... b) throws Exception {
+   :                                               ^^^^^^^^
+ 3 |         public final int c = 0;
+   `----
+
+  x `volatile` modifier cannot appear on a parameter
+   ,-[misc/fail/modifier-on-variable.java:2:47]
+ 1 | class ModifierOnVariable {
+ 2 |     void f(static ModifierOnVariable a, final volatile int... b) throws Exception {
+   :                                               ^^^^^^^^
+ 3 |         public final int c = 0;
+   `----
+  help: Only `final` modifier is allowed here.
+
+  x `public` modifier cannot be used here
+   ,-[misc/fail/modifier-on-variable.java:3:9]
+ 2 |     void f(static ModifierOnVariable a, final volatile int... b) throws Exception {
+ 3 |         public final int c = 0;
+   :         ^^^^^^
+ 4 |         for (static int d = 0; ; ) {}
+   `----
+  help: Only `final` modifier is allowed here.
+
+  x `static` modifier cannot be used here
+   ,-[misc/fail/modifier-on-variable.java:4:14]
+ 3 |         public final int c = 0;
+ 4 |         for (static int d = 0; ; ) {}
+   :              ^^^^^^
+ 5 |         for (private Object e : b) {}
+   `----
+  help: Only `final` modifier is allowed here.
+
+  x `private` modifier cannot be used here
+   ,-[misc/fail/modifier-on-variable.java:5:14]
+ 4 |         for (static int d = 0; ; ) {}
+ 5 |         for (private Object e : b) {}
+   :              ^^^^^^^
+ 6 |         try (static AutoCloseable g = null) {
+   `----
+  help: Only `final` modifier is allowed here.
+
+  x `static` modifier cannot be used here
+   ,-[misc/fail/modifier-on-variable.java:6:14]
+ 5 |         for (private Object e : b) {}
+ 6 |         try (static AutoCloseable g = null) {
+   :              ^^^^^^
+ 7 |         } catch (volatile Exception h) {
+   `----
+  help: Only `final` modifier is allowed here.
+
+  x `volatile` modifier cannot appear on a parameter
+   ,-[misc/fail/modifier-on-variable.java:7:18]
+ 6 |         try (static AutoCloseable g = null) {
+ 7 |         } catch (volatile Exception h) {
+   :                  ^^^^^^^^
+ 8 |         }
+   `----
+  help: Only `final` modifier is allowed here.
+
+  x `static` modifier cannot be used here
+    ,-[misc/fail/modifier-on-variable.java:9:34]
+  8 |         }
+  9 |         boolean i = a instanceof static Object j;
+    :                                  ^^^^^^
+ 10 |         IntUnaryOperator k = (final final int l) -> l;
+    `----
+  help: Only `final` modifier is allowed here.
+
+  x `final` modifier already seen
+    ,-[misc/fail/modifier-on-variable.java:10:37]
+  9 |         boolean i = a instanceof static Object j;
+ 10 |         IntUnaryOperator k = (final final int l) -> l;
+    :                                     ^^^^^
+ 11 |     }
+    `----
+  help: Remove the duplicate modifier.
+
+  x `final` modifier cannot appear on a parameter
+    ,-[misc/fail/modifier-on-variable.java:13:12]
+ 12 | 
+ 13 |     void g(final ModifierOnVariable this) {}
+    :            ^^^^^
+ 14 | }
+    `----
+  help: No modifiers are allowed here.
+
   x `static` modifier cannot be used with `abstract` modifier
    ,-[misc/fail/modifier-pairs-abstract-method.java:2:14]
  1 | abstract class AbstractMethodPairs {
@@ -1598,36 +2107,36 @@ Negative Passed: 217/217 (100.00%)
  1 | abstract final class AbstractFinal {}
  2 | final abstract class FinalAbstract {}
    :       ^^^^^^^^
- 3 | final static abstract class FinalStaticAbstract {}
-   `----
-
-  x `abstract` modifier cannot be used with `final` modifier
-   ,-[misc/fail/modifier-pairs.java:3:14]
- 2 | final abstract class FinalAbstract {}
- 3 | final static abstract class FinalStaticAbstract {}
-   :              ^^^^^^^^
- 4 | sealed final class SealedFinal {}
+ 3 | sealed final class SealedFinal {}
    `----
 
   x `final` modifier cannot be used with `sealed` modifier
-   ,-[misc/fail/modifier-pairs.java:4:8]
- 3 | final static abstract class FinalStaticAbstract {}
- 4 | sealed final class SealedFinal {}
+   ,-[misc/fail/modifier-pairs.java:3:8]
+ 2 | final abstract class FinalAbstract {}
+ 3 | sealed final class SealedFinal {}
    :        ^^^^^
- 5 | non-sealed sealed class NonSealedSealed {}
+ 4 | non-sealed sealed class NonSealedSealed {}
    `----
 
   x `sealed` modifier cannot be used with `non-sealed` modifier
-   ,-[misc/fail/modifier-pairs.java:5:12]
- 4 | sealed final class SealedFinal {}
- 5 | non-sealed sealed class NonSealedSealed {}
+   ,-[misc/fail/modifier-pairs.java:4:12]
+ 3 | sealed final class SealedFinal {}
+ 4 | non-sealed sealed class NonSealedSealed {}
    :            ^^^^^^
- 6 | class ModifierPairs {
+ 5 | class ModifierPairs {
+   `----
+
+  x `abstract` modifier cannot be used with `final` modifier
+   ,-[misc/fail/modifier-pairs.java:6:18]
+ 5 | class ModifierPairs {
+ 6 |     final static abstract class FinalStaticAbstract {}
+   :                  ^^^^^^^^
+ 7 |     final volatile int a = 0;
    `----
 
   x `volatile` modifier cannot be used with `final` modifier
    ,-[misc/fail/modifier-pairs.java:7:11]
- 6 | class ModifierPairs {
+ 6 |     final static abstract class FinalStaticAbstract {}
  7 |     final volatile int a = 0;
    :           ^^^^^^^^
  8 |     volatile final int b = 0;
