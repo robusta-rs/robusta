@@ -1,8 +1,11 @@
 use robusta_ast::{AstKind, BreakStatement, ContinueStatement, LabelIdentifier, LabeledStatement};
 use robusta_diagnostics::RobustaDiagnostic;
-use robusta_span::{GetSpan, Span};
+use robusta_span::{GetSpan, Span, best_match};
 
 use crate::{SemanticBuilder, builder::is_type_scope, diagnostics};
+
+/// Threshold for edit distance when suggesting similar names
+const SUGGESTION_THRESHOLD: usize = 2;
 
 pub fn check_break_statement(stmt: &BreakStatement, ctx: &SemanticBuilder<'_>) {
     // It is a compile-time error if a break statement has no break target in
@@ -16,7 +19,7 @@ pub fn check_break_statement(stmt: &BreakStatement, ctx: &SemanticBuilder<'_>) {
             kind if is_jump_boundary(kind) => {
                 return ctx.error(stmt.label.as_ref().map_or_else(
                     || diagnostics::invalid_break(stmt.span),
-                    |label| missing_label_target(kind, label),
+                    |label| missing_label_target(kind, label, ctx),
                 ));
             }
             AstKind::LabeledStatement(labeled_statement)
@@ -66,7 +69,7 @@ pub fn check_continue_statement(stmt: &ContinueStatement, ctx: &SemanticBuilder<
             kind if is_jump_boundary(kind) => {
                 return ctx.error(stmt.label.as_ref().map_or_else(
                     || diagnostics::invalid_continue(stmt.span),
-                    |label| missing_label_target(kind, label),
+                    |label| missing_label_target(kind, label, ctx),
                 ));
             }
             AstKind::LabeledStatement(labeled_statement) => match &stmt.label {
@@ -111,12 +114,29 @@ const fn is_jump_boundary(kind: AstKind<'_>) -> bool {
 /// The error for a jump to `label` whose target search stopped at `boundary`.
 /// A lambda body or switch expression may sit inside a statement with that
 /// label; a method, constructor, or initializer holds every statement.
-fn missing_label_target(boundary: AstKind<'_>, label: &LabelIdentifier<'_>) -> RobustaDiagnostic {
+fn missing_label_target(
+    boundary: AstKind<'_>,
+    label: &LabelIdentifier<'_>,
+    ctx: &SemanticBuilder<'_>,
+) -> RobustaDiagnostic {
     if matches!(boundary, AstKind::LambdaExpression(_) | AstKind::SwitchExpression(_)) {
         diagnostics::invalid_label_jump_target(label.span)
     } else {
-        diagnostics::invalid_label_target(label.span)
+        let suggestion = best_match(label.name, collect_label_names(ctx), SUGGESTION_THRESHOLD);
+        diagnostics::invalid_label_target(suggestion, label.span)
     }
+}
+
+fn collect_label_names<'a>(ctx: &SemanticBuilder<'a>) -> Vec<&'a str> {
+    let mut labels = Vec::new();
+    for kind in ctx.nodes.ancestor_kinds(ctx.current_node_id) {
+        if let AstKind::LabeledStatement(labeled_statement) = kind {
+            labels.push(labeled_statement.label.name);
+        } else if is_jump_boundary(kind) {
+            break;
+        }
+    }
+    labels
 }
 
 pub fn check_labeled_statement(stmt: &LabeledStatement, ctx: &SemanticBuilder<'_>) {

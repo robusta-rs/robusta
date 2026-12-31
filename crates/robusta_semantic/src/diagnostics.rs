@@ -20,8 +20,12 @@ pub fn invalid_label_jump_target(span: Span) -> RobustaDiagnostic {
 }
 
 #[cold]
-pub fn invalid_label_target(span: Span) -> RobustaDiagnostic {
-    RobustaDiagnostic::error("Use of undefined label").with_label(span)
+pub fn invalid_label_target(suggestion: Option<&str>, span: Span) -> RobustaDiagnostic {
+    let mut diagnostic = RobustaDiagnostic::error("Use of undefined label").with_label(span);
+    if let Some(suggestion) = suggestion {
+        diagnostic = diagnostic.with_help(format!("Did you mean '{suggestion}'?"));
+    }
+    diagnostic
 }
 
 #[cold]
