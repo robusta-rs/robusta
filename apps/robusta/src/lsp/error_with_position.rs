@@ -75,6 +75,17 @@ pub fn message_to_lsp_diagnostic(
     }
 }
 
+/// Shows a finding with `severity` in place of its own, if the options set one.
+pub fn finding_to_lsp_diagnostic(
+    finding: &LintDiagnostic,
+    severity: Option<DiagnosticSeverity>,
+    uri: &Uri,
+    line_index: &LineIndex,
+) -> Diagnostic {
+    let diagnostic = message_to_lsp_diagnostic(finding.diagnostic(), uri, line_index);
+    Diagnostic { severity: severity.or(diagnostic.severity), ..diagnostic }
+}
+
 /// Shows an error that the baseline hides from `robusta lint` as information.
 pub fn hidden_message_to_lsp_diagnostic(
     message: &RobustaDiagnostic,
@@ -92,13 +103,15 @@ pub fn hidden_message_to_lsp_diagnostic(
     }
 }
 
-/// Returns the fixes of a finding, or `None` if it has none.
+/// Returns the fixes of a finding that `fix_kind` permits, or `None` if it has none.
 pub fn message_to_code_action(
     message: &LintDiagnostic,
+    fix_kind: FixKind,
     line_index: &LineIndex,
 ) -> Option<LinterCodeAction> {
     let rule_name = message.diagnostic().code.as_deref().unwrap_or("this");
-    let fixed_content = [message.fix(), message.ignore_fix()]
+    let fix = message.fix().filter(|fix| fix_kind.can_apply(fix.kind));
+    let fixed_content = [fix, message.ignore_fix()]
         .into_iter()
         .flatten()
         .map(|fix| fix_to_fixed_content(fix, rule_name, line_index))

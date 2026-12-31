@@ -29,9 +29,9 @@ impl FakeToolBuilder {
 }
 
 impl ToolBuilder for FakeToolBuilder {
-    fn build(&self, root_uri: &Uri, _scope: WorkerScope) -> ToolBuildResult {
+    fn build(&self, root_uri: &Uri, _scope: WorkerScope, options: Value) -> ToolBuildResult {
         ToolBuildResult {
-            tool: Box::new(FakeTool { root_uri: root_uri.clone() }),
+            tool: Box::new(FakeTool { root_uri: root_uri.clone(), options }),
             client_messages: self.build_client_message.clone(),
         }
     }
@@ -55,6 +55,7 @@ impl ToolBuilder for FakeToolBuilder {
 
 pub struct FakeTool {
     root_uri: Uri,
+    options: Value,
 }
 
 const WORKSPACE: &str = "file:///path/to/workspace";
@@ -64,6 +65,10 @@ const NESTED_WORKSPACE: &str = "file:///path/to/workspace/nested";
 const FAKE_COMMAND: &str = "fake.command";
 
 impl Tool for FakeTool {
+    fn needs_restart(&self, options: &Value) -> bool {
+        self.options != *options
+    }
+
     fn execute_command(
         &self,
         params: crate::ExecuteCommandParams,
@@ -124,8 +129,10 @@ impl Tool for FakeTool {
         }
 
         let text = document.text.as_deref().unwrap_or("<no content>");
+        let options =
+            if self.options.is_null() { String::new() } else { format!(" with {}", self.options) };
         Ok(Some(vec![Diagnostic {
-            message: Message::String(format!("{}: {text}", self.root_uri)),
+            message: Message::String(format!("{}: {text}{options}", self.root_uri)),
             ..Default::default()
         }]))
     }
@@ -337,6 +344,8 @@ struct InitializeRequestOptions {
     versioned_edits: bool,
     workspace_folders: Option<Vec<WorkspaceFolder>>,
     root_uri: Option<Uri>,
+    workspace_configuration: bool,
+    initialization_options: Option<Value>,
 }
 
 fn initialize_request_workspace_folders(options: InitializeRequestOptions) -> Request {
@@ -362,12 +371,14 @@ fn initialize_request_workspace_folders(options: InitializeRequestOptions) -> Re
                 diagnostics: Some(DiagnosticWorkspaceClientCapabilities {
                     refresh_support: Some(options.pull_mode),
                 }),
+                configuration: Some(options.workspace_configuration),
                 ..Default::default()
             }),
             ..Default::default()
         },
         #[expect(deprecated)]
         root_uri: options.root_uri,
+        initialization_options: options.initialization_options,
         ..Default::default()
     };
 
@@ -402,6 +413,27 @@ fn workspace_folders_changed(
         DidChangeWorkspaceFoldersParams { event: WorkspaceFoldersChangeEvent { added, removed } };
 
     Request::build("workspace/didChangeWorkspaceFolders").params(json!(params)).finish()
+}
+
+/// Answer the request for the configuration of the workspace folders in `configurations`.
+async fn response_to_configuration(server: &mut TestServer, configurations: &[(&str, Value)]) {
+    let request = server.recv_notification().await;
+    assert_eq!(request.method(), "workspace/configuration");
+    let items = configurations
+        .iter()
+        .map(|(uri, _)| json!({ "scopeUri": uri, "section": "robusta_language_server" }))
+        .collect::<Vec<_>>();
+    assert_eq!(request.params(), Some(&json!({ "items": items })));
+
+    let configurations = configurations.iter().map(|(_, options)| options).collect::<Vec<_>>();
+    let response = Response::from_ok(request.id().unwrap().clone(), json!(configurations));
+    server.send_response(response).await;
+}
+
+fn did_change_configuration(settings: Value) -> Request {
+    Request::build("workspace/didChangeConfiguration")
+        .params(json!(DidChangeConfigurationParams { settings }))
+        .finish()
 }
 
 async fn acknowledge_diagnostic_refresh(server: &mut TestServer) {
@@ -643,7 +675,7 @@ mod test_suite {
     }
 
     #[tokio::test]
-    async fn test_workspace_added_shows_client_message() {
+    async fn test_started_worker_shows_client_message() {
         let builder = FakeToolBuilder {
             build_client_message: vec![fake_client_message()],
             ..Default::default()
@@ -671,6 +703,11 @@ mod test_suite {
         let params = show_message.params().unwrap();
         assert_eq!(params["message"], "Fake misconfiguration message");
         assert_eq!(params["type"], json!(MessageType::Warning));
+
+        // So does the worker that starts anew with other options.
+        let settings = json!([{ "workspaceUri": WORKSPACE, "options": { "key": 1 } }]);
+        server.send_request(did_change_configuration(settings)).await;
+        assert_eq!(server.recv_notification().await.method(), "window/showMessage");
 
         server.shutdown(4).await;
     }
@@ -987,6 +1024,277 @@ mod test_suite {
         assert_eq!(server.recv_diagnostics(&file).await, [expected]);
 
         server.shutdown_with_diagnostic_clear(4, vec![Uri::from(file.as_str())]).await;
+    }
+
+    // ── Options ───────────────────────────────────────────────────────────────
+    mod options {
+        use super::*;
+
+        const OTHER_WORKSPACE: &str = "file:///path/to/other";
+
+        fn two_workspaces(options: InitializeRequestOptions) -> Request {
+            initialize_request_workspace_folders(InitializeRequestOptions {
+                workspace_folders: Some(vec![
+                    workspace_folder(WORKSPACE),
+                    workspace_folder(OTHER_WORKSPACE),
+                ]),
+                ..options
+            })
+        }
+
+        /// The message of the diagnostic that the tool of a workspace folder reports.
+        fn message(workspace: &str, options: &Value) -> [Message; 1] {
+            let options =
+                if options.is_null() { String::new() } else { format!(" with {options}") };
+            [Message::String(format!("{workspace}: text{options}"))]
+        }
+
+        fn files() -> [String; 2] {
+            [WORKSPACE, OTHER_WORKSPACE].map(|uri| format!("{uri}/diagnostics.config"))
+        }
+
+        /// Open a file in both workspace folders, whose tools have the given options.
+        async fn open_files(server: &mut TestServer, options: [&Value; 2]) {
+            for ((file, workspace), options) in
+                files().iter().zip([WORKSPACE, OTHER_WORKSPACE]).zip(options)
+            {
+                server.send_request(did_open(file, "text")).await;
+                assert_eq!(server.recv_diagnostics(file).await, message(workspace, options));
+            }
+        }
+
+        /// Shut down and check that no other diagnostics were published before.
+        async fn shutdown(server: &mut TestServer) {
+            server
+                .shutdown_with_diagnostic_clear(
+                    9,
+                    files().iter().map(|file| Uri::from(file.as_str())).collect(),
+                )
+                .await;
+        }
+
+        #[tokio::test]
+        async fn test_initialization_options() {
+            // The folders of the options can have another order, and need not be all of them.
+            let options = json!([
+                { "workspaceUri": "file:///path/to/unknown", "options": { "key": 0 } },
+                { "workspaceUri": OTHER_WORKSPACE, "options": { "key": 1 } },
+            ]);
+            // The client is not asked for the configuration that it has sent.
+            let mut server = new_push_server(two_workspaces(InitializeRequestOptions {
+                workspace_configuration: true,
+                initialization_options: Some(options),
+                ..Default::default()
+            }))
+            .await;
+
+            open_files(&mut server, [&Value::Null, &json!({ "key": 1 })]).await;
+            shutdown(&mut server).await;
+        }
+
+        #[tokio::test]
+        async fn test_initialization_options_without_workspace_configuration() {
+            // Something else than a list of workspace folders sets no options.
+            let mut server = new_push_server(two_workspaces(InitializeRequestOptions {
+                initialization_options: Some(json!({ "key": 1 })),
+                ..Default::default()
+            }))
+            .await;
+
+            open_files(&mut server, [&Value::Null; 2]).await;
+            shutdown(&mut server).await;
+        }
+
+        #[tokio::test]
+        async fn test_workspace_configuration_on_initialized() {
+            let mut server = new_push_server(two_workspaces(InitializeRequestOptions {
+                workspace_configuration: true,
+                initialization_options: Some(json!({ "key": 1 })),
+                ..Default::default()
+            }))
+            .await;
+
+            // A file that opens before the client has answered shows its diagnostics afterwards.
+            let request = server.recv_notification().await;
+            let file = &files()[1];
+            server.send_request(did_open(file, "text")).await;
+            assert_eq!(server.workers(2).await, [WORKSPACE, OTHER_WORKSPACE]);
+            let response =
+                Response::from_ok(request.id().unwrap().clone(), json!([null, { "key": 1 }]));
+            server.send_response(response).await;
+            assert_eq!(
+                server.recv_diagnostics(file).await,
+                message(OTHER_WORKSPACE, &json!({ "key": 1 }))
+            );
+
+            server.shutdown_with_diagnostic_clear(3, vec![Uri::from(file.as_str())]).await;
+        }
+
+        #[tokio::test]
+        async fn test_workspace_configuration_error() {
+            let mut server = new_push_server(two_workspaces(InitializeRequestOptions {
+                workspace_configuration: true,
+                ..Default::default()
+            }))
+            .await;
+
+            let request = server.recv_notification().await;
+            assert_eq!(request.method(), "workspace/configuration");
+            let id = request.id().unwrap().clone();
+            server.send_response(Response::from_error(id, Error::internal_error())).await;
+
+            // The workers start without options.
+            for file in &files() {
+                server.send_request(did_open(file, "text")).await;
+            }
+            for (file, workspace) in files().iter().zip([WORKSPACE, OTHER_WORKSPACE]) {
+                assert_eq!(server.recv_diagnostics(file).await, message(workspace, &Value::Null));
+            }
+            shutdown(&mut server).await;
+        }
+
+        #[tokio::test]
+        async fn test_workspace_added_configuration() {
+            let mut server = new_push_server(initialize_request(InitializeRequestOptions {
+                workspace_configuration: true,
+                ..Default::default()
+            }))
+            .await;
+            response_to_configuration(&mut server, &[(WORKSPACE, Value::Null)]).await;
+
+            // Only the configuration of the added folder is requested.
+            let options = json!({ "key": 1 });
+            server
+                .send_request(workspace_folders_changed(
+                    vec![workspace_folder(OTHER_WORKSPACE)],
+                    vec![],
+                ))
+                .await;
+            response_to_configuration(&mut server, &[(OTHER_WORKSPACE, options.clone())]).await;
+
+            open_files(&mut server, [&Value::Null, &options]).await;
+            shutdown(&mut server).await;
+        }
+
+        #[tokio::test]
+        async fn test_workspace_changes_before_its_configuration() {
+            let mut server = new_push_server(initialize_request(InitializeRequestOptions {
+                workspace_configuration: true,
+                initialization_options: Some(json!([])),
+                ..Default::default()
+            }))
+            .await;
+            let add = || workspace_folders_changed(vec![workspace_folder(OTHER_WORKSPACE)], vec![]);
+            let options = json!({ "key": 1 });
+
+            // A file that opens before the client has answered belongs to the added folder.
+            server.send_request(add()).await;
+            let request = server.recv_notification().await;
+            let file = &files()[1];
+            server.send_request(did_open(file, "text")).await;
+            assert_eq!(server.workers(2).await, [WORKSPACE, OTHER_WORKSPACE]);
+            let id = request.id().unwrap().clone();
+            server.send_response(Response::from_ok(id, json!([options]))).await;
+            assert_eq!(server.recv_diagnostics(file).await, message(OTHER_WORKSPACE, &options));
+            server.send_request(did_close(file)).await;
+
+            // A folder that is removed before the client has answered stays removed.
+            let remove =
+                || workspace_folders_changed(vec![], vec![workspace_folder(OTHER_WORKSPACE)]);
+            server.send_request(remove()).await;
+            assert_eq!(server.recv_diagnostics(file).await, []);
+            server.send_request(add()).await;
+            let request = server.recv_notification().await;
+            server.send_request(remove()).await;
+            assert_eq!(server.workers(3).await, [WORKSPACE]);
+            let id = request.id().unwrap().clone();
+            server.send_response(Response::from_ok(id, json!([options]))).await;
+            assert_eq!(server.workers(4).await, [WORKSPACE]);
+
+            server.shutdown(5).await;
+        }
+
+        #[tokio::test]
+        async fn test_did_change_configuration_passed() {
+            let mut server =
+                new_push_server(two_workspaces(InitializeRequestOptions::default())).await;
+            open_files(&mut server, [&Value::Null; 2]).await;
+
+            // Only the open files of the folder whose options changed are linted again.
+            let options = json!({ "key": 1 });
+            let settings = json!([
+                { "workspaceUri": WORKSPACE, "options": null },
+                { "workspaceUri": OTHER_WORKSPACE, "options": options },
+            ]);
+            let file = &files()[1];
+            server.send_request(did_change_configuration(settings.clone())).await;
+            assert_eq!(server.recv_diagnostics(file).await, message(OTHER_WORKSPACE, &options));
+
+            // The same options again change nothing.
+            server.send_request(did_change_configuration(settings)).await;
+            shutdown(&mut server).await;
+        }
+
+        #[tokio::test]
+        async fn test_did_change_configuration_requested() {
+            let mut server = new_push_server(two_workspaces(InitializeRequestOptions {
+                workspace_configuration: true,
+                initialization_options: Some(json!([])),
+                ..Default::default()
+            }))
+            .await;
+            open_files(&mut server, [&Value::Null; 2]).await;
+
+            let options = json!({ "key": 1 });
+            server.send_request(did_change_configuration(Value::Null)).await;
+            response_to_configuration(
+                &mut server,
+                &[(WORKSPACE, options.clone()), (OTHER_WORKSPACE, Value::Null)],
+            )
+            .await;
+            assert_eq!(server.recv_diagnostics(&files()[0]).await, message(WORKSPACE, &options));
+            shutdown(&mut server).await;
+        }
+
+        #[tokio::test]
+        async fn test_did_change_configuration_unsupported() {
+            let options = json!({ "key": 1 });
+            let mut server = new_push_server(two_workspaces(InitializeRequestOptions {
+                initialization_options: Some(
+                    json!([{ "workspaceUri": WORKSPACE, "options": options }]),
+                ),
+                ..Default::default()
+            }))
+            .await;
+            open_files(&mut server, [&options, &Value::Null]).await;
+
+            // Without options and a way to request them, the folders keep theirs.
+            server.send_request(did_change_configuration(Value::Null)).await;
+            shutdown(&mut server).await;
+        }
+
+        #[tokio::test]
+        async fn test_did_change_configuration_pull_mode() {
+            let mut server = TestServer::new_initialized(
+                |client| create_backend(client, FakeToolBuilder::new(DiagnosticMode::Pull)),
+                two_workspaces(InitializeRequestOptions { pull_mode: true, ..Default::default() }),
+            )
+            .await;
+            let file = &files()[0];
+            server.send_request(did_open(file, "text")).await;
+
+            let options = json!({ "key": 1 });
+            let settings = json!([{ "workspaceUri": WORKSPACE, "options": options }]);
+            server.send_request(did_change_configuration(settings)).await;
+            acknowledge_diagnostic_refresh(&mut server).await;
+
+            server.send_request(diagnostic(2, file)).await;
+            let report = server.recv_response().await.result().unwrap().clone();
+            let [expected] = message(WORKSPACE, &options);
+            assert_eq!(report["items"][0]["message"], json!(expected));
+
+            server.shutdown(3).await;
+        }
     }
 
     // ── Files outside every workspace folder ──────────────────────────────────

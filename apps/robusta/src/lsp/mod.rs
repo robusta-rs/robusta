@@ -11,6 +11,7 @@ use server_tool::ServerToolBuilder;
 mod code_actions;
 mod commands;
 mod error_with_position;
+mod options;
 mod server_formatter;
 mod server_linter;
 mod server_tool;

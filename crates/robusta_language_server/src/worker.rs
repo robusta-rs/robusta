@@ -66,13 +66,32 @@ impl WorkspaceWorker {
         self.scope
     }
 
-    /// Start the tool for the worker.
+    /// Start the tool for the worker, in place of the one that runs.
+    /// This should be called after the client has sent the workspace configuration.
     ///
     /// Returns messages to be sent to the client.
-    pub async fn start_worker(&self) -> Vec<ClientMessage> {
-        let result = self.builder.build(&self.root_uri, self.scope);
+    pub async fn start_worker(&self, options: serde_json::Value) -> Vec<ClientMessage> {
+        let result = self.builder.build(&self.root_uri, self.scope, options);
         *self.tool.write().await = Some(result.tool);
         result.client_messages
+    }
+
+    /// Check if the worker needs to be initialized with options
+    pub async fn needs_init_options(&self) -> bool {
+        self.tool.read().await.is_none()
+    }
+
+    /// Handle server configuration changes from the client.
+    ///
+    /// Returns the messages of the new tool, or `None` if the running one keeps its options.
+    pub async fn did_change_configuration(
+        &self,
+        options: serde_json::Value,
+    ) -> Option<Vec<ClientMessage>> {
+        if self.tool.read().await.as_ref().is_some_and(|tool| !tool.needs_restart(&options)) {
+            return None;
+        }
+        Some(self.start_worker(options).await)
     }
 
     /// Common aggregator for tool-provided diagnostics.

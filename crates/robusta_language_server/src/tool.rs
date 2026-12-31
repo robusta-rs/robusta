@@ -20,13 +20,24 @@ pub trait ToolBuilder: Send + Sync {
     }
 
     /// Build a boxed instance of the tool for the files that `scope` gives the root URI.
-    fn build(&self, root_uri: &Uri, scope: WorkerScope) -> ToolBuildResult;
+    /// The client sent `options` for the root URI, or they are null.
+    fn build(
+        &self,
+        root_uri: &Uri,
+        scope: WorkerScope,
+        options: serde_json::Value,
+    ) -> ToolBuildResult;
 }
 
 /// The diagnostics of one document. `None` leaves the ones already shown in place.
 pub type DiagnosticResult = Result<Option<Vec<Diagnostic>>, String>;
 
 pub trait Tool: Send + Sync {
+    /// Whether the tool must be built again for the options that the client sent.
+    fn needs_restart(&self, _options: &serde_json::Value) -> bool {
+        true
+    }
+
     /// Tries to execute the given command for its document.
     /// If the command is recognized and executed it can return:
     /// - `Ok(Some(WorkspaceEdit))` if the command was executed successfully and produced a workspace edit.

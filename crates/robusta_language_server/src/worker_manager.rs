@@ -3,6 +3,7 @@ use std::{
     sync::Arc,
 };
 
+use serde_json::Value;
 use tokio::sync::{RwLock, RwLockReadGuard};
 use tower_lsp_server::{
     gen_lsp_types::{Uri, WorkspaceFolder},
@@ -228,7 +229,8 @@ impl WorkerManager {
             Arc::clone(&self.tool_builder),
             diagnostic_mode,
         );
-        let client_messages = worker.start_worker().await;
+        // The client sets options only for its workspace folders.
+        let client_messages = worker.start_worker(Value::Null).await;
 
         // Re-check the worker list because a concurrent call (e.g., another
         // `didOpen` or `didChangeWorkspaceFolders`) may have beaten us here.

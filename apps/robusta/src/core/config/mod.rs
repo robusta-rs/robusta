@@ -66,14 +66,23 @@ impl ConfigLoader {
         Ok(loaded)
     }
 
-    /// The configuration at or nearest above `directory`, unless one governs every file.
-    fn load_nearest<'c>(
+    /// The configuration that governs the files in `directory`: the one at or nearest above it,
+    /// or `fallback`.
+    fn load_governing<'c>(
         &self,
         nested: &'c mut Option<ConfigCache<LoadedSelection>>,
+        fallback: &'c mut Result<LoadedSelection, String>,
         directory: &Path,
-    ) -> Result<Option<&'c mut LoadedSelection>, String> {
-        let Some(cache) = nested else { return Ok(None) };
-        cache.resolve(directory, robusta_config::find_config, |_, path| self.load_nested(path))
+    ) -> Result<&'c mut LoadedSelection, String> {
+        if let Some(cache) = nested
+            && let Some(nearest) =
+                cache.resolve(directory, robusta_config::find_config, |_, path| {
+                    self.load_nested(path)
+                })?
+        {
+            return Ok(nearest);
+        }
+        fallback.as_mut().map_err(|error| error.clone())
     }
 
     /// Build the policies of a configuration in the directory `root`.

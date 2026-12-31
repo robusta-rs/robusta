@@ -6,13 +6,13 @@ use tokio::sync::OnceCell;
 use tower_lsp_server::{
     Client, LanguageServer,
     gen_lsp_types::{
-        CodeActionParams, CodeActionResponse, DidChangeTextDocumentParams,
-        DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
-        DidSaveTextDocumentParams, DocumentDiagnosticParams, DocumentDiagnosticReport,
-        DocumentFormattingParams, ExecuteCommandParams, FullDocumentDiagnosticReport,
-        InitializeParams, InitializeResult, InitializedParams, MessageType,
-        RelatedFullDocumentDiagnosticReport, ServerInfo, TextDocumentContentChangeEvent, TextEdit,
-        Uri, WorkspaceFolders,
+        CodeActionParams, CodeActionResponse, ConfigurationItem, DidChangeConfigurationParams,
+        DidChangeTextDocumentParams, DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams,
+        DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentDiagnosticParams,
+        DocumentDiagnosticReport, DocumentFormattingParams, ExecuteCommandParams,
+        FullDocumentDiagnosticReport, InitializeParams, InitializeResult, InitializedParams,
+        MessageType, RelatedFullDocumentDiagnosticReport, ServerInfo,
+        TextDocumentContentChangeEvent, TextEdit, Uri, WorkspaceFolders,
     },
     jsonrpc::{Error, ErrorCode, Result},
 };
@@ -22,7 +22,9 @@ use crate::{
     ClientMessage, DiagnosticResult,
     capabilities::{Capabilities, DiagnosticMode, server_capabilities},
     file_system::LSPFileSystem,
+    options::WorkspaceOption,
     tool_params::CommandArgs,
+    worker::WorkerScope,
     worker_manager::WorkerManager,
 };
 
@@ -65,17 +67,25 @@ pub struct Backend {
 
 impl LanguageServer for Backend {
     /// Initialize the language server with the given parameters.
-    /// This method sets up capabilities, and starts a worker for each workspace folder.
+    /// This method sets up capabilities and a worker for each workspace folder, and starts the
+    /// workers if the client sent the configuration with initialization options.
     ///
     /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#initialize>
     #[expect(deprecated)] // `params.root_uri` is deprecated, we are only falling back to it if no workspace folder is provided
     async fn initialize(&self, params: InitializeParams) -> Result<InitializeResult> {
+        // `initialization_options` can be anything, so we are requesting `workspace/configuration`
+        // when there are no workspace options.
+        let options = params
+            .initialization_options
+            .and_then(|options| serde_json::from_value::<Vec<WorkspaceOption>>(options).ok());
+
         let mut capabilities = Capabilities::from(params.capabilities);
         let mut server_capabilities = server_capabilities();
         self.worker_manager
             .read_tool_builder()
             .server_capabilities(&mut server_capabilities, &mut capabilities);
 
+        info!("initialize: {options:?}");
         info!(
             "{} version: {}",
             self.server_info.name,
@@ -93,9 +103,25 @@ impl LanguageServer for Backend {
         };
         WorkerManager::assert_workspaces_are_valid_paths(&root_uris)?;
 
-        let client_messages =
-            self.start_workspace_workers(root_uris, &capabilities.diagnostic_mode).await;
-        let _ = self.pending_initialization_messages.set(client_messages);
+        let workers = root_uris
+            .into_iter()
+            .map(|uri| self.worker_manager.create_worker(uri, capabilities.diagnostic_mode.clone()))
+            .collect::<Vec<_>>();
+
+        // Without the options, the workers start once the client has answered the request for them.
+        if !capabilities.workspace_configuration || options.is_some() {
+            let options = options.unwrap_or_default();
+            let mut client_messages = vec![];
+            for worker in &workers {
+                let options = options
+                    .iter()
+                    .find(|option| worker.get_root_uri() == &option.workspace_uri)
+                    .map_or_default(|option| option.options.clone());
+                client_messages.extend(worker.start_worker(options).await);
+            }
+            let _ = self.pending_initialization_messages.set(client_messages);
+        }
+        self.worker_manager.add_workers(workers).await;
 
         self.capabilities.set(capabilities).map_err(|err| Error {
             code: ErrorCode::InternalError,
@@ -109,14 +135,20 @@ impl LanguageServer for Backend {
         })
     }
 
-    /// It shows the messages of the workers that started during initialization.
+    /// It shows the messages of the workers that started during initialization, and starts the others
+    /// with the configuration that it requests from the client.
     ///
     /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#initialized>
     async fn initialized(&self, _params: InitializedParams) {
         debug!("server initialized");
 
-        let client_messages =
+        let mut client_messages =
             self.pending_initialization_messages.get().cloned().unwrap_or_default();
+        let (started, messages) = self.start_new_workers().await;
+        client_messages.extend(messages);
+
+        // A file can be opened before the worker of its folder starts.
+        self.revalidate_diagnostics(&self.open_files_of(&started).await).await;
         self.send_client_messages(client_messages).await;
     }
 
@@ -129,6 +161,36 @@ impl LanguageServer for Backend {
         self.file_system.clear();
 
         Ok(())
+    }
+
+    /// This method updates the configuration of each workspace folder's worker, and restarts the
+    /// worker if necessary.
+    ///
+    /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#workspace_didChangeConfiguration>
+    async fn did_change_configuration(&self, params: DidChangeConfigurationParams) {
+        let options = if let Ok(options) =
+            serde_json::from_value::<Vec<WorkspaceOption>>(params.settings)
+        {
+            options
+        } else if self.capabilities().workspace_configuration {
+            let workers = self.worker_manager.read_workers().await;
+            let root_uris = workers
+                .iter()
+                .filter(|worker| worker.scope() == WorkerScope::WorkspaceFolder)
+                .map(|worker| worker.get_root_uri().clone())
+                .collect();
+            drop(workers);
+            self.request_workspace_configuration(root_uris).await
+        } else {
+            warn!(
+                "could not update the configuration for a worker. Send a custom configuration with `workspace/didChangeConfiguration` or support `workspace/configuration`."
+            );
+            return;
+        };
+
+        let (restarted, client_messages) = self.change_workspace_options(options).await;
+        self.revalidate_diagnostics(&self.open_files_of(&restarted).await).await;
+        self.send_client_messages(client_messages).await;
     }
 
     /// The server will start new workers for added workspace folders and stop and remove those
@@ -146,24 +208,24 @@ impl LanguageServer for Backend {
             .await;
         let clearing_diagnostics = WorkerManager::shutdown_workers(workers_to_shutdown).await;
 
-        let root_uris = params.event.added.into_iter().map(|folder| folder.uri).collect();
-        let mut client_messages = self.start_workspace_workers(root_uris, diagnostic_mode).await;
+        let new_workers = params
+            .event
+            .added
+            .into_iter()
+            .map(|folder| self.worker_manager.create_worker(folder.uri, diagnostic_mode.clone()))
+            .collect();
+        self.worker_manager.add_workers(new_workers).await;
 
         self.clear_diagnostics(clearing_diagnostics).await;
 
+        let (_, mut client_messages) = self.start_new_workers().await;
         let open_uris = self.file_system.keys();
         for uri in &open_uris {
             client_messages.extend(
                 self.worker_manager.ensure_worker_for_file_uri(uri, diagnostic_mode.clone()).await,
             );
-            if *diagnostic_mode == DiagnosticMode::Push {
-                self.run_and_publish_diagnostic(uri, None).await;
-            }
         }
-        if *diagnostic_mode == DiagnosticMode::Pull && !open_uris.is_empty() {
-            self.spawn_diagnostic_refresh();
-        }
-
+        self.revalidate_diagnostics(&open_uris).await;
         self.send_client_messages(client_messages).await;
     }
 
@@ -400,22 +462,95 @@ impl Backend {
         self.capabilities.get().expect("capabilities not initialized")
     }
 
-    /// Start a worker for each of the given workspace folders.
-    /// Returns messages to be sent to the client.
-    async fn start_workspace_workers(
-        &self,
-        root_uris: Vec<Uri>,
-        diagnostic_mode: &DiagnosticMode,
-    ) -> Vec<ClientMessage> {
-        let mut client_messages = vec![];
-        let mut workers = vec![];
-        for root_uri in root_uris {
-            let worker = self.worker_manager.create_worker(root_uri, diagnostic_mode.clone());
-            client_messages.extend(worker.start_worker().await);
-            workers.push(worker);
+    /// Start the workers that have no options yet.
+    /// Returns what [`change_workspace_options`](Self::change_workspace_options) does.
+    async fn start_new_workers(&self) -> (Vec<Uri>, Vec<ClientMessage>) {
+        let mut root_uris = vec![];
+        for worker in self.worker_manager.read_workers().await.iter() {
+            if worker.needs_init_options().await {
+                root_uris.push(worker.get_root_uri().clone());
+            }
         }
-        self.worker_manager.add_workers(workers).await;
-        client_messages
+        let options = self.request_workspace_configuration(root_uris).await;
+        self.change_workspace_options(options).await
+    }
+
+    /// Update the options of workspace folders.
+    /// Returns the root URIs of the workers that started anew, and messages to be sent to the client.
+    async fn change_workspace_options(
+        &self,
+        options: Vec<WorkspaceOption>,
+    ) -> (Vec<Uri>, Vec<ClientMessage>) {
+        let mut root_uris = vec![];
+        let mut client_messages = vec![];
+        let workers = self.worker_manager.read_workers().await;
+        for WorkspaceOption { workspace_uri, options } in options {
+            let Some(worker) = workers.iter().find(|worker| {
+                worker.scope() == WorkerScope::WorkspaceFolder
+                    && worker.get_root_uri() == &workspace_uri
+            }) else {
+                continue;
+            };
+            if let Some(messages) = worker.did_change_configuration(options).await {
+                root_uris.push(workspace_uri);
+                client_messages.extend(messages);
+            }
+        }
+        (root_uris, client_messages)
+    }
+
+    /// Request the workspace configuration from the client
+    /// and return the options for each workspace folder.
+    /// They are null if the client does not support the request or fails to answer it.
+    async fn request_workspace_configuration(&self, root_uris: Vec<Uri>) -> Vec<WorkspaceOption> {
+        let mut configurations = vec![];
+        if self.capabilities().workspace_configuration && !root_uris.is_empty() {
+            let items = root_uris
+                .iter()
+                .map(|uri| ConfigurationItem {
+                    scope_uri: Some(uri.clone()),
+                    section: Some("robusta_language_server".into()),
+                })
+                .collect();
+            match self.client.configuration(items).await {
+                Ok(response) => configurations = response,
+                Err(err) => warn!("requesting workspace/configuration failed: {err}"),
+            }
+        }
+        let mut configurations = configurations.into_iter();
+        root_uris
+            .into_iter()
+            .map(|workspace_uri| WorkspaceOption {
+                workspace_uri,
+                options: configurations.next().unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    /// The open files that the workers with the given root URIs are responsible for.
+    async fn open_files_of(&self, root_uris: &[Uri]) -> Vec<Uri> {
+        let mut files = vec![];
+        for uri in self.file_system.keys() {
+            if let Some(worker) = self.worker_manager.get_worker_for_uri(&uri).await
+                && root_uris.contains(worker.get_root_uri())
+            {
+                files.push(uri);
+            }
+        }
+        files
+    }
+
+    /// Provide the diagnostics of open files anew.
+    async fn revalidate_diagnostics(&self, open_uris: &[Uri]) {
+        match self.capabilities().diagnostic_mode {
+            DiagnosticMode::Push => {
+                for uri in open_uris {
+                    self.run_and_publish_diagnostic(uri, None).await;
+                }
+            }
+            DiagnosticMode::Pull if !open_uris.is_empty() => self.spawn_diagnostic_refresh(),
+            DiagnosticMode::Pull | DiagnosticMode::None => {}
+        }
     }
 
     /// Ask the client to refresh pull diagnostics, without awaiting its reply
