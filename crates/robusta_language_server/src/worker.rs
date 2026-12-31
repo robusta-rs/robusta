@@ -1,9 +1,14 @@
-use std::sync::Arc;
+use std::{path::Path, sync::Arc};
 
 use rustc_hash::FxHashSet;
+use serde_json::json;
 use tokio::sync::{Mutex, RwLock};
 use tower_lsp_server::{
-    gen_lsp_types::{CodeActionResponse, TextEdit, Uri, WorkspaceEdit},
+    gen_lsp_types::{
+        BaseUri, CodeActionResponse, DidChangeWatchedFilesRegistrationOptions, FileEvent,
+        FileSystemWatcher, GlobPattern, Pattern, Registration, RelativePattern, TextEdit,
+        Unregistration, Uri, WatchKind, WorkspaceEdit,
+    },
     jsonrpc::Error,
 };
 
@@ -32,6 +37,10 @@ pub struct WorkspaceWorker {
     scope: WorkerScope,
     tool: RwLock<Option<Box<dyn Tool>>>,
     builder: Arc<dyn ToolBuilder>,
+    // The options that the tool was built with
+    options: Mutex<serde_json::Value>,
+    // The patterns of the file watchers that are registered with the client
+    watcher_patterns: Mutex<Vec<Pattern>>,
     // Whether the client is in diagnostic pull mode / push mode, or not supporting diagnostics at all
     diagnostic_mode: DiagnosticMode,
     // Keep track of published diagnostics to clear them on shutdown (only in push mode)
@@ -52,6 +61,8 @@ impl WorkspaceWorker {
             scope,
             tool: RwLock::new(None),
             builder,
+            options: Mutex::default(),
+            watcher_patterns: Mutex::default(),
             diagnostic_mode,
             published_diagnostics: Mutex::new(FxHashSet::default()),
         }
@@ -71,9 +82,35 @@ impl WorkspaceWorker {
     ///
     /// Returns messages to be sent to the client.
     pub async fn start_worker(&self, options: serde_json::Value) -> Vec<ClientMessage> {
+        let mut tool = self.tool.write().await;
+        *self.options.lock().await = options;
+        self.build_tool(&mut tool).await
+    }
+
+    /// Build the tool from its options, while no other build or run of it is in progress.
+    async fn build_tool(&self, tool: &mut Option<Box<dyn Tool>>) -> Vec<ClientMessage> {
+        let options = self.options.lock().await.clone();
         let result = self.builder.build(&self.root_uri, self.scope, options);
-        *self.tool.write().await = Some(result.tool);
+        *tool = Some(result.tool);
         result.client_messages
+    }
+
+    /// Compare the patterns of the running tool with the registered file watchers.
+    ///
+    /// Returns the watchers that the client has to unregister and to register, in this order.
+    pub async fn update_watchers(&self) -> (Option<Unregistration>, Option<Registration>) {
+        let patterns =
+            self.tool.read().await.as_ref().map_or_default(|tool| tool.get_watcher_patterns());
+        let mut registered = self.watcher_patterns.lock().await;
+        if *registered == patterns {
+            return (None, None);
+        }
+        let unregistration =
+            (!registered.is_empty()).then(|| unregistration_watcher_id(&self.root_uri));
+        registered.clone_from(&patterns);
+        let registration =
+            (!patterns.is_empty()).then(|| registration_watcher_id(&self.root_uri, patterns));
+        (unregistration, registration)
     }
 
     /// Check if the worker needs to be initialized with options
@@ -92,6 +129,21 @@ impl WorkspaceWorker {
             return None;
         }
         Some(self.start_worker(options).await)
+    }
+
+    /// Handle file changes that are watched by the client.
+    ///
+    /// Returns the messages of the new tool, or `None` if no change affects the running one.
+    pub async fn did_change_watched_files(
+        &self,
+        changes: &[FileEvent],
+    ) -> Option<Vec<ClientMessage>> {
+        let mut tool = self.tool.write().await;
+        let running = tool.as_ref()?;
+        if !changes.iter().any(|change| running.is_affected_by(&change.uri)) {
+            return None;
+        }
+        Some(self.build_tool(&mut tool).await)
     }
 
     /// Common aggregator for tool-provided diagnostics.
@@ -196,8 +248,48 @@ impl WorkspaceWorker {
         }
     }
 
-    /// Shutdown the worker and return the URIs that need to have their diagnostics removed.
-    pub async fn shutdown(&self) -> Vec<Uri> {
-        self.published_diagnostics.lock().await.drain().collect()
+    /// Shutdown the worker and return the URIs that need to have their diagnostics removed,
+    /// and the file watchers that need to be unregistered.
+    pub async fn shutdown(&self) -> (Vec<Uri>, Option<Unregistration>) {
+        let uris_to_clear_diagnostics =
+            self.published_diagnostics.lock().await.drain().collect::<Vec<_>>();
+        let watchers = std::mem::take(&mut *self.watcher_patterns.lock().await);
+        let unregistration =
+            (!watchers.is_empty()).then(|| unregistration_watcher_id(&self.root_uri));
+        (uris_to_clear_diagnostics, unregistration)
+    }
+}
+
+/// Create an unregistration for a file system watcher
+fn unregistration_watcher_id(root_uri: &Uri) -> Unregistration {
+    Unregistration {
+        id: format!("watcher-{root_uri}"),
+        method: "workspace/didChangeWatchedFiles".to_string(),
+    }
+}
+
+/// Create a registration for a file system watcher for the given patterns
+fn registration_watcher_id(root_uri: &Uri, patterns: Vec<Pattern>) -> Registration {
+    let watchers = patterns
+        .into_iter()
+        .map(|pattern| {
+            let glob_pattern = if Path::new(&pattern).is_absolute() {
+                GlobPattern::Pattern(pattern)
+            } else {
+                GlobPattern::RelativePattern(RelativePattern {
+                    base_uri: BaseUri::Uri(root_uri.clone()),
+                    pattern,
+                })
+            };
+            FileSystemWatcher {
+                glob_pattern,
+                kind: Some(WatchKind::Custom(7)), // created, deleted, changed
+            }
+        })
+        .collect();
+    Registration {
+        id: format!("watcher-{root_uri}"),
+        method: "workspace/didChangeWatchedFiles".to_string(),
+        register_options: Some(json!(DidChangeWatchedFilesRegistrationOptions { watchers })),
     }
 }

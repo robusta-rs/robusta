@@ -7,12 +7,12 @@ use tower_lsp_server::{
     Client, LanguageServer,
     gen_lsp_types::{
         CodeActionParams, CodeActionResponse, ConfigurationItem, DidChangeConfigurationParams,
-        DidChangeTextDocumentParams, DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams,
-        DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentDiagnosticParams,
-        DocumentDiagnosticReport, DocumentFormattingParams, ExecuteCommandParams,
-        FullDocumentDiagnosticReport, InitializeParams, InitializeResult, InitializedParams,
-        MessageType, RelatedFullDocumentDiagnosticReport, ServerInfo,
-        TextDocumentContentChangeEvent, TextEdit, Uri, WorkspaceFolders,
+        DidChangeTextDocumentParams, DidChangeWatchedFilesParams, DidChangeWorkspaceFoldersParams,
+        DidCloseTextDocumentParams, DidOpenTextDocumentParams, DidSaveTextDocumentParams,
+        DocumentDiagnosticParams, DocumentDiagnosticReport, DocumentFormattingParams,
+        ExecuteCommandParams, FullDocumentDiagnosticReport, InitializeParams, InitializeResult,
+        InitializedParams, MessageType, RelatedFullDocumentDiagnosticReport, ServerInfo,
+        TextDocumentContentChangeEvent, TextEdit, Unregistration, Uri, WorkspaceFolders,
     },
     jsonrpc::{Error, ErrorCode, Result},
 };
@@ -136,7 +136,8 @@ impl LanguageServer for Backend {
     }
 
     /// It shows the messages of the workers that started during initialization, and starts the others
-    /// with the configuration that it requests from the client.
+    /// with the configuration that it requests from the client. It also registers file watchers if
+    /// the client supports it.
     ///
     /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#initialized>
     async fn initialized(&self, _params: InitializedParams) {
@@ -150,6 +151,7 @@ impl LanguageServer for Backend {
         // A file can be opened before the worker of its folder starts.
         self.revalidate_diagnostics(&self.open_files_of(&started).await).await;
         self.send_client_messages(client_messages).await;
+        self.update_watchers(vec![]).await;
     }
 
     /// This method clears all diagnostics and the in-memory file system.
@@ -164,7 +166,7 @@ impl LanguageServer for Backend {
     }
 
     /// This method updates the configuration of each workspace folder's worker, and restarts the
-    /// worker if necessary.
+    /// worker if necessary. The file watchers follow the new configuration.
     ///
     /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#workspace_didChangeConfiguration>
     async fn did_change_configuration(&self, params: DidChangeConfigurationParams) {
@@ -191,10 +193,29 @@ impl LanguageServer for Backend {
         let (restarted, client_messages) = self.change_workspace_options(options).await;
         self.revalidate_diagnostics(&self.open_files_of(&restarted).await).await;
         self.send_client_messages(client_messages).await;
+        self.update_watchers(vec![]).await;
+    }
+
+    /// This notification is sent when a file that a tool reads changes (example: `robusta.yaml`).
+    /// The server will re-lint the affected files and send updated diagnostics.
+    ///
+    /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#workspace_didChangeWatchedFiles>
+    async fn did_change_watched_files(&self, params: DidChangeWatchedFilesParams) {
+        let mut restarted = vec![];
+        let mut client_messages = vec![];
+        // A change can affect multiple workers, for example that of a shared configuration file.
+        for worker in self.worker_manager.read_workers().await.iter() {
+            if let Some(messages) = worker.did_change_watched_files(&params.changes).await {
+                restarted.push(worker.get_root_uri().clone());
+                client_messages.extend(messages);
+            }
+        }
+        self.revalidate_diagnostics(&self.open_files_of(&restarted).await).await;
+        self.send_client_messages(client_messages).await;
     }
 
     /// The server will start new workers for added workspace folders and stop and remove those
-    /// of removed ones, including clearing their diagnostics.
+    /// of removed ones, including clearing their diagnostics and unregistering their file watchers.
     ///
     /// An open file can then belong to another worker, which provides its diagnostics anew.
     ///
@@ -206,7 +227,8 @@ impl LanguageServer for Backend {
             .worker_manager
             .update_workspace_folders(&params.event.added, &params.event.removed)
             .await;
-        let clearing_diagnostics = WorkerManager::shutdown_workers(workers_to_shutdown).await;
+        let (clearing_diagnostics, removed_watchers) =
+            WorkerManager::shutdown_workers(workers_to_shutdown).await;
 
         let new_workers = params
             .event
@@ -227,6 +249,7 @@ impl LanguageServer for Backend {
         }
         self.revalidate_diagnostics(&open_uris).await;
         self.send_client_messages(client_messages).await;
+        self.update_watchers(removed_watchers).await;
     }
 
     /// It will save the in-memory file content, if the client sent it.
@@ -301,6 +324,7 @@ impl LanguageServer for Backend {
         if *diagnostic_mode == DiagnosticMode::Push {
             self.run_and_publish_diagnostic(&uri, Some(params.text_document.version)).await;
         }
+        self.update_watchers(vec![]).await;
     }
 
     /// It will remove the in-memory file content.
@@ -316,9 +340,10 @@ impl LanguageServer for Backend {
             worker.remove_uri_cache(uri).await;
         }
 
-        let clearing_diagnostics =
+        let (clearing_diagnostics, removed_watchers) =
             self.worker_manager.try_shutdown_empty_directory(uri, &self.file_system.keys()).await;
         self.clear_diagnostics(clearing_diagnostics).await;
+        self.update_watchers(removed_watchers).await;
     }
 
     /// It will return code actions or commands for the given range.
@@ -525,6 +550,30 @@ impl Backend {
                 options: configurations.next().unwrap_or_default(),
             })
             .collect()
+    }
+
+    /// Unregister `removed` file watchers, and register those that the running tools need.
+    async fn update_watchers(&self, mut removed: Vec<Unregistration>) {
+        if !self.capabilities().dynamic_watchers {
+            return;
+        }
+        let mut added = vec![];
+        for worker in self.worker_manager.read_workers().await.iter() {
+            let (unregistration, registration) = worker.update_watchers().await;
+            removed.extend(unregistration);
+            added.extend(registration);
+        }
+
+        if !removed.is_empty()
+            && let Err(err) = self.client.unregister_capability(removed).await
+        {
+            warn!("sending unregisterCapability.didChangeWatchedFiles failed: {err}");
+        }
+        if !added.is_empty()
+            && let Err(err) = self.client.register_capability(added).await
+        {
+            warn!("sending registerCapability.didChangeWatchedFiles failed: {err}");
+        }
     }
 
     /// The open files that the workers with the given root URIs are responsible for.

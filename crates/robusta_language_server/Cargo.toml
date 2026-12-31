@@ -35,4 +35,4 @@ cow-utils = { workspace = true }
 [dev-dependencies]
 cow-utils = { workspace = true }
 tempfile = { workspace = true }
-tokio = { workspace = true, features = ["io-util", "macros"] }
+tokio = { workspace = true, features = ["io-util", "macros", "time"] }

@@ -2,27 +2,31 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use robusta_config::CONFIG_FILE_NAME;
 use robusta_language_server::{
     Capabilities, ClientMessage, CodeActionParams, DiagnosticResult, ExecuteCommandParams,
     ResolvedPath, TextDocument, Tool, ToolBuildResult, ToolBuilder, WorkerScope,
-    uri_utils::uri_to_file_path,
+    uri_utils::uri_to_file_path, utils::path_to_watch_pattern,
 };
 use robusta_linter::RunOptions;
 use serde_json::Value;
 use tower_lsp_server::{
     gen_lsp_types::{
-        CodeActionResponse, MessageType, ServerCapabilities, TextEdit, Uri, WorkspaceEdit,
+        CodeActionResponse, MessageType, Pattern, ServerCapabilities, TextEdit, Uri, WorkspaceEdit,
     },
     jsonrpc::Error,
 };
 
 use crate::{
-    baseline::{Baseline, Mode},
-    core::config::SelectionFeatures,
+    baseline::{self, Baseline, Mode},
+    core::config::{SelectionFeatures, editorconfig},
     lsp::{options::ServerOptions, server_formatter::ServerFormatter, server_linter::ServerLinter},
     utils::normalize_path,
     walk::{SelectedFile, SelectionScope},
 };
+
+/// The files besides `robusta.yaml` that apply to every directory below their own.
+const INHERITED_FILES: [&str; 3] = [editorconfig::FILE_NAME, ".gitignore", ".git/info/exclude"];
 
 pub struct ServerToolBuilder;
 
@@ -49,19 +53,20 @@ impl ServerToolBuilder {
         );
         let scope = Arc::new(ServerScope {
             root_path: root_path.clone(),
+            worker_scope: scope,
             selection: Mutex::new(selection),
         });
         let formatter = options.format_enable.then(|| ServerFormatter::new(Arc::clone(&scope)));
         let linter = options.lint_enable.then(|| {
             let baseline = Baseline::load(root_path, Mode::Enforce);
             errors.extend(baseline.as_ref().err().cloned());
-            ServerLinter::new(scope, baseline, Arc::clone(&options))
+            ServerLinter::new(Arc::clone(&scope), baseline, Arc::clone(&options))
         });
         let client_messages = errors
             .into_iter()
             .map(|message| ClientMessage { message, r#type: MessageType::Error })
             .collect();
-        (ServerTool { options, formatter, linter }, client_messages)
+        (ServerTool { options, scope, formatter, linter }, client_messages)
     }
 }
 
@@ -84,6 +89,7 @@ impl ToolBuilder for ServerToolBuilder {
 /// The formatter and the linter of one root, each unless its options turn it off.
 pub struct ServerTool {
     options: Arc<ServerOptions>,
+    scope: Arc<ServerScope>,
     formatter: Option<ServerFormatter>,
     linter: Option<ServerLinter>,
 }
@@ -91,6 +97,31 @@ pub struct ServerTool {
 impl Tool for ServerTool {
     fn needs_restart(&self, options: &Value) -> bool {
         *self.options != ServerOptions::from(options)
+    }
+
+    fn get_watcher_patterns(&self) -> Vec<Pattern> {
+        let is_recursive = self.scope.worker_scope == WorkerScope::WorkspaceFolder;
+        let pattern = |file: &str, is_recursive: bool| {
+            if is_recursive { format!("**/{file}") } else { file.to_string() }
+        };
+        let config = match self.config_path() {
+            Some(path) => {
+                path_to_watch_pattern(path.strip_prefix(&self.scope.root_path).unwrap_or(&path))
+            }
+            // Watch subdirectories too only when nested config discovery is on.
+            None => pattern(CONFIG_FILE_NAME, is_recursive && !self.options.disable_nested_config),
+        };
+        let mut patterns = vec![config, baseline::FILE_NAME.to_string()];
+        patterns.extend(INHERITED_FILES.map(|file| pattern(file, is_recursive)));
+        patterns
+    }
+
+    fn is_affected_by(&self, changed_uri: &Uri) -> bool {
+        let is_config = self.config_path().is_some_and(|path| {
+            ResolvedPath::try_from(changed_uri)
+                .is_ok_and(|changed| changed.as_path() == ResolvedPath::from(path).as_path())
+        });
+        is_config || self.scope.reads(changed_uri)
     }
 
     fn execute_command(
@@ -133,9 +164,18 @@ impl Tool for ServerTool {
     }
 }
 
+impl ServerTool {
+    /// The configuration file that the client chose.
+    fn config_path(&self) -> Option<PathBuf> {
+        let config_path = self.options.config_path.as_ref()?;
+        Some(normalize_path(self.scope.root_path.join(config_path)))
+    }
+}
+
 /// Selects files as a run in the root directory does.
 pub struct ServerScope {
     root_path: PathBuf,
+    worker_scope: WorkerScope,
     selection: Mutex<SelectionScope>,
 }
 
@@ -149,6 +189,26 @@ impl ServerScope {
     ) -> Result<Option<SelectedFile>, String> {
         let Some(path) = self.path_below_root(uri) else { return Ok(None) };
         self.selection.lock().expect("no selection panicked").select_file(path, features)
+    }
+
+    /// Whether a run reads the file of `uri`, or would if it existed, for the Java files that it
+    /// selects.
+    fn reads(&self, uri: &Uri) -> bool {
+        let Some(path) = uri_to_file_path(uri).map(normalize_path) else { return false };
+        let path_below_root = self.path_below_root(uri);
+        if path_below_root == Some(self.root_path.join(baseline::FILE_NAME)) {
+            return true;
+        }
+        let mut inherited_files = INHERITED_FILES.iter().chain([&CONFIG_FILE_NAME]);
+        let Some(file) = inherited_files.find(|file| path.ends_with(file)) else { return false };
+        if path_below_root.is_some() && self.worker_scope == WorkerScope::WorkspaceFolder {
+            return true;
+        }
+        let root = ResolvedPath::from(self.root_path.clone());
+        let directory = path.ancestors().nth(Path::new(file).components().count());
+        directory.is_some_and(|directory| {
+            root.as_path().starts_with(ResolvedPath::from(directory.to_path_buf()).as_path())
+        })
     }
 
     /// The main configuration's run-wide options.
@@ -178,5 +238,56 @@ pub fn read_text<'a>(document: &'a TextDocument, path: &Path) -> Result<Cow<'a, 
         None => std::fs::read_to_string(path)
             .map(Cow::Owned)
             .map_err(|e| format!("Failed to read file: {e}")),
+    }
+}
+
+#[cfg(test)]
+mod test_watchers {
+    use cow_utils::CowUtils;
+    use robusta_language_server::{Tool, WorkerScope};
+    use serde_json::{Value, json};
+
+    use crate::lsp::{server_tool::ServerToolBuilder, tester::Tester};
+
+    fn get_watcher_patterns(scope: WorkerScope, options: &Value) -> Vec<String> {
+        let root_uri = Tester::new("fixtures/lsp/no_errors").get_root_uri();
+        ServerToolBuilder::build(&root_uri, scope, options).0.get_watcher_patterns()
+    }
+
+    #[test]
+    fn test_workspace_folder() {
+        let absolute = std::env::temp_dir().join("robusta.yaml");
+        let absolute = absolute.to_str().unwrap();
+        for (options, config) in [
+            (json!({}), "**/robusta.yaml"),
+            (json!({ "disableNestedConfig": true }), "robusta.yaml"),
+            (json!({ "configPath": "./config/../{custom}.yaml" }), r"\{custom\}.yaml"),
+            (json!({ "configPath": absolute }), &absolute.cow_replace('\\', "/")),
+        ] {
+            assert_eq!(
+                get_watcher_patterns(WorkerScope::WorkspaceFolder, &options),
+                [
+                    config,
+                    "robusta-suppressions.json",
+                    "**/.editorconfig",
+                    "**/.gitignore",
+                    "**/.git/info/exclude",
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn test_directory() {
+        assert_eq!(
+            get_watcher_patterns(WorkerScope::Directory, &Value::Null),
+            [
+                "robusta.yaml",
+                "robusta-suppressions.json",
+                ".editorconfig",
+                ".gitignore",
+                ".git/info/exclude",
+            ]
+        );
     }
 }

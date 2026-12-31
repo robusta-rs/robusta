@@ -18,6 +18,8 @@ pub struct Capabilities {
     pub workspace_apply_edit: bool,
     /// Whether the client supports the `workspace/configuration` request.
     pub workspace_configuration: bool,
+    /// Whether the client supports registering file watchers.
+    pub dynamic_watchers: bool,
     /// Whether the client supports edits that name the version of the document.
     pub versioned_edits: bool,
     /// The diagnostic mode the server should use, should be overridden by the tool implementation.
@@ -41,6 +43,12 @@ impl From<ClientCapabilities> for Capabilities {
             .as_ref()
             .is_some_and(|workspace| workspace.configuration.is_some_and(|config| config));
 
+        let dynamic_watchers = value.workspace.as_ref().is_some_and(|workspace| {
+            workspace.did_change_watched_files.is_some_and(|watched_files| {
+                watched_files.dynamic_registration.is_some_and(|dynamic| dynamic)
+            })
+        });
+
         let versioned_edits = value.workspace.as_ref().is_some_and(|workspace| {
             workspace.workspace_edit.as_ref().is_some_and(|edit| {
                 edit.document_changes.is_some_and(|document_changes| document_changes)
@@ -60,6 +68,7 @@ impl From<ClientCapabilities> for Capabilities {
         Self {
             workspace_apply_edit,
             workspace_configuration,
+            dynamic_watchers,
             versioned_edits,
             pull_diagnostics,
             refresh_diagnostics,

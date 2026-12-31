@@ -69,6 +69,17 @@ impl Tool for FakeTool {
         self.options != *options
     }
 
+    fn get_watcher_patterns(&self) -> Vec<Pattern> {
+        match self.options.get("watch") {
+            Some(patterns) => serde_json::from_value(patterns.clone()).unwrap(),
+            None => vec!["**/fake.config".to_string()],
+        }
+    }
+
+    fn is_affected_by(&self, changed_uri: &Uri) -> bool {
+        changed_uri.0 == format!("{}/tool.config", self.root_uri)
+    }
+
     fn execute_command(
         &self,
         params: crate::ExecuteCommandParams,
@@ -345,6 +356,7 @@ struct InitializeRequestOptions {
     workspace_folders: Option<Vec<WorkspaceFolder>>,
     root_uri: Option<Uri>,
     workspace_configuration: bool,
+    dynamic_watchers: bool,
     initialization_options: Option<Value>,
 }
 
@@ -372,6 +384,10 @@ fn initialize_request_workspace_folders(options: InitializeRequestOptions) -> Re
                     refresh_support: Some(options.pull_mode),
                 }),
                 configuration: Some(options.workspace_configuration),
+                did_change_watched_files: Some(DidChangeWatchedFilesClientCapabilities {
+                    dynamic_registration: Some(options.dynamic_watchers),
+                    ..Default::default()
+                }),
                 ..Default::default()
             }),
             ..Default::default()
@@ -434,6 +450,58 @@ fn did_change_configuration(settings: Value) -> Request {
     Request::build("workspace/didChangeConfiguration")
         .params(json!(DidChangeConfigurationParams { settings }))
         .finish()
+}
+
+fn did_change_watched_files(uris: &[&str]) -> Request {
+    let changes = uris
+        .iter()
+        .map(|uri| FileEvent { uri: Uri::from(*uri), kind: FileChangeType::Changed })
+        .collect();
+
+    Request::build("workspace/didChangeWatchedFiles")
+        .params(json!(DidChangeWatchedFilesParams { changes }))
+        .finish()
+}
+
+/// Receive a request that registers the file watchers of `workers`, each with its patterns.
+async fn acknowledge_registrations(server: &mut TestServer, workers: &[(&str, &[&str])]) {
+    let request = server.recv_notification().await;
+    assert_eq!(request.method(), "client/registerCapability");
+    let registrations = workers
+        .iter()
+        .map(|(root, patterns)| {
+            let watchers = patterns
+                .iter()
+                .map(|pattern| {
+                    let glob_pattern = if pattern.starts_with('/') {
+                        json!(pattern)
+                    } else {
+                        json!({ "baseUri": root, "pattern": pattern })
+                    };
+                    json!({ "globPattern": glob_pattern, "kind": 7 })
+                })
+                .collect::<Vec<_>>();
+            json!({
+                "id": format!("watcher-{root}"),
+                "method": "workspace/didChangeWatchedFiles",
+                "registerOptions": { "watchers": watchers },
+            })
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(request.params(), Some(&json!({ "registrations": registrations })));
+    server.send_ack(request.id().unwrap()).await;
+}
+
+/// Receive a request that unregisters the file watchers of the worker for `root`.
+async fn acknowledge_unregistration(server: &mut TestServer, root: &str) {
+    let request = server.recv_notification().await;
+    assert_eq!(request.method(), "client/unregisterCapability");
+    let unregistration = json!({
+        "id": format!("watcher-{root}"),
+        "method": "workspace/didChangeWatchedFiles",
+    });
+    assert_eq!(request.params(), Some(&json!({ "unregisterations": [unregistration] })));
+    server.send_ack(request.id().unwrap()).await;
 }
 
 async fn acknowledge_diagnostic_refresh(server: &mut TestServer) {
@@ -1292,6 +1360,176 @@ mod test_suite {
             let report = server.recv_response().await.result().unwrap().clone();
             let [expected] = message(WORKSPACE, &options);
             assert_eq!(report["items"][0]["message"], json!(expected));
+
+            server.shutdown(3).await;
+        }
+    }
+
+    // ── Watched files ─────────────────────────────────────────────────────────
+    mod watched_files {
+        use super::*;
+
+        const DEFAULT_PATTERNS: &[&str] = &["**/fake.config"];
+
+        async fn new_server(options: InitializeRequestOptions) -> TestServer {
+            new_push_server(initialize_request(InitializeRequestOptions {
+                dynamic_watchers: true,
+                ..options
+            }))
+            .await
+        }
+
+        /// The options that make a tool have other patterns.
+        fn watch(patterns: &[&str]) -> Value {
+            json!({ "watch": patterns })
+        }
+
+        fn change_options(options: &Value) -> Request {
+            did_change_configuration(json!([{ "workspaceUri": WORKSPACE, "options": options }]))
+        }
+
+        #[tokio::test]
+        async fn test_watchers_follow_the_options() {
+            let mut server = new_server(InitializeRequestOptions {
+                workspace_configuration: true,
+                ..Default::default()
+            })
+            .await;
+            let patterns = ["fake.config"];
+            response_to_configuration(&mut server, &[(WORKSPACE, watch(&patterns))]).await;
+            acknowledge_registrations(&mut server, &[(WORKSPACE, &patterns)]).await;
+
+            // The new tool has the same patterns.
+            let mut options = watch(&patterns);
+            options["key"] = json!(1);
+            server.send_request(change_options(&options)).await;
+
+            #[cfg(not(target_os = "windows"))] // the path is not absolute there
+            let patterns = ["fake.config", "/path/to/shared/fake.config"];
+            #[cfg(target_os = "windows")]
+            let patterns = ["fake.config", "shared/fake.config"];
+            server.send_request(change_options(&watch(&patterns))).await;
+            acknowledge_unregistration(&mut server, WORKSPACE).await;
+            acknowledge_registrations(&mut server, &[(WORKSPACE, &patterns)]).await;
+
+            server.send_request(change_options(&watch(&[]))).await;
+            acknowledge_unregistration(&mut server, WORKSPACE).await;
+
+            server.send_request(change_options(&Value::Null)).await;
+            acknowledge_registrations(&mut server, &[(WORKSPACE, DEFAULT_PATTERNS)]).await;
+
+            server.shutdown(2).await;
+        }
+
+        #[tokio::test]
+        async fn test_watchers_follow_the_workspace_folders() {
+            let mut server = new_server(InitializeRequestOptions::default()).await;
+            acknowledge_registrations(&mut server, &[(WORKSPACE, DEFAULT_PATTERNS)]).await;
+
+            let [added, removed] =
+                [NESTED_WORKSPACE, WORKSPACE].map(|uri| vec![workspace_folder(uri)]);
+            server.send_request(workspace_folders_changed(added, removed)).await;
+            acknowledge_unregistration(&mut server, WORKSPACE).await;
+            acknowledge_registrations(&mut server, &[(NESTED_WORKSPACE, DEFAULT_PATTERNS)]).await;
+
+            server.shutdown(2).await;
+        }
+
+        #[tokio::test]
+        #[cfg(not(target_os = "windows"))] // the parent directory of a non-windows path has another URI there
+        async fn test_watchers_outside_workspace_folders() {
+            let mut server = new_server(InitializeRequestOptions::default()).await;
+            acknowledge_registrations(&mut server, &[(WORKSPACE, DEFAULT_PATTERNS)]).await;
+
+            let outside = "file:///path/to/outside";
+            let files = ["a.txt", "b.txt"].map(|file| format!("{outside}/{file}"));
+            for file in &files {
+                server.send_request(did_open(file, "text")).await;
+            }
+            acknowledge_registrations(&mut server, &[(outside, DEFAULT_PATTERNS)]).await;
+            for file in &files {
+                server.send_request(did_close(file)).await;
+            }
+            acknowledge_unregistration(&mut server, outside).await;
+
+            server.shutdown(2).await;
+        }
+
+        #[tokio::test]
+        async fn test_change_revalidates_the_open_files_of_its_worker() {
+            let builder = FakeToolBuilder {
+                build_client_message: vec![fake_client_message()],
+                ..FakeToolBuilder::new(DiagnosticMode::Push)
+            };
+            let mut server = TestServer::new_initialized(
+                |client| create_backend(client, builder),
+                initialize_request_workspace_folders(InitializeRequestOptions {
+                    workspace_folders: Some(vec![
+                        workspace_folder(WORKSPACE),
+                        workspace_folder(NESTED_WORKSPACE),
+                    ]),
+                    initialization_options: Some(json!([
+                        { "workspaceUri": NESTED_WORKSPACE, "options": { "key": 1 } },
+                    ])),
+                    ..Default::default()
+                }),
+            )
+            .await;
+            for _ in 0..2 {
+                assert_eq!(server.recv_notification().await.method(), "window/showMessage");
+            }
+            let files =
+                [WORKSPACE, NESTED_WORKSPACE].map(|uri| format!("{uri}/diagnostics.config"));
+            for file in &files {
+                server.send_request(did_open(file, "text")).await;
+                assert_eq!(server.recv_diagnostics(file).await.len(), 1);
+            }
+
+            // The tool is built once for all changes, with the options that it had.
+            let changed = format!("{NESTED_WORKSPACE}/tool.config");
+            let unknown = format!("{NESTED_WORKSPACE}/unknown.config");
+            server.send_request(did_change_watched_files(&[&unknown, &changed, &changed])).await;
+            let expected = Message::String(format!("{NESTED_WORKSPACE}: text with {{\"key\":1}}"));
+            assert_eq!(server.recv_diagnostics(&files[1]).await, [expected]);
+            assert_eq!(server.recv_notification().await.method(), "window/showMessage");
+
+            server.send_request(did_change_watched_files(&[&unknown])).await;
+            server.send_request(did_change_watched_files(&[])).await;
+            assert_eq!(server.workers(2).await, [WORKSPACE, NESTED_WORKSPACE]);
+
+            // Nothing else was sent before.
+            let uris = files.iter().map(|file| Uri::from(file.as_str())).collect();
+            server.shutdown_with_diagnostic_clear(3, uris).await;
+        }
+
+        /// A client can request diagnostics before it replies to a refresh request, so the server
+        /// has to answer while more replies are outstanding than it handles messages at once.
+        #[tokio::test]
+        async fn test_outstanding_diagnostic_refreshes_do_not_wedge_the_server() {
+            let mut server = TestServer::new_initialized(
+                |client| create_backend(client, FakeToolBuilder::new(DiagnosticMode::Pull)),
+                initialize_request(InitializeRequestOptions {
+                    pull_mode: true,
+                    ..Default::default()
+                }),
+            )
+            .await;
+            let file = format!("{WORKSPACE}/diagnostics.config");
+            server.send_request(did_open(&file, "text")).await;
+
+            for _ in 0..4 {
+                let changed = format!("{WORKSPACE}/tool.config");
+                server.send_request(did_change_watched_files(&[&changed])).await;
+                let refresh_request = server.recv_notification().await;
+                assert_eq!(refresh_request.method(), "workspace/diagnostic/refresh");
+            }
+
+            server.send_request(diagnostic(2, &file)).await;
+            let response =
+                tokio::time::timeout(std::time::Duration::from_secs(10), server.recv_response())
+                    .await
+                    .expect("the server answers while refresh replies are outstanding");
+            assert_eq!(response.id(), &Id::Number(2));
 
             server.shutdown(3).await;
         }

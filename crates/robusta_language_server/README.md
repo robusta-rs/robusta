@@ -92,6 +92,12 @@ The client can pass the workspace options like following:
 ### [initialized](https://microsoft.github.io/language-server-protocol/specification#initialized)
 
 When the client did not pass the workspace options in [initialize](#initialize), the server will request them for every workspace folder with [workspace/configuration](#workspaceconfiguration).
+The server will tell the client with [client/registerCapability](#clientregistercapability) to watch the files that decide what it reports:
+
+- `robusta.yaml`, or the file that `configPath` names
+- `.editorconfig`
+- `.gitignore` and `.git/info/exclude`
+- `robusta-suppressions.json`
 
 ### [shutdown](https://microsoft.github.io/language-server-protocol/specification#shutdown)
 
@@ -125,9 +131,19 @@ The client can pass the workspace options like following:
 
 When the client does not pass workspace options, the server will request them with [workspace/configuration](#workspaceconfiguration).
 A workspace folder that is not in the list keeps its options.
+When `configPath` or `disableNestedConfig` changed, the server will tell the client with [client/unregisterCapability](#clientunregistercapability) and [client/registerCapability](#clientregistercapability) to watch other files.
 
 When the options of a workspace folder changed and the server is using [Push Mode](#diagnostics-modes),
 the server will revalidate the diagnostics for the open files of that folder and send one or more [textDocument/publishDiagnostics](#textdocumentpublishdiagnostics) notifications to the client.
+When the server is using [Pull Mode](#diagnostics-modes),
+the server will tell the client to revalidate all diagnostics with [`workspace/diagnostic/refresh`](#workspacediagnosticrefresh).
+
+#### [workspace/didChangeWatchedFiles](https://microsoft.github.io/language-server-protocol/specification#workspace_didChangeWatchedFiles)
+
+The server expects this notification when one of the [watched files](#initialized) is changed, added or deleted.
+For each workspace folder that the change affects, it will read those files again.
+When the server is using [Push Mode](#diagnostics-modes),
+the server will revalidate the diagnostics for the open files of those folders and send one or more [textDocument/publishDiagnostics](#textdocumentpublishdiagnostics) notifications to the client.
 When the server is using [Pull Mode](#diagnostics-modes),
 the server will tell the client to revalidate all diagnostics with [`workspace/diagnostic/refresh`](#workspacediagnosticrefresh).
 
@@ -135,6 +151,7 @@ the server will tell the client to revalidate all diagnostics with [`workspace/d
 
 The server expects this notification when adding or removing workspace folders.
 The server will request the options of the added folders with [workspace/configuration](#workspaceconfiguration), if the client supports it.
+The server will tell the client with [client/registerCapability](#clientregistercapability) to watch the files of the added folders, and with [client/unregisterCapability](#clientunregistercapability) to stop watching those of the removed ones.
 When the server is using [Push Mode](#diagnostics-modes),
 the server will revalidate the diagnostics for all open files and send one or more [textDocument/publishDiagnostics](#textdocumentpublishdiagnostics) notifications to the client.
 When the server is using [Pull Mode](#diagnostics-modes),
@@ -150,6 +167,7 @@ Executes a [Command](https://microsoft.github.io/language-server-protocol/specif
 
 The server will cache the internal content of the text document.
 When the server is using [Push Mode](#diagnostics-modes), the server will validate the text document and send a [textDocument/publishDiagnostics](#textdocumentpublishdiagnostics) notification to the client.
+For the first open file of a directory outside every workspace folder, the server will also tell the client with [client/registerCapability](#clientregistercapability) to watch the files of that directory.
 
 #### [textDocument/didSave](https://microsoft.github.io/language-server-protocol/specification#textDocument_didSave)
 
@@ -164,7 +182,7 @@ the server will validate the text document and send a [textDocument/publishDiagn
 
 #### [textDocument/didClose](https://microsoft.github.io/language-server-protocol/specification#textDocument_didClose)
 
-It will remove the cached content. For the last open file of a directory outside every workspace folder, it will also reset the diagnostics of that directory.
+It will remove the cached content. For the last open file of a directory outside every workspace folder, it will also reset the diagnostics of that directory and stop watching its files.
 
 #### [textDocument/codeAction](https://microsoft.github.io/language-server-protocol/specification#textDocument_codeAction)
 
@@ -180,6 +198,17 @@ The server will lint the file and report the diagnostics back to the client.
 Returns a list of [TextEdit](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#textEdit)
 
 ## Optional LSP Specifications from Client
+
+### Client
+
+#### [client/registerCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#client_registerCapability)
+
+The server will send this request to watch for specific files. The method `workspace/didChangeWatchedFiles` will be used with custom `registerOptions`.
+It will only be sent when the `ClientCapabilities` has `workspace.didChangeWatchedFiles.dynamicRegistration` set to true.
+
+#### [client/unregisterCapability](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#client_unregisterCapability)
+
+The server will send this request to stop watching for specific files. The `id` will match from [client/registerCapability](#clientregistercapability).
 
 ### TextDocument
 
@@ -203,7 +232,7 @@ The server will send this request to apply the edit of a [workspace command](#wo
 #### [workspace/diagnostic/refresh](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#diagnostic_refresh)
 
 When the server is using the [Pull Mode](#diagnostics-modes) it will request the client sometimes to re-pull the diagnostics.
-This will happen when changing workspace folders or their options.
+This will happen when changing watched files, workspace folders or their options.
 
 #### [workspace/configuration](https://microsoft.github.io/language-server-protocol/specifications/lsp/3.17/specification/#workspace_configuration)
 

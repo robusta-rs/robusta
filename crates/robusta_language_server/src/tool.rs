@@ -1,6 +1,6 @@
 use tower_lsp_server::{
     gen_lsp_types::{
-        CodeActionResponse, Diagnostic, MessageType, ServerCapabilities, TextEdit, Uri,
+        CodeActionResponse, Diagnostic, MessageType, Pattern, ServerCapabilities, TextEdit, Uri,
         WorkspaceEdit,
     },
     jsonrpc::{Error, ErrorCode},
@@ -36,6 +36,19 @@ pub trait Tool: Send + Sync {
     /// Whether the tool must be built again for the options that the client sent.
     fn needs_restart(&self, _options: &serde_json::Value) -> bool {
         true
+    }
+
+    /// Get the file watcher patterns for this tool.
+    /// These patterns will be used to watch for file changes relevant to the tool.
+    fn get_watcher_patterns(&self) -> Vec<Pattern> {
+        Vec::new()
+    }
+
+    /// Whether the tool must be built again after a change of the given file.
+    ///
+    /// The given URI may not match the watch patterns or may be irrelevant for the workspace.
+    fn is_affected_by(&self, _changed_uri: &Uri) -> bool {
+        false
     }
 
     /// Tries to execute the given command for its document.
