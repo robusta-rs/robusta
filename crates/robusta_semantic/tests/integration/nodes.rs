@@ -300,8 +300,8 @@ fn switch_cases_are_children_of_their_switch_in_source_order() {
     );
 
     let scoping = semantic.scoping();
-    let (_, local) = symbol(scoping, SymbolKind::LocalVariable, "y");
-    let owner = scoping.scope(local.scope_id()).owner_node_id();
+    let local = symbol(scoping, SymbolKind::LocalVariable, "y");
+    let owner = scoping.get_node_id(scoping.symbol_scope_id(local));
     assert!(matches!(nodes.kind(owner), AstKind::SwitchStatement(_)));
 }
 

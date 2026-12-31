@@ -1,6 +1,6 @@
 use robusta_allocator::Allocator;
 use robusta_ast::AstKind;
-use robusta_semantic::{NodeId, SemanticBuilder, Symbol};
+use robusta_semantic::{NodeId, SemanticBuilder};
 
 use crate::util::{build, parse_unit};
 
@@ -61,15 +61,14 @@ fn only_a_single_type_or_static_import_binds() {
         import a.List; import static a.B.max; class C {}";
     let allocator = Allocator::new();
     let semantic = build(&allocator, source);
-    let imports = semantic
-        .scoping()
-        .symbols()
-        .iter()
-        .filter(|symbol| symbol.kind().is_import())
-        .map(Symbol::name)
+    let scoping = semantic.scoping();
+    let imports = scoping
+        .symbol_ids()
+        .filter(|&id| scoping.symbol_kind(id).is_import())
+        .map(|id| scoping.symbol_name(id))
         .collect::<Vec<_>>();
     assert_eq!(imports, ["List", "List", "max"]);
-    assert!(semantic.scoping().symbols().iter().all(|symbol| symbol.name() != "q"));
+    assert!(scoping.symbol_ids().all(|id| scoping.symbol_name(id) != "q"));
 }
 
 #[test]

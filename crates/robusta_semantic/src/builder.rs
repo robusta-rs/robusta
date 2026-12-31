@@ -24,9 +24,9 @@ use robusta_str::Ident;
 use robusta_syntax::operator::AssignOp;
 
 use crate::{
-    AstNodes, NodeId, Reference, ReferenceKind, ScopeId, Scoping, Semantic, Symbol, SymbolId,
-    SymbolKind, binder::Binder, checker, completion::can_complete_normally,
-    diagnostics::redeclaration,
+    AstNodes, NodeId, Reference, ReferenceKind, ScopeId, Scoping, Semantic, SymbolId, SymbolKind,
+    binder::Binder, checker, completion::can_complete_normally, diagnostics::redeclaration,
+    stats::Stats,
 };
 
 /// Builds [`Semantic`] in one traversal of a compilation unit.
@@ -87,6 +87,17 @@ impl<'a> SemanticBuilder<'a> {
 
     /// Build nodes, scopes, symbols, and references in source order.
     pub fn build(mut self, unit: &'a CompilationUnit<'a>) -> SemanticBuilderReturn<'a> {
+        // Use estimated counts of nodes, scopes, symbols, and references to pre-allocate capacity
+        // in `AstNodes` and `Scoping`.
+        //
+        // This means that as we traverse the AST and fill up these structures with data,
+        // they rarely need to grow and reallocate - which is an expensive operation as it
+        // involves copying all the memory from the old allocation to the new one.
+        let stats = Stats::estimate(unit.source_text.len());
+        self.nodes.reserve(stats.nodes);
+        self.scoping = Scoping::with_capacity(stats.symbols, stats.references, stats.scopes);
+        self.symbol_parts.reserve_exact(stats.symbols);
+
         self.visit_compilation_unit(unit);
 
         self.scoping.index_symbols(&self.symbol_parts);
@@ -119,7 +130,7 @@ impl<'a> SemanticBuilder<'a> {
         name: &BindingIdentifier<'a>,
         kind: SymbolKind,
     ) -> Option<SymbolId> {
-        let window = Span::new(0, self.scoping.scope(self.current_scope_id).span.end);
+        let window = Span::new(0, self.scoping.scope_span(self.current_scope_id).end);
         self.declare_symbol_within(name, kind, window)
     }
 
@@ -129,14 +140,13 @@ impl<'a> SemanticBuilder<'a> {
         let declared = self
             .scoping
             .symbols_for_name(self.current_scope_id, Ident::from(name.name))
-            .find(|(_, symbol)| symbol.kind == SymbolKind::Method)
-            .map(|(id, _)| id);
+            .find(|&id| self.scoping.symbol_kind(id) == SymbolKind::Method);
         if let Some(symbol_id) = declared {
             self.scoping.add_symbol_redeclaration(symbol_id, self.current_node_id, name.span);
-            self.scoping.symbols[symbol_id].is_private &= is_private;
+            *self.scoping.symbol_is_private_mut(symbol_id) &= is_private;
             name.symbol_id.set(Some(symbol_id));
         } else if let Some(symbol_id) = self.declare_symbol(name, SymbolKind::Method) {
-            self.scoping.symbols[symbol_id].is_private = is_private;
+            *self.scoping.symbol_is_private_mut(symbol_id) = is_private;
         }
     }
 
@@ -193,15 +203,13 @@ impl<'a> SemanticBuilder<'a> {
         if name == "_" {
             return None;
         }
-        let symbol_id = self.scoping.create_symbol_with_binding(Symbol {
-            name,
+        let symbol_id = self.scoping.create_symbol_with_binding(
             name_span,
+            name,
             kind,
             scope_id,
-            declaration_node_id: self.current_node_id,
-            is_private: false,
-            name_was_bound: false,
-        });
+            self.current_node_id,
+        );
         self.symbol_parts.extend(parts.iter().map(|&part| (symbol_id, part)));
         Some(symbol_id)
     }
@@ -271,17 +279,20 @@ impl<'a> SemanticBuilder<'a> {
     /// hold shows no error.
     fn check_redeclarations(&mut self) {
         let mut patterns = mem::take(&mut self.pattern_redeclarations).into_iter().peekable();
-        for symbol_id in self.scoping.symbols.indices() {
-            let symbol = &self.scoping.symbols[symbol_id];
+        for symbol_id in self.scoping.symbol_ids() {
             let pattern =
                 patterns.next_if(|&(id, _)| id == symbol_id).map(|(_, declared)| declared);
             let declared = self
-                .declaration_in_scope(symbol)
-                .map(|declared| self.scoping.symbols[declared].name_span)
+                .declaration_in_scope(symbol_id)
+                .map(|declared| self.scoping.symbol_span(declared))
                 .or(pattern)
-                .or_else(|| self.enclosing_type_name(symbol));
+                .or_else(|| self.enclosing_type_name(symbol_id));
             if let Some(declared) = declared {
-                self.error(redeclaration(symbol.name(), declared, symbol.name_span));
+                self.error(redeclaration(
+                    self.scoping.symbol_name(symbol_id),
+                    declared,
+                    self.scoping.symbol_span(symbol_id),
+                ));
             }
         }
     }
@@ -291,47 +302,51 @@ impl<'a> SemanticBuilder<'a> {
     /// parameter conflicts only within its own class body, compilation unit,
     /// or type parameter list; a local declaration, as far as the nearest
     /// class body.
-    fn declaration_in_scope(&self, symbol: &Symbol<'a>) -> Option<SymbolId> {
+    fn declaration_in_scope(&self, symbol_id: SymbolId) -> Option<SymbolId> {
+        let kind = self.scoping.symbol_kind(symbol_id);
         // A method or an import other than a single-type import conflicts
         // with nothing here.
-        if !symbol.kind.conflicts_with(symbol.kind) {
+        if !kind.conflicts_with(kind) {
             return None;
         }
-        let position = symbol.name_span.start;
+        let position = self.scoping.symbol_span(symbol_id).start;
+        let symbol_scope_id = self.scoping.symbol_scope_id(symbol_id);
         // A type parameter list is the only one its scope declares, and a
         // type parameter may shadow an enclosing method's or class's.
         let own_scope_only =
-            self.scoping.scope(symbol.scope_id).is_type || symbol.kind == SymbolKind::TypeParameter;
+            self.scoping.scope_is_type(symbol_scope_id) || kind == SymbolKind::TypeParameter;
         self.scoping
-            .scope_ancestors(symbol.scope_id)
+            .scope_ancestors(symbol_scope_id)
             .take_while(|&scope_id| {
-                scope_id == symbol.scope_id
-                    || !own_scope_only && !self.scoping.scope(scope_id).is_type
+                scope_id == symbol_scope_id
+                    || !own_scope_only && !self.scoping.scope_is_type(scope_id)
             })
             // A symbol bound before the others of its name conflicts with none.
             // Only a pattern variable in its annotations can precede it in the
             // source, and that one is out of scope at its name.
-            .filter(|&scope_id| scope_id != symbol.scope_id || symbol.name_was_bound)
+            .filter(|&scope_id| {
+                scope_id != symbol_scope_id || self.scoping.symbol_name_was_bound(symbol_id)
+            })
             .find_map(|scope_id| {
-                self.scoping
-                    .symbols_for_name(scope_id, symbol.name)
-                    .find(|&(id, candidate)| {
-                        candidate.kind.conflicts_with(symbol.kind)
-                            && candidate.name_span.start < position
+                self.scoping.symbols_for_name(scope_id, self.scoping.symbol_ident(symbol_id)).find(
+                    |&id| {
+                        self.scoping.symbol_kind(id).conflicts_with(kind)
+                            && self.scoping.symbol_span(id).start < position
                             && self.part_at(id, position).is_some_and(|(_, possible)| !possible)
-                            && !self.imports_same_type(candidate, symbol)
-                    })
-                    .map(|(id, _)| id)
+                            && !self.imports_same_type(id, symbol_id)
+                    },
+                )
             })
     }
 
     /// Whether `import` is a single-type import of the type `symbol` imports
     /// again or declares as a top-level class of this file (JLS 7.5.1).
-    fn imports_same_type(&self, import: &Symbol<'a>, symbol: &Symbol<'a>) -> bool {
-        let AstKind::ImportDeclaration(import) = self.nodes.kind(import.declaration_node_id) else {
+    fn imports_same_type(&self, import: SymbolId, symbol: SymbolId) -> bool {
+        let declaration = |id| self.nodes.kind(self.scoping.symbol_declaration(id));
+        let AstKind::ImportDeclaration(import) = declaration(import) else {
             return false;
         };
-        if let AstKind::ImportDeclaration(other) = self.nodes.kind(symbol.declaration_node_id) {
+        if let AstKind::ImportDeclaration(other) = declaration(symbol) {
             return import.content_eq(other);
         }
         let CompilationUnitContent::Ordinary(unit) = &self.nodes.compilation_unit().content else {
@@ -346,15 +361,15 @@ impl<'a> SemanticBuilder<'a> {
 
     /// The name of a class or interface that encloses the class or interface
     /// `symbol` and has its simple name (JLS 8.1, 9.1).
-    fn enclosing_type_name(&self, symbol: &Symbol<'a>) -> Option<Span> {
-        if symbol.kind != SymbolKind::Type {
+    fn enclosing_type_name(&self, symbol: SymbolId) -> Option<Span> {
+        if self.scoping.symbol_kind(symbol) != SymbolKind::Type {
             return None;
         }
         self.nodes
-            .ancestor_kinds(symbol.declaration_node_id)
+            .ancestor_kinds(self.scoping.symbol_declaration(symbol))
             .filter_map(AstKind::as_type_declaration_kind)
             .map(TypeDeclarationKind::name)
-            .find(|name| symbol.name == name.name)
+            .find(|name| self.scoping.symbol_name(symbol) == name.name)
             .map(|name| name.span)
     }
 
@@ -396,10 +411,11 @@ impl<'a> SemanticBuilder<'a> {
             // Ties keep the first.
             self.scoping
                 .symbols_for_name(scope_id, reference.ident())
-                .filter(|(_, symbol)| symbol.kind.can_be_referenced_by(reference.kind()))
-                .filter_map(|(id, symbol)| {
+                .map(|id| (id, self.scoping.symbol_kind(id)))
+                .filter(|(_, kind)| kind.can_be_referenced_by(reference.kind()))
+                .filter_map(|(id, kind)| {
                     let (part, possible) = self.part_at(id, position)?;
-                    let rank = (lookup_priority(symbol.kind), Reverse(part.start));
+                    let rank = (lookup_priority(kind), Reverse(part.start));
                     (with_possible || !possible).then_some((id, possible, rank))
                 })
                 .min_by_key(|&(.., rank)| rank)
@@ -446,7 +462,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
     }
 
     fn leave_scope(&mut self) {
-        if let Some(parent_id) = self.scoping.scope(self.current_scope_id).parent_id {
+        if let Some(parent_id) = self.scoping.scope_parent_id(self.current_scope_id) {
             self.current_scope_id = parent_id;
         }
     }
@@ -559,7 +575,7 @@ impl<'a> Visit<'a> for SemanticBuilder<'a> {
         let body_kind = AstKind::ClassBody(body);
         self.enter_node(body_kind);
         self.current_scope_id = body.scope_id();
-        self.scoping.scopes[self.current_scope_id].owner_node_id = self.current_node_id;
+        self.scoping.set_node_id(self.current_scope_id, self.current_node_id);
         self.visit_class_members(&body.members);
         self.leave_scope();
         self.leave_node(body_kind);

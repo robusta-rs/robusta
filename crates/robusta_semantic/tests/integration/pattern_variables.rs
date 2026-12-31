@@ -489,16 +489,13 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
         let scoping = semantic.scoping();
 
         let patterns: Vec<SymbolId> = scoping
-            .symbols_enumerated()
-            .filter(|(_, symbol)| symbol.kind() == SymbolKind::PatternVariable)
-            .filter(|(_, symbol)| symbol.name() == "s")
-            .map(|(symbol_id, _)| symbol_id)
+            .symbol_ids()
+            .filter(|&id| scoping.symbol_kind(id) == SymbolKind::PatternVariable)
+            .filter(|&id| scoping.symbol_name(id) == "s")
             .collect();
         let describe = |symbol_id: Option<SymbolId>| match symbol_id {
-            Some(id) if scoping.symbol(id).kind() == SymbolKind::Field => "field".to_string(),
-            Some(id) if scoping.symbol(id).kind() == SymbolKind::LocalVariable => {
-                "local".to_string()
-            }
+            Some(id) if scoping.symbol_kind(id) == SymbolKind::Field => "field".to_string(),
+            Some(id) if scoping.symbol_kind(id) == SymbolKind::LocalVariable => "local".to_string(),
             Some(id) => {
                 let index = patterns.iter().position(|&pattern| pattern == id).unwrap();
                 format!("pattern {index}")
@@ -539,7 +536,7 @@ fn constant_chains_end_in_code_that_does_not_compile() {
     let scoping = semantic.scoping();
     let read = scoping.references().iter().rfind(|reference| reference.name() == "s").unwrap();
     assert_eq!(
-        read.possible_symbol_id().map(|id| scoping.symbol(id).kind()),
+        read.possible_symbol_id().map(|id| scoping.symbol_kind(id)),
         Some(SymbolKind::PatternVariable)
     );
 }
@@ -551,7 +548,7 @@ fn a_pattern_variable_after_a_basic_for_binds_in_the_enclosing_block() {
     let semantic = build(&allocator, source);
     let scoping = semantic.scoping();
 
-    let (pattern_id, pattern) = symbol(scoping, SymbolKind::PatternVariable, "s");
+    let pattern = symbol(scoping, SymbolKind::PatternVariable, "s");
     let nodes = semantic.nodes();
     let (body_id, body) = nodes
         .iter_enumerated()
@@ -561,9 +558,9 @@ fn a_pattern_variable_after_a_basic_for_binds_in_the_enclosing_block() {
         .iter()
         .find(|node| matches!(node.kind(), AstKind::ForStatement(_)))
         .expect("for statement");
-    assert_eq!(scoping.scope(pattern.scope_id()).owner_node_id(), body_id);
+    assert_eq!(scoping.get_node_id(scoping.symbol_scope_id(pattern)), body_id);
     assert_eq!(
-        scoping.symbol_parts(pattern_id),
+        scoping.symbol_parts(pattern),
         &[Span::new(for_statement.kind().span().end, body.kind().span().end)]
     );
 }

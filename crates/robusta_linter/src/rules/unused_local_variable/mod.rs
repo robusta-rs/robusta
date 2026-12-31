@@ -53,13 +53,14 @@ impl Rule for UnusedLocalVariable {
             return;
         };
         let semantic = context.semantic();
-        let symbol = semantic.scoping().symbol(symbol_id);
-        if self.0.ignore_pattern.as_ref().is_some_and(|pattern| pattern.is_match(symbol.name()))
-            || !matches!(symbol.kind(), SymbolKind::LocalVariable | SymbolKind::PatternVariable)
+        let scoping = semantic.scoping();
+        let (name, kind) = (scoping.symbol_name(symbol_id), scoping.symbol_kind(symbol_id));
+        if self.0.ignore_pattern.as_ref().is_some_and(|pattern| pattern.is_match(name))
+            || !matches!(kind, SymbolKind::LocalVariable | SymbolKind::PatternVariable)
         {
             return;
         }
-        if symbol.kind() == SymbolKind::PatternVariable {
+        if kind == SymbolKind::PatternVariable {
             let nodes = context.nodes();
             let pattern_id = nodes.parent_id(nodes.parent_id(node.id()));
             if !matches!(nodes.parent_kind(pattern_id), AstKind::InstanceofExpression(_)) {
@@ -70,7 +71,7 @@ impl Rule for UnusedLocalVariable {
         if local.is_read() {
             return;
         }
-        let diagnostic = unused_local_variable_diagnostic(symbol.name(), symbol.name_span());
+        let diagnostic = unused_local_variable_diagnostic(name, scoping.symbol_span(symbol_id));
         let fix = local.fix(declarator);
         context.diagnostic_with_fix(diagnostic, |_| fix);
     }

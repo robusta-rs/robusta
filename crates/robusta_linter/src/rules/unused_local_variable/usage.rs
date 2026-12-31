@@ -100,6 +100,6 @@ impl Local<'_, '_> {
     }
 
     pub fn declaration_id(&self) -> NodeId {
-        self.semantic.scoping().symbol(self.symbol_id).declaration_node_id()
+        self.semantic.scoping().symbol_declaration(self.symbol_id)
     }
 }

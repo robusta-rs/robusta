@@ -1,6 +1,6 @@
 use robusta_allocator::Allocator;
 use robusta_ast::AstKind;
-use robusta_semantic::{Reference, ReferenceKind, Symbol, SymbolId, SymbolKind};
+use robusta_semantic::{Reference, ReferenceKind, SymbolId, SymbolKind};
 use robusta_span::Span;
 
 use crate::util::{build, build_with_errors, label_starts, symbol};
@@ -118,8 +118,8 @@ fn a_member_name_is_not_looked_up() {
         void m(C c) { c.out = 1; c.println(); this.out++; Object f = c::println; g(); } }";
     let allocator = Allocator::new();
     let semantic = build(&allocator, source);
-    let references = semantic
-        .scoping()
+    let scoping = semantic.scoping();
+    let references = scoping
         .references()
         .iter()
         .map(|reference| (reference.name(), reference.kind()))
@@ -135,7 +135,7 @@ fn a_member_name_is_not_looked_up() {
             ("g", ReferenceKind::Method),
         ]
     );
-    let names = semantic.scoping().symbols().iter().map(Symbol::name).collect::<Vec<_>>();
+    let names = scoping.symbol_ids().map(|id| scoping.symbol_name(id)).collect::<Vec<_>>();
     assert_eq!(names, ["C", "out", "println", "m", "c", "f"]);
 }
 
@@ -193,7 +193,7 @@ fn an_annotation_element_value_is_looked_up_as_a_variable() {
             (
                 reference.name(),
                 reference.kind(),
-                reference.symbol_id().map(|symbol| scoping.symbol(symbol).kind()),
+                reference.symbol_id().map(|symbol| scoping.symbol_kind(symbol)),
             )
         })
         .collect::<Vec<_>>();
@@ -258,9 +258,9 @@ fn escaped_identifiers_share_their_cooked_symbol_identity() {
         let allocator = Allocator::new();
         let semantic = build(&allocator, &source);
         let scoping = semantic.scoping();
-        let (symbol_id, local) = symbol(scoping, SymbolKind::LocalVariable, cooked);
-        assert_eq!(local.name_span().source_text(&source), declaration);
-        let references = scoping.references_for_symbol(symbol_id).collect::<Vec<_>>();
+        let local = symbol(scoping, SymbolKind::LocalVariable, cooked);
+        assert_eq!(scoping.symbol_span(local).source_text(&source), declaration);
+        let references = scoping.references_for_symbol(local).collect::<Vec<_>>();
         assert_eq!(references.len(), 1, "{source}");
         assert_eq!(references[0].name(), cooked);
         assert_eq!(references[0].span().source_text(&source), reference);
@@ -309,14 +309,14 @@ fn identifier_ignorable_spellings_share_names_and_preserve_spans() {
                     let allocator = Allocator::new();
                     let semantic = build(&allocator, &source);
                     let scoping = semantic.scoping();
-                    let (id, local) = symbol(scoping, SymbolKind::LocalVariable, "count");
-                    assert_eq!(local.name_span().source_text(&source), declaration);
-                    let references: Vec<_> = scoping.references_for_symbol(id).collect();
+                    let local = symbol(scoping, SymbolKind::LocalVariable, "count");
+                    assert_eq!(scoping.symbol_span(local).source_text(&source), declaration);
+                    let references: Vec<_> = scoping.references_for_symbol(local).collect();
                     assert_eq!(references.len(), 1, "{source:?}");
                     assert_eq!(references[0].name(), "count");
                     assert_eq!(references[0].span().source_text(&source), reference);
                     assert_eq!(references[0].kind(), kind);
-                    assert_eq!(scoping.symbol_is_mutated(id), is_mutated);
+                    assert_eq!(scoping.symbol_is_mutated(local), is_mutated);
                 }
             }
         }
@@ -333,7 +333,7 @@ fn names_that_only_look_alike_are_different_names() {
         let allocator = Allocator::new();
         let semantic = build(&allocator, &source);
         let scoping = semantic.scoping();
-        let (local, _) = symbol(scoping, SymbolKind::LocalVariable, declaration);
+        let local = symbol(scoping, SymbolKind::LocalVariable, declaration);
         assert!(!scoping.symbol_is_referenced(local));
         assert!(
             scoping
@@ -364,9 +364,9 @@ fn supplementary_ignorable_characters_make_another_name() {
         let scoping = semantic.scoping();
         for (written, name) in [(spelling, name), ("count", "count")] {
             symbol(scoping, SymbolKind::Field, name);
-            let (id, local) = symbol(scoping, SymbolKind::LocalVariable, name);
-            assert_eq!(local.name_span().source_text(&source), written);
-            let references: Vec<_> = scoping.references_for_symbol(id).collect();
+            let local = symbol(scoping, SymbolKind::LocalVariable, name);
+            assert_eq!(scoping.symbol_span(local).source_text(&source), written);
+            let references: Vec<_> = scoping.references_for_symbol(local).collect();
             assert_eq!(references.len(), 1, "{source:?}");
             assert_eq!(references[0].span().source_text(&source), written);
         }
@@ -384,7 +384,7 @@ fn escaped_imports_and_type_references_share_the_cooked_qualified_name() {
         let unit = semantic.nodes().compilation_unit();
         assert_eq!(unit.imports().next().unwrap().name.dotted(), "java.util.List");
         let scoping = semantic.scoping();
-        let (import, _) = symbol(scoping, SymbolKind::TypeImport, "List");
+        let import = symbol(scoping, SymbolKind::TypeImport, "List");
         assert!(scoping.symbol_is_referenced(import));
     }
 }
@@ -394,11 +394,11 @@ fn receiver_parameters_declare_no_symbol() {
     let allocator = Allocator::new();
     let source = "class A { void f(A this, int value) {} class B { B(A A.this) {} } }";
     let semantic = build(&allocator, source);
-    let parameters = semantic
-        .scoping()
-        .symbols_enumerated()
-        .filter(|(_, symbol)| symbol.kind() == SymbolKind::Parameter)
-        .map(|(_, symbol)| symbol.name())
+    let scoping = semantic.scoping();
+    let parameters = scoping
+        .symbol_ids()
+        .filter(|&id| scoping.symbol_kind(id) == SymbolKind::Parameter)
+        .map(|id| scoping.symbol_name(id))
         .collect::<Vec<_>>();
     assert_eq!(parameters, ["value"]);
 }
@@ -410,7 +410,7 @@ fn an_underscore_declares_no_symbol() {
     let semantic = build(&allocator, source);
     let scoping = semantic.scoping();
 
-    assert_eq!(scoping.symbols_enumerated().count(), 0);
+    assert_eq!(scoping.symbols_len(), 0);
     let references = scoping
         .references()
         .iter()
@@ -435,7 +435,7 @@ fn qualified_super_qualifiers_name_types() {
         .collect::<Vec<_>>();
     // `implements I`, `I.super::m`, and `I.super.m()`.
     assert_eq!(kinds, [ReferenceKind::Type; 3]);
-    let (local, _) = symbol(scoping, SymbolKind::LocalVariable, "I");
+    let local = symbol(scoping, SymbolKind::LocalVariable, "I");
     assert!(!scoping.symbol_is_referenced(local));
 }
 
@@ -447,11 +447,8 @@ fn resolve_breaks_priority_ties_toward_the_earliest_declaration() {
     let semantic = build(&allocator, source);
     let scoping = semantic.scoping();
 
-    let imports: Vec<SymbolId> = scoping
-        .symbols_enumerated()
-        .filter(|(_, symbol)| symbol.name() == "f")
-        .map(|(symbol_id, _)| symbol_id)
-        .collect();
+    let imports: Vec<SymbolId> =
+        scoping.symbol_ids().filter(|&id| scoping.symbol_name(id) == "f").collect();
     assert_eq!(imports.len(), 2);
     let earliest = imports[0];
 

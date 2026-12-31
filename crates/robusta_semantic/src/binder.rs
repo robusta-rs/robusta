@@ -40,7 +40,7 @@ impl<'a> Binder<'a> for TypeDeclarationKind<'a> {
         } else if let Some(symbol_id) = builder.declare_symbol(self.name(), SymbolKind::Type)
             && has_modifier(self.modifiers(), ModifierKind::Private)
         {
-            builder.scoping.symbols[symbol_id].is_private = true;
+            *builder.scoping.symbol_is_private_mut(symbol_id) = true;
         }
     }
 }
@@ -95,7 +95,7 @@ impl<'a> Binder<'a> for VariableDeclarator<'a> {
                 if let Some(symbol_id) = symbol_id
                     && has_modifier(&field.modifiers, ModifierKind::Private)
                 {
-                    builder.scoping.symbols[symbol_id].is_private = true;
+                    *builder.scoping.symbol_is_private_mut(symbol_id) = true;
                 }
             }
             AstKind::LocalVariableDeclaration(_) => {
@@ -117,7 +117,7 @@ impl<'a> Binder<'a> for VariableDeclarator<'a> {
                         bind_pattern_variable(&self.name, pattern_id, builder);
                     }
                     _ => {
-                        let scope_end = builder.scoping.scope(builder.current_scope_id).span.end;
+                        let scope_end = builder.scoping.scope_span(builder.current_scope_id).end;
                         let window = Span::new(self.name.span.start, scope_end);
                         builder.declare_symbol_within(
                             &self.name,
