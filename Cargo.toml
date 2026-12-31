@@ -4,7 +4,8 @@
 resolver = "3"
 # `jvm/` is the Gradle build root rather than a Cargo package, so it sits
 # outside the workspace entirely and needs no exclude.
-members = ["apps/*", "crates/*", "tasks/*"]
+# NAPI creates hidden staging directories under napi/ while other packages run cargo metadata.
+members = ["apps/*", "crates/*", "napi/[!.]*", "tasks/*"]
 
 [workspace.package]
 authors = ["Thomas Ropke"]
@@ -136,6 +137,7 @@ robusta_language_server = { path = "crates/robusta_language_server" } # LSP serv
 robusta_lexer = { path = "crates/robusta_lexer" } # Java lexer
 robusta_linter = { path = "crates/robusta_linter" } # Linting engine
 robusta_macros = { path = "crates/robusta_macros" } # Proc macros
+robusta_napi = { path = "crates/robusta_napi" } # NAPI utilities
 robusta_parser = { path = "crates/robusta_parser" } # Java parser
 robusta_semantic = { path = "crates/robusta_semantic" } # Semantic analysis
 robusta_span = { path = "crates/robusta_span" } # Source positions
@@ -144,6 +146,11 @@ robusta_syntax = { path = "crates/robusta_syntax" } # Syntax utilities
 robusta_tasks_common = { path = "tasks/common" } # Task utilities
 website_common = { path = "tasks/website_common" } # Website utilities
 robusta_cli = { path = "apps/robusta" } # Formatter and linter CLI
+
+# Relaxed version so the user can decide which version to use.
+napi = { version = "3" } # Node.js native bindings
+napi-build = "2" # NAPI build tool
+napi-derive = "3" # NAPI proc macros
 
 # Relaxed version so the user can decide which version to use.
 indexmap = "2" # Ordered hash map
@@ -226,6 +233,9 @@ robusta_ast_macros.opt-level = 1
 # See: https://insta.rs/docs/quickstart/#optional-faster-runs
 insta.opt-level = 3
 similar.opt-level = 3
+
+[profile.release.package.robusta_playground_napi]
+opt-level = 'z'
 
 [profile.release]
 # Configurations explicitly listed here for clarity.

@@ -147,6 +147,19 @@ new-rule name:
   just config-schema
   just fmt
 
+# ==================== PLAYGROUND ====================
+
+# Install wasm32-wasip1-threads for playground
+install-wasm:
+  rustup target add wasm32-wasip1-threads
+
+build-playground:
+  pnpm --filter robusta-playground build
+
+# Watches only the sources, because the build writes beside them
+watch-playground:
+  just watch --watch crates --watch napi/playground/src 'pnpm --filter robusta-playground build-dev'
+
 # ==================== UTILITIES & ADVANCED ====================
 
 # Generate website documentation, intended for updating the robusta.rs website.

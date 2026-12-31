@@ -25,7 +25,7 @@ pub use ir_transform::sort_imports::options::{
 };
 pub use options::{
     AfterClosingBrace, CommentLineStrategy, DescriptionWithDot, JavadocOptions, LineWrappingStyle,
-    Options, SeparateTagGroups,
+    Options, SeparateTagGroups, validate_chain_break_after,
 };
 use robusta_allocator::Allocator;
 use robusta_ast::CompilationUnit;

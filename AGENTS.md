@@ -24,6 +24,7 @@ Cargo workspace with key directories:
 
 - `crates/` - Core functionality (start here when exploring)
 - `apps/` - Application binaries (robusta)
+- `napi/` - Node.js bindings
 - `tasks/` - Development tools/automation
 - `jvm/` - Gradle build for the Gradle and Maven plugins, outside the Cargo workspace
 - `install/` - Shell and PowerShell install scripts attached to each GitHub release, and the Homebrew formula and winget manifest each release fills in
@@ -142,6 +143,7 @@ Follow the [Insta snapshot skill](.agents/skills/insta-snapshots/SKILL.md) to re
 | Formatter            | [Inline snapshots and fixtures](crates/robusta_formatter/AGENTS.md) |
 | CLI                  | `apps/robusta/tests/cli/`                                           |
 | Language Server      | Inline tests and [fixtures](apps/robusta/fixtures/lsp/)             |
+| NAPI packages        | [Node bindings](napi/AGENTS.md)                                     |
 | Gradle/Maven plugins | [Unit tests and real builds](jvm/AGENTS.md)                         |
 
 ## Pull request guidance

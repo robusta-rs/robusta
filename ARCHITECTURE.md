@@ -19,7 +19,8 @@ Robusta is a fast, Rust-native Java formatter and linter. One native binary owns
 ┌─────────────────────────────────────────────────────────────────┐
 │                          Applications                           │
 ├─────────────────────────────────────────────────────────────────┤
-│  robusta CLI  │ Language Server │ Gradle Plugin │ Maven Plugin  │
+│          robusta CLI │ Language Server │ NAPI Bindings          │
+│                   Gradle Plugin │ Maven Plugin                  │
 ├─────────────────────────────────────────────────────────────────┤
 │                        Core Libraries                           │
 ├─────────────────────────────────────────────────────────────────┤
@@ -197,6 +198,13 @@ This distinction follows how the Java Language Specification gives names their m
   - One worker per workspace folder, and per directory of an open file outside every folder
   - Protocol handling only; the CLI provides the formatter and the linter as its tool
 - **Dependencies**: None
+
+#### NAPI Bindings (napi/\*)
+
+- **Purpose**: Node.js integration layer
+- **Key Features**:
+  - The formatter and the linter compiled to WebAssembly, for the playground
+- **Dependencies**: Core components + Node.js FFI
 
 #### Gradle Plugin (jvm/gradle-plugin)
 
