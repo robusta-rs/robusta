@@ -81,16 +81,15 @@ fn resolve_l(declaration: &str) -> Vec<String> {
     let scoping = semantic.scoping();
 
     let types: Vec<SymbolId> = scoping
-        .symbols_enumerated()
-        .filter(|(_, symbol)| symbol.kind() == SymbolKind::Type && symbol.name() == "L")
-        .map(|(symbol_id, _)| symbol_id)
+        .symbol_ids()
+        .filter(|&id| scoping.symbol_kind(id) == SymbolKind::Type && scoping.symbol_name(id) == "L")
         .collect();
     scoping
         .references()
         .iter()
         .filter(|reference| reference.name() == "L")
         .map(|reference| match reference.symbol_id() {
-            Some(id) if scoping.symbol(id).kind().is_import() => "import".to_string(),
+            Some(id) if scoping.symbol_kind(id).is_import() => "import".to_string(),
             Some(id) => {
                 let index = types.iter().position(|&ty| ty == id).unwrap();
                 format!("type {index}")
@@ -110,8 +109,8 @@ fn scope_owners_of(source: &str, name: &str) -> Vec<&'static str> {
         .iter()
         .find(|reference| reference.name() == name)
         .unwrap_or_else(|| panic!("{source}: no reference to {name}"));
-    std::iter::successors(Some(reference.scope_id()), |&id| scoping.scope(id).parent_id())
-        .map(|id| semantic.nodes().kind(scoping.scope(id).owner_node_id()).debug_name())
+    std::iter::successors(Some(reference.scope_id()), |&id| scoping.scope_parent_id(id))
+        .map(|id| semantic.nodes().kind(scoping.get_node_id(id)).debug_name())
         .collect()
 }
 
@@ -253,7 +252,7 @@ fn a_compact_units_imports_stay_in_the_file_scope() {
     assert_eq!(scope_of(|kind| matches!(kind, AstKind::IdentifierName(_))), ScopeId::ROOT);
     let method = scope_of(|kind| matches!(kind, AstKind::MethodDeclaration(_)));
     assert_ne!(method, ScopeId::ROOT);
-    assert!(semantic.scoping().scope(method).is_type());
+    assert!(semantic.scoping().scope_is_type(method));
 }
 
 #[test]
@@ -294,7 +293,7 @@ fn every_node_that_opens_a_scope_holds_it_after_analysis() {
     assert_eq!(unit.scope_id(), ScopeId::ROOT);
     let mut opened = cells.0;
     opened.sort_unstable();
-    let scopes = semantic.scoping().scopes().len();
+    let scopes = semantic.scoping().scopes_len();
     let expected = (0..scopes).map(ScopeId::from_usize).collect::<Vec<_>>();
     assert_eq!(opened, expected, "the walk enters each scope once");
 }
@@ -306,9 +305,9 @@ fn semantic_type_parameters_shadow_imported_types() {
     let semantic = build(&allocator, source);
     let scoping = semantic.scoping();
 
-    let (parameter, _) = symbol(scoping, SymbolKind::TypeParameter, "T");
+    let parameter = symbol(scoping, SymbolKind::TypeParameter, "T");
     assert!(scoping.symbol_is_referenced(parameter));
-    let (import, _) = symbol(scoping, SymbolKind::TypeImport, "T");
+    let import = symbol(scoping, SymbolKind::TypeImport, "T");
     assert!(!scoping.symbol_is_referenced(import));
 }
 
@@ -317,6 +316,6 @@ fn a_class_of_the_file_wins_over_a_static_import_of_its_name() {
     let allocator = Allocator::new();
     let semantic = build(&allocator, "import static p.C.L; class L { L next; }");
     let scoping = semantic.scoping();
-    let (class, _) = symbol(scoping, SymbolKind::Type, "L");
+    let class = symbol(scoping, SymbolKind::Type, "L");
     assert_eq!(scoping.references_for_symbol(class).count(), 1);
 }

@@ -8,9 +8,11 @@ mod completion;
 mod constant_evaluation;
 mod diagnostics;
 mod javadoc;
+mod multi_index_vec;
 mod node;
 mod pattern_scope;
 mod scoping;
+mod stats;
 
 use std::{cell::OnceCell, ops::RangeBounds};
 
@@ -25,7 +27,7 @@ pub use robusta_syntax::{
     scope::ScopeId,
     symbol::{SymbolId, SymbolKind},
 };
-pub use scoping::{Redeclaration, Scope, Scoping, Symbol};
+pub use scoping::{Redeclaration, Scoping};
 
 use robusta_ast::Comment;
 use robusta_javadoc::JavadocBuilder;
@@ -114,18 +116,18 @@ mod tests {
         assert_eq!(built.diagnostics.len(), 1);
         let scoping = built.semantic.scoping();
 
-        for scope_id in scoping.scopes.indices() {
+        for scope_id in (0..scoping.scopes_len()).map(ScopeId::from_usize) {
             for (&name, candidates) in &*scoping.cell.borrow_dependent().bindings[scope_id] {
                 let expected: Vec<_> = scoping
-                    .symbols_enumerated()
-                    .filter_map(|(id, symbol)| {
-                        (symbol.scope_id() == scope_id && symbol.ident() == name).then_some(id)
+                    .symbol_ids()
+                    .filter(|&id| {
+                        scoping.symbol_scope_id(id) == scope_id && scoping.symbol_ident(id) == name
                     })
                     .collect();
                 assert_eq!(&candidates[..], expected);
             }
         }
-        for symbol_id in scoping.symbols.indices() {
+        for symbol_id in scoping.symbol_ids() {
             let expected: Vec<_> = scoping
                 .references
                 .iter_enumerated()
@@ -136,10 +138,10 @@ mod tests {
             assert_eq!(scoping.resolved_reference_ids(symbol_id), expected);
         }
         let overloads: Vec<_> =
-            scoping.symbols_enumerated().filter(|(_, symbol)| symbol.name() == "use").collect();
+            scoping.symbol_ids().filter(|&id| scoping.symbol_name(id) == "use").collect();
         assert_eq!(overloads.len(), 1);
-        assert_eq!(scoping.references_for_symbol(overloads[0].0).count(), 2);
-        assert_eq!(scoping.symbol_declarations(overloads[0].0).count(), 2);
+        assert_eq!(scoping.references_for_symbol(overloads[0]).count(), 2);
+        assert_eq!(scoping.symbol_declarations(overloads[0]).count(), 2);
     }
 
     #[test]
@@ -167,12 +169,9 @@ mod tests {
         drop(results);
 
         let scoping = result.scoping();
-        let (shared, _) =
-            scoping.symbols_enumerated().find(|(_, symbol)| symbol.name() == "shared").unwrap();
+        let shared = scoping.symbol_ids().find(|&id| scoping.symbol_name(id) == "shared").unwrap();
         assert_eq!(scoping.references_for_symbol(shared).count(), 32);
-        for (id, _) in
-            scoping.symbols_enumerated().filter(|(_, symbol)| symbol.name().starts_with("first"))
-        {
+        for id in scoping.symbol_ids().filter(|&id| scoping.symbol_name(id).starts_with("first")) {
             let references: Vec<_> = scoping.references_for_symbol(id).collect();
             assert_eq!(references.len(), 1);
             assert_eq!(references[0].symbol_id(), Some(id));

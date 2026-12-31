@@ -165,7 +165,7 @@ fn local_or_parameter(
 ) -> Option<SymbolId> {
     let scoping = context.scoping();
     let symbol = scoping.reference(name.reference_id()).symbol_id()?;
-    scoping.symbol(symbol).kind().is_local_or_parameter().then_some(symbol)
+    scoping.symbol_kind(symbol).is_local_or_parameter().then_some(symbol)
 }
 
 fn is_written_within(operand: Span, symbol: SymbolId, context: &LintContext<'_, '_>) -> bool {
@@ -342,7 +342,7 @@ fn operand_type(expression: &Expression<'_>, context: &LintContext<'_, '_>) -> O
 /// and a compact constructor's implicit parameter are not looked through.
 fn declared_type(symbol: SymbolId, context: &LintContext<'_, '_>) -> OperandType {
     let nodes = context.nodes();
-    let declaration = context.scoping().symbol(symbol).declaration_node_id();
+    let declaration = context.scoping().symbol_declaration(symbol);
     let ty = match nodes.kind(declaration) {
         AstKind::VariableDeclarator(declarator) if declarator.dims.is_empty() => {
             match nodes.parent_kind(declaration) {

@@ -1,4 +1,4 @@
-// Adapted from https://github.com/oxc-project/oxc/blob/732a8e42617296af7aed3b0b374cb76863ac0efc/crates/oxc_semantic/src/scoping.rs
+// Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/crates/oxc_semantic/src/scoping.rs
 
 use std::{fmt, marker::PhantomData};
 
@@ -13,12 +13,42 @@ use robusta_syntax::{
 };
 use self_cell::self_cell;
 
-use crate::NodeId;
+use crate::{NodeId, multi_index_vec::multi_index_vec};
 
 /// Same-name symbols in one scope, in declaration order.
 /// Java's type, method, and variable namespaces (JLS §6.5) and positional
 /// visibility parts require a candidate list.
 type ScopeBindings<'cell> = ArenaIdentHashMap<'cell, ArenaVec<'cell, SymbolId>>;
+
+multi_index_vec! {
+    /// Scope tree stored as struct-of-arrays in a single allocation.
+    ///
+    /// Using a single allocation with one `len`/`cap` instead of 4 separate `IndexVec`s
+    /// saves memory (no redundant len/cap) and CPU (one bounds check, one capacity
+    /// check on push).
+    struct ScopeTable<ScopeId> {
+        parent_ids => parent_ids_mut: Option<ScopeId>,
+        node_ids => node_ids_mut: NodeId,
+        spans => spans_mut: Span,
+        is_type => is_type_mut: bool,
+    }
+}
+
+multi_index_vec! {
+    /// Symbol table stored as struct-of-arrays in a single allocation.
+    ///
+    /// The methods of one name in a class share a symbol, since only argument types
+    /// choose between them. The symbol's span and declaration are the first method's,
+    /// and [`Scoping::symbol_declarations`] gives them all.
+    struct SymbolTable<SymbolId> {
+        symbol_spans => symbol_spans_mut: Span,
+        symbol_kinds => symbol_kinds_mut: SymbolKind,
+        symbol_scope_ids => symbol_scope_ids_mut: ScopeId,
+        symbol_declarations => symbol_declarations_mut: NodeId,
+        is_private => is_private_mut: bool,
+        name_was_bound => name_was_bound_mut: bool,
+    }
+}
 
 self_cell!(
     pub(crate) struct ScopingCell<'a> {
@@ -37,6 +67,7 @@ impl fmt::Debug for ScopingCell<'_> {
 
 #[derive(Debug)]
 pub struct ScopingInner<'cell> {
+    symbol_names: ArenaVec<'cell, Ident<'cell>>,
     symbol_parts: ArenaVec<'cell, ArenaVec<'cell, Span>>,
     resolved_references: ArenaVec<'cell, ArenaVec<'cell, ReferenceId>>,
     pub(crate) bindings: IndexVec<ScopeId, ScopeBindings<'cell>>,
@@ -71,6 +102,7 @@ fn relationship_lists<'cell, T: Copy + 'cell>(
 impl<'cell> ScopingInner<'cell> {
     fn new(allocator: &'cell Allocator) -> Self {
         Self {
+            symbol_names: ArenaVec::new_in(&allocator),
             symbol_parts: ArenaVec::new_in(&allocator),
             resolved_references: ArenaVec::new_in(&allocator),
             bindings: IndexVec::new(),
@@ -110,83 +142,6 @@ impl<'cell> ScopingInner<'cell> {
     }
 }
 
-/// One lexical region and its relationship to the surrounding scope tree.
-#[derive(Debug)]
-pub struct Scope {
-    pub(crate) parent_id: Option<ScopeId>,
-    pub(crate) owner_node_id: NodeId,
-    /// The owner's span, which can hold fields outside the scope.
-    pub(crate) span: Span,
-    pub(crate) is_type: bool,
-}
-
-impl Scope {
-    pub const fn parent_id(&self) -> Option<ScopeId> {
-        self.parent_id
-    }
-
-    pub const fn owner_node_id(&self) -> NodeId {
-        self.owner_node_id
-    }
-
-    pub const fn span(&self) -> Span {
-        self.span
-    }
-
-    pub const fn is_type(&self) -> bool {
-        self.is_type
-    }
-}
-
-/// One binding, usable by its simple name within [`Scoping::symbol_parts`].
-///
-/// The methods of one name in a class share a symbol, since only argument types
-/// choose between them. The symbol's name span and declaration node are the first
-/// method's, and [`Scoping::symbol_declarations`] gives them all.
-#[derive(Debug)]
-pub struct Symbol<'a> {
-    pub(crate) name: Ident<'a>,
-    pub(crate) name_span: Span,
-    pub(crate) kind: SymbolKind,
-    pub(crate) scope_id: ScopeId,
-    pub(crate) declaration_node_id: NodeId,
-    pub(crate) is_private: bool,
-    /// Whether its scope already bound this name when it was declared.
-    pub(crate) name_was_bound: bool,
-}
-
-impl<'a> Symbol<'a> {
-    pub fn name(&self) -> &'a str {
-        self.name.as_str()
-    }
-
-    /// The name with its precomputed hash, for [`Scoping::symbols_for_name`].
-    pub const fn ident(&self) -> Ident<'a> {
-        self.name
-    }
-
-    pub const fn name_span(&self) -> Span {
-        self.name_span
-    }
-
-    pub const fn kind(&self) -> SymbolKind {
-        self.kind
-    }
-
-    pub const fn scope_id(&self) -> ScopeId {
-        self.scope_id
-    }
-
-    pub const fn declaration_node_id(&self) -> NodeId {
-        self.declaration_node_id
-    }
-
-    /// Whether every declaration of the symbol is private.
-    pub const fn is_private(&self) -> bool {
-        self.is_private
-    }
-}
-
 /// One of the declarations a symbol shares.
 #[derive(Debug, Clone, Copy)]
 pub struct Redeclaration {
@@ -200,8 +155,8 @@ pub struct Redeclaration {
 /// symbols, so neither name resolution nor a lint rule scans the symbol table.
 #[derive(Debug)]
 pub struct Scoping<'a> {
-    pub(crate) scopes: IndexVec<ScopeId, Scope>,
-    pub(crate) symbols: IndexVec<SymbolId, Symbol<'a>>,
+    scope_table: ScopeTable,
+    symbol_table: SymbolTable,
     pub(crate) references: IndexVec<ReferenceId, Reference<'a>>,
     pub(crate) cell: ScopingCell<'a>,
 }
@@ -209,8 +164,8 @@ pub struct Scoping<'a> {
 impl Default for Scoping<'_> {
     fn default() -> Self {
         Self {
-            scopes: IndexVec::new(),
-            symbols: IndexVec::new(),
+            scope_table: ScopeTable::new(),
+            symbol_table: SymbolTable::new(),
             references: IndexVec::new(),
             cell: ScopingCell::new((Allocator::new(), PhantomData), |(allocator, _)| {
                 ScopingInner::new(allocator)
@@ -220,30 +175,117 @@ impl Default for Scoping<'_> {
 }
 
 impl<'a> Scoping<'a> {
-    pub fn scopes(&self) -> &[Scope] {
-        self.scopes.as_raw_slice()
+    /// Create an empty [`Scoping`] with capacity for the given number of symbols, references and scopes.
+    pub(crate) fn with_capacity(symbols: usize, references: usize, scopes: usize) -> Self {
+        let mut scoping = Self::default();
+        scoping.symbol_table.reserve(symbols);
+        scoping.cell.with_dependent_mut(|_, inner| inner.symbol_names.reserve_exact(symbols));
+        scoping.references.reserve(references);
+        scoping.scope_table.reserve(scopes);
+        scoping.cell.with_dependent_mut(|_, inner| inner.bindings.reserve(scopes));
+        scoping
     }
 
-    pub fn symbols(&self) -> &[Symbol<'a>] {
-        self.symbols.as_raw_slice()
+    /// Returns the number of symbols in this table.
+    #[inline]
+    pub fn symbols_len(&self) -> usize {
+        self.symbol_table.len()
     }
 
-    pub fn symbols_enumerated(
-        &self,
-    ) -> impl ExactSizeIterator<Item = (SymbolId, &Symbol<'a>)> + '_ {
-        self.symbols.iter_enumerated()
+    /// Iterate over all symbol IDs in this table.
+    pub fn symbol_ids(&self) -> impl ExactSizeIterator<Item = SymbolId> + '_ {
+        self.symbol_table.iter_ids()
+    }
+
+    /// Get the [`Span`] of the name a symbol is declared with.
+    #[inline]
+    pub fn symbol_span(&self, symbol_id: SymbolId) -> Span {
+        *self.symbol_table.symbol_spans(symbol_id)
+    }
+
+    /// Get the identifier name a symbol is bound to.
+    #[inline]
+    pub fn symbol_name(&self, symbol_id: SymbolId) -> &str {
+        self.cell.borrow_dependent().symbol_names[symbol_id.index()].as_str()
+    }
+
+    /// Get the [`Ident`] for the identifier name a symbol is bound to.
+    #[inline]
+    pub fn symbol_ident(&self, symbol_id: SymbolId) -> Ident<'_> {
+        self.cell.borrow_dependent().symbol_names[symbol_id.index()]
+    }
+
+    #[inline]
+    pub fn symbol_kind(&self, symbol_id: SymbolId) -> SymbolKind {
+        *self.symbol_table.symbol_kinds(symbol_id)
+    }
+
+    /// Get the scope that owns `symbol_id`.
+    #[inline]
+    pub fn symbol_scope_id(&self, symbol_id: SymbolId) -> ScopeId {
+        *self.symbol_table.symbol_scope_ids(symbol_id)
+    }
+
+    /// Get the ID of the AST node declaring a symbol.
+    #[inline]
+    pub fn symbol_declaration(&self, symbol_id: SymbolId) -> NodeId {
+        *self.symbol_table.symbol_declarations(symbol_id)
+    }
+
+    /// Whether every declaration of the symbol is private.
+    #[inline]
+    pub fn symbol_is_private(&self, symbol_id: SymbolId) -> bool {
+        *self.symbol_table.is_private(symbol_id)
+    }
+
+    #[inline]
+    pub(crate) fn symbol_is_private_mut(&mut self, symbol_id: SymbolId) -> &mut bool {
+        self.symbol_table.is_private_mut(symbol_id)
+    }
+
+    /// Whether its scope already bound this name when the symbol was declared.
+    #[inline]
+    pub(crate) fn symbol_name_was_bound(&self, symbol_id: SymbolId) -> bool {
+        *self.symbol_table.name_was_bound(symbol_id)
+    }
+
+    /// Returns the number of scopes found in the program. Includes the root scope.
+    #[inline]
+    pub fn scopes_len(&self) -> usize {
+        self.scope_table.len()
+    }
+
+    /// Get the parent scope ID, if any.
+    #[inline]
+    pub fn scope_parent_id(&self, scope_id: ScopeId) -> Option<ScopeId> {
+        *self.scope_table.parent_ids(scope_id)
+    }
+
+    /// Get the ID of the [`AstNode`](crate::AstNode) that created a scope.
+    #[inline]
+    pub fn get_node_id(&self, scope_id: ScopeId) -> NodeId {
+        *self.scope_table.node_ids(scope_id)
+    }
+
+    #[inline]
+    pub(crate) fn set_node_id(&mut self, scope_id: ScopeId, node_id: NodeId) {
+        *self.scope_table.node_ids_mut(scope_id) = node_id;
+    }
+
+    /// Get the span of the node that created a scope, which can hold fields outside the scope.
+    #[inline]
+    pub(crate) fn scope_span(&self, scope_id: ScopeId) -> Span {
+        *self.scope_table.spans(scope_id)
+    }
+
+    /// Whether the scope is the body of a type.
+    #[inline]
+    pub fn scope_is_type(&self, scope_id: ScopeId) -> bool {
+        *self.scope_table.is_type(scope_id)
     }
 
     pub fn references(&self) -> &[Reference<'a>] {
         self.references.as_raw_slice()
-    }
-
-    pub fn scope(&self, id: ScopeId) -> &Scope {
-        &self.scopes[id]
-    }
-
-    pub fn symbol(&self, id: SymbolId) -> &Symbol<'a> {
-        &self.symbols[id]
     }
 
     pub fn reference(&self, id: ReferenceId) -> &Reference<'a> {
@@ -281,23 +323,23 @@ impl<'a> Scoping<'a> {
     /// Get all declaration node IDs for a symbol, in source order.
     pub fn symbol_declarations(&self, id: SymbolId) -> impl Iterator<Item = NodeId> + '_ {
         let redeclarations = self.symbol_redeclarations(id);
-        std::iter::once(self.symbols[id].declaration_node_id)
+        std::iter::once(self.symbol_declaration(id))
             .filter(move |_| redeclarations.is_empty())
             .chain(redeclarations.iter().map(|redeclaration| redeclaration.declaration))
     }
 
     /// Same-name symbols in a scope, in source order.
     #[inline]
-    pub fn symbols_for_name(
-        &self,
+    pub fn symbols_for_name<'s>(
+        &'s self,
         scope_id: ScopeId,
-        name: Ident<'a>,
-    ) -> impl Iterator<Item = (SymbolId, &Symbol<'a>)> + Clone + '_ {
+        name: Ident<'s>,
+    ) -> impl Iterator<Item = SymbolId> + Clone + 's {
         self.cell.borrow_dependent().bindings[scope_id]
             .get(&name)
             .map_or(&[][..], |candidates| &candidates[..])
             .iter()
-            .map(move |&symbol_id| (symbol_id, &self.symbols[symbol_id]))
+            .copied()
     }
 
     /// The references resolved to `symbol_id`, or that may refer to it as their
@@ -322,7 +364,7 @@ impl<'a> Scoping<'a> {
 
     /// The scope and its ancestors, innermost first.
     pub fn scope_ancestors(&self, scope_id: ScopeId) -> impl Iterator<Item = ScopeId> + '_ {
-        std::iter::successors(Some(scope_id), |&id| self.scope(id).parent_id)
+        std::iter::successors(Some(scope_id), |&id| self.scope_parent_id(id))
     }
 
     pub(crate) fn add_scope(
@@ -332,23 +374,33 @@ impl<'a> Scoping<'a> {
         span: Span,
         is_type: bool,
     ) -> ScopeId {
+        let scope_id = self.scope_table.push(parent_id, node_id, span, is_type);
         self.cell.with_dependent_mut(|(allocator, _), inner| {
             inner.bindings.push(ArenaHashMap::new_in(allocator));
         });
-        self.scopes.push(Scope { parent_id, owner_node_id: node_id, span, is_type })
+        scope_id
     }
 
-    pub(crate) fn create_symbol_with_binding(&mut self, symbol: Symbol<'a>) -> SymbolId {
-        let (name, scope_id) = (symbol.name, symbol.scope_id);
-        let symbol_id = self.symbols.push(symbol);
+    /// Create a new symbol, append symbol metadata to the symbol table, and bind it to a scope.
+    pub(crate) fn create_symbol_with_binding(
+        &mut self,
+        span: Span,
+        name: Ident<'a>,
+        kind: SymbolKind,
+        scope_id: ScopeId,
+        node_id: NodeId,
+    ) -> SymbolId {
         self.cell.with_dependent_mut(|(allocator, _), inner| {
             let symbols = inner.bindings[scope_id]
                 .entry(name)
                 .or_insert_with(|| ArenaVec::with_capacity_in(1, &allocator));
-            self.symbols[symbol_id].name_was_bound = !symbols.is_empty();
+            let name_was_bound = !symbols.is_empty();
+            let symbol_id =
+                self.symbol_table.push(span, kind, scope_id, node_id, false, name_was_bound);
+            inner.symbol_names.push(name);
             symbols.push(symbol_id);
-        });
-        symbol_id
+            symbol_id
+        })
     }
 
     /// Record a redeclaration for an existing symbol.
@@ -358,9 +410,10 @@ impl<'a> Scoping<'a> {
         declaration: NodeId,
         span: Span,
     ) {
-        let symbol = &self.symbols[symbol_id];
-        let first =
-            Redeclaration { span: symbol.name_span, declaration: symbol.declaration_node_id };
+        let first = Redeclaration {
+            span: self.symbol_span(symbol_id),
+            declaration: self.symbol_declaration(symbol_id),
+        };
         self.cell.with_dependent_mut(|(allocator, _), inner| {
             let redeclaration = Redeclaration { span, declaration };
             match inner.symbol_redeclarations.entry(symbol_id) {
@@ -378,7 +431,7 @@ impl<'a> Scoping<'a> {
 
     pub(crate) fn index_symbols(&mut self, parts: &[(SymbolId, Span)]) {
         self.cell.with_dependent_mut(|(allocator, _), inner| {
-            inner.index_symbols(allocator, self.symbols.len(), parts);
+            inner.index_symbols(allocator, self.symbol_table.len(), parts);
         });
     }
 
@@ -390,7 +443,7 @@ impl<'a> Scoping<'a> {
 
     pub(crate) fn index_references(&mut self) {
         self.cell.with_dependent_mut(|(allocator, _), inner| {
-            inner.index_references(allocator, self.symbols.len(), &self.references);
+            inner.index_references(allocator, self.symbol_table.len(), &self.references);
         });
     }
 }

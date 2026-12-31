@@ -1,7 +1,7 @@
 use robusta_ast::{AstKind, ImportDeclaration, ImportKind};
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_macros::declare_robusta_lint;
-use robusta_semantic::{AstNode, Symbol};
+use robusta_semantic::{AstNode, SymbolId};
 use robusta_span::{ContentEq, Span};
 
 use crate::utils::delete_import;
@@ -46,13 +46,12 @@ impl Rule for UnusedImport {
             return;
         };
         let scoping = context.scoping();
-        let symbol = scoping.symbol(symbol_id);
         if scoping.symbol_is_referenced(symbol_id)
-            || shares_import_reference(context, import, symbol)
+            || shares_import_reference(context, import, symbol_id)
         {
             return;
         }
-        let (name, name_span) = (symbol.name(), symbol.name_span());
+        let name = scoping.symbol_name(symbol_id);
         // Until Java 10, the `var` of a local variable could name the import.
         if name == "var"
             && context.nodes().iter().any(|node| matches!(node.kind(), AstKind::VarType(_)))
@@ -67,32 +66,35 @@ impl Rule for UnusedImport {
         }
 
         let fix = delete_import(context, import.span);
-        context.diagnostic_with_fix(unused_import_diagnostic(name, name_span), |_| fix);
+        context.diagnostic_with_fix(
+            unused_import_diagnostic(name, scoping.symbol_span(symbol_id)),
+            |_| fix,
+        );
     }
 }
 
 fn shares_import_reference(
     context: &LintContext<'_, '_>,
     import: &ImportDeclaration<'_>,
-    symbol: &Symbol<'_>,
+    symbol_id: SymbolId,
 ) -> bool {
     let scoping = context.scoping();
-    let mut imports = scoping.symbols_for_name(symbol.scope_id(), symbol.ident()).filter_map(
-        |(symbol_id, symbol)| match context.nodes().kind(symbol.declaration_node_id()) {
-            AstKind::ImportDeclaration(other) => Some((symbol_id, other)),
+    let mut imports = scoping
+        .symbols_for_name(scoping.symbol_scope_id(symbol_id), scoping.symbol_ident(symbol_id))
+        .filter_map(|other_id| match context.nodes().kind(scoping.symbol_declaration(other_id)) {
+            AstKind::ImportDeclaration(other) => Some((other_id, other)),
             _ => None,
-        },
-    );
+        });
     // A repeat of a used import is a `duplicate-import` finding. Static imports
     // can supply overloads, fields, or types (JLS §7.5.3), so without a class
     // path, retain every distinct import that could supply a use.
-    imports.any(|(symbol_id, other)| {
+    imports.any(|(other_id, other)| {
         if import.content_eq(other) {
-            scoping.symbol_is_referenced(symbol_id)
+            scoping.symbol_is_referenced(other_id)
         } else {
-            scoping
-                .references_for_symbol(symbol_id)
-                .any(|reference| symbol.kind().can_be_referenced_by(reference.kind()))
+            scoping.references_for_symbol(other_id).any(|reference| {
+                scoping.symbol_kind(symbol_id).can_be_referenced_by(reference.kind())
+            })
         }
     })
 }

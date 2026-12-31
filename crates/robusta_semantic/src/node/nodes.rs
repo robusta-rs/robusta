@@ -88,6 +88,12 @@ impl<'a> AstNodes<'a> {
         unreachable!("the compilation unit is always the root node");
     }
 
+    /// Reserve space for at least `additional` more nodes.
+    pub(crate) fn reserve(&mut self, additional: usize) {
+        self.nodes.reserve(additional);
+        self.parent_ids.reserve(additional);
+    }
+
     /// Add a node below `parent_id` and get its id.
     pub(crate) fn add_node(
         &mut self,

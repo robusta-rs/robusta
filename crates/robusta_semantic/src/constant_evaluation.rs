@@ -36,26 +36,26 @@ impl<'a> NameContext<'a> for SemanticBuilder<'a> {
         let (Some(symbol_id), None) = self.resolve(reference) else {
             return NameValue::Unknown;
         };
-        let symbol = &self.scoping.symbols[symbol_id];
+        let symbol_scope_id = self.scoping.symbol_scope_id(symbol_id);
+        let declaration_id = self.scoping.symbol_declaration(symbol_id);
         // A class between the name and its declaration may inherit a field
         // that shadows the declaration (JLS 6.4.1).
         if self
             .scoping
             .scope_ancestors(scope_id)
-            .take_while(|&id| id != symbol.scope_id)
+            .take_while(|&id| id != symbol_scope_id)
             .any(|id| self.may_inherit_fields(id))
         {
             return NameValue::Unknown;
         }
-        let AstKind::VariableDeclarator(declarator) = self.nodes.kind(symbol.declaration_node_id)
-        else {
-            return if symbol.kind.is_variable() {
+        let AstKind::VariableDeclarator(declarator) = self.nodes.kind(declaration_id) else {
+            return if self.scoping.symbol_kind(symbol_id).is_variable() {
                 NameValue::Variable
             } else {
                 NameValue::Unknown
             };
         };
-        let (modifiers, ty) = match self.nodes.parent_kind(symbol.declaration_node_id) {
+        let (modifiers, ty) = match self.nodes.parent_kind(declaration_id) {
             AstKind::FieldDeclaration(field) => (&field.modifiers, Some(&field.ty)),
             // A constant initializer gives `var` a primitive or `String` type.
             AstKind::LocalVariableDeclaration(local) => (&local.modifiers, local.ty.as_type()),
@@ -64,7 +64,7 @@ impl<'a> NameContext<'a> for SemanticBuilder<'a> {
         // Interface fields are implicitly final (JLS 9.3).
         let is_final = has_modifier(modifiers, ModifierKind::Final)
             || matches!(
-                self.nodes.kind(self.scoping.scope(symbol.scope_id).owner_node_id),
+                self.nodes.kind(self.scoping.get_node_id(symbol_scope_id)),
                 AstKind::InterfaceBody(_) | AstKind::AnnotationInterfaceBody(_)
             );
         match declarator.init.as_ref().and_then(VariableInitializer::as_expression) {
@@ -84,9 +84,8 @@ impl SemanticBuilder<'_> {
     /// Whether `scope_id` is the body of a type that may inherit fields
     /// (JLS 8.2, 9.2).
     fn may_inherit_fields(&self, scope_id: ScopeId) -> bool {
-        let scope = self.scoping.scope(scope_id);
-        scope.is_type
-            && match self.nodes.parent_kind(scope.owner_node_id) {
+        self.scoping.scope_is_type(scope_id)
+            && match self.nodes.parent_kind(self.scoping.get_node_id(scope_id)) {
                 AstKind::ClassDeclaration(class) => {
                     class.superclass.is_some() || !class.interfaces.is_empty()
                 }

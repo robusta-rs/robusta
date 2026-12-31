@@ -2,7 +2,7 @@ use robusta_allocator::Allocator;
 use robusta_ast::CompilationUnit;
 use robusta_diagnostics::RobustaDiagnostic;
 use robusta_semantic::{
-    Scoping, Semantic, SemanticBuilder, SemanticBuilderReturn, Symbol, SymbolId, SymbolKind,
+    Scoping, Semantic, SemanticBuilder, SemanticBuilderReturn, SymbolId, SymbolKind,
 };
 
 /// Parse `source`, which must have no syntax errors, into `allocator`.
@@ -45,14 +45,10 @@ pub fn label_starts(diagnostic: &RobustaDiagnostic) -> Vec<(u32, &str)> {
 }
 
 /// The one symbol of `kind` called `name`.
-pub fn symbol<'s, 'a>(
-    scoping: &'s Scoping<'a>,
-    kind: SymbolKind,
-    name: &str,
-) -> (SymbolId, &'s Symbol<'a>) {
+pub fn symbol(scoping: &Scoping<'_>, kind: SymbolKind, name: &str) -> SymbolId {
     let symbols: Vec<_> = scoping
-        .symbols_enumerated()
-        .filter(|(_, symbol)| symbol.kind() == kind && symbol.name() == name)
+        .symbol_ids()
+        .filter(|&id| scoping.symbol_kind(id) == kind && scoping.symbol_name(id) == name)
         .collect();
     let [symbol] = symbols[..] else {
         panic!("expected one {kind:?} `{name}`, found {}", symbols.len());

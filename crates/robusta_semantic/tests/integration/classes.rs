@@ -1,6 +1,6 @@
 use robusta_allocator::Allocator;
 use robusta_ast::AstKind;
-use robusta_semantic::{Reference, ReferenceKind, Symbol, SymbolKind};
+use robusta_semantic::{Reference, ReferenceKind, SymbolKind};
 
 use crate::util::{build, symbol};
 
@@ -20,10 +20,10 @@ fn methods_of_one_name_share_a_binding() {
         let semantic = build(&allocator, source);
         let scoping = semantic.scoping();
 
-        let mut symbols = scoping.symbols_enumerated().filter(|(_, symbol)| symbol.name() == "log");
-        let (log, symbol) = symbols.next().expect("method symbol");
+        let mut symbols = scoping.symbol_ids().filter(|&id| scoping.symbol_name(id) == "log");
+        let log = symbols.next().expect("method symbol");
         assert!(symbols.next().is_none(), "{source}");
-        assert_eq!(symbol.kind(), SymbolKind::Method, "{source}");
+        assert_eq!(scoping.symbol_kind(log), SymbolKind::Method, "{source}");
 
         let methods: Vec<_> = semantic
             .nodes()
@@ -36,8 +36,8 @@ fn methods_of_one_name_share_a_binding() {
             })
             .collect();
         assert_eq!(methods.len(), 2, "{source}");
-        assert_eq!(symbol.declaration_node_id(), methods[0].0, "{source}");
-        assert_eq!(symbol.name_span(), methods[0].1.name.span, "{source}");
+        assert_eq!(scoping.symbol_declaration(log), methods[0].0, "{source}");
+        assert_eq!(scoping.symbol_span(log), methods[0].1.name.span, "{source}");
         assert_eq!(
             scoping.symbol_declarations(log).collect::<Vec<_>>(),
             [methods[0].0, methods[1].0],
@@ -63,11 +63,11 @@ fn a_single_declaration_has_no_redeclarations() {
         let allocator = Allocator::new();
         let semantic = build(&allocator, source);
         let scoping = semantic.scoping();
-        let (log, method) = symbol(scoping, SymbolKind::Method, "log");
+        let log = symbol(scoping, SymbolKind::Method, "log");
         assert!(scoping.symbol_redeclarations(log).is_empty(), "{source}");
         assert_eq!(
             scoping.symbol_declarations(log).collect::<Vec<_>>(),
-            [method.declaration_node_id()],
+            [scoping.symbol_declaration(log)],
             "{source}"
         );
     }
@@ -82,10 +82,10 @@ fn a_nested_class_binds_its_own_methods() {
     let scoping = semantic.scoping();
 
     let methods: Vec<_> =
-        scoping.symbols_enumerated().filter(|(_, symbol)| symbol.name() == "f").collect();
+        scoping.symbol_ids().filter(|&id| scoping.symbol_name(id) == "f").collect();
     assert_eq!(methods.len(), 2);
-    assert_ne!(methods[0].1.scope_id(), methods[1].1.scope_id());
-    for (id, _) in methods {
+    assert_ne!(scoping.symbol_scope_id(methods[0]), scoping.symbol_scope_id(methods[1]));
+    for id in methods {
         assert_eq!(scoping.symbol_declarations(id).count(), 2);
         assert_eq!(scoping.references_for_symbol(id).count(), 1);
     }
@@ -103,10 +103,9 @@ fn methods_stay_apart_from_same_name_variables_and_types() {
     let scoping = semantic.scoping();
 
     let kinds: Vec<_> = scoping
-        .symbols()
-        .iter()
-        .filter(|symbol| symbol.name() == "log")
-        .map(Symbol::kind)
+        .symbol_ids()
+        .filter(|&id| scoping.symbol_name(id) == "log")
+        .map(|id| scoping.symbol_kind(id))
         .collect();
     assert_eq!(kinds, [SymbolKind::Field, SymbolKind::Type, SymbolKind::Method]);
     let references: Vec<_> = scoping
@@ -114,7 +113,7 @@ fn methods_stay_apart_from_same_name_variables_and_types() {
         .iter()
         .filter(|reference| reference.name() == "log")
         .map(|reference| {
-            (reference.kind(), reference.symbol_id().map(|id| scoping.symbol(id).kind()))
+            (reference.kind(), reference.symbol_id().map(|id| scoping.symbol_kind(id)))
         })
         .collect();
     assert_eq!(
@@ -144,11 +143,7 @@ fn methods_of_a_class_take_a_call_from_a_static_import_of_their_name() {
         let semantic = build(&allocator, source);
         let scoping = semantic.scoping();
         let call = scoping.references().iter().find(|reference| reference.name() == "log").unwrap();
-        assert_eq!(
-            call.symbol_id().map(|id| scoping.symbol(id).kind()),
-            Some(expected),
-            "{source}"
-        );
+        assert_eq!(call.symbol_id().map(|id| scoping.symbol_kind(id)), Some(expected), "{source}");
     }
 }
 
@@ -164,8 +159,9 @@ fn a_shared_method_binding_is_private_only_while_every_method_is() {
     ] {
         let allocator = Allocator::new();
         let semantic = build(&allocator, source);
-        let (_, symbol) = symbol(semantic.scoping(), SymbolKind::Method, "f");
-        assert_eq!(symbol.is_private(), expected, "{source}");
+        let scoping = semantic.scoping();
+        let method = symbol(scoping, SymbolKind::Method, "f");
+        assert_eq!(scoping.symbol_is_private(method), expected, "{source}");
     }
 }
 
@@ -179,8 +175,9 @@ fn a_member_type_binding_is_private_when_declared_private() {
     ] {
         let allocator = Allocator::new();
         let semantic = build(&allocator, source);
-        let (_, symbol) = symbol(semantic.scoping(), SymbolKind::Type, "B");
-        assert_eq!(symbol.is_private(), expected, "{source}");
+        let scoping = semantic.scoping();
+        let ty = symbol(scoping, SymbolKind::Type, "B");
+        assert_eq!(scoping.symbol_is_private(ty), expected, "{source}");
     }
 }
 
@@ -199,14 +196,15 @@ fn record_components_bind_in_the_body_scope() {
             _ => None,
         })
         .expect("record body");
-    let (component_id, component) = symbol(scoping, SymbolKind::RecordComponent, "value");
-    assert_eq!(scoping.scope(component.scope_id()).owner_node_id(), body_id);
-    assert!(scoping.scope(component.scope_id()).is_type());
-    assert_eq!(body.scope_id(), component.scope_id(), "the header and the body share one scope");
+    let component = symbol(scoping, SymbolKind::RecordComponent, "value");
+    let scope_id = scoping.symbol_scope_id(component);
+    assert_eq!(scoping.get_node_id(scope_id), body_id);
+    assert!(scoping.scope_is_type(scope_id));
+    assert_eq!(body.scope_id(), scope_id, "the header and the body share one scope");
     let read = scoping.references().iter().find(|reference| reference.name() == "value");
-    assert_eq!(read.and_then(Reference::symbol_id), Some(component_id));
+    assert_eq!(read.and_then(Reference::symbol_id), Some(component));
 
-    let (parameter, _) = symbol(scoping, SymbolKind::TypeParameter, "T");
+    let parameter = symbol(scoping, SymbolKind::TypeParameter, "T");
     let uses = scoping.references().iter().filter(|reference| reference.name() == "T");
     assert!(uses.map(Reference::symbol_id).eq([Some(parameter); 3]));
 }
@@ -230,30 +228,31 @@ fn compact_constructor_parameters_shadow_record_components() {
     let nodes = semantic.nodes();
 
     for name in ["value", "names"] {
-        let (component_id, component) = symbol(scoping, SymbolKind::RecordComponent, name);
-        let (parameter_id, parameter) = symbol(scoping, SymbolKind::Parameter, name);
-        assert_eq!(parameter.name_span(), component.name_span());
-        let AstKind::RecordComponent(declaration) = nodes.kind(component.declaration_node_id())
+        let component = symbol(scoping, SymbolKind::RecordComponent, name);
+        let parameter = symbol(scoping, SymbolKind::Parameter, name);
+        assert_eq!(scoping.symbol_span(parameter), scoping.symbol_span(component));
+        let AstKind::RecordComponent(declaration) =
+            nodes.kind(scoping.symbol_declaration(component))
         else {
             panic!("the component symbol belongs to the record component");
         };
-        assert_eq!(declaration.name.symbol_id.get(), Some(component_id));
+        assert_eq!(declaration.name.symbol_id.get(), Some(component));
         let AstKind::CompactConstructorDeclaration(constructor) =
-            nodes.kind(parameter.declaration_node_id())
+            nodes.kind(scoping.symbol_declaration(parameter))
         else {
             panic!("implicit parameter belongs to the compact constructor");
         };
-        assert_eq!(scoping.symbol_parts(parameter_id), &[constructor.body.span]);
+        assert_eq!(scoping.symbol_parts(parameter), &[constructor.body.span]);
         assert_eq!(
-            scoping.scope(parameter.scope_id()).owner_node_id(),
-            parameter.declaration_node_id()
+            scoping.get_node_id(scoping.symbol_scope_id(parameter)),
+            scoping.symbol_declaration(parameter)
         );
         let uses = scoping.references().iter().filter(|reference| reference.name() == name);
         assert!(uses.map(Reference::symbol_id).eq([
-            Some(parameter_id),
-            Some(parameter_id),
-            Some(parameter_id),
-            Some(component_id),
+            Some(parameter),
+            Some(parameter),
+            Some(parameter),
+            Some(component),
         ]));
     }
 }
