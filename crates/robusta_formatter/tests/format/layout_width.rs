@@ -6798,8 +6798,7 @@ fn an_unbraced_body_follows_the_closing_brackets_of_an_enhanced_for() {
             today,
             carrier
           )
-        )
-          ship(order);
+        ) ship(order);
         for (Order order :
             ordersForTheRegionOfTheCustomer)
           ship(order);
@@ -6901,6 +6900,70 @@ fn only_comments_before_an_unbraced_body_keep_it_below_closing_brackets() {
           order.customer(),
           order.region()
         )) return ship(order); /* shipped */
+      }
+    }
+    ");
+    check_contract_at_widths_and_modes(source);
+}
+
+#[test]
+fn an_unbraced_body_follows_a_closing_bracket_that_a_comment_puts_on_its_own_line() {
+    let source = "class A { void m() { \
+                  if ( // ready\nshippable) ship(order); else { hold(order); } \
+                  while ( // ready\nshippable) ship(order); \
+                  for ( // ready\nOrder order : orders) ship(order); \
+                  for ( // ready\n;;) ship(order); \
+                  if (\n// ready\nshippable) ship(order); \
+                  if (shippable // ready\n) ship(order); else hold(order); \
+                  if (shippable || paid // ready\n) ship(order); \
+                  while (isShippable(order) // ready\n) ship(order); \
+                  for (Order order : orders // ready\n) ship(order); \
+                  if (shippable || paid\n/* ready */\n) ship(order); \
+                  if (shippable || paid /* ready\n now */) ship(order); \
+                  while (customerIsShippableForTheRegion /* ready */) ship(order); } }";
+    let options =
+        Options { line_width: line_width(44), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        if ( // ready
+          shippable
+        ) ship(order);
+        else {
+          hold(order);
+        }
+        while ( // ready
+          shippable
+        ) ship(order);
+        for ( // ready
+          Order order : orders
+        ) ship(order);
+        for ( // ready
+          ;;
+        ) ship(order);
+        if (
+          // ready
+          shippable
+        ) ship(order);
+        if (
+          shippable // ready
+        ) ship(order);
+        else hold(order);
+        if (shippable || paid // ready
+        ) ship(order);
+        while (isShippable(order) // ready
+        ) ship(order);
+        for (Order order : orders // ready
+        ) ship(order);
+        if (shippable || paid
+        /* ready */
+        ) ship(order);
+        if (shippable || paid /* ready
+     now */)
+          ship(order);
+        while (
+          customerIsShippableForTheRegion /* ready */
+        ) ship(order);
       }
     }
     ");

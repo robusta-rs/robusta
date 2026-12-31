@@ -115,7 +115,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CatchParameter<'a>> {
             format_catch_parameter(f, self);
             trailing.fmt(f);
         });
-        if !format_after_opening_paren_comment(f, span.start, &parameter) {
+        if format_after_opening_paren_comment(f, span.start, &parameter).is_none() {
             if leading_comment_with_break || trailing_comment_with_break {
                 soft_block_indent(&parameter).fmt(f);
             } else {

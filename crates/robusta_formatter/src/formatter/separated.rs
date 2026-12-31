@@ -34,20 +34,26 @@ pub fn format_opening_bracket<'ast>(
 /// What a `(` holds when a line comment before `content_start` stays on the
 /// `(`'s line: the comment, then `content` one level deeper, breaking as one
 /// group so `)` starts a line of its own. `content` stays on one line where it
-/// fits. Returns `false`, printing nothing, when no such comment is pending.
+/// fits. Returns the group's id, or `None`, printing nothing, when no such
+/// comment is pending.
 pub fn format_after_opening_paren_comment<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     content_start: u32,
     content: &impl Format<'ast, JavaFormatContext<'ast>>,
-) -> bool {
+) -> Option<GroupId> {
     if f.comments().opening_bracket_line_comment(content_start).is_empty() {
-        return false;
+        return None;
     }
+    let id = f.state().group_id("after_opening_paren_comment");
     let comments = format_with(|f| {
         format_opening_bracket_comment(content_start, f);
     });
-    write!(f, [group(&format_args!(comments, soft_block_indent(&group(content))))]);
-    true
+    write!(
+        f,
+        [group(&format_args!(comments, soft_block_indent(&group(content))))
+            .with_group_id(Some(id))]
+    );
+    Some(id)
 }
 
 /// Empty brackets ending at `span.end`, which keep the comments between them,

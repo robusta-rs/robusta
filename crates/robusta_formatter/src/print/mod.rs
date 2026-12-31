@@ -761,7 +761,8 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, ParenthesizedExpression<'a>> {
     fn write(&self, f: &mut JavaFormatter<'_, 'a>) {
         "(".fmt(f);
         let expression = self.expression();
-        if format_after_opening_paren_comment(f, self.expression.span().start, &expression) {
+        let expression_start = self.expression.span().start;
+        if format_after_opening_paren_comment(f, expression_start, &expression).is_some() {
             ")".fmt(f);
         } else if self.breaks_inside(f) {
             write!(f, [group(&soft_block_indent(&expression)), ")"]);
@@ -843,9 +844,9 @@ impl<'a> AstNode<'_, 'a, ParenthesizedExpression<'a>> {
 /// line comment on the `(`'s line. With `text_blocks`, a text block right
 /// after the opening parenthesis starts a wrapped line.
 ///
-/// Returns the id of the group around the condition, or around the last
-/// operand of a binary condition, when the `)` starts its line after nothing
-/// but closing brackets wherever that group breaks.
+/// Returns the id of a group when the `)` starts its line after nothing but
+/// closing brackets wherever that group breaks: the one around the condition or
+/// the last operand of a binary condition, or the one a comment breaks.
 pub fn format_header_condition<'ast>(
     f: &mut JavaFormatter<'_, 'ast>,
     header_start: u32,
@@ -860,9 +861,9 @@ pub fn format_header_condition<'ast>(
         format_content_without_comments_after(condition, condition_span.end, f);
         trailing.fmt(f);
     });
-    if format_after_opening_paren_comment(f, condition_span.start, &after_comment) {
+    if let Some(id) = format_after_opening_paren_comment(f, condition_span.start, &after_comment) {
         ")".fmt(f);
-        return None;
+        return Some(id);
     }
     let has_trailing_comment = f.comments().has_any_comment_in_range(condition_span.end, close_end);
     let HeaderExpression { leading, formatted, mut id, mut closing_brackets } =
@@ -870,7 +871,7 @@ pub fn format_header_condition<'ast>(
     let can_break = may_break(&formatted);
     let breaks_before =
         wrapped_text_block_start(condition.inner(), f) == Some(condition_span.start);
-    if !can_break && !has_trailing_comment && closing_brackets.is_none() {
+    if !can_break && closing_brackets.is_none() {
         id = Some(f.state().group_id("header_condition"));
         closing_brackets = id;
     }
@@ -886,12 +887,29 @@ pub fn format_header_condition<'ast>(
         } else {
             content.fmt(f);
         }
-        write!(f, [trailing, line_suffix_boundary(), ")"]);
+        trailing.fmt(f);
+        format_header_close(condition_span.end, f).or(closing_brackets)
     } else {
         let content = format_once(|f| write!(f, [leading, formatted, trailing]));
         write!(f, [group(&soft_block_indent(&content)).with_group_id(id), ")"]);
+        closing_brackets
     }
-    closing_brackets
+}
+
+/// The `)` that ends a header after the expression ending at `end` and the
+/// comments between them.
+///
+/// Returns the id of a group that breaks when one of the comments ends its
+/// line, so the `)` starts the next.
+fn format_header_close(end: u32, f: &mut JavaFormatter<'_, '_>) -> Option<GroupId> {
+    let id = comment_ends_line_before_opener(end, f).then(|| f.state().group_id("header_close"));
+    if id.is_some() {
+        group(&line_suffix_boundary()).with_group_id(id).should_expand(true).fmt(f);
+    } else {
+        line_suffix_boundary().fmt(f);
+    }
+    ")".fmt(f);
+    id
 }
 
 /// The expression before a header's `)`, formatted, and what tells the body
@@ -1214,13 +1232,14 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, EnhancedForStatement<'a>> {
         });
         let content = format_once(|f| {
             write!(f, ["for", space(), "("]);
+            let head_start = node.declaration.span.start;
             let closing_brackets =
-                if format_after_opening_paren_comment(f, node.declaration.span.start, &head) {
+                if let Some(id) = format_after_opening_paren_comment(f, head_start, &head) {
                     ")".fmt(f);
-                    None
+                    Some(id)
                 } else {
-                    write!(f, [head, line_suffix_boundary(), ")"]);
-                    closing_brackets.get()
+                    head.fmt(f);
+                    format_header_close(node.iterable.span().end, f).or(closing_brackets.get())
                 };
             FormatStatementBody::new(&self.body()).after_closing_brackets(closing_brackets).fmt(f);
         });
