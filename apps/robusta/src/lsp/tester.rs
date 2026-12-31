@@ -2,7 +2,8 @@ use std::{fmt::Write, path::Path};
 
 use cow_utils::CowUtils;
 use robusta_language_server::{
-    CodeActionParams, DiagnosticResult, TextDocument, Tool, uri_utils::file_path_to_uri,
+    ClientMessage, CodeActionParams, DiagnosticResult, TextDocument, Tool, WorkerScope,
+    uri_utils::file_path_to_uri,
 };
 use tower_lsp_server::gen_lsp_types::{
     Code, CodeAction, CodeActionContext, CodeActionResponse, Diagnostic, Position, Range, TextEdit,
@@ -115,9 +116,14 @@ impl<'t> Tester<'t> {
     }
 
     pub fn create_tool(&self) -> ServerTool {
-        let (tool, client_messages) = ServerToolBuilder::build(&get_uri(self.relative_root_dir));
+        let (tool, client_messages) = self.build_tool();
         assert_eq!(client_messages, []);
         tool
+    }
+
+    /// Create the tool of the root as a workspace folder, with its messages to the client.
+    pub fn build_tool(&self) -> (ServerTool, Vec<ClientMessage>) {
+        ServerToolBuilder::build(&self.get_root_uri(), WorkerScope::WorkspaceFolder)
     }
 
     pub fn get_root_uri(&self) -> Uri {

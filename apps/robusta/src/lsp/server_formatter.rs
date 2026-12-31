@@ -24,9 +24,11 @@ impl Tool for ServerFormatter {
         let Some(file) = self.scope.select(document.uri, SelectionFeatures::FORMAT)? else {
             return Ok(vec![]); // No formatting for this file (unsupported or ignored)
         };
+        let Some(options) = file.format_options() else {
+            return Ok(vec![]); // The file's configuration is invalid
+        };
 
         let source_text = read_text(&document, &file.path)?;
-        let options = file.format_options().expect("selection drops a file that is not formatted");
         match format_text(&source_text, options, &self.allocator_pool) {
             Ok(code) => {
                 if code == *source_text {
@@ -153,7 +155,7 @@ mod tests {
     use robusta_language_server::{TextDocument, Tool, offset_to_position};
 
     use super::compute_minimal_text_edit;
-    use crate::lsp::{server_tool::ServerToolBuilder, tester::Tester};
+    use crate::lsp::tester::Tester;
 
     #[test]
     fn test_format() {
@@ -202,10 +204,28 @@ mod tests {
     #[test]
     fn test_invalid_baseline() {
         let tester = Tester::new("fixtures/lsp/invalid_baseline");
-        let (tool, _) = ServerToolBuilder::build(&tester.get_root_uri());
+        let (tool, _) = tester.build_tool();
         let uri = tester.get_file_uri("Example.java");
         let document = TextDocument::new(&uri, Some("class   Example {}\n".into()));
         assert_eq!(tool.run_format(document).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn test_invalid_config() {
+        let text = "class   Example {}\n";
+        for (root, files) in [
+            ("invalid_config", [("Example.java", 0), ("valid/Example.java", 1)]),
+            ("invalid_nested_config", [("nested/Example.java", 0), ("Example.java", 1)]),
+        ] {
+            let root = format!("fixtures/lsp/{root}");
+            let tester = Tester::new(&root);
+            let (tool, _) = tester.build_tool();
+            for (file, expected) in files {
+                let uri = tester.get_file_uri(file);
+                let document = TextDocument::new(&uri, Some(text.into()));
+                assert_eq!(tool.run_format(document).unwrap().len(), expected, "{root}/{file}");
+            }
+        }
     }
 
     #[test]

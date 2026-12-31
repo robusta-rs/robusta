@@ -5,7 +5,7 @@ use robusta_language_server::{
     Capabilities, CodeActionParams, ConcurrentHashMap, DiagnosticMode, DiagnosticResult, LineIndex,
     TextDocument, Tool,
 };
-use robusta_linter::{LintDiagnostic, LintOptions};
+use robusta_linter::{LintDiagnostic, LintOptions, RunOptions};
 use tower_lsp_server::gen_lsp_types::{
     CodeActionKind, CodeActionOptions, CodeActionProvider, CodeActionResponse, Diagnostic,
     DiagnosticOptions, DiagnosticProvider, Range, ServerCapabilities, Uri,
@@ -148,25 +148,29 @@ impl ServerLinter {
         };
 
         let source_text = read_text(document, &file.path)?;
-        let pass = LintPass {
-            linter: file.linter().expect("selection drops a file that is not linted"),
-            options: LintOptions {
-                report_unused_suppressions: self.scope.run_options().report_unused_suppressions,
-                with_ignore_fixes: true,
-                timings: None,
-            },
-            allocator_pool: &self.allocator_pool,
-        };
-        let result = match &self.baseline {
-            Ok(baseline) => lint_text(&source_text, pass).map(|mut found| {
-                let applied =
-                    baseline.as_ref().and_then(|baseline| baseline.apply(&file.path, &mut found));
-                let (obsolete, hidden) =
-                    applied.map_or_default(|(record, hidden)| (record.diagnostics(), hidden));
-                (obsolete, found, hidden)
-            }),
-            // `robusta lint` reports no findings without its baseline.
-            Err(_) => check_syntax(&source_text, &self.allocator_pool).map(|()| Default::default()),
+        let result = match (file.linter(), &self.baseline) {
+            (Some(linter), Ok(baseline)) => {
+                let RunOptions { report_unused_suppressions, .. } = self.scope.run_options();
+                let pass = LintPass {
+                    linter,
+                    options: LintOptions {
+                        report_unused_suppressions,
+                        with_ignore_fixes: true,
+                        timings: None,
+                    },
+                    allocator_pool: &self.allocator_pool,
+                };
+                lint_text(&source_text, pass).map(|mut found| {
+                    let applied = baseline
+                        .as_ref()
+                        .and_then(|baseline| baseline.apply(&file.path, &mut found));
+                    let (obsolete, hidden) =
+                        applied.map_or_default(|(record, hidden)| (record.diagnostics(), hidden));
+                    (obsolete, found, hidden)
+                })
+            }
+            // `robusta lint` reports no findings without its configuration or its baseline.
+            _ => check_syntax(&source_text, &self.allocator_pool).map(|()| Default::default()),
         };
         let (errors, found, hidden) = match result {
             Ok(diagnostics) => diagnostics,
@@ -228,10 +232,23 @@ mod tests_builder {
 mod test {
     use robusta_language_server::{CodeActionParams, TextDocument, Tool};
     use tower_lsp_server::gen_lsp_types::{
-        CodeActionContext, CodeActionKind, MessageType, Position, Range,
+        CodeActionContext, CodeActionKind, MessageType, Position, Range, Uri,
     };
 
-    use crate::lsp::{server_tool::ServerToolBuilder, tester::Tester};
+    use crate::lsp::{server_tool::ServerTool, tester::Tester};
+
+    /// How many diagnostics a finding, a semantic error at two places and a syntax error get.
+    fn diagnostic_counts(tool: &ServerTool, uri: &Uri) -> [usize; 3] {
+        [
+            "import java.util.List;\n\nclass Example {}\n",
+            "class Example { int field; int field; }\n",
+            "class Example { int; }\n",
+        ]
+        .map(|text| {
+            let document = TextDocument::new(uri, Some(text.into()));
+            tool.run_diagnostic(document).unwrap().unwrap().len()
+        })
+    }
 
     #[test]
     fn test_no_errors() {
@@ -375,15 +392,37 @@ mod test {
 
     #[test]
     fn test_invalid_config() {
-        let tester = Tester::new("fixtures/lsp/invalid_config");
-        let (tool, client_messages) = ServerToolBuilder::build(&tester.get_root_uri());
+        for (root, files) in [
+            (
+                "invalid_config",
+                [
+                    ("Example.java", [0, 0, 1]),
+                    ("nested/Example.java", [0, 0, 1]),
+                    ("valid/Example.java", [1, 2, 1]),
+                ],
+            ),
+            (
+                "invalid_nested_config",
+                [
+                    ("nested/Example.java", [0, 0, 1]),
+                    ("nested/deeper/Example.java", [0, 0, 1]),
+                    ("Example.java", [1, 2, 1]),
+                ],
+            ),
+        ] {
+            let root = format!("fixtures/lsp/{root}");
+            let tester = Tester::new(&root);
+            let (tool, client_messages) = tester.build_tool();
 
-        assert_eq!(client_messages.len(), 1);
-        assert_eq!(client_messages[0].r#type, MessageType::Error);
-        assert!(client_messages[0].message.contains("unknown field `unknown`"));
+            assert_eq!(client_messages.len(), 1);
+            assert_eq!(client_messages[0].r#type, MessageType::Error);
+            assert!(client_messages[0].message.contains("unknown field `unknown`"));
 
-        let uri = tester.get_file_uri("Example.java");
-        assert_eq!(tool.run_diagnostic(TextDocument::new(&uri, None)), Ok(Some(vec![])));
+            for (file, expected) in files {
+                let uri = tester.get_file_uri(file);
+                assert_eq!(diagnostic_counts(&tool, &uri), expected, "{root}/{file}");
+            }
+        }
     }
 
     #[test]
@@ -399,46 +438,13 @@ mod test {
     #[test]
     fn test_invalid_baseline() {
         let tester = Tester::new("fixtures/lsp/invalid_baseline");
-        let (tool, client_messages) = ServerToolBuilder::build(&tester.get_root_uri());
+        let (tool, client_messages) = tester.build_tool();
 
         assert_eq!(client_messages.len(), 1);
         assert_eq!(client_messages[0].r#type, MessageType::Error);
         assert!(client_messages[0].message.starts_with("robusta-suppressions.json: "));
 
         let uri = tester.get_file_uri("Example.java");
-        for (text, expected) in [
-            ("import java.util.List;\n\nclass Example {}\n", 0),
-            ("class Example { int field; int field; }\n", 0),
-            ("class Example { int; }\n", 1),
-        ] {
-            let diagnostics = tool.run_diagnostic(TextDocument::new(&uri, Some(text.into())));
-            assert_eq!(diagnostics.unwrap().unwrap().len(), expected, "{text}");
-        }
-    }
-
-    #[test]
-    fn test_invalid_nested_config_reported_once() {
-        let tester = Tester::new("fixtures/lsp/invalid_nested_config");
-        let tool = tester.create_tool();
-        let uri = tester.get_file_uri("nested/Example.java");
-
-        let error = tool.run_diagnostic(TextDocument::new(&uri, None)).unwrap_err();
-        assert!(error.contains("unknown field `unknown`"));
-        assert_eq!(tool.run_diagnostic(TextDocument::new(&uri, None)), Ok(Some(vec![])));
-    }
-
-    #[test]
-    fn test_invalid_nested_config_reported_for_code_actions() {
-        let tester = Tester::new("fixtures/lsp/invalid_nested_config");
-        let uri = tester.get_file_uri("nested/Example.java");
-        let params = CodeActionParams {
-            document: TextDocument::new(&uri, None),
-            range: Range::default(),
-            context: CodeActionContext::default(),
-            versioned_edits: false,
-        };
-
-        let error = tester.create_tool().get_code_actions_or_commands(params).unwrap_err();
-        assert!(error.contains("unknown field `unknown`"));
+        assert_eq!(diagnostic_counts(&tool, &uri), [0, 0, 1]);
     }
 }

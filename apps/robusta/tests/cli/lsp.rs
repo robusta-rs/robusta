@@ -16,8 +16,13 @@ struct Client {
 }
 
 impl Client {
-    /// Start a server and initialize it with `workspace_folders`.
+    /// Start a server and initialize it with `workspace_folders`, for an editor that is sent
+    /// diagnostics.
     fn new(workspace_folders: &[&Path]) -> Self {
+        Self::with_capabilities(workspace_folders, &json!({}))
+    }
+
+    fn with_capabilities(workspace_folders: &[&Path], capabilities: &Value) -> Self {
         let mut server = robusta_command()
             .arg("lsp")
             .stdin(Stdio::piped())
@@ -35,7 +40,7 @@ impl Client {
         client.send(&json!({
             "id": 1,
             "method": "initialize",
-            "params": { "processId": null, "capabilities": {}, "workspaceFolders": folders },
+            "params": { "processId": null, "capabilities": capabilities, "workspaceFolders": folders },
         }));
         assert_eq!(client.receive()["result"]["serverInfo"]["name"], "robusta");
         client.send(&json!({ "method": "initialized", "params": {} }));
@@ -61,13 +66,17 @@ impl Client {
 
     /// Open `file` as `text`, which need not be on disk, and return its diagnostics.
     fn open(&mut self, file: &Path, text: &str) -> Vec<Value> {
+        self.send_open(file, text);
+        self.receive_diagnostics(file)
+    }
+
+    fn send_open(&mut self, file: &Path, text: &str) {
         self.send(&json!({
             "method": "textDocument/didOpen",
             "params": { "textDocument": {
                 "uri": file_uri(file), "languageId": "java", "version": 1, "text": text,
             } },
         }));
-        self.receive_diagnostics(file)
     }
 
     fn change(&mut self, file: &Path, text: &str) -> Vec<Value> {
@@ -86,6 +95,26 @@ impl Client {
         assert_eq!(message["method"], "textDocument/publishDiagnostics", "{message}");
         assert_eq!(message["params"]["uri"], file_uri(file));
         serde_json::from_value(message["params"]["diagnostics"].take()).expect("diagnostics")
+    }
+
+    /// Request the diagnostics of `file`.
+    fn pull(&mut self, file: &Path) -> Vec<Value> {
+        self.send(&json!({
+            "id": 4,
+            "method": "textDocument/diagnostic",
+            "params": { "textDocument": { "uri": file_uri(file) } },
+        }));
+        let mut response = self.receive();
+        assert_eq!(response["id"], 4, "{response}");
+        serde_json::from_value(response["result"]["items"].take()).expect("diagnostics")
+    }
+
+    /// Receive the error that the server shows.
+    fn receive_error(&mut self) -> String {
+        let message = self.receive();
+        assert_eq!(message["method"], "window/showMessage", "{message}");
+        assert_eq!(message["params"]["type"], 1);
+        message["params"]["message"].as_str().expect("a message").to_owned()
     }
 
     /// Request the edits that format `file`.
@@ -212,5 +241,61 @@ fn formatting_follows_the_text_in_the_editor() {
             }])
         );
     }
+    client.exit();
+}
+
+/// The configuration's error is shown once, whichever way the editor gets diagnostics.
+#[test]
+fn an_invalid_configuration_leaves_only_syntax_errors() {
+    let pull = json!({
+        "textDocument": { "diagnostic": {} },
+        "workspace": { "diagnostics": { "refreshSupport": true } },
+    });
+    for (config, governed, other) in [
+        ("folder/robusta.yaml", "folder/A.java", None),
+        ("robusta.yaml", "folder/A.java", None),
+        ("folder/nested/robusta.yaml", "folder/nested/A.java", Some("folder/A.java")),
+    ] {
+        for (capabilities, pulls) in [(&json!({}), false), (&pull, true)] {
+            let project = TempProject::new();
+            project.write(config, "nonsense: 1\n");
+            let folder = project.dir.join("folder");
+            std::fs::create_dir_all(&folder).expect("create the workspace folder");
+            let mut client = Client::with_capabilities(&[&folder], capabilities);
+            let error = client.receive_error();
+            assert!(error.contains("unknown field `nonsense`"), "{error}");
+
+            let mut codes = |file: &str, text: &str| {
+                let file = project.dir.join(file);
+                let diagnostics = if pulls {
+                    client.send_open(&file, text);
+                    client.pull(&file)
+                } else {
+                    client.open(&file, text)
+                };
+                diagnostics.into_iter().map(|diagnostic| diagnostic["code"].clone()).collect()
+            };
+            let syntax_errors: Vec<Value> = codes(governed, "class A { int; }");
+            assert_eq!(syntax_errors, [Value::Null], "{config}, {pulls}");
+            assert_eq!(codes(governed, UNUSED_IMPORT), [] as [Value; 0], "{config}, {pulls}");
+            if let Some(other) = other {
+                assert_eq!(codes(other, UNUSED_IMPORT), ["unused-import"], "{config}, {pulls}");
+            }
+            assert_eq!(client.format(&project.dir.join(governed)), Value::Null);
+            client.exit();
+        }
+    }
+}
+
+/// The directory of a file outside every folder is not searched, since it can be a home directory.
+#[test]
+fn a_file_outside_every_folder_has_no_nested_configuration() {
+    let project = TempProject::new();
+    project.write("folder/robusta.yaml", "");
+    project.write("outside/nested/robusta.yaml", "nonsense: 1\n");
+    let mut client = Client::new(&[&project.dir.join("folder")]);
+
+    let diagnostics = client.open(&project.dir.join("outside/Example.java"), UNUSED_IMPORT);
+    assert_eq!(diagnostics.len(), 1);
     client.exit();
 }

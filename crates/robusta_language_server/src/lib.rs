@@ -28,6 +28,7 @@ pub use crate::file_system::ResolvedPath;
 pub use crate::position::{LineIndex, offset_to_position};
 pub use crate::tool::{ClientMessage, DiagnosticResult, Tool, ToolBuildResult, ToolBuilder};
 pub use crate::tool_params::CodeActionParams;
+pub use crate::worker::WorkerScope;
 pub use crate::worker_manager::WorkerManager;
 
 pub type ConcurrentHashMap<K, V> = papaya::HashMap<K, V, FxBuildHasher>;

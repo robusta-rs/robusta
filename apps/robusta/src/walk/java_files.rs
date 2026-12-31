@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 
 use ignore::{DirEntry, WalkBuilder, WalkState};
-use robusta_config::{RepositoryRules, walk_rules};
+use robusta_config::{RepositoryRules, find_config, walk_rules};
 
 use crate::core::global_ignore::IgnoreMatcher;
 
@@ -62,7 +62,41 @@ impl IgnoreMatcher {
 ///
 /// Returns the first traversal error encountered by the parallel walker.
 pub fn collect_java_files(root: &Path, ignore_matcher: &IgnoreMatcher) -> io::Result<Vec<PathBuf>> {
-    let Some(rules) = walk_rules(root) else { return Ok(Vec::new()) };
+    walk(root, ignore_matcher, is_java_file, |entry| {
+        is_java_file(&entry).then(|| entry.into_path())
+    })
+    .collect::<Result<_, _>>()
+    .map_err(|err| {
+        let message = err.to_string();
+        err.into_io_error().unwrap_or_else(|| io::Error::other(message))
+    })
+}
+
+/// Collect the directories that a walk of `root` reaches and that hold a
+/// configuration file, in path order. One that cannot be read is skipped.
+pub fn collect_config_directories(root: &Path, ignore_matcher: &IgnoreMatcher) -> Vec<PathBuf> {
+    let mut directories: Vec<_> = walk(
+        root,
+        ignore_matcher,
+        |_| false,
+        |entry| find_config(entry.path()).map(|_| entry.into_path()),
+    )
+    .flatten()
+    .collect();
+    directories.sort();
+    directories
+}
+
+/// Walk the directories at and below `root` and the files that `visits_file`
+/// accepts, and return what `find` makes of them, and the traversal errors.
+fn walk(
+    root: &Path,
+    ignore_matcher: &IgnoreMatcher,
+    visits_file: fn(&DirEntry) -> bool,
+    find: fn(DirEntry) -> Option<PathBuf>,
+) -> impl Iterator<Item = Result<PathBuf, ignore::Error>> {
+    let (sender, receiver) = mpsc::channel();
+    let Some(rules) = walk_rules(root) else { return receiver.into_iter() };
 
     let ignore_matcher = ignore_matcher.clone();
     let walker = WalkBuilder::new(root)
@@ -73,40 +107,23 @@ pub fn collect_java_files(root: &Path, ignore_matcher: &IgnoreMatcher) -> io::Re
         .filter_entry(move |entry| {
             let path = entry.path();
             let is_dir = entry.file_type().is_some_and(|file_type| file_type.is_dir());
-            (is_dir || is_java_file(entry))
+            (is_dir || visits_file(entry))
                 && !(is_dir && is_pruned_path(path))
                 && !ignore_matcher.is_ignored(path, is_dir, false)
                 && !rules.is_ignored(path, is_dir)
         })
         .build_parallel();
-    let (sender, receiver) = mpsc::channel();
     walker.run(|| {
         let sender = sender.clone();
-        Box::new(move |entry| match entry {
-            Ok(entry) => {
-                if is_java_file(&entry) && sender.send(Ok(entry.into_path())).is_err() {
-                    return WalkState::Quit;
-                }
-                WalkState::Continue
+        Box::new(move |entry| {
+            if let Some(result) = entry.map(find).transpose() {
+                sender.send(result).expect("the receiver outlives the walk");
             }
-            Err(err) => {
-                let _ = sender.send(Err(err));
-                WalkState::Quit
-            }
+            WalkState::Continue
         })
     });
     drop(sender);
-    let mut files = Vec::new();
-    for result in receiver {
-        match result {
-            Ok(path) => files.push(path),
-            Err(err) => {
-                let message = err.to_string();
-                return Err(err.into_io_error().unwrap_or_else(|| io::Error::other(message)));
-            }
-        }
-    }
-    Ok(files)
+    receiver.into_iter()
 }
 
 fn is_pruned_path(path: &Path) -> bool {
@@ -139,7 +156,7 @@ pub fn is_java_path(path: &Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{IgnoreMatcher, WalkRoot, collect_java_files};
+    use super::{IgnoreMatcher, WalkRoot, collect_config_directories, collect_java_files};
 
     #[test]
     fn collects_only_java_files() {
@@ -155,6 +172,26 @@ mod tests {
             .expect("walk should succeed");
 
         assert_eq!(files, vec![source]);
+    }
+
+    #[test]
+    fn collects_the_configured_directories_that_the_walk_reaches() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let directories =
+            ["", "b", "b/a", "a", "ignored", ".git"].map(|path| temp.path().join(path));
+        for directory in &directories {
+            std::fs::create_dir_all(directory).expect("create directory");
+            std::fs::write(directory.join("robusta.yaml"), "").expect("write configuration");
+        }
+        std::fs::create_dir(temp.path().join("plain")).expect("create directory");
+        // An ignored configuration file still governs the files beside it.
+        std::fs::write(temp.path().join(".gitignore"), "ignored/\nrobusta.yaml\n")
+            .expect("write gitignore");
+
+        let found = collect_config_directories(temp.path(), &IgnoreMatcher::default());
+
+        let [root, b, b_a, a, ..] = directories;
+        assert_eq!(found, [root, a, b, b_a]);
     }
 
     #[cfg(unix)]

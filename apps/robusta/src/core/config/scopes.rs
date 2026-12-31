@@ -36,6 +36,9 @@ impl SelectionFeatures {
     }
 }
 
+/// What the requested tools do with one file, or neither tool's policy if a
+/// configuration that governs the file is invalid.
+#[derive(Default)]
 pub struct SelectedPolicy {
     pub format_options: Option<Arc<Options>>,
     /// Shared by the files that resolve to the same configuration, so its
@@ -74,30 +77,51 @@ impl ConfigScopes {
         features: SelectionFeatures,
         filters: &[LintFilter],
     ) -> Result<Self, String> {
-        let loader = ConfigLoader { features, filters: filters.to_vec() };
-        let main_path = main_config_path(cwd, explicit_config);
-        let mut main = main_path.as_deref().map(|path| loader.load(path)).transpose()?;
-        let run_options = main.as_ref().map_or_default(|main| main.run_options);
-        let nested = use_nested.then(|| {
-            let mut cache = ConfigCache::default();
-            if let (Some(path), Some(main)) = (main_path, main.take()) {
-                cache.insert(path, main);
+        let mut scopes = Self::new(use_nested, features, filters);
+        if let Some(path) = main_config_path(cwd, explicit_config) {
+            let main = scopes.loader.load(&path)?;
+            scopes.run_options = main.run_options;
+            match &mut scopes.nested {
+                Some(cache) => cache.insert(path, Ok(main)),
+                None => scopes.fallback = main,
             }
-            cache
-        });
-        let fallback = match main {
-            Some(main) => main,
-            None => loader
-                .build(LoadedConfig::default(), Path::new(""))
-                .map_err(|err| err.to_string())?,
-        };
-        Ok(Self {
+        }
+        Ok(scopes)
+    }
+
+    /// The nested scopes of a `cwd` whose main configuration fails to load with
+    /// `error`, which every file it governs returns.
+    pub fn with_invalid_main(cwd: &Path, features: SelectionFeatures, error: String) -> Self {
+        let mut scopes = Self::new(true, features, &[]);
+        if let (Some(cache), Some(path)) = (&mut scopes.nested, main_config_path(cwd, None)) {
+            cache.insert(path, Err(error));
+        }
+        scopes
+    }
+
+    /// The scopes of a run without a main configuration.
+    fn new(use_nested: bool, features: SelectionFeatures, filters: &[LintFilter]) -> Self {
+        let loader = ConfigLoader { features, filters: filters.to_vec() };
+        let fallback = loader
+            .build(LoadedConfig::default(), Path::new(""))
+            .expect("the defaults have no pattern to reject");
+        Self {
             loader,
-            run_options,
-            nested,
+            run_options: RunOptions::default(),
+            nested: use_nested.then(ConfigCache::default),
             fallback,
             editorconfigs: features.resolves_format().then(ConfigCache::default),
-        })
+        }
+    }
+
+    /// Load the configuration that governs the files in `directory` before one of
+    /// them is selected.
+    ///
+    /// # Errors
+    ///
+    /// See [`select`](Self::select).
+    pub fn preload(&mut self, directory: &Path) -> Result<(), String> {
+        self.loader.load_nearest(&mut self.nested, directory).map(drop)
     }
 
     /// The main configuration's run-wide options.
@@ -127,13 +151,7 @@ impl ConfigScopes {
     ) -> Result<Option<SelectedPolicy>, String> {
         let Self { loader, nested, fallback, editorconfigs, .. } = self;
         let directory = path.parent().unwrap_or(path);
-        let loaded = match nested {
-            Some(cache) => cache.resolve(directory, robusta_config::find_config, |_, path| {
-                loader.load_nested(path)
-            })?,
-            None => None,
-        }
-        .unwrap_or(fallback);
+        let loaded = loader.load_nearest(nested, directory)?.unwrap_or(fallback);
         // A tool's list cannot re-include a path the shared list skips.
         let skips = |patterns: &IgnoreMatcher| patterns.is_ignored(path, false, true);
         if skips(&loaded.ignore_patterns) {
