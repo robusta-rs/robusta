@@ -62,6 +62,26 @@ const WORKSPACE: &str = "file:///path/to/workspace";
 const NESTED_WORKSPACE: &str = "file:///path/to/workspace/nested";
 
 impl Tool for FakeTool {
+    fn get_code_actions_or_commands(
+        &self,
+        params: crate::CodeActionParams,
+    ) -> Result<Vec<CodeActionResponse>, String> {
+        if params.document.uri.0.ends_with("error.config") {
+            return Err("Fake code action error".to_string());
+        }
+        if !params.document.uri.0.ends_with("code_action.config") {
+            return Ok(vec![]);
+        }
+
+        let text = params.document.text.as_deref().unwrap_or("<no content>");
+        Ok(vec![CodeActionResponse::CodeAction(CodeAction {
+            title: "Code Action title".to_string(),
+            kind: Some(CodeActionKind::QuickFix),
+            edit: Some(params.workspace_edit(vec![TextEdit::new(params.range, text.to_string())])),
+            ..Default::default()
+        })])
+    }
+
     fn run_format(&self, document: TextDocument) -> Result<Vec<TextEdit>, String> {
         if document.uri.0.ends_with("error.config") {
             return Err("Fake format error".to_string());
@@ -289,6 +309,7 @@ impl TestServer {
 #[derive(Default)]
 struct InitializeRequestOptions {
     pull_mode: bool,
+    versioned_edits: bool,
     workspace_folders: Option<Vec<WorkspaceFolder>>,
     root_uri: Option<Uri>,
 }
@@ -308,6 +329,10 @@ fn initialize_request_workspace_folders(options: InitializeRequestOptions) -> Re
                 ..Default::default()
             }),
             workspace: Some(WorkspaceClientCapabilities {
+                workspace_edit: Some(WorkspaceEditClientCapabilities {
+                    document_changes: Some(options.versioned_edits),
+                    ..Default::default()
+                }),
                 diagnostics: Some(DiagnosticWorkspaceClientCapabilities {
                     refresh_support: Some(options.pull_mode),
                 }),
@@ -415,6 +440,18 @@ fn diagnostic(id: i64, uri: &str) -> Request {
     };
 
     Request::build("textDocument/diagnostic").id(id).params(json!(params)).finish()
+}
+
+fn code_action(id: i64, uri: &str) -> Request {
+    let params = CodeActionParams {
+        text_document: TextDocumentIdentifier { uri: Uri::from(uri) },
+        range: Range::default(),
+        context: CodeActionContext::default(),
+        work_done_progress_params: WorkDoneProgressParams::default(),
+        partial_result_params: PartialResultParams::default(),
+    };
+
+    Request::build("textDocument/codeAction").id(id).params(json!(params)).finish()
 }
 
 fn formatting(id: i64, uri: &str) -> Request {
@@ -712,6 +749,68 @@ mod test_suite {
         acknowledge_diagnostic_refresh(&mut server).await;
 
         server.shutdown(5).await;
+    }
+
+    #[tokio::test]
+    async fn test_code_action_no_actions() {
+        let mut server = TestServer::new_initialized(
+            |client| create_backend(client, FakeToolBuilder::default()),
+            initialize_request(InitializeRequestOptions::default()),
+        )
+        .await;
+
+        // The tool has no actions for the first file, and no worker is responsible for the second.
+        for file in [&format!("{WORKSPACE}/other.config"), "untitled:///code_action.config"] {
+            server.send_request(code_action(2, file)).await;
+            assert_eq!(server.recv_response().await.result(), Some(&Value::Null));
+        }
+
+        server.send_request(code_action(3, &format!("{WORKSPACE}/error.config"))).await;
+        let response = server.recv_response().await;
+        assert_eq!(response.error().unwrap().message, "Fake code action error");
+
+        server.shutdown(4).await;
+    }
+
+    #[tokio::test]
+    async fn test_code_action_edits_name_the_document_version() {
+        let file = format!("{WORKSPACE}/code_action.config");
+        for versioned_edits in [false, true] {
+            let mut server = TestServer::new_initialized(
+                |client| create_backend(client, FakeToolBuilder::default()),
+                initialize_request(InitializeRequestOptions {
+                    versioned_edits,
+                    ..Default::default()
+                }),
+            )
+            .await;
+
+            // `did_open` reports version 1, `did_change` version 2 and `did_save` carries none.
+            for (notification, version, text) in [
+                (None, None, "<no content>"),
+                (Some(did_open(&file, "opened")), Some(1), "opened"),
+                (Some(did_change(&file, "changed")), Some(2), "changed"),
+                (Some(did_save(&file, "saved")), Some(2), "saved"),
+                (Some(did_close(&file)), None, "<no content>"),
+            ] {
+                if let Some(notification) = notification {
+                    server.send_request(notification).await;
+                }
+                server.send_request(code_action(2, &file)).await;
+
+                let edits = [TextEdit::new(Range::default(), text.to_string())];
+                let expected = if versioned_edits {
+                    let document = json!({ "uri": file, "version": version });
+                    json!({ "documentChanges": [{ "textDocument": document, "edits": edits }] })
+                } else {
+                    json!({ "changes": { &file: edits } })
+                };
+                let response = server.recv_response().await;
+                assert_eq!(response.result().unwrap()[0]["edit"], expected);
+            }
+
+            server.shutdown(3).await;
+        }
     }
 
     #[tokio::test]

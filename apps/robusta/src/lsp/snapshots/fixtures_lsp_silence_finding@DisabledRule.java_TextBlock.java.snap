@@ -1,0 +1,48 @@
+---
+source: apps/robusta/src/lsp/tester.rs
+---
+########## 
+Linted file: fixtures/lsp/silence_finding/DisabledRule.java
+----------
+
+code: "redundant-semicolons"
+code_description.href: "https://robusta.rs/docs/guide/usage/linter/rules/redundant-semicolons"
+message: String("redundant semicolon\nhelp: Remove this semicolon.")
+range: Range { start: Position { line: 2, character: 13 }, end: Position { line: 2, character: 14 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/silence_finding/DisabledRule.java"
+related_information[0].location.range: Range { start: Position { line: 2, character: 13 }, end: Position { line: 2, character: 14 } }
+severity: Some(Warning)
+source: Some("robusta")
+tags: None
+########## Code Actions
+
+title: "Fix redundant-semicolons problem"
+is_preferred: Some(true)
+range: Range { start: Position { line: 2, character: 12 }, end: Position { line: 2, character: 14 } }
+new_text: ""
+
+title: "Disable redundant-semicolons for this line"
+is_preferred: Some(false)
+range: Range { start: Position { line: 1, character: 45 }, end: Position { line: 1, character: 45 } }
+new_text: ", redundant-semicolons"
+########## 
+Linted file: fixtures/lsp/silence_finding/TextBlock.java
+----------
+
+code: "redundant-semicolons"
+code_description.href: "https://robusta.rs/docs/guide/usage/linter/rules/redundant-semicolons"
+message: String("redundant semicolon\nhelp: Remove this semicolon.")
+range: Range { start: Position { line: 3, character: 9 }, end: Position { line: 3, character: 10 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/silence_finding/TextBlock.java"
+related_information[0].location.range: Range { start: Position { line: 3, character: 9 }, end: Position { line: 3, character: 10 } }
+severity: Some(Warning)
+source: Some("robusta")
+tags: None
+########## Code Actions
+
+title: "Fix redundant-semicolons problem"
+is_preferred: Some(true)
+range: Range { start: Position { line: 3, character: 8 }, end: Position { line: 3, character: 10 } }
+new_text: ""

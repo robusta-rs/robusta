@@ -14,6 +14,8 @@ pub enum DiagnosticMode {
 
 #[derive(Default)]
 pub struct Capabilities {
+    /// Whether the client supports edits that name the version of the document.
+    pub versioned_edits: bool,
     /// The diagnostic mode the server should use, should be overridden by the tool implementation.
     /// Defaults to `None`.
     pub diagnostic_mode: DiagnosticMode,
@@ -25,6 +27,11 @@ pub struct Capabilities {
 
 impl From<ClientCapabilities> for Capabilities {
     fn from(value: ClientCapabilities) -> Self {
+        let versioned_edits = value.workspace.as_ref().is_some_and(|workspace| {
+            workspace.workspace_edit.as_ref().is_some_and(|edit| {
+                edit.document_changes.is_some_and(|document_changes| document_changes)
+            })
+        });
         let pull_diagnostics = value
             .text_document
             .as_ref()
@@ -36,7 +43,12 @@ impl From<ClientCapabilities> for Capabilities {
             })
         });
 
-        Self { pull_diagnostics, refresh_diagnostics, diagnostic_mode: DiagnosticMode::None }
+        Self {
+            versioned_edits,
+            pull_diagnostics,
+            refresh_diagnostics,
+            diagnostic_mode: DiagnosticMode::None,
+        }
     }
 }
 

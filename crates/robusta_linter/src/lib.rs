@@ -24,6 +24,7 @@ mod generated {
 
 use context::ContextHost;
 use disable_directives::Suppressions;
+use fixer::add_ignore_fixes;
 use timing::RuleTimings;
 
 pub use config::{
@@ -108,6 +109,9 @@ impl Linter {
         } else {
             self.run_rules::<false>(semantic, &suppressions, None)
         };
+        if options.with_ignore_fixes {
+            add_ignore_fixes(semantic, &suppressions, &mut diagnostics);
+        }
         if let Some(severity) = options.report_unused_suppressions {
             diagnostics.extend(suppressions.unused_diagnostics(severity));
         }

@@ -1,10 +1,26 @@
+use std::borrow::Cow;
+
 use robusta_diagnostics::{RobustaDiagnostic, Severity};
 use robusta_language_server::LineIndex;
+use robusta_linter::{Fix, FixKind, LintDiagnostic};
 use robusta_span::Span;
 use tower_lsp_server::gen_lsp_types::{
     Code, CodeDescription, Diagnostic, DiagnosticRelatedInformation, DiagnosticSeverity, Location,
     Message as LspMessage, Range, Uri,
 };
+
+/// The fixes of one finding, the one that silences it last.
+pub struct LinterCodeAction {
+    pub range: Range,
+    pub fixed_content: Vec<FixedContent>,
+}
+
+pub struct FixedContent {
+    pub message: String,
+    pub code: Cow<'static, str>,
+    pub range: Range,
+    pub kind: FixKind,
+}
 
 fn severity_to_lsp_severity(value: Severity) -> DiagnosticSeverity {
     match value {
@@ -54,6 +70,37 @@ pub fn message_to_lsp_diagnostic(
         related_information,
         tags: None,
         data: None,
+    }
+}
+
+/// Returns the fixes of a finding, or `None` if it has none.
+pub fn message_to_code_action(
+    message: &LintDiagnostic,
+    line_index: &LineIndex,
+) -> Option<LinterCodeAction> {
+    let rule_name = message.diagnostic().code.as_deref().unwrap_or("this");
+    let fixed_content = [message.fix(), message.ignore_fix()]
+        .into_iter()
+        .flatten()
+        .map(|fix| fix_to_fixed_content(fix, rule_name, line_index))
+        .collect::<Vec<_>>();
+    (!fixed_content.is_empty()).then(|| LinterCodeAction {
+        range: span_to_range(message.span(), line_index),
+        fixed_content,
+    })
+}
+
+fn fix_to_fixed_content(fix: &Fix, rule_name: &str, line_index: &LineIndex) -> FixedContent {
+    let message = match fix.kind {
+        FixKind::IGNORE_FIX => format!("Disable {rule_name} for this line"),
+        FixKind::UNSAFE_FIX => format!("Fix {rule_name} problem (unsafe)"),
+        _ => format!("Fix {rule_name} problem"),
+    };
+    FixedContent {
+        message,
+        code: fix.content.clone(),
+        range: span_to_range(fix.span, line_index),
+        kind: fix.kind,
     }
 }
 

@@ -77,6 +77,14 @@ impl<'source, 'nodes> Suppressions<'source, 'nodes> {
         matched
     }
 
+    /// The `robusta-disable-next-line` comment that applies to the line at `line_start`.
+    pub(crate) fn next_line_comment(&self, line_start: u32) -> Option<RuleComment> {
+        self.comments.covering(line_start).find_map(|suppression| match suppression.origin {
+            SuppressionOrigin::Comment(comment) if comment.span.start < line_start => Some(comment),
+            _ => None,
+        })
+    }
+
     /// Diagnostics for unused suppressions, with removal fixes where possible.
     pub(crate) fn unused_diagnostics(&self, severity: Severity) -> Vec<LintDiagnostic> {
         let mut unused = self
@@ -111,6 +119,7 @@ impl<'source, 'nodes> Suppressions<'source, 'nodes> {
                         .with_help("Remove this unused suppression."),
                     span: suppression.directive,
                     fix,
+                    ignore_fix: None,
                 }
             })
             .collect()
@@ -140,19 +149,23 @@ impl<'source> SuppressionIndex<'source> {
         Self { entries, intervals }
     }
 
-    /// The suppressions that silence `rule_name` at `offset`.
-    fn silencing(
-        &self,
-        rule_name: &str,
-        offset: u32,
-    ) -> impl Iterator<Item = &Suppression<'source>> {
+    /// The suppressions whose scope covers `offset`.
+    fn covering(&self, offset: u32) -> impl Iterator<Item = &Suppression<'source>> {
         // No half-open u32 scope contains u32::MAX.
         offset
             .checked_add(1)
             .into_iter()
             .flat_map(move |end| self.intervals.find(offset, end))
             .map(|interval| &self.entries[interval.val])
-            .filter(move |suppression| suppression.rule.matches(rule_name))
+    }
+
+    /// The suppressions that silence `rule_name` at `offset`.
+    fn silencing(
+        &self,
+        rule_name: &str,
+        offset: u32,
+    ) -> impl Iterator<Item = &Suppression<'source>> {
+        self.covering(offset).filter(move |suppression| suppression.rule.matches(rule_name))
     }
 }
 

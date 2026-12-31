@@ -112,7 +112,7 @@ impl<'ast> LintContext<'ast, '_> {
             .with_severity(self.severity)
             .with_error_code(self.rule_name)
             .with_url(format!("{WEBSITE_BASE_RULES_URL}/{}", self.rule_name));
-        self.host.push_diagnostic(LintDiagnostic { diagnostic, span, fix });
+        self.host.push_diagnostic(LintDiagnostic { diagnostic, span, fix, ignore_fix: None });
     }
 }
 

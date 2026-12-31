@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use tokio::sync::{Mutex, RwLock};
-use tower_lsp_server::gen_lsp_types::{TextEdit, Uri};
+use tower_lsp_server::gen_lsp_types::{CodeActionResponse, TextEdit, Uri};
 
 use crate::{
-    TextDocument,
+    CodeActionParams, TextDocument,
     capabilities::DiagnosticMode,
     tool::{ClientMessage, DiagnosticResult, Tool, ToolBuilder},
 };
@@ -136,6 +136,27 @@ impl WorkspaceWorker {
         match self.tool.read().await.as_deref() {
             Some(tool) => tool.run_format(document),
             None => Ok(Vec::new()),
+        }
+    }
+
+    /// Get code actions or commands for the given request.
+    ///
+    /// # Errors
+    /// When calling `Tool::get_code_actions_or_commands` results into an error.
+    pub async fn get_code_actions_or_commands(
+        &self,
+        params: CodeActionParams<'_>,
+    ) -> Result<Vec<CodeActionResponse>, String> {
+        match self.tool.read().await.as_deref() {
+            Some(tool) => tool.get_code_actions_or_commands(params),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Remove what the tool keeps for a file that is no longer open.
+    pub async fn remove_uri_cache(&self, uri: &Uri) {
+        if let Some(tool) = self.tool.read().await.as_deref() {
+            tool.remove_uri_cache(uri);
         }
     }
 

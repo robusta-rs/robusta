@@ -1,8 +1,13 @@
 use std::{fmt::Write, path::Path};
 
 use cow_utils::CowUtils;
-use robusta_language_server::{DiagnosticResult, TextDocument, Tool, uri_utils::file_path_to_uri};
-use tower_lsp_server::gen_lsp_types::{Code, Diagnostic, TextEdit, Uri};
+use robusta_language_server::{
+    CodeActionParams, DiagnosticResult, TextDocument, Tool, uri_utils::file_path_to_uri,
+};
+use tower_lsp_server::gen_lsp_types::{
+    Code, CodeAction, CodeActionContext, CodeActionResponse, Diagnostic, Position, Range, TextEdit,
+    Uri,
+};
 
 use crate::lsp::server_tool::{ServerTool, ServerToolBuilder};
 
@@ -72,6 +77,21 @@ fn get_snapshot_from_diagnostic_result(result: &DiagnosticResult) -> String {
     }
 }
 
+fn get_snapshot_from_code_action(action: &CodeAction) -> String {
+    let changes = action.edit.as_ref().and_then(|edit| edit.changes.as_ref());
+    let edits = changes.expect("the client supports no versioned edits").values().flatten();
+    format!(
+        "\ntitle: {:?}\nis_preferred: {:?}\n{}",
+        action.title,
+        action.is_preferred,
+        edits.map(get_snapshot_from_text_edit).collect::<Vec<_>>().join("\n")
+    )
+}
+
+fn get_snapshot_from_text_edit(edit: &TextEdit) -> String {
+    format!("range: {:?}\nnew_text: {:?}", edit.range, edit.new_text)
+}
+
 fn get_snapshot_from_format_result(result: &Result<Vec<TextEdit>, String>) -> String {
     match result {
         Err(err) => format!("Error formatting: {err}"),
@@ -108,15 +128,51 @@ impl<'t> Tester<'t> {
         get_uri(&format!("{}/{relative_file_path}", self.relative_root_dir))
     }
 
-    /// Given a file path relative to the root directory, run the linter
-    /// and return the resulting diagnostics in a custom snapshot format.
+    /// Request the quick fixes of a document for `range`.
+    pub fn get_code_actions(
+        tool: &ServerTool,
+        document: TextDocument,
+        range: Range,
+    ) -> Vec<CodeAction> {
+        let params = CodeActionParams {
+            document,
+            range,
+            context: CodeActionContext::default(),
+            versioned_edits: false,
+        };
+        tool.get_code_actions_or_commands(params)
+            .unwrap()
+            .into_iter()
+            .map(|response| match response {
+                CodeActionResponse::CodeAction(action) => action,
+                CodeActionResponse::Command(command) => panic!("unexpected command: {command:?}"),
+            })
+            .collect()
+    }
+
+    /// Given a file path relative to the root directory, run the linter and return the
+    /// resulting diagnostics and code actions in a custom snapshot format.
     pub fn test_and_snapshot_single_file(&self, relative_file_path: &str) {
         self.test_and_snapshot_multiple_file(&[relative_file_path]);
     }
 
     pub fn test_and_snapshot_multiple_file(&self, relative_file_paths: &[&str]) {
         self.snapshot(relative_file_paths, "Linted", |tool, document| {
-            get_snapshot_from_diagnostic_result(&tool.run_diagnostic(document))
+            let uri = document.uri;
+            let mut snapshot = get_snapshot_from_diagnostic_result(&tool.run_diagnostic(document));
+            let range = Range::new(Position::new(0, 0), Position::new(u32::MAX, u32::MAX));
+            let actions = Self::get_code_actions(tool, TextDocument::new(uri, None), range);
+            if !actions.is_empty() {
+                snapshot.push_str("\n########## Code Actions\n");
+                snapshot.push_str(
+                    &actions
+                        .iter()
+                        .map(get_snapshot_from_code_action)
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                );
+            }
+            snapshot
         });
     }
 

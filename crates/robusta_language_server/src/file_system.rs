@@ -11,7 +11,13 @@ use crate::{ConcurrentHashMap, TextDocument, uri_utils::uri_to_file_path};
 
 #[derive(Debug, Default)]
 pub struct LSPFileSystem {
-    files: ConcurrentHashMap<Uri, Arc<str>>,
+    files: ConcurrentHashMap<Uri, OpenDocument>,
+}
+
+#[derive(Debug)]
+struct OpenDocument {
+    version: i32,
+    text: Arc<str>,
 }
 
 /// Represents a resolved file path that can be used for file system operations.
@@ -80,11 +86,27 @@ impl LSPFileSystem {
     }
 
     pub fn set(&self, uri: Uri, content: String) {
-        self.files.pin().insert(uri, Arc::from(content));
+        let version = self.get_version(&uri).unwrap_or_default();
+        self.set_with_version(uri, version, content);
+    }
+
+    pub fn set_with_version(&self, uri: Uri, version: i32, content: String) {
+        self.files.pin().insert(uri, OpenDocument { version, text: Arc::from(content) });
+    }
+
+    fn get_version(&self, uri: &Uri) -> Option<i32> {
+        self.files.pin().get(uri).map(|document| document.version)
     }
 
     pub fn get_document<'a>(&self, uri: &'a Uri) -> TextDocument<'a> {
-        TextDocument::new(uri, self.files.pin().get(uri).map(Arc::clone))
+        self.files.pin().get(uri).map_or_else(
+            || TextDocument::new(uri, None),
+            |document| TextDocument {
+                uri,
+                text: Some(Arc::clone(&document.text)),
+                version: Some(document.version),
+            },
+        )
     }
 
     pub fn remove(&self, uri: &Uri) {
