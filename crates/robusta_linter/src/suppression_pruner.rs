@@ -1,11 +1,11 @@
 use std::{ptr, slice};
 
-use robusta_ast::{Annotation, CommentKind, ElementValue};
+use robusta_ast::{Annotation, ElementValue};
 use robusta_semantic::Semantic;
 use robusta_span::{GetSpan, Span};
 use robusta_syntax::unicode_escape::skip_whitespace;
 
-use crate::disable_directives::{CommentRemoval, RuleComment, Suppression, SuppressionOrigin};
+use crate::disable_directives::{RuleComment, Suppression, SuppressionOrigin};
 use crate::utils::{deletes_comment, normalize_deletions, removal_span};
 use crate::{Fix, FixKind};
 
@@ -71,7 +71,7 @@ pub fn removal_edits(semantic: &Semantic<'_>, unused: &[&Suppression<'_>]) -> Ve
     edits
 }
 
-fn prune_comment(source: &str, comment: RuleComment<'_>, directives: &[Span]) -> Option<Fix> {
+fn prune_comment(source: &str, comment: RuleComment, directives: &[Span]) -> Option<Fix> {
     let retained = comment
         .rule_names(source)
         .into_iter()
@@ -82,22 +82,7 @@ fn prune_comment(source: &str, comment: RuleComment<'_>, directives: &[Span]) ->
     if !retained.is_empty() {
         return Some(Fix::new(retained.join(", "), comment.rules));
     }
-    comment.removal.map(comment_removal)
-}
-
-/// Deletes a suppression comment, or rewrites it to the explanation it keeps.
-fn comment_removal(removal: CommentRemoval<'_>) -> Fix {
-    let explanation = removal.explanation;
-    if explanation.is_empty() {
-        return Fix::delete(removal.span);
-    }
-    let comment = match removal.kind {
-        CommentKind::Line => format!("// {explanation}"),
-        CommentKind::SingleLineBlock | CommentKind::MultiLineBlock => {
-            format!("/* {explanation} */")
-        }
-    };
-    Fix::new(comment, removal.span)
+    comment.removal.map(Fix::delete)
 }
 
 fn prune_annotation(

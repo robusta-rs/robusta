@@ -3,12 +3,11 @@ use std::{
     cell::{Cell, OnceCell},
 };
 
+use lazy_regex::regex;
 use rust_lapper::{Interval, Lapper};
 use rustc_hash::FxHashSet;
 
-use robusta_ast::{
-    Annotation, AstKind, Comment, CommentKind, ElementValue, StringLiteral, TypeName,
-};
+use robusta_ast::{Annotation, AstKind, Comment, ElementValue, StringLiteral, TypeName};
 use robusta_diagnostics::{RobustaDiagnostic, Severity};
 use robusta_semantic::{AstNode, Semantic};
 use robusta_span::{GetSpan, Span};
@@ -169,46 +168,37 @@ pub struct Suppression<'source> {
 #[derive(Debug, Clone, Copy)]
 pub enum SuppressionOrigin<'source> {
     Annotation(&'source Annotation<'source>),
-    Comment(RuleComment<'source>),
-}
-
-/// A suppression comment's removal span and the explanation it keeps.
-#[derive(Debug, Clone, Copy)]
-pub struct CommentRemoval<'source> {
-    pub span: Span,
-    pub explanation: &'source str,
-    pub kind: CommentKind,
+    Comment(RuleComment),
 }
 
 #[derive(Debug, Clone, Copy)]
-pub struct RuleComment<'source> {
+pub struct RuleComment {
     pub span: Span,
     pub rules: Span,
-    pub removal: Option<CommentRemoval<'source>>,
+    /// What deleting the comment removes. `None` when that would join two tokens.
+    pub removal: Option<Span>,
 }
 
-impl RuleComment<'_> {
-    // Adapted from https://github.com/oxc-project/oxc/blob/0e6498f7e218420153910074d5a55bbef7c1c1d4/crates/oxc_linter/src/disable_directives.rs
+impl RuleComment {
+    /// The names between commas, without the quotes a name can have around it.
     #[expect(clippy::cast_possible_truncation)]
     pub fn rule_names<'source>(&self, source: &'source str) -> Vec<(&'source str, Span)> {
-        let text = self.rules.source_text(source);
         let mut rules = Vec::new();
-        let mut start = None;
-        for (index, character) in text.char_indices() {
-            if character == ',' || character.is_whitespace() {
-                if let Some(start) = start.take() {
-                    rules.push((
-                        &text[start..index],
-                        Span::new(self.rules.start + start as u32, self.rules.start + index as u32),
-                    ));
-                }
-            } else if start.is_none() {
-                start = Some(index);
+        let mut entry_start = self.rules.start;
+        for entry in self.rules.source_text(source).split(',') {
+            let mut start = entry_start + (entry.len() - entry.trim_start().len()) as u32;
+            entry_start += entry.len() as u32 + 1;
+            let mut name = entry.trim();
+            if let Some(unquoted) = ['\'', '"']
+                .into_iter()
+                .find_map(|quote| name.strip_prefix(quote)?.strip_suffix(quote))
+            {
+                start += 1;
+                name = unquoted;
             }
-        }
-        if let Some(start) = start {
-            rules
-                .push((&text[start..], Span::new(self.rules.start + start as u32, self.rules.end)));
+            if !name.is_empty() {
+                rules.push((name, Span::sized(start, name.len() as u32)));
+            }
         }
         rules
     }
@@ -267,33 +257,22 @@ fn parse_comment_suppression(source: &str, comment: Comment) -> Vec<Suppression<
         return Vec::new();
     };
     let scope = match kind {
+        LintDirectiveKind::DisableLine if comment.is_multiline_block() => return Vec::new(),
         LintDirectiveKind::DisableLine => line_span(source, comment.span.start),
         LintDirectiveKind::DisableNextLine => match next_line_span(source, comment) {
             Some(scope) => scope,
             None => return Vec::new(),
         },
     };
-    let (names, explanation) = rest.split_once("--").unwrap_or((rest, ""));
-    let names = names.trim();
-    let explanation = explanation.trim();
-    let start = content.end - rest.len() as u32;
-    let rules_start = start + (rest.len() - rest.trim_start().len()) as u32;
+    // Two or more dashes between whitespace start the explanation.
+    let names = regex!(r"\s-{2,}\s").find(rest).map_or(rest, |dashes| &rest[..dashes.start()]);
+    let rules_start = content.end - rest.trim_start().len() as u32;
+    let removal = removal_span(source, comment.span);
     let rule_comment = RuleComment {
         span: comment.span,
-        rules: Span::new(rules_start, rules_start + names.len() as u32),
-        removal: if explanation.is_empty() {
-            let span = removal_span(source, comment.span);
-            // `long /* robusta-disable-line */value` keeps the comment that separates its tokens.
-            (!joins_text(source, span)).then_some(CommentRemoval {
-                span,
-                explanation,
-                kind: comment.kind,
-            })
-        } else if parse_lint_directive(explanation).is_none() {
-            Some(CommentRemoval { span: comment.span, explanation, kind: comment.kind })
-        } else {
-            None
-        },
+        rules: Span::sized(rules_start, names.trim().len() as u32),
+        // `long /* robusta-disable-line */value` keeps the comment that separates its tokens.
+        removal: (!joins_text(source, removal)).then_some(removal),
     };
     let suppression = |rule, directive| Suppression {
         scope,
@@ -936,6 +915,55 @@ mod tests {
     }
 
     #[test]
+    fn only_commas_separate_the_rules_of_a_disable_comment() {
+        for (names, silenced) in [
+            ("uppercase-long-suffix , modifier-order,", true),
+            ("'uppercase-long-suffix', \"modifier-order\"", true),
+            ("uppercase-long-suffix modifier-order", false),
+            ("uppercase-long-suffix because the generator needs it, modifier-order why", false),
+            ("'uppercase-long-suffix\", 'modifier-order", false),
+        ] {
+            let source = format!(
+                "class A {{\n\
+                 // robusta-disable-next-line {names} -- reason\n\
+                 static public long first = 1l;\n\
+                 static public long second = 2l; /* robusta-disable-line {names} */\n\
+                 }}"
+            );
+            let expected: &[&str] = if silenced {
+                &[]
+            } else {
+                &[
+                    "modifier-order",
+                    "uppercase-long-suffix",
+                    "modifier-order",
+                    "uppercase-long-suffix",
+                ]
+            };
+            assert_eq!(rule_ids(&lint(&source)), expected, "{source}");
+        }
+    }
+
+    #[test]
+    fn dashes_between_whitespace_start_the_explanation() {
+        for (comment, silenced) in [
+            ("// robusta-disable-line uppercase-long-suffix -- why", true),
+            ("// robusta-disable-line uppercase-long-suffix --- why -- because", true),
+            ("/* robusta-disable-line uppercase-long-suffix -- */", true),
+            ("// robusta-disable-line --- why", true),
+            ("// robusta-disable-line uppercase-long-suffix--why", false),
+            ("// robusta-disable-line uppercase-long-suffix --why", false),
+            ("// robusta-disable-line uppercase-long-suffix-- why", false),
+            ("// robusta-disable-line uppercase-long-suffix - why", false),
+            ("// robusta-disable-line uppercase-long-suffix --", false),
+        ] {
+            let source = format!("class A {{\nlong value = 1l; {comment}\n}}");
+            let expected: &[&str] = if silenced { &[] } else { &["uppercase-long-suffix"] };
+            assert_eq!(rule_ids(&lint(&source)), expected, "{comment}");
+        }
+    }
+
+    #[test]
     fn disable_comment_scope_does_not_cross_blank_lines_or_end_of_file() {
         for source in [
             "class A {\n// robusta-disable-next-line\n\nstatic public long value = 1l;\n}",
@@ -962,6 +990,11 @@ mod tests {
                 "static public long first = 1l;\n",
                 "static public long second = 2l; /* robusta-disable-line uppercase-long-suffix */\n",
                 "/* robusta-disable-line modifier-order */ static public long third = 3l;\n",
+                "/* robusta-disable-next-line\n",
+                "   modifier-order,\n",
+                "   uppercase-long-suffix\n",
+                "   -- reason */\n",
+                "static public long fourth = 4l;\n",
                 "}\n",
             )
             .cow_replace('\n', ending);
@@ -974,33 +1007,10 @@ mod tests {
     }
 
     #[test]
-    fn multiline_block_comments_cover_their_first_line_or_the_line_after_their_last() {
-        for ending in ["\n", "\r\n", "\r"] {
-            let source = concat!(
-                "class A {\n",
-                "/* robusta-disable-next-line\n",
-                "   modifier-order,\n",
-                "   uppercase-long-suffix\n",
-                "*/\n",
-                "static public long first = 1l;\n",
-                "static public long second = 2l; /* robusta-disable-line uppercase-long-suffix\n",
-                "   -- reason */\n",
-                "/* robusta-disable-line\n",
-                "*/ static public long third = 3l;\n",
-                "}\n",
-            )
-            .cow_replace('\n', ending);
-            assert_eq!(
-                rule_ids(&lint(&source)),
-                ["modifier-order", "modifier-order", "uppercase-long-suffix"],
-                "{ending:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_next_line_comment_that_shares_a_line_is_an_ordinary_comment() {
+    fn shared_next_line_and_multiline_line_comments_are_ordinary_comments() {
         for comment in [
+            "int a; /* robusta-disable-line uppercase-long-suffix\n-- reason */",
+            "/* robusta-disable-line\n*/ int a;",
             "int a; // robusta-disable-next-line uppercase-long-suffix -- reason",
             "int a; /* robusta-disable-next-line */",
             "int a; /* robusta-disable-next-line\n*/",
@@ -1054,48 +1064,29 @@ mod tests {
     #[test]
     fn unused_comment_rules_are_pruned_together_while_preserving_used_rules_and_reason() {
         for (open, close) in [("//", ""), ("/*", " */")] {
-            for names in [
-                "redundant-semicolons, modifier-order, uppercase-long-suffix, unknown",
-                "redundant-semicolons modifier-order uppercase-long-suffix unknown",
-            ] {
-                let source = format!(
-                    "class A {{\n{open} robusta-disable-next-line {names} -- retained reason{close}\nstatic public long value = 1l;\n}}"
-                );
-                let expected = format!(
-                    "class A {{\n{open} robusta-disable-next-line modifier-order, uppercase-long-suffix -- retained reason{close}\nstatic public long value = 1l;\n}}"
-                );
-                assert_eq!(audit_all(&source).len(), 2);
-                assert_eq!(prune_all(&source), expected);
-                assert_eq!(prune_all(&expected), expected);
-            }
+            let source = format!(
+                "class A {{\n{open} robusta-disable-next-line redundant-semicolons, modifier-order, uppercase-long-suffix, unknown -- retained reason{close}\nstatic public long value = 1l;\n}}"
+            );
+            let expected = format!(
+                "class A {{\n{open} robusta-disable-next-line modifier-order, uppercase-long-suffix -- retained reason{close}\nstatic public long value = 1l;\n}}"
+            );
+            assert_eq!(audit_all(&source).len(), 2);
+            assert_eq!(prune_all(&source), expected);
+            assert_eq!(prune_all(&expected), expected);
         }
     }
 
     #[test]
-    fn unused_disable_comments_keep_explanations_without_promoting_directives() {
+    fn unused_disable_comments_are_deleted_with_their_explanations() {
         for comment in [
-            "// robusta-disable-next-line unused-import -- retained reason",
-            "// robusta-disable-next-line -- retained reason",
-        ] {
-            let source = format!("class A {{\n{comment}\nint value;\n}}");
-            assert_eq!(prune_all(&source), "class A {\n// retained reason\nint value;\n}");
-        }
-        for comment in [
-            "/* robusta-disable-next-line unused-import -- retained reason */",
-            "/* robusta-disable-next-line -- retained reason */",
-        ] {
-            let source = format!("class A {{\n{comment}\nint value;\n}}");
-            assert_eq!(prune_all(&source), "class A {\n/* retained reason */\nint value;\n}");
-        }
-        for comment in [
+            "// robusta-disable-next-line unused-import -- reason",
+            "// robusta-disable-next-line -- reason",
+            "/* robusta-disable-next-line unused-import, 'modifier-order' -- reason */",
+            "/* robusta-disable-next-line -- reason\n   on two lines */",
             "// robusta-disable-line -- robusta-disable-next-line",
-            "/* robusta-disable-line -- robusta-disable-next-line */",
         ] {
-            let source = format!("class A {{ int value; {comment}\n}}");
-            let diagnostics = audit_all(&source);
-            assert_eq!(diagnostics.len(), 1);
-            assert!(diagnostics[0].fix().is_none());
-            assert_eq!(prune_all(&source), source);
+            let source = format!("class A {{\n{comment}\nint value;\n}}");
+            assert_eq!(prune_all(&source), "class A {\nint value;\n}", "{comment}");
         }
     }
 
@@ -1104,7 +1095,7 @@ mod tests {
         let source = concat!(
             "class A {\n",
             "    /* robusta-disable-next-line */\n",
-            "    int first; /* robusta-disable-line -- retained reason */ int second;\n",
+            "    int first; /* robusta-disable-line -- reason */ int second;\n",
             "    /* robusta-disable-line */ int third;\n",
             "    int fourth; /* robusta-disable-line uppercase-long-suffix */ int fifth;\n",
             "    /* robusta-disable-next-line\n",
@@ -1115,7 +1106,7 @@ mod tests {
         );
         let expected = concat!(
             "class A {\n",
-            "    int first; /* retained reason */ int second;\n",
+            "    int first; int second;\n",
             "    int third;\n",
             "    int fourth; int fifth;\n",
             "    int sixth;\n",
@@ -1130,7 +1121,11 @@ mod tests {
     /// Deleting the comment would join `long` and `value`.
     #[test]
     fn unused_block_comment_separating_tokens_has_no_removal() {
-        for comment in ["/* robusta-disable-line */", " /* robusta-disable-line */"] {
+        for comment in [
+            "/* robusta-disable-line */",
+            " /* robusta-disable-line */",
+            "/* robusta-disable-line -- reason */",
+        ] {
             let source = format!("class A {{ long{comment}value; }}");
             let diagnostics = audit_all(&source);
             assert_eq!(messages(&diagnostics), ["unused suppression"], "{source}");
@@ -1405,37 +1400,20 @@ mod tests {
     }
 
     #[test]
-    fn pruning_disable_comments_keeps_their_explanations() {
-        let source = "class A {\r\n\
-            // robusta-disable-line -- generated\r\n\
-            int first; // robusta-disable-line -- generated\r\n\
-            @SuppressWarnings(\"robusta:uppercase-long-suffix\") // robusta-disable-line -- generated\r\n\
-            int second;\r\n\
-            }\r\n";
+    fn pruning_deletes_disable_comments_and_the_lines_they_leave_empty() {
+        for explanation in ["", " -- generated"] {
+            let source = format!(
+                "class A {{\r\n\
+                 // robusta-disable-line{explanation}\r\n\
+                 int first; // robusta-disable-line{explanation}\r\n\
+                 @SuppressWarnings(\"robusta:uppercase-long-suffix\") // robusta-disable-line{explanation}\r\n\
+                 int second;\r\n\
+                 }}\r\n"
+            );
 
-        let diagnostics = audit_all(source);
-        assert_eq!(diagnostics.len(), 4);
-        assert_eq!(
-            apply(source, &diagnostics, FixKind::SAFE_FIX),
-            "class A {\r\n\
-             // generated\r\n\
-             int first; // generated\r\n\
-             // generated\r\n\
-             int second;\r\n\
-             }\r\n"
-        );
-    }
-
-    #[test]
-    fn pruning_deletes_bare_disable_comments_and_the_lines_they_leave_empty() {
-        let source = "class A {\r\n\
-            // robusta-disable-line\r\n\
-            int first; // robusta-disable-line\r\n\
-            @SuppressWarnings(\"robusta:uppercase-long-suffix\") // robusta-disable-line\r\n\
-            int second;\r\n\
-            }\r\n";
-
-        assert_eq!(prune_all(source), "class A {\r\nint first;\r\nint second;\r\n}\r\n");
+            assert_eq!(audit_all(&source).len(), 4);
+            assert_eq!(prune_all(&source), "class A {\r\nint first;\r\nint second;\r\n}\r\n");
+        }
     }
 
     #[test]
