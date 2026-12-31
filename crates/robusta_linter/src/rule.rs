@@ -346,7 +346,7 @@ mod tests {
 
     fn assert_rule_runs_on_node_types<R: RuleMeta + RuleRunner>(rule: &R, node_types: &[AstType]) {
         let types = rule.types_info().unwrap_or_else(|| panic!("{}: NODE_TYPES is None", R::NAME));
-        let actual = AstType::ALL.into_iter().filter(|ty| types.has(*ty)).collect::<Vec<_>>();
+        let actual = types.iter().collect::<Vec<_>>();
         let mut expected = node_types.to_vec();
         expected.sort_unstable_by_key(|ty| *ty as u8);
         assert_eq!(actual, expected, "{}", R::NAME);

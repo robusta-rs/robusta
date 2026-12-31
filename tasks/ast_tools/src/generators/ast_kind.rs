@@ -43,7 +43,6 @@ impl Generator for AstKindGenerator {
 fn generate(schema: &Schema) -> TokenStream {
     let mut kind_variants = quote!();
     let mut type_variants = quote!();
-    let mut all_types = quote!();
     let mut span_match_arms = quote!();
     let mut address_match_arms = quote!();
     let mut node_id_match_arms = quote!();
@@ -61,7 +60,6 @@ fn generate(schema: &Schema) -> TokenStream {
         let index = number_lit(count);
         kind_variants.extend(quote!( #ident(&'a #ty) = AstType::#ident as u8, ));
         type_variants.extend(quote!( #ident = #index, ));
-        all_types.extend(quote!( Self::#ident, ));
         span_match_arms.extend(quote!( Self::#ident(node) => node.span(), ));
         address_match_arms.extend(quote!( Self::#ident(it) => it.unstable_address(), ));
         node_id_match_arms.extend(quote!( Self::#ident(it) => it.node_id(), ));
@@ -103,10 +101,6 @@ fn generate(schema: &Schema) -> TokenStream {
         impl AstType {
             /// Number of node kinds; discriminants are dense in `0..COUNT`.
             pub const COUNT: usize = #count;
-
-            ///@@line_break
-            /// Every node kind, in discriminant order.
-            pub const ALL: [Self; Self::COUNT] = [#all_types];
         }
 
         ///@@line_break
