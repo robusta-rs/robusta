@@ -91,10 +91,14 @@ impl Client {
     }
 
     fn send_open(&mut self, file: &Path, text: &str) {
+        self.send_open_uri(&file_uri(file), "java", text);
+    }
+
+    fn send_open_uri(&mut self, uri: &str, language_id: &str, text: &str) {
         self.send(&json!({
             "method": "textDocument/didOpen",
             "params": { "textDocument": {
-                "uri": file_uri(file), "languageId": "java", "version": 1, "text": text,
+                "uri": uri, "languageId": language_id, "version": 1, "text": text,
             } },
         }));
     }
@@ -204,11 +208,15 @@ impl Client {
 
     /// Request the edits that format `file`.
     fn format(&mut self, file: &Path) -> Value {
+        self.format_uri(&file_uri(file))
+    }
+
+    fn format_uri(&mut self, uri: &str) -> Value {
         self.send(&json!({
             "id": 3,
             "method": "textDocument/formatting",
             "params": {
-                "textDocument": { "uri": file_uri(file) },
+                "textDocument": { "uri": uri },
                 "options": { "tabSize": 8, "insertSpaces": false },
             },
         }));
@@ -300,6 +308,31 @@ fn each_file_uses_the_baseline_of_its_workspace_folder() {
         assert_eq!(severities(client.change(&file, &two_unused)), changed, "{folder}");
     }
     client.exit();
+}
+
+#[test]
+fn a_document_that_was_never_saved_is_formatted_as_a_java_file_of_the_first_folder() {
+    let project = TempProject::new();
+    project.write("folder/robusta.yaml", "format:\n  indent-width: 3\n");
+    // Git ignores every file of the folder but those in `src`.
+    project.write("folder/.gitignore", "/*\n!/src/\n");
+    project.write("ignored/robusta.yaml", "ignore-patterns: [\"*.java\"]\n");
+    let [folder, ignored] = ["folder", "ignored"].map(|folder| project.dir.join(folder));
+
+    for (folders, language_id, indent) in [
+        (vec![folder.as_path(), ignored.as_path()], "java", Some("   ")),
+        (vec![&folder], "kotlin", None),
+        (vec![&ignored, &folder], "java", None),
+        (vec![], "java", Some("  ")),
+    ] {
+        let mut client = Client::with_capabilities(&folders, &pull_capabilities());
+        let uri = "untitled:Untitled-1";
+        client.send_open_uri(uri, language_id, "class   A { int a; }\n");
+        let edits = client.format_uri(uri);
+        let new_text = indent.map(|indent| format!("A {{\n{indent}int a;\n"));
+        assert_eq!(edits[0]["newText"], json!(new_text), "{folders:?} {language_id}");
+        client.exit();
+    }
 }
 
 #[test]

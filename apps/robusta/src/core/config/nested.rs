@@ -75,7 +75,11 @@ fn nearest_config_path(
     find: fn(&Path) -> Option<PathBuf>,
     scopes: &mut FxHashMap<PathBuf, Option<PathBuf>>,
 ) -> Option<PathBuf> {
-    debug_assert!(directory.is_absolute(), "selected paths are normalized before config discovery");
+    // On Windows, `file:///` names no drive, so the language server has an empty path for it.
+    debug_assert!(
+        directory.is_absolute() || directory.as_os_str().is_empty(),
+        "selected paths are normalized before config discovery"
+    );
     let mut probed = Vec::new();
     let mut resolved = None;
     for directory in directory.ancestors() {

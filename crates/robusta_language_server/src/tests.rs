@@ -898,7 +898,7 @@ mod test_suite {
         .await;
 
         // The tool has no actions for the first file, and no worker is responsible for the second.
-        for file in [&format!("{WORKSPACE}/other.config"), "untitled:///code_action.config"] {
+        for file in [&format!("{WORKSPACE}/other.config"), "file:///other/code_action.config"] {
             server.send_request(code_action(2, file)).await;
             assert_eq!(server.recv_response().await.result(), Some(&Value::Null));
         }
@@ -999,7 +999,7 @@ mod test_suite {
         .await;
 
         // The tool has no edit for the first file, and no worker is responsible for the second.
-        for file in [&format!("{WORKSPACE}/other.config"), "untitled:///command.config"] {
+        for file in [&format!("{WORKSPACE}/other.config"), "file:///other/command.config"] {
             server.send_request(execute_command(2, FAKE_COMMAND, &[json!({ "uri": file })])).await;
             assert_eq!(server.recv_response().await.result(), Some(&Value::Null));
         }
@@ -1051,7 +1051,7 @@ mod test_suite {
         assert_eq!(server.recv_response().await.result(), Some(&edits("changed")));
 
         // The tool has no edits for the first file, and no worker is responsible for the second.
-        for file in [&format!("{WORKSPACE}/other.config"), "untitled:///format.config"] {
+        for file in [&format!("{WORKSPACE}/other.config"), "file:///other/format.config"] {
             server.send_request(formatting(4, file)).await;
             assert_eq!(server.recv_response().await.result(), Some(&Value::Null));
         }
@@ -1603,16 +1603,35 @@ mod test_suite {
         }
 
         #[tokio::test]
-        async fn test_non_file_uri_skipped() {
-            let mut server =
-                new_push_server(initialize_request(InitializeRequestOptions::default())).await;
+        async fn test_non_file_uri_follows_workspace_folder_changes() {
+            const ROOT: &str = "file:///";
 
-            let file = "untitled:///diagnostics.config";
-            server.send_request(did_open(file, "content")).await;
-            server.send_request(did_change(file, "changed")).await;
-            assert_eq!(server.workers(2).await, [WORKSPACE]);
+            let mut server = new_push_server(initialize_request_workspace_folders(
+                InitializeRequestOptions::default(),
+            ))
+            .await;
 
-            server.shutdown(3).await;
+            let file = "untitled:diagnostics.config";
+            server.send_request(did_open(file, "text")).await;
+            let expected = Message::String(format!("{ROOT}: text"));
+            assert_eq!(server.recv_diagnostics(file).await, [expected]);
+            assert_eq!(server.workers(2).await, [ROOT]);
+
+            let folder = || vec![workspace_folder(WORKSPACE)];
+            for (added, removed, root) in [(folder(), vec![], WORKSPACE), (vec![], folder(), ROOT)]
+            {
+                server.send_request(workspace_folders_changed(added, removed)).await;
+                assert_eq!(server.recv_diagnostics(file).await, []);
+                let expected = Message::String(format!("{root}: text"));
+                assert_eq!(server.recv_diagnostics(file).await, [expected]);
+                assert_eq!(server.workers(3).await, [root]);
+            }
+
+            server.send_request(did_close(file)).await;
+            assert_eq!(server.recv_diagnostics(file).await, []);
+            assert_eq!(server.workers(4).await, [] as [&str; 0]);
+
+            server.shutdown(5).await;
         }
 
         #[tokio::test]

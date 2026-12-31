@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use robusta_allocator::AllocatorPool;
-use robusta_language_server::{TextDocument, Tool, offset_to_position};
+use robusta_language_server::{TextDocument, Tool, offset_to_position, uri_utils::is_file_uri};
 use tower_lsp_server::gen_lsp_types::{
     DocumentFormattingProvider, Range, ServerCapabilities, TextEdit,
 };
@@ -21,7 +21,13 @@ pub struct ServerFormatter {
 
 impl Tool for ServerFormatter {
     fn run_format(&self, document: TextDocument) -> Result<Vec<TextEdit>, String> {
-        let Some(file) = self.scope.select(document.uri, SelectionFeatures::FORMAT)? else {
+        let features = SelectionFeatures::FORMAT;
+        let file = if is_file_uri(document.uri) {
+            self.scope.select(document.uri, features)?
+        } else {
+            self.scope.select_in_memory(document.uri, &document.language_id, features)?
+        };
+        let Some(file) = file else {
             return Ok(vec![]); // No formatting for this file (unsupported or ignored)
         };
         let Some(options) = file.format_options() else {
@@ -153,7 +159,7 @@ mod tests_builder {
 
 #[cfg(test)]
 mod tests {
-    use robusta_language_server::{TextDocument, Tool, offset_to_position};
+    use robusta_language_server::{LanguageId, TextDocument, Tool, offset_to_position};
 
     use super::compute_minimal_text_edit;
     use crate::lsp::tester::Tester;
@@ -181,7 +187,11 @@ mod tests {
             let tool = tester.create_tool();
             for (file, expected) in [(ignored, 0), (formatted, 1)] {
                 let uri = tester.get_file_uri(file);
-                let document = TextDocument::new(&uri, Some("class   Example {}\n".into()));
+                let document = TextDocument::new(
+                    &uri,
+                    LanguageId::default(),
+                    Some("class   Example {}\n".into()),
+                );
                 assert_eq!(tool.run_format(document).unwrap().len(), expected, "{root}/{file}");
             }
         }
@@ -194,12 +204,16 @@ mod tests {
         let tool = tester.create_tool();
         let uri = tester.get_file_uri("Example.java");
 
-        let diagnostics = tool.run_diagnostic(TextDocument::new(&uri, None));
+        let diagnostics = tool.run_diagnostic(TextDocument::new(&uri, LanguageId::default(), None));
         assert_eq!(diagnostics.unwrap().unwrap().len(), 1);
 
-        let error = tool.run_format(TextDocument::new(&uri, None)).unwrap_err();
+        let error =
+            tool.run_format(TextDocument::new(&uri, LanguageId::default(), None)).unwrap_err();
         assert!(error.contains(".editorconfig"), "{error}");
-        assert_eq!(tool.run_format(TextDocument::new(&uri, None)), Ok(vec![]));
+        assert_eq!(
+            tool.run_format(TextDocument::new(&uri, LanguageId::default(), None)),
+            Ok(vec![])
+        );
     }
 
     #[test]
@@ -207,7 +221,8 @@ mod tests {
         let tester = Tester::new("fixtures/lsp/invalid_baseline");
         let (tool, _) = tester.build_tool();
         let uri = tester.get_file_uri("Example.java");
-        let document = TextDocument::new(&uri, Some("class   Example {}\n".into()));
+        let document =
+            TextDocument::new(&uri, LanguageId::default(), Some("class   Example {}\n".into()));
         assert_eq!(tool.run_format(document).unwrap().len(), 1);
     }
 
@@ -223,7 +238,7 @@ mod tests {
             let (tool, _) = tester.build_tool();
             for (file, expected) in files {
                 let uri = tester.get_file_uri(file);
-                let document = TextDocument::new(&uri, Some(text.into()));
+                let document = TextDocument::new(&uri, LanguageId::default(), Some(text.into()));
                 assert_eq!(tool.run_format(document).unwrap().len(), expected, "{root}/{file}");
             }
         }

@@ -19,7 +19,7 @@ use tower_lsp_server::{
 use tracing::{debug, error, info, warn};
 
 use crate::{
-    ClientMessage, DiagnosticResult,
+    ClientMessage, DiagnosticResult, LanguageId,
     capabilities::{Capabilities, DiagnosticMode, server_capabilities},
     file_system::LSPFileSystem,
     options::WorkspaceOption,
@@ -244,7 +244,7 @@ impl LanguageServer for Backend {
         let open_uris = self.file_system.keys();
         for uri in &open_uris {
             client_messages.extend(
-                self.worker_manager.ensure_worker_for_file_uri(uri, diagnostic_mode.clone()).await,
+                self.worker_manager.ensure_worker_for_uri(uri, diagnostic_mode.clone()).await,
             );
         }
         self.revalidate_diagnostics(&open_uris).await;
@@ -305,20 +305,22 @@ impl LanguageServer for Backend {
     /// It will lint the file and send diagnostics, if necessary.
     ///
     /// Outside every workspace folder, a new worker is created dynamically
-    /// using the file's parent directory as the workspace root.
+    /// using the file's parent directory as the workspace root. A document that is
+    /// not a file needs one only while no folder is open.
     ///
     /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#textDocument_didOpen>
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let uri = params.text_document.uri;
-        self.file_system.set_with_version(
+        self.file_system.set_with_language(
             uri.clone(),
+            LanguageId::new(params.text_document.language_id.to_string()),
             params.text_document.version,
             params.text_document.text,
         );
 
         let diagnostic_mode = &self.capabilities().diagnostic_mode;
         let client_messages =
-            self.worker_manager.ensure_worker_for_file_uri(&uri, diagnostic_mode.clone()).await;
+            self.worker_manager.ensure_worker_for_uri(&uri, diagnostic_mode.clone()).await;
         self.send_client_messages(client_messages).await;
 
         if *diagnostic_mode == DiagnosticMode::Push {

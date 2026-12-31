@@ -240,6 +240,16 @@ impl SelectionScope {
         if !is_java_path(&path) || !self.is_walked(&path) {
             return Ok(None);
         }
+        self.select_virtual_file(path, features)
+    }
+
+    /// Select the virtual `path` of a document that is not a file, as
+    /// [`select_file`](Self::select_file) does, except that no `.gitignore` applies.
+    pub fn select_virtual_file(
+        &mut self,
+        path: PathBuf,
+        features: SelectionFeatures,
+    ) -> Result<Option<SelectedFile>, String> {
         let policy = self.configs.select_for(&path, features);
         let policy = match self.report_once(policy) {
             Ok(policy) => policy,

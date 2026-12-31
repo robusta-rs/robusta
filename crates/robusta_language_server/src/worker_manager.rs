@@ -20,6 +20,9 @@ use crate::{
     worker::{WorkerScope, WorkspaceWorker},
 };
 
+/// The root URI of the worker for documents that are not files, while no workspace folder is open.
+const FILE_SYSTEM_ROOT: &str = "file:///";
+
 /// A RAII guard that holds a shared read lock over the workers list and exposes
 /// a reference to a single [`WorkspaceWorker`] inside it.
 ///
@@ -122,7 +125,17 @@ impl WorkerManager {
 
     /// Return the index of the most specific workspace worker for a given URI,
     /// or `None` when no worker covers `uri`.
+    ///
+    /// For non-`file://` URIs, this is the worker of the first workspace folder,
+    /// or of the file system's root while no folder is open.
     fn find_worker_index_for_uri(workers: &[WorkspaceWorker], uri: &Uri) -> Option<usize> {
+        if !is_file_uri(uri) {
+            return workers
+                .iter()
+                .position(|worker| worker.scope() == WorkerScope::WorkspaceFolder)
+                .or_else(|| workers.iter().position(Self::is_for_file_system_root));
+        }
+
         // The directory is resolved instead of the file, which may not be saved yet.
         let directory = ResolvedPath::from(Self::get_parent_dir(uri)?);
 
@@ -145,19 +158,21 @@ impl WorkerManager {
     ///
     /// When multiple workers are responsible for a URI (e.g., in nested
     /// workspaces), this returns the worker with the longest matching path.
-    /// A URI other than `file://` has no worker.
+    ///
+    /// For non-`file://` URIs, the worker of the first workspace folder is returned.
     pub async fn get_worker_for_uri(&self, uri: &Uri) -> Option<WorkerGuard<'_>> {
         let workers = self.workers.read().await;
         let index = Self::find_worker_index_for_uri(&workers, uri)?;
         Some(WorkerGuard { workers, index })
     }
 
+    fn is_for_file_system_root(worker: &WorkspaceWorker) -> bool {
+        worker.get_root_uri().0 == FILE_SYSTEM_ROOT
+    }
+
     /// Return the parent directory of a `file://` URI, or `None`
     /// when the URI has no parent or cannot be converted to a path.
     fn get_parent_dir(file_uri: &Uri) -> Option<PathBuf> {
-        if !is_file_uri(file_uri) {
-            return None;
-        }
         uri_to_file_path(file_uri)?.parent().map(Path::to_path_buf)
     }
 
@@ -181,7 +196,8 @@ impl WorkerManager {
 
     /// Remove the workers that workspace folder additions/removals leave
     /// without files: those of the **removed** folders, and those of the
-    /// directories inside an **added** folder.
+    /// directories inside an **added** folder. An added folder also takes over
+    /// the documents that are not files.
     ///
     /// Returns the workers that the caller must shut down (after releasing any
     /// locks held).
@@ -201,6 +217,9 @@ impl WorkerManager {
                 WorkerScope::WorkspaceFolder => {
                     removed.iter().any(|folder| &folder.uri == worker.get_root_uri())
                 }
+                WorkerScope::Directory if Self::is_for_file_system_root(worker) => {
+                    !added.is_empty()
+                }
                 WorkerScope::Directory => {
                     ResolvedPath::try_from(worker.get_root_uri()).is_ok_and(|directory| {
                         added.iter().any(|root| directory.as_path().starts_with(root.as_path()))
@@ -212,11 +231,12 @@ impl WorkerManager {
 
     // ── Files outside every workspace folder ──────────────────────────────────
 
-    /// Ensure a `WorkspaceWorker` is responsible for the given `file://` URI:
-    /// outside every workspace folder, one for its parent directory.
+    /// Ensure a `WorkspaceWorker` is responsible for the given URI: outside every
+    /// workspace folder, one for its parent directory, or for the file system's
+    /// root when it is not a `file://` URI.
     ///
     /// Returns the messages of a new worker, to be sent to the client.
-    pub async fn ensure_worker_for_file_uri(
+    pub async fn ensure_worker_for_uri(
         &self,
         uri: &Uri,
         diagnostic_mode: DiagnosticMode,
@@ -225,13 +245,18 @@ impl WorkerManager {
         if self.get_worker_for_uri(uri).await.is_some() {
             return vec![];
         }
-        let Some(parent_uri) = Self::get_parent_dir(uri).and_then(file_path_to_uri) else {
+        let root_uri = if is_file_uri(uri) {
+            Self::get_parent_dir(uri).and_then(file_path_to_uri)
+        } else {
+            Some(Uri::from(FILE_SYSTEM_ROOT))
+        };
+        let Some(root_uri) = root_uri else {
             return vec![];
         };
 
-        debug!("creating worker for {parent_uri}, outside every workspace folder");
+        debug!("creating worker for {root_uri}, outside every workspace folder");
         let worker = WorkspaceWorker::new(
-            parent_uri,
+            root_uri,
             WorkerScope::Directory,
             Arc::clone(&self.tool_builder),
             diagnostic_mode,
@@ -271,7 +296,8 @@ impl WorkerManager {
                 return Default::default();
             }
             debug!("shutting down empty worker for {}", workers[index].get_root_uri());
-            workers.swap_remove(index)
+            // Keep the order, which decides the first workspace folder.
+            workers.remove(index)
         }; // write lock released here
 
         Self::shutdown_workers(vec![worker]).await
@@ -330,10 +356,49 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_get_worker_for_uri_untitled() {
-        let manager = create_manager(&["file:///path/to/workspace"]).await;
+    async fn test_get_worker_for_uri_untitled_with_nested_workspaces() {
+        let workspace = "file:///path/to/workspace";
+        let deeper = "file:///path/to/workspace/deeper";
+        let manager = create_manager(&[workspace, deeper]).await;
 
-        assert_worker(&manager, "untitled:///path/to/workspace/File.java", None).await;
+        for uri in [
+            "untitled:Untitled-1",
+            "untitled:///path/to/workspace/deeper/File.java",
+            "vscode-userdata:///Untitled-1",
+        ] {
+            assert_worker(&manager, uri, Some(workspace)).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn test_get_worker_for_uri_untitled_no_workspace() {
+        let manager = create_manager(&[]).await;
+        assert_worker(&manager, "untitled:Untitled-1", None).await;
+
+        for uri in ["file:///path/to/directory/File.java", "untitled:Untitled-1"] {
+            manager.ensure_worker_for_uri(&Uri::from(uri), DiagnosticMode::None).await;
+        }
+        assert_worker(&manager, "untitled:Untitled-1", Some("file:///")).await;
+
+        // A workspace folder comes before the workers that are there already.
+        let workspace = "file:///path/to/workspace";
+        let worker = manager.create_worker(Uri::from(workspace), DiagnosticMode::None);
+        manager.add_workers(vec![worker]).await;
+        assert_worker(&manager, "untitled:Untitled-1", Some(workspace)).await;
+    }
+
+    #[tokio::test]
+    async fn test_get_worker_for_uri_untitled_after_empty_directory() {
+        let manager = create_manager(&[]).await;
+        let file = Uri::from("file:///path/to/directory/File.java");
+        manager.ensure_worker_for_uri(&file, DiagnosticMode::None).await;
+        let folders = ["file:///path/to/workspace", "file:///path/to/workspace-2"];
+        let workers =
+            folders.map(|uri| manager.create_worker(Uri::from(uri), DiagnosticMode::None));
+        manager.add_workers(workers.into()).await;
+
+        manager.try_shutdown_empty_directory(&file, &[]).await;
+        assert_worker(&manager, "untitled:Untitled-1", Some(folders[0])).await;
     }
 
     /// A file that was never saved has the worker of its existing directory, whose
