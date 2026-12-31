@@ -23,6 +23,7 @@ declare_robusta_lint!(
     // TODO: describe fix capabilities, or keep `none` if no fix can be done.
     // Options are `fix`, `unsafe_fix`, and `safe_fix_or_unsafe_fix`, each also after `conditional_`.
     none,
+    version = "next",
     short_description = "FIXME: One-sentence description of the rule.",
 );
 

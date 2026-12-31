@@ -43,6 +43,11 @@ jobs:
           cargo release-oxc update --changelog --release robusta
           echo "ROBUSTA_VERSION=$(cat ./target/ROBUSTA_VERSION)" >> $GITHUB_OUTPUT
 
+      - name: Rewrite rule versions
+        env:
+          ROBUSTA_VERSION: ${{ steps.run.outputs.ROBUSTA_VERSION }}
+        run: node .github/scripts/update-rule-versions.mts --release-version "$ROBUSTA_VERSION" --write
+
       - name: Update Cargo.lock
         run: cargo check
 

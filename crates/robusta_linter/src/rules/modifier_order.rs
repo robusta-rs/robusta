@@ -31,6 +31,7 @@ declare_robusta_lint!(
     ModifierOrder,
     style,
     fix,
+    version = "0.1.0",
     short_description = "Reports keyword modifiers that are not in Java's customary order.",
 );
 

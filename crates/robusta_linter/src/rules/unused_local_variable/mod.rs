@@ -29,6 +29,7 @@ declare_robusta_lint!(
     correctness,
     safe_fix_or_unsafe_fix,
     config = UnusedLocalVariableConfig,
+    version = "0.1.0",
     short_description = "Reports local variables whose value is never read.",
 );
 

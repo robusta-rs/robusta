@@ -171,6 +171,24 @@ impl RuleEnum {
             Self::UppercaseLongSuffix(_) => UppercaseLongSuffix::config_schema(generator),
         }
     }
+    #[doc = r" The version of Robusta in which this rule was first available."]
+    pub fn version(&self) -> &'static str {
+        match self {
+            Self::BrokenNullCheck(_) => BrokenNullCheck::VERSION,
+            Self::DuplicateImport(_) => DuplicateImport::VERSION,
+            Self::ModifierOrder(_) => ModifierOrder::VERSION,
+            Self::PreferExpressionLambda(_) => PreferExpressionLambda::VERSION,
+            Self::RedundantLambdaParameterParentheses(_) => {
+                RedundantLambdaParameterParentheses::VERSION
+            }
+            Self::RedundantReturn(_) => RedundantReturn::VERSION,
+            Self::RedundantSemicolons(_) => RedundantSemicolons::VERSION,
+            Self::RedundantSuperCall(_) => RedundantSuperCall::VERSION,
+            Self::UnusedImport(_) => UnusedImport::VERSION,
+            Self::UnusedLocalVariable(_) => UnusedLocalVariable::VERSION,
+            Self::UppercaseLongSuffix(_) => UppercaseLongSuffix::VERSION,
+        }
+    }
     #[doc = r" Additional information about this rule."]
     pub fn info(&self) -> RuleInfo {
         match self {

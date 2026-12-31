@@ -200,6 +200,11 @@ pub trait RuleMeta {
         None
     }
 
+    /// The version of Robusta in which this rule was first available.
+    ///
+    /// Set via `version = "x.y.z"` or `version = "next"` in `declare_robusta_lint!`.
+    const VERSION: &'static str;
+
     /// Additional information about the rule.
     ///
     /// Set via `short_description = "..."` in `declare_robusta_lint!`.

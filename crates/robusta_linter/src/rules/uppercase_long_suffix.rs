@@ -20,6 +20,7 @@ declare_robusta_lint!(
     UppercaseLongSuffix,
     style,
     fix,
+    version = "0.1.0",
     short_description =
         "Reports integer literals with the visually ambiguous lowercase `l` long suffix.",
 );

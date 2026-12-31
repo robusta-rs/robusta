@@ -13,12 +13,19 @@ use serde::Serialize;
 
 use super::{ExecutionSummary, InternalFormatter, to_pretty_document};
 
-/// Return the metadata for all registered rules as JSON, sorted by name.
+/// Return the metadata for all registered rules as JSON for the website, sorted by name.
 pub fn get_all_rules_json() -> String {
+    rules_json(true)
+}
+
+/// The website lists each rule's version, and `lint --rules` does not.
+fn rules_json(with_version: bool) -> String {
     #[derive(Serialize)]
     struct RuleData {
         value: &'static str,
         category: &'static str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        version: Option<&'static str>,
         fix: &'static str,
         default: bool,
     }
@@ -28,6 +35,7 @@ pub fn get_all_rules_json() -> String {
         .map(|rule| RuleData {
             value: rule.name,
             category: rule.category.as_str(),
+            version: with_version.then_some(rule.version),
             fix: rule.autofix.as_str(),
             default: rule.turned_on_by_default,
         })
@@ -43,7 +51,7 @@ pub(super) struct JsonOutputFormatter {
 
 impl InternalFormatter for JsonOutputFormatter {
     fn all_rules(&self, _enabled: &FxHashSet<&str>) -> Option<String> {
-        Some(get_all_rules_json())
+        Some(rules_json(false))
     }
 
     /// The run's document around its diagnostics.

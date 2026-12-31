@@ -84,6 +84,14 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "version_changed=$version_changed" >> "$GITHUB_OUTPUT"
 
+      - name: Validate rule versions
+        if: steps.version.outputs.version_changed == 'true'
+        env:
+          ROBUSTA_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          node .github/scripts/update-rule-versions.mts --release-version "$ROBUSTA_VERSION" --write
+          git diff --exit-code -- crates/robusta_linter/src/rules
+
   build:
     name: Build ${{ matrix.target }}
     needs: check

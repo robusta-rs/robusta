@@ -40,6 +40,7 @@ declare_robusta_lint!(
     RedundantReturn,
     pedantic,
     fix,
+    version = "0.1.0",
     short_description = "Reports a no-value return that ends a void method, constructor, or void-compatible lambda block.",
 );
 

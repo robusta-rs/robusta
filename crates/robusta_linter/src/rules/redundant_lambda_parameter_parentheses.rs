@@ -27,6 +27,7 @@ declare_robusta_lint!(
     RedundantLambdaParameterParentheses,
     style,
     fix,
+    version = "0.1.0",
     short_description = "Reports parentheses around one concise lambda parameter.",
 );
 

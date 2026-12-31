@@ -21,6 +21,7 @@ pub struct RuleTableSection {
 pub struct RuleTableRow {
     pub name: &'static str,
     pub category: RuleCategory,
+    pub version: &'static str,
     pub documentation: &'static str,
     pub schema: Option<schemars::schema::Schema>,
     pub turned_on_by_default: bool,
@@ -40,6 +41,7 @@ impl RuleTable {
             .map(|rule| RuleTableRow {
                 name: rule.name(),
                 category: rule.category(),
+                version: rule.version(),
                 documentation: rule.documentation(),
                 schema: generator.as_deref_mut().and_then(|g| rule.schema(g)),
                 turned_on_by_default: rule.category() == RuleCategory::Correctness,

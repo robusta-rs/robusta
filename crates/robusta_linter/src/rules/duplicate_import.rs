@@ -34,6 +34,7 @@ declare_robusta_lint!(
     DuplicateImport,
     correctness,
     safe_fix_or_unsafe_fix,
+    version = "0.1.0",
     short_description = "Reports imports repeated later in the file.",
 );
 

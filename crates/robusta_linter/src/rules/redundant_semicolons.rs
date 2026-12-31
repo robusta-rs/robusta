@@ -26,6 +26,7 @@ declare_robusta_lint!(
     RedundantSemicolons,
     correctness,
     fix,
+    version = "0.1.0",
     short_description = "Reports empty declarations and redundant empty statements.",
 );
 
