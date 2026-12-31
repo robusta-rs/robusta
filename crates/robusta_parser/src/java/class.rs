@@ -795,6 +795,7 @@ impl<'a> Parser<'a> {
                 diagnostics::modifier_cannot_be_used_here,
             );
             let method = self.method_rest(start, modifiers.list, type_params, ty, name);
+            self.check_method_body(&method, modifiers.kinds, parent);
             FieldOrMethodTail::Method(method)
         } else {
             self.verify_modifiers(
@@ -805,6 +806,28 @@ impl<'a> Parser<'a> {
             let ty = self.field_type(ty);
             self.reject_field_type_params(type_params.as_deref(), parent.type_params_allowed_on());
             FieldOrMethodTail::Field(self.field_rest(start, modifiers.list, ty, name))
+        }
+    }
+
+    /// Report the body of a method that cannot have one (JLS §8.4.7, §9.4.3).
+    fn check_method_body(
+        &mut self,
+        method: &MethodDeclaration<'a>,
+        kinds: ModifierKinds,
+        parent: MemberParent,
+    ) {
+        if method.body.is_none() {
+            return;
+        }
+        let BindingIdentifier { name, span, .. } = method.name;
+        if let Some(modifier) =
+            [ModifierKind::Abstract, ModifierKind::Native].into_iter().find(|&k| kinds.contains(k))
+        {
+            self.record_error(diagnostics::method_cannot_have_implementation(name, modifier, span));
+        } else if parent == MemberParent::Interface
+            && !kinds.intersects(INTERFACE_METHOD_BODY_KINDS)
+        {
+            self.record_error(diagnostics::interface_method_cannot_have_implementation(name, span));
         }
     }
 

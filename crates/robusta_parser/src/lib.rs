@@ -162,11 +162,11 @@ struct Parser<'a> {
     /// Lexed comments for the compilation unit.
     comments: std::vec::Vec<Comment>,
     idx: usize,
-    errors: std::vec::Vec<ParserDiagnostic>,
+    errors: std::vec::Vec<ParserDiagnostic<'a>>,
     lexical_error_spans: std::vec::Vec<Span>,
     recovery_enabled: bool,
     ctx: Context,
-    fatal_error: Option<FatalError>,
+    fatal_error: Option<FatalError<'a>>,
 }
 
 struct OrdinaryOrCompactUnit<'a> {

@@ -33,7 +33,7 @@ impl<'a> ValidSource<'a> {
     ///
     /// Returns the [`ParserDiagnostic`] to report, if source is longer than [`MAX_LEN`],
     /// or is not valid UTF-8.
-    pub fn new(mut source: Source<'a>) -> Result<Self, ParserDiagnostic> {
+    pub fn new(mut source: Source<'a>) -> Result<Self, ParserDiagnostic<'a>> {
         // Check length first, to avoid checking a very long source is valid UTF-8 for no reason
         if source.len > MAX_LEN {
             return Err(diagnostics::overlong_source(Span::empty(0)));

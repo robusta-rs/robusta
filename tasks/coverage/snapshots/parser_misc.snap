@@ -1,7 +1,7 @@
 parser_misc Summary:
-AST Parsed     : 42/42 (100.00%)
-Positive Passed: 42/42 (100.00%)
-Negative Passed: 231/231 (100.00%)
+AST Parsed     : 43/43 (100.00%)
+Positive Passed: 43/43 (100.00%)
+Negative Passed: 232/232 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -1666,6 +1666,48 @@ Negative Passed: 231/231 (100.00%)
  1 | class A { Object long; }
    :                  ^^^^
    `----
+
+  x method `close` cannot have an implementation because it is marked `abstract`
+   ,-[misc/fail/method-body-not-allowed.java:2:19]
+ 1 | abstract class Account {
+ 2 |     abstract void close() {}
+   :                   ^^^^^
+ 3 | 
+   `----
+
+  x method `balance` cannot have an implementation because it is marked `native`
+   ,-[misc/fail/method-body-not-allowed.java:4:17]
+ 3 | 
+ 4 |     native long balance() {
+   :                 ^^^^^^^
+ 5 |         return 0;
+   `----
+
+  x interface method `open` cannot have an implementation
+    ,-[misc/fail/method-body-not-allowed.java:9:10]
+  8 | interface Ledger {
+  9 |     void open() {}
+    :          ^^^^
+ 10 | 
+    `----
+  help: Remove the body, or mark the method `default`, `static` or `private`.
+
+  x method `close` cannot have an implementation because it is marked `abstract`
+    ,-[misc/fail/method-body-not-allowed.java:11:19]
+ 10 | 
+ 11 |     abstract void close() {}
+    :                   ^^^^^
+ 12 | 
+    `----
+
+  x interface method `find` cannot have an implementation
+    ,-[misc/fail/method-body-not-allowed.java:13:11]
+ 12 | 
+ 13 |     <T> T find(Class<T> type) {
+    :           ^^^^
+ 14 |         return null;
+    `----
+  help: Remove the body, or mark the method `default`, `static` or `private`.
 
   x expected a method body or `;`
    ,-[misc/fail/method-dimensions-without-return-type.java:1:19]
