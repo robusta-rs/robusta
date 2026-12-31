@@ -10,6 +10,8 @@ plugins {
 // Differs from the project name.
 val publishedArtifactId = "robusta-maven-plugin"
 val mavenVersion = "3.9.16"
+val minimumMavenVersion = "3.1.0"
+val latestMaven3Version = "3.10.3"
 
 base {
     archivesName = publishedArtifactId
@@ -49,11 +51,22 @@ mavenPublishing {
 tasks.named<Test>("functionalTest") {
     dependsOn("publishMavenPublicationToFunctionalTestRepository")
     systemProperty("robusta.functionalTest.cliVersion", robustaVersion)
+    systemProperty("robusta.test.mavenVersions", latestMaven3Version)
 }
 
-tasks.named<Test>("jvmCompatibilityTest") {
-    dependsOn("publishMavenPublicationToFunctionalTestRepository")
-    useFunctionalTestRepository()
+listOf("compatibilityTest", "jvmCompatibilityTest").forEach { taskName ->
+    tasks.named<Test>(taskName) {
+        dependsOn("publishMavenPublicationToFunctionalTestRepository")
+        useFunctionalTestRepository()
+    }
+}
+
+tasks.named<Test>("compatibilityTest") {
+    useFunctionalTests("MavenCompatibilityFunctionalTest")
+    systemProperty(
+        "robusta.test.mavenVersions",
+        listOf(minimumMavenVersion, latestMaven3Version).joinToString(","),
+    )
 }
 
 tasks.named("prepareMavenCentralPublishing") {

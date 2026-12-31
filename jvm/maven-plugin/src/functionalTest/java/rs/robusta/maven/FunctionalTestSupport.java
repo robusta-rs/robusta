@@ -136,6 +136,15 @@ final class FunctionalTestSupport {
         return entries.append("</modules>").toString();
     }
 
+    /** The {@code <parent>} of a module whose parent project is in a directory named root. */
+    static String parent(String relativePath) {
+        return """
+            <parent><groupId>rs.robusta.functionaltest</groupId><artifactId>root</artifactId>
+            <version>1.0.0</version><relativePath>%s</relativePath></parent>
+            """
+            .formatted(relativePath);
+    }
+
     /** The {@code <build>} that declares the Robusta plugin with {@code elements}. */
     static String robustaBuild(String... elements) {
         return build("rs.robusta", "robusta-maven-plugin", pluginVersion(), elements);

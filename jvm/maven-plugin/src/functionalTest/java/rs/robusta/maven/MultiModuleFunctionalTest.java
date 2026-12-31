@@ -671,14 +671,6 @@ class MultiModuleFunctionalTest {
         return root;
     }
 
-    private static String parent(String relativePath) {
-        return """
-            <parent><groupId>rs.robusta.functionaltest</groupId><artifactId>root</artifactId>
-            <version>1.0.0</version><relativePath>%s</relativePath></parent>
-            """
-            .formatted(relativePath);
-    }
-
     /** The {@code <build>} that binds the format and config goals to {@code phase}. */
     private static String binding(String id, String phase, String args) {
         return robustaBuild(
