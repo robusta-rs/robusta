@@ -88,6 +88,14 @@ parser_diagnostics! {
             .with_label(span.primary_label(format!("{what} expected here")))
     };
 
+    identifier_reserved_word(what: &'static str, reserved: TokenKind, span: Span) @ span => {
+        let reserved = reserved.to_str();
+        RobustaDiagnostic::error(format!(
+            "expected {what}, but `{reserved}` is a reserved word that cannot be used here"
+        ))
+        .with_label(span)
+    };
+
     expected_token(expected: TokenKind, found: TokenKind, span: Span) @ span => {
         let expected = expected.to_str();
         let found = found.to_str();
@@ -197,6 +205,66 @@ parser_diagnostics! {
             .with_label(span)
     };
 
+    variable_declaration_single_statement(span: Span) @ span => {
+        RobustaDiagnostic::error(
+            "a variable declaration cannot appear in a single-statement context",
+        )
+        .with_label(span)
+        .with_help("Wrap this declaration in a block.")
+    };
+
+    declaration_single_statement(span: Span) @ span => {
+        RobustaDiagnostic::error("a declaration cannot appear in a single-statement context")
+            .with_label(span)
+            .with_help("Wrap this declaration in a block.")
+    };
+
+    class_declaration(span: Span) @ span => {
+        RobustaDiagnostic::error("invalid class declaration").with_label(span).with_help(
+            "Classes can only be declared at the top level, as a member, or inside a block.",
+        )
+    };
+
+    extends_clause_already_seen(span: Span) @ span => {
+        RobustaDiagnostic::error("`extends` clause already seen").with_label(span)
+    };
+
+    clause_must_precede(
+        clause: TokenKind,
+        other_clause: TokenKind,
+        span: Span,
+        other_span: Span,
+    ) @ span => {
+        let clause = clause.to_str();
+        let other_clause = other_clause.to_str();
+        RobustaDiagnostic::error(format!(
+            "`{clause}` clause must precede `{other_clause}` clause"
+        ))
+        .with_labels([
+            other_span.label(format!("`{other_clause}` clause found here")),
+            span.primary_label(format!("`{clause}` clause found here")),
+        ])
+        .with_help(format!("Move the `{clause}` clause before the `{other_clause}` clause."))
+    };
+
+    classes_can_only_extend_single_class(span: Span) @ span => {
+        RobustaDiagnostic::error("classes can only extend a single class")
+            .with_label(span)
+            .with_help("Remove the extra superclass or use interfaces for multiple inheritance.")
+    };
+
+    clause_already_seen(clause: TokenKind, span: Span, seen_span: Span) @ span => {
+        let clause = clause.to_str();
+        RobustaDiagnostic::error(format!("`{clause}` clause already seen"))
+            .with_labels([span, seen_span])
+            .with_help(format!("Merge the two `{clause}` clauses into one with a `,`."))
+    };
+
+    interface_implements(span: Span) @ span => {
+        RobustaDiagnostic::error("an interface declaration cannot have an `implements` clause")
+            .with_label(span)
+    };
+
     void_not_allowed(span: Span) @ span => {
         RobustaDiagnostic::error("`void` is only valid as a method return type").with_label(span)
     };
@@ -284,6 +352,11 @@ parser_diagnostics! {
             "expected a module directive (`requires`, `exports`, `opens`, `uses`, or `provides`)",
         )
         .with_label(span)
+    };
+
+    multiple_declarations_in_for_loop_head(span: Span) @ span => {
+        RobustaDiagnostic::error("only a single variable is allowed in an enhanced `for` statement")
+            .with_label(span)
     };
 
     second_constructor_invocation(span: Span) @ span => {

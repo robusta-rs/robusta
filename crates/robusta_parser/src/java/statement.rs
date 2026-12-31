@@ -53,11 +53,11 @@ impl<'a> Parser<'a> {
             | TokenKind::Synchronized
             | TokenKind::Transient
             | TokenKind::Volatile
-                if in_list && self.at_type_declaration_start_with_modifiers() =>
+                if self.at_type_declaration_start_with_modifiers() =>
             {
                 let start = self.cur_start();
                 let modifiers = self.modifiers();
-                Statement::from(self.local_type_declaration_rest(
+                let declaration = self.local_type_declaration_rest(
                     start,
                     modifiers,
                     // JLS §14.3
@@ -66,11 +66,17 @@ impl<'a> Parser<'a> {
                         ModifierKind::Final,
                         ModifierKind::Strictfp,
                     ]),
-                ))
+                );
+                if !in_list {
+                    self.embedded_type_declaration_error(&declaration);
+                }
+                Statement::from(declaration)
             }
-            _ if in_list && self.at_variable_declaration() => Statement::LocalVariable(
-                self.local_variable_declaration(VariableDeclarationParent::Statement),
-            ),
+            _ if in_list && self.at_variable_declaration() => {
+                let declaration =
+                    self.local_variable_declaration(VariableDeclarationParent::Statement);
+                Statement::LocalVariable(self.alloc(declaration))
+            }
             // After the declarations, since `synchronized` is also a modifier.
             TokenKind::Synchronized => self.synchronized_statement(),
             // `case` and `default` cannot be statement-label names.
@@ -79,12 +85,45 @@ impl<'a> Parser<'a> {
             }
             _ => {
                 let start = self.cur_start();
+                let start_idx = self.idx;
                 let expression = self.expression();
                 self.require_statement_expression(&expression);
                 self.expect(TokenKind::Semicolon);
+                if !in_list
+                    && self.has_fatal_error()
+                    && let Some(declaration) = self.embedded_variable_declaration(start_idx)
+                {
+                    return declaration;
+                }
                 Statement::new_expression_statement(self.end_span(start), expression, self)
             }
         }
+    }
+
+    #[cold]
+    fn embedded_type_declaration_error(&mut self, declaration: &LocalTypeDeclaration<'a>) {
+        let error = match declaration {
+            LocalTypeDeclaration::Class(class) => {
+                diagnostics::class_declaration(Span::new(class.span.start, class.body.span.start))
+            }
+            _ => diagnostics::declaration_single_statement(declaration.span()),
+        };
+        self.record_error(error);
+    }
+
+    /// Parse and report a variable declaration at token `idx`, where no expression statement could
+    /// be parsed. Checking only then spares valid bodies the lookahead.
+    #[cold]
+    fn embedded_variable_declaration(&mut self, idx: usize) -> Option<Statement<'a>> {
+        let end_idx = std::mem::replace(&mut self.idx, idx);
+        if !self.at_variable_declaration() {
+            self.idx = end_idx;
+            return None;
+        }
+        self.fatal_error = None;
+        let declaration = self.local_variable_declaration(VariableDeclarationParent::Statement);
+        self.record_error(diagnostics::variable_declaration_single_statement(declaration.span));
+        Some(Statement::LocalVariable(self.alloc(declaration)))
     }
 
     /// Require [`Expression::is_statement_expression`] for statements and `for` lists (JLS §14.8).
@@ -324,40 +363,24 @@ impl<'a> Parser<'a> {
     }
 
     /// Parse basic or enhanced `for` (JLS §14.14).
-    /// A colon after the variable and its dimensions identifies the enhanced form.
     fn for_statement(&mut self) -> Statement<'a> {
         let start = self.cur_start();
         self.bump();
         let open = self.expect(TokenKind::LParen).span;
-        if self.at_enhanced_for() {
-            let declaration_start = self.cur_start();
-            let modifiers = self.variable_modifiers();
-            let ty = self.variable_type();
-            let name = self.binding_identifier("the loop variable name");
-            let dims = self.array_type_dimensions();
-            let ty = self.resolve_var(ty, dims.is_empty());
-            let span = self.end_span(name.span.start);
-            let declarator = VariableDeclarator::new(span, name, dims, None, self);
-            let declaration =
-                self.single_variable_declaration(declaration_start, modifiers, ty, declarator);
-            self.expect(TokenKind::Colon);
-            let iterable = self.expression();
-            self.expect_closing(TokenKind::RParen, open);
-            let body = self.statement(StatementContext::Embedded);
-            return Statement::new_enhanced_for_statement(
-                self.end_span(start),
-                declaration,
-                iterable,
-                body,
-                self,
-            );
-        }
         let init = if self.kind() == TokenKind::Semicolon {
             None
         } else if self.at_variable_declaration() {
-            Some(ForInit::Declaration(
-                self.local_variable_declaration(VariableDeclarationParent::For),
-            ))
+            let declaration = self.local_variable_declaration(VariableDeclarationParent::For);
+            // After a single variable with an initializer, a `:` stands for a missing `;`.
+            if self.kind() == TokenKind::Colon
+                && !matches!(
+                    declaration.declarators.as_slice(),
+                    [VariableDeclarator { init: Some(_), .. }]
+                )
+            {
+                return self.enhanced_for_rest(start, open, declaration);
+            }
+            Some(ForInit::Declaration(self.alloc(declaration)))
         } else {
             let expressions = self.statement_expression_list();
             Some(ForInit::Expressions(self.alloc(expressions)))
@@ -376,11 +399,29 @@ impl<'a> Parser<'a> {
         Statement::new_for_statement(self.end_span(start), init, condition, update, body, self)
     }
 
-    /// Check for an enhanced `for` header.
-    fn at_enhanced_for(&self) -> bool {
-        self.declared_variable_name().is_some_and(|name| {
-            self.nth_kind(self.dimensions_end_from(name + 1)) == TokenKind::Colon
-        })
+    /// Parse an enhanced `for` after its declaration.
+    fn enhanced_for_rest(
+        &mut self,
+        start: u32,
+        opening_span: Span,
+        declaration: LocalVariableDeclaration<'a>,
+    ) -> Statement<'a> {
+        if declaration.declarators.len() > 1 {
+            self.record_error(diagnostics::multiple_declarations_in_for_loop_head(
+                declaration.span,
+            ));
+        }
+        self.expect(TokenKind::Colon);
+        let iterable = self.expression();
+        self.expect_closing(TokenKind::RParen, opening_span);
+        let body = self.statement(StatementContext::Embedded);
+        Statement::new_enhanced_for_statement(
+            self.end_span(start),
+            declaration,
+            iterable,
+            body,
+            self,
+        )
     }
 
     /// Parse comma-separated `for` statement expressions (JLS §14.14.1).

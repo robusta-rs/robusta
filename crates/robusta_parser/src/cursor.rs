@@ -91,8 +91,20 @@ impl Parser<'_> {
     #[inline]
     pub(crate) fn expect_identifier(&mut self, what: &'static str) -> Token {
         if !self.kind().is_identifier() {
-            self.set_fatal_error(diagnostics::expected(what, self.cur().span));
+            self.handle_expect_identifier_failure(what);
         }
         self.bump()
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn handle_expect_identifier_failure(&mut self, what: &'static str) {
+        let Token { kind, span } = self.cur();
+        let error = if kind.is_reserved_keyword() {
+            diagnostics::identifier_reserved_word(what, kind, span)
+        } else {
+            diagnostics::expected(what, span)
+        };
+        self.set_fatal_error(error);
     }
 }

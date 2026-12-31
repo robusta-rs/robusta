@@ -290,6 +290,13 @@ impl TokenKind {
         (self as u8) >= (Self::Exports as u8) && (self as u8) <= (Self::Yield as u8)
     }
 
+    /// Whether the token is a reserved keyword or a boolean or null literal, none of which may
+    /// name things (JLS §3.8). Their kinds are one block in the declaration, as above.
+    #[inline]
+    pub const fn is_reserved_keyword(self) -> bool {
+        (self as u8) >= (Self::Package as u8) && (self as u8) <= (Self::Null as u8)
+    }
+
     /// Whether the token may stand where the grammar expects an identifier, as contextual
     /// keywords do in `int record = 0;` and `void yield() {}`. So may `_`, an ordinary
     /// name until Java 9 (JLS SE 8 §3.8) and an unnamed variable since Java 22 (JLS §14.4).
@@ -457,6 +464,18 @@ mod tests {
 
         assert!([PlusPlus, MinusMinus].into_iter().all(TokenKind::is_update_operator));
         assert!(!Plus.is_update_operator());
+    }
+
+    #[test]
+    fn reserved_keywords_are_one_contiguous_block() {
+        assert!(
+            [Package, Class, Int, Default, Null].into_iter().all(TokenKind::is_reserved_keyword)
+        );
+        assert!(
+            ![Identifier, StringLiteral, Underscore, Exports, Yield, LBrace, Eof]
+                .into_iter()
+                .any(TokenKind::is_reserved_keyword)
+        );
     }
 
     #[test]
