@@ -288,8 +288,10 @@ impl<'a> Scoping<'a> {
         self.references.as_raw_slice()
     }
 
-    pub fn reference(&self, id: ReferenceId) -> &Reference<'a> {
-        &self.references[id]
+    /// Get a resolved or unresolved reference.
+    #[inline]
+    pub fn get_reference(&self, reference_id: ReferenceId) -> &Reference<'a> {
+        &self.references[reference_id]
     }
 
     /// The parts of its scope where a symbol's simple name refers to it, in source order.
@@ -307,8 +309,9 @@ impl<'a> Scoping<'a> {
 
     /// References resolved to a symbol, or that may refer to it as their
     /// [possible symbol](Reference::possible_symbol_id), in source order.
-    pub fn resolved_reference_ids(&self, id: SymbolId) -> &[ReferenceId] {
-        &self.cell.borrow_dependent().resolved_references[id.index()]
+    #[inline]
+    pub fn get_resolved_reference_ids(&self, symbol_id: SymbolId) -> &[ReferenceId] {
+        &self.cell.borrow_dependent().resolved_references[symbol_id.index()]
     }
 
     /// Get all redeclarations associated with a symbol.
@@ -344,22 +347,23 @@ impl<'a> Scoping<'a> {
 
     /// The references resolved to `symbol_id`, or that may refer to it as their
     /// [possible symbol](Reference::possible_symbol_id), in source order.
-    pub fn references_for_symbol(
+    pub fn get_resolved_references(
         &self,
         symbol_id: SymbolId,
     ) -> impl DoubleEndedIterator<Item = &Reference<'a>> + '_ {
-        self.resolved_reference_ids(symbol_id)
+        self.get_resolved_reference_ids(symbol_id)
             .iter()
-            .map(|&reference_id| self.reference(reference_id))
+            .map(|&reference_id| self.get_reference(reference_id))
     }
 
     /// Whether an assignment or an update targets the symbol.
     pub fn symbol_is_mutated(&self, symbol_id: SymbolId) -> bool {
-        self.references_for_symbol(symbol_id).any(|reference| reference.kind().is_write())
+        self.get_resolved_references(symbol_id).any(|reference| reference.kind().is_write())
     }
 
-    pub fn symbol_is_referenced(&self, symbol_id: SymbolId) -> bool {
-        !self.resolved_reference_ids(symbol_id).is_empty()
+    /// Get whether a symbol is unused (i.e. not read or written after declaration).
+    pub fn symbol_is_unused(&self, symbol_id: SymbolId) -> bool {
+        self.get_resolved_reference_ids(symbol_id).is_empty()
     }
 
     /// The scope and its ancestors, innermost first.

@@ -260,7 +260,7 @@ fn escaped_identifiers_share_their_cooked_symbol_identity() {
         let scoping = semantic.scoping();
         let local = symbol(scoping, SymbolKind::LocalVariable, cooked);
         assert_eq!(scoping.symbol_span(local).source_text(&source), declaration);
-        let references = scoping.references_for_symbol(local).collect::<Vec<_>>();
+        let references = scoping.get_resolved_references(local).collect::<Vec<_>>();
         assert_eq!(references.len(), 1, "{source}");
         assert_eq!(references[0].name(), cooked);
         assert_eq!(references[0].span().source_text(&source), reference);
@@ -311,7 +311,7 @@ fn identifier_ignorable_spellings_share_names_and_preserve_spans() {
                     let scoping = semantic.scoping();
                     let local = symbol(scoping, SymbolKind::LocalVariable, "count");
                     assert_eq!(scoping.symbol_span(local).source_text(&source), declaration);
-                    let references: Vec<_> = scoping.references_for_symbol(local).collect();
+                    let references: Vec<_> = scoping.get_resolved_references(local).collect();
                     assert_eq!(references.len(), 1, "{source:?}");
                     assert_eq!(references[0].name(), "count");
                     assert_eq!(references[0].span().source_text(&source), reference);
@@ -334,7 +334,7 @@ fn names_that_only_look_alike_are_different_names() {
         let semantic = build(&allocator, &source);
         let scoping = semantic.scoping();
         let local = symbol(scoping, SymbolKind::LocalVariable, declaration);
-        assert!(!scoping.symbol_is_referenced(local));
+        assert!(scoping.symbol_is_unused(local));
         assert!(
             scoping
                 .references()
@@ -366,7 +366,7 @@ fn supplementary_ignorable_characters_make_another_name() {
             symbol(scoping, SymbolKind::Field, name);
             let local = symbol(scoping, SymbolKind::LocalVariable, name);
             assert_eq!(scoping.symbol_span(local).source_text(&source), written);
-            let references: Vec<_> = scoping.references_for_symbol(local).collect();
+            let references: Vec<_> = scoping.get_resolved_references(local).collect();
             assert_eq!(references.len(), 1, "{source:?}");
             assert_eq!(references[0].span().source_text(&source), written);
         }
@@ -385,7 +385,7 @@ fn escaped_imports_and_type_references_share_the_cooked_qualified_name() {
         assert_eq!(unit.imports().next().unwrap().name.dotted(), "java.util.List");
         let scoping = semantic.scoping();
         let import = symbol(scoping, SymbolKind::TypeImport, "List");
-        assert!(scoping.symbol_is_referenced(import));
+        assert!(!scoping.symbol_is_unused(import));
     }
 }
 
@@ -436,7 +436,7 @@ fn qualified_super_qualifiers_name_types() {
     // `implements I`, `I.super::m`, and `I.super.m()`.
     assert_eq!(kinds, [ReferenceKind::Type; 3]);
     let local = symbol(scoping, SymbolKind::LocalVariable, "I");
-    assert!(!scoping.symbol_is_referenced(local));
+    assert!(scoping.symbol_is_unused(local));
 }
 
 #[test]

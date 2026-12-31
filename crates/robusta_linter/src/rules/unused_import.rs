@@ -46,7 +46,7 @@ impl Rule for UnusedImport {
             return;
         };
         let scoping = context.scoping();
-        if scoping.symbol_is_referenced(symbol_id)
+        if !scoping.symbol_is_unused(symbol_id)
             || shares_import_reference(context, import, symbol_id)
         {
             return;
@@ -81,7 +81,7 @@ fn shares_import_reference(
     let scoping = context.scoping();
     let mut imports = scoping
         .symbols_for_name(scoping.symbol_scope_id(symbol_id), scoping.symbol_ident(symbol_id))
-        .filter_map(|other_id| match context.nodes().kind(scoping.symbol_declaration(other_id)) {
+        .filter_map(|other_id| match context.symbol_declaration(other_id).kind() {
             AstKind::ImportDeclaration(other) => Some((other_id, other)),
             _ => None,
         });
@@ -90,9 +90,9 @@ fn shares_import_reference(
     // path, retain every distinct import that could supply a use.
     imports.any(|(other_id, other)| {
         if import.content_eq(other) {
-            scoping.symbol_is_referenced(other_id)
+            !scoping.symbol_is_unused(other_id)
         } else {
-            scoping.references_for_symbol(other_id).any(|reference| {
+            context.symbol_references(other_id).any(|reference| {
                 scoping.symbol_kind(symbol_id).can_be_referenced_by(reference.kind())
             })
         }

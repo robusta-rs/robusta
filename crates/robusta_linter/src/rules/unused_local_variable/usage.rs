@@ -14,10 +14,9 @@ impl Local<'_, '_> {
     /// A name that may refer to another binding counts as a read, since the
     /// fix cannot tell whose write it would delete.
     pub fn is_read(&self) -> bool {
-        let scoping = self.semantic.scoping();
         // Only an assignment or an update of the local can discard a read of it.
-        let is_mutated = scoping.symbol_is_mutated(self.symbol_id);
-        scoping.references_for_symbol(self.symbol_id).any(|reference| {
+        let is_mutated = self.semantic.scoping().symbol_is_mutated(self.symbol_id);
+        self.semantic.symbol_references(self.symbol_id).any(|reference| {
             reference.possible_symbol_id().is_some()
                 || reference.kind().is_read() && (!is_mutated || self.update(reference).is_none())
         })
@@ -58,7 +57,8 @@ impl Local<'_, '_> {
     }
 
     fn is_reference(&self, name: &IdentifierReference<'_>) -> bool {
-        self.semantic.scoping().reference(name.reference_id()).symbol_id() == Some(self.symbol_id)
+        self.semantic.scoping().get_reference(name.reference_id()).symbol_id()
+            == Some(self.symbol_id)
     }
 
     pub fn retained_value<'e, 'ast>(

@@ -519,7 +519,7 @@ fn resolve_pattern_variables_only_where_they_are_definitely_matched() {
             for id in [reference.symbol_id(), reference.possible_symbol_id()].into_iter().flatten()
             {
                 assert!(
-                    scoping.references_for_symbol(id).any(|it| it.span() == reference.span()),
+                    scoping.get_resolved_references(id).any(|it| it.span() == reference.span()),
                     "{body}"
                 );
             }
