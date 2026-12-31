@@ -5,7 +5,9 @@ use robusta_span::Span;
 
 use crate::LintDiagnostic;
 
+mod disable_fix;
 mod fix;
+pub use disable_fix::add_ignore_fixes;
 pub use fix::{CompositeFix, Fix, FixKind, RuleFix};
 
 /// Produces [`RuleFix`] instances.
@@ -167,6 +169,7 @@ mod tests {
             diagnostic: RobustaDiagnostic::warn("test").with_label(fix.span),
             span: fix.span,
             fix: Some(fix),
+            ignore_fix: None,
         }
     }
 

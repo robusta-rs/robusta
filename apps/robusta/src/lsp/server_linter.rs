@@ -1,50 +1,99 @@
 use std::sync::Arc;
 
 use robusta_allocator::AllocatorPool;
-use robusta_diagnostics::RobustaDiagnostic;
 use robusta_language_server::{
-    Capabilities, DiagnosticMode, DiagnosticResult, LineIndex, TextDocument, Tool,
+    Capabilities, CodeActionParams, ConcurrentHashMap, DiagnosticMode, DiagnosticResult, LineIndex,
+    TextDocument, Tool,
 };
-use robusta_linter::LintOptions;
+use robusta_linter::{LintDiagnostic, LintOptions};
 use tower_lsp_server::gen_lsp_types::{
-    Diagnostic, DiagnosticOptions, DiagnosticProvider, ServerCapabilities,
+    CodeActionKind, CodeActionOptions, CodeActionProvider, CodeActionResponse, Diagnostic,
+    DiagnosticOptions, DiagnosticProvider, Range, ServerCapabilities, Uri,
 };
 
 use crate::{
     core::config::SelectionFeatures,
     lsp::{
-        error_with_position::{generate_inverted_diagnostics, message_to_lsp_diagnostic},
+        code_actions::apply_fix_code_actions,
+        error_with_position::{
+            LinterCodeAction, generate_inverted_diagnostics, message_to_code_action,
+            message_to_lsp_diagnostic,
+        },
         server_tool::{ServerScope, read_text},
     },
     service::{FileFailure, LintPass, lint_text},
 };
 
+type CodeActions = Arc<[LinterCodeAction]>;
+
 pub struct ServerLinter {
     scope: Arc<ServerScope>,
     allocator_pool: AllocatorPool,
+    /// The code actions of each open file, with the text whose lint they come from.
+    code_actions: ConcurrentHashMap<Uri, (Arc<str>, CodeActions)>,
 }
 
 impl Tool for ServerLinter {
+    fn get_code_actions_or_commands(
+        &self,
+        params: CodeActionParams,
+    ) -> Result<Vec<CodeActionResponse>, String> {
+        if params
+            .context
+            .only
+            .as_ref()
+            .is_some_and(|only| !only.contains(&CodeActionKind::QuickFix))
+        {
+            return Ok(Vec::new());
+        }
+        let actions = self.get_code_actions(&params.document)?;
+        Ok(actions
+            .iter()
+            .filter(|action| range_overlaps(params.range, action.range))
+            .flat_map(|action| apply_fix_code_actions(action, &params))
+            .map(CodeActionResponse::CodeAction)
+            .collect())
+    }
+
     /// Lint a file with the current linter
     /// - If the file is not lintable or ignored, an empty vector is returned
     fn run_diagnostic(&self, document: TextDocument) -> DiagnosticResult {
-        self.run_file(&document).map(Some)
+        self.run_file(&document).map(|(diagnostics, _)| Some(diagnostics))
     }
 
     fn run_diagnostic_on_change(&self, document: TextDocument) -> DiagnosticResult {
         self.run_diagnostic(document)
     }
+
+    fn remove_uri_cache(&self, uri: &Uri) {
+        self.code_actions.pin().remove(uri);
+    }
+}
+
+/// Returns `true` if LSP ranges `a` and `b` overlap or touch, as a cursor at a finding's end does.
+fn range_overlaps(a: Range, b: Range) -> bool {
+    a.start <= b.end && a.end >= b.start
 }
 
 impl ServerLinter {
     pub fn new(scope: Arc<ServerScope>) -> Self {
-        Self { scope, allocator_pool: AllocatorPool::new(1) }
+        Self {
+            scope,
+            allocator_pool: AllocatorPool::new(1),
+            code_actions: ConcurrentHashMap::default(),
+        }
     }
 
     pub fn server_capabilities(
         capabilities: &mut ServerCapabilities,
         backend_capabilities: &mut Capabilities,
     ) {
+        capabilities.code_action_provider =
+            Some(CodeActionProvider::CodeActionOptions(CodeActionOptions {
+                code_action_kinds: Some(vec![CodeActionKind::QuickFix]),
+                ..Default::default()
+            }));
+
         // The server supports pull and push diagnostics.
         // Only use push diagnostics if the client does not support pull diagnostics,
         // or we cannot ask the client to refresh diagnostics.
@@ -63,11 +112,35 @@ impl ServerLinter {
             };
     }
 
-    /// Lint a single file, returning an empty diagnostics list if the file is ignored.
-    fn run_file(&self, document: &TextDocument) -> Result<Vec<Diagnostic>, String> {
+    /// The code actions for the text of `document`, which is linted unless its last lint was of
+    /// the same text.
+    fn get_code_actions(&self, document: &TextDocument) -> Result<CodeActions, String> {
+        let last_lint = self.code_actions.pin().get(document.uri).cloned();
+        match (last_lint, &document.text) {
+            (Some((linted, actions)), Some(text)) if Arc::ptr_eq(&linted, text) => Ok(actions),
+            _ => self.run_file(document).map(|(_, actions)| actions),
+        }
+    }
+
+    /// Lint a single file, and keep its code actions while it is open.
+    fn run_file(&self, document: &TextDocument) -> Result<(Vec<Diagnostic>, CodeActions), String> {
+        let (diagnostics, code_actions) = self.lint(document)?;
+        let code_actions = CodeActions::from(code_actions);
+        if let Some(text) = &document.text {
+            let last_lint = (Arc::clone(text), Arc::clone(&code_actions));
+            self.code_actions.pin().insert(document.uri.clone(), last_lint);
+        }
+        Ok((diagnostics, code_actions))
+    }
+
+    /// Returns no diagnostics if the file is ignored.
+    fn lint(
+        &self,
+        document: &TextDocument,
+    ) -> Result<(Vec<Diagnostic>, Vec<LinterCodeAction>), String> {
         let uri = document.uri;
         let Some(file) = self.scope.select(uri, SelectionFeatures::LINT)? else {
-            return Ok(Vec::new());
+            return Ok(Default::default());
         };
 
         let source_text = read_text(document, &file.path)?;
@@ -75,27 +148,33 @@ impl ServerLinter {
             linter: file.linter().expect("selection drops a file that is not linted"),
             options: LintOptions {
                 report_unused_suppressions: self.scope.run_options().report_unused_suppressions,
+                with_ignore_fixes: true,
                 timings: None,
             },
             allocator_pool: &self.allocator_pool,
         };
-        let messages: Vec<RobustaDiagnostic> = match lint_text(&source_text, pass) {
-            Ok(found) => found.into_iter().map(RobustaDiagnostic::from).collect(),
-            Err(FileFailure::Rejected { errors, .. }) => errors,
+        let (errors, found) = match lint_text(&source_text, pass) {
+            Ok(found) => (Vec::new(), found),
+            Err(FileFailure::Rejected { errors, .. }) => (errors, Vec::new()),
             Err(FileFailure::Tool { message }) => return Err(message),
         };
         // `LineIndex` is only created if it's needed
-        if messages.is_empty() {
-            return Ok(Vec::new());
+        if errors.is_empty() && found.is_empty() {
+            return Ok(Default::default());
         }
 
         let line_index = LineIndex::new(&source_text);
-        let mut diagnostics = messages
+        let mut diagnostics = errors
             .iter()
+            .chain(found.iter().map(LintDiagnostic::diagnostic))
             .map(|message| message_to_lsp_diagnostic(message, uri, &line_index))
             .collect::<Vec<_>>();
         diagnostics.append(&mut generate_inverted_diagnostics(&diagnostics, uri));
-        Ok(diagnostics)
+        let code_actions = found
+            .iter()
+            .filter_map(|message| message_to_code_action(message, &line_index))
+            .collect();
+        Ok((diagnostics, code_actions))
     }
 }
 
@@ -128,8 +207,10 @@ mod tests_builder {
 
 #[cfg(test)]
 mod test {
-    use robusta_language_server::{TextDocument, Tool};
-    use tower_lsp_server::gen_lsp_types::MessageType;
+    use robusta_language_server::{CodeActionParams, TextDocument, Tool};
+    use tower_lsp_server::gen_lsp_types::{
+        CodeActionContext, CodeActionKind, MessageType, Position, Range,
+    };
 
     use crate::lsp::{server_tool::ServerToolBuilder, tester::Tester};
 
@@ -142,6 +223,65 @@ mod test {
     fn test_unused_import() {
         Tester::new("fixtures/lsp/unused_import")
             .test_and_snapshot_single_file("UnusedImport.java");
+    }
+
+    #[test]
+    fn test_unsafe_fix() {
+        Tester::new("fixtures/lsp/unsafe_fix").test_and_snapshot_single_file("UnsafeFix.java");
+    }
+
+    #[test]
+    fn test_silence_finding() {
+        Tester::new("fixtures/lsp/silence_finding")
+            .test_and_snapshot_multiple_file(&["DisabledRule.java", "TextBlock.java"]);
+    }
+
+    #[test]
+    fn test_code_actions_of_the_requested_range_and_kind() {
+        let tester = Tester::new("fixtures/lsp/unused_import");
+        let tool = tester.create_tool();
+        let uri = tester.get_file_uri("UnusedImport.java");
+        let count = |start, end, only| {
+            let params = CodeActionParams {
+                document: TextDocument::new(&uri, None),
+                range: Range::new(start, end),
+                context: CodeActionContext { only, ..Default::default() },
+                versioned_edits: false,
+            };
+            tool.get_code_actions_or_commands(params).unwrap().len()
+        };
+
+        // The finding is `List`, at 17 to 21 in the first line.
+        let [start, inside, end] = [17, 19, 21].map(|character| Position::new(0, character));
+        for position in [start, inside, end] {
+            assert_eq!(count(position, position, None), 2, "{position:?}");
+        }
+        assert_eq!(count(Position::new(0, 0), Position::new(0, 16), None), 0);
+        assert_eq!(count(Position::new(1, 0), Position::new(9, 0), None), 0);
+
+        assert_eq!(count(start, end, Some(vec![CodeActionKind::QuickFix])), 2);
+        assert_eq!(count(start, end, Some(vec![CodeActionKind::SourceFixAll])), 0);
+    }
+
+    #[test]
+    fn test_code_actions_follow_the_text_in_the_editor() {
+        let tester = Tester::new("fixtures/lsp/unused_import");
+        let tool = tester.create_tool();
+        let uri = tester.get_file_uri("UnusedImport.java");
+        let range = Range::new(Position::new(0, 0), Position::new(9, 0));
+        let titles = |text: &str| {
+            let document = TextDocument::new(&uri, Some(text.into()));
+            let actions = Tester::get_code_actions(&tool, document, range);
+            actions.into_iter().map(|action| action.title).collect::<Vec<_>>()
+        };
+
+        let linted = "import java.util.List;\n\nclass Example {}\n";
+        tool.run_diagnostic(TextDocument::new(&uri, Some(linted.into()))).unwrap();
+        assert_eq!(titles("class Example {}\n"), [""; 0]);
+        assert_eq!(
+            titles("class Example { ; }\n"),
+            ["Fix redundant-semicolons problem", "Disable redundant-semicolons for this line"]
+        );
     }
 
     #[test]
@@ -236,5 +376,20 @@ mod test {
         let error = tool.run_diagnostic(TextDocument::new(&uri, None)).unwrap_err();
         assert!(error.contains("unknown field `unknown`"));
         assert_eq!(tool.run_diagnostic(TextDocument::new(&uri, None)), Ok(Some(vec![])));
+    }
+
+    #[test]
+    fn test_invalid_nested_config_reported_for_code_actions() {
+        let tester = Tester::new("fixtures/lsp/invalid_nested_config");
+        let uri = tester.get_file_uri("nested/Example.java");
+        let params = CodeActionParams {
+            document: TextDocument::new(&uri, None),
+            range: Range::default(),
+            context: CodeActionContext::default(),
+            versioned_edits: false,
+        };
+
+        let error = tester.create_tool().get_code_actions_or_commands(params).unwrap_err();
+        assert!(error.contains("unknown field `unknown`"));
     }
 }

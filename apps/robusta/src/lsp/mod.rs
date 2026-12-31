@@ -8,6 +8,7 @@ use tokio::runtime::Runtime;
 use crate::result::CliRunResult;
 use server_tool::ServerToolBuilder;
 
+mod code_actions;
 mod error_with_position;
 mod server_formatter;
 mod server_linter;

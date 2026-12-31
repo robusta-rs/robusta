@@ -15,3 +15,14 @@ related_information[0].location.range: Range { start: Position { line: 1, charac
 severity: Some(Warning)
 source: Some("robusta")
 tags: None
+########## Code Actions
+
+title: "Fix redundant-semicolons problem"
+is_preferred: Some(true)
+range: Range { start: Position { line: 1, character: 21 }, end: Position { line: 1, character: 23 } }
+new_text: ""
+
+title: "Disable redundant-semicolons for this line"
+is_preferred: Some(false)
+range: Range { start: Position { line: 1, character: 0 }, end: Position { line: 1, character: 0 } }
+new_text: "  // robusta-disable-next-line redundant-semicolons\n"

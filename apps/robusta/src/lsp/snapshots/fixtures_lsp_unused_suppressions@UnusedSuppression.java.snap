@@ -15,3 +15,9 @@ related_information[0].location.range: Range { start: Position { line: 1, charac
 severity: Some(Warning)
 source: Some("robusta")
 tags: None
+########## Code Actions
+
+title: "Fix unused-suppression problem"
+is_preferred: Some(true)
+range: Range { start: Position { line: 1, character: 0 }, end: Position { line: 2, character: 0 } }
+new_text: ""

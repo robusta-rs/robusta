@@ -18,6 +18,7 @@ mod position;
 #[cfg(test)]
 mod tests;
 mod tool;
+mod tool_params;
 pub mod uri_utils;
 mod worker;
 mod worker_manager;
@@ -26,20 +27,23 @@ pub use crate::capabilities::{Capabilities, DiagnosticMode};
 pub use crate::file_system::ResolvedPath;
 pub use crate::position::{LineIndex, offset_to_position};
 pub use crate::tool::{ClientMessage, DiagnosticResult, Tool, ToolBuildResult, ToolBuilder};
+pub use crate::tool_params::CodeActionParams;
 pub use crate::worker_manager::WorkerManager;
 
-type ConcurrentHashMap<K, V> = papaya::HashMap<K, V, FxBuildHasher>;
+pub type ConcurrentHashMap<K, V> = papaya::HashMap<K, V, FxBuildHasher>;
 
 #[derive(Debug)]
 pub struct TextDocument<'a> {
     pub uri: &'a Uri,
     /// `None` for a document that the client has not opened.
     pub text: Option<Arc<str>>,
+    /// Version of `text` reported by the client, `None` for a document that it has not opened.
+    pub version: Option<i32>,
 }
 
 impl<'a> TextDocument<'a> {
     pub fn new(uri: &'a Uri, text: Option<Arc<str>>) -> Self {
-        Self { uri, text }
+        Self { uri, text, version: None }
     }
 }
 
@@ -53,6 +57,7 @@ where
         .custom_method("textDocument/didChange", Backend::did_change)
         .custom_method("textDocument/didOpen", Backend::did_open)
         .custom_method("textDocument/didClose", Backend::did_close)
+        .custom_method("textDocument/codeAction", Backend::code_action)
         .custom_method("textDocument/diagnostic", Backend::diagnostic)
         .custom_method("textDocument/formatting", Backend::formatting)
 }

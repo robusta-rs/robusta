@@ -1,0 +1,28 @@
+---
+source: apps/robusta/src/lsp/tester.rs
+---
+########## 
+Linted file: fixtures/lsp/unsafe_fix/UnsafeFix.java
+----------
+
+code: "unused-import"
+code_description.href: "https://robusta.rs/docs/guide/usage/linter/rules/unused-import"
+message: String("imported name `List` is never used\nhelp: Remove the unused import.")
+range: Range { start: Position { line: 0, character: 45 }, end: Position { line: 0, character: 49 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/unsafe_fix/UnsafeFix.java"
+related_information[0].location.range: Range { start: Position { line: 0, character: 45 }, end: Position { line: 0, character: 49 } }
+severity: Some(Warning)
+source: Some("robusta")
+tags: None
+########## Code Actions
+
+title: "Fix unused-import problem (unsafe)"
+is_preferred: Some(false)
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 1, character: 0 } }
+new_text: ""
+
+title: "Disable unused-import for this line"
+is_preferred: Some(false)
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 0, character: 0 } }
+new_text: "// robusta-disable-next-line unused-import\n"

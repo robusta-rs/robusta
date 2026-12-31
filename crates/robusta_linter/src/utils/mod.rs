@@ -13,7 +13,7 @@ pub use self::deletion::{normalize_deletions, removal_span};
 pub use self::delimiter::{keep_interior, replace_delimiters, strip_suffix};
 pub use self::import::{delete_import, imports_java_lang_type};
 pub use self::java_lang::{has_type_binding, names_java_lang_type};
-pub use self::line::{line_content_end, line_span};
+pub use self::line::{line_content_end, line_span, line_start};
 
 // Adapted from https://github.com/oxc-project/oxc/blob/050d1328112e3546635fe7352b726995fa2524ef/crates/oxc_linter/src/utils/mod.rs
 /// Pads replacement text with spaces when needed to preserve token boundaries

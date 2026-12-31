@@ -15,3 +15,14 @@ related_information[0].location.range: Range { start: Position { line: 0, charac
 severity: Some(Warning)
 source: Some("robusta")
 tags: None
+########## Code Actions
+
+title: "Fix unused-import problem"
+is_preferred: Some(true)
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 1, character: 0 } }
+new_text: ""
+
+title: "Disable unused-import for this line"
+is_preferred: Some(false)
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 0, character: 0 } }
+new_text: "// robusta-disable-next-line unused-import\n"

@@ -1,6 +1,8 @@
-use tower_lsp_server::gen_lsp_types::{Diagnostic, MessageType, ServerCapabilities, TextEdit, Uri};
+use tower_lsp_server::gen_lsp_types::{
+    CodeActionResponse, Diagnostic, MessageType, ServerCapabilities, TextEdit, Uri,
+};
 
-use crate::{TextDocument, capabilities::Capabilities};
+use crate::{CodeActionParams, TextDocument, capabilities::Capabilities};
 
 pub trait ToolBuilder: Send + Sync {
     /// Modify the server capabilities to include capabilities provided by this tool.
@@ -19,6 +21,20 @@ pub trait ToolBuilder: Send + Sync {
 pub type DiagnosticResult = Result<Option<Vec<Diagnostic>>, String>;
 
 pub trait Tool: Send + Sync {
+    /// Get code actions or commands provided by this tool.
+    /// The tool should filter the code actions based on the requested range.
+    /// The context can be used to further filter the code actions,
+    /// for example by the `only` field which indicates that only code actions of certain kinds are requested.
+    ///
+    /// # Errors
+    /// Return [`Err`] when an error occurs; an ignored document has no actions.
+    fn get_code_actions_or_commands(
+        &self,
+        _params: CodeActionParams,
+    ) -> Result<Vec<CodeActionResponse>, String> {
+        Ok(Vec::new())
+    }
+
     /// Format the given text document.
     ///
     /// Without `document.text`, implementors read the file from disk.
@@ -53,6 +69,11 @@ pub trait Tool: Send + Sync {
     /// See [`run_diagnostic`](Self::run_diagnostic).
     fn run_diagnostic_on_change(&self, _document: TextDocument) -> DiagnosticResult {
         Ok(None)
+    }
+
+    /// Remove internal cache for the given URI, if any.
+    fn remove_uri_cache(&self, _uri: &Uri) {
+        // Default implementation does nothing.
     }
 }
 

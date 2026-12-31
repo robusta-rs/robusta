@@ -17,10 +17,13 @@ bitflags! {
         /// An edit that may change what the code does or stop it compiling,
         /// applied with `--unsafe-fixes`.
         const UNSAFE_FIX = 1 << 1;
+        /// An edit that silences a finding with a comment. Only the language
+        /// server offers it.
+        const IGNORE_FIX = 1 << 2;
 
         /// No fix, as an unfixable rule declares.
         const NONE = 0;
-        /// Every kind, as `--unsafe-fixes` permits.
+        /// Every kind that changes the code, as `--unsafe-fixes` permits.
         const ALL = Self::SAFE_FIX.bits() | Self::UNSAFE_FIX.bits();
     }
 }

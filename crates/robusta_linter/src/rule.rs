@@ -10,12 +10,13 @@ use crate::context::LintContext;
 use crate::fixer::{Fix, FixKind};
 use crate::rules::RuleEnum;
 
-/// One diagnostic and its optional source edit.
+/// One diagnostic and its optional source edits.
 #[derive(Debug, Clone)]
 pub struct LintDiagnostic {
     pub(crate) diagnostic: RobustaDiagnostic,
     pub(crate) span: Span,
     pub(crate) fix: Option<Fix>,
+    pub(crate) ignore_fix: Option<Fix>,
 }
 
 impl LintDiagnostic {
@@ -30,6 +31,11 @@ impl LintDiagnostic {
 
     pub const fn fix(&self) -> Option<&Fix> {
         self.fix.as_ref()
+    }
+
+    /// The edit that silences the diagnostic, with [`LintOptions::with_ignore_fixes`](crate::LintOptions).
+    pub const fn ignore_fix(&self) -> Option<&Fix> {
+        self.ignore_fix.as_ref()
     }
 }
 

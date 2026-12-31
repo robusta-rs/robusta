@@ -5,12 +5,12 @@ use tokio::sync::OnceCell;
 use tower_lsp_server::{
     Client, LanguageServer,
     gen_lsp_types::{
-        DidChangeTextDocumentParams, DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams,
-        DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentDiagnosticParams,
-        DocumentDiagnosticReport, DocumentFormattingParams, FullDocumentDiagnosticReport,
-        InitializeParams, InitializeResult, InitializedParams, MessageType,
-        RelatedFullDocumentDiagnosticReport, ServerInfo, TextDocumentContentChangeEvent, TextEdit,
-        Uri, WorkspaceFolders,
+        CodeActionParams, CodeActionResponse, DidChangeTextDocumentParams,
+        DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
+        DidSaveTextDocumentParams, DocumentDiagnosticParams, DocumentDiagnosticReport,
+        DocumentFormattingParams, FullDocumentDiagnosticReport, InitializeParams, InitializeResult,
+        InitializedParams, MessageType, RelatedFullDocumentDiagnosticReport, ServerInfo,
+        TextDocumentContentChangeEvent, TextEdit, Uri, WorkspaceFolders,
     },
     jsonrpc::{Error, ErrorCode, Result},
 };
@@ -201,7 +201,7 @@ impl LanguageServer for Backend {
                 }
             })
         {
-            self.file_system.set(uri.clone(), content);
+            self.file_system.set_with_version(uri.clone(), params.text_document.version, content);
         }
 
         if self.capabilities().diagnostic_mode == DiagnosticMode::Push {
@@ -222,7 +222,11 @@ impl LanguageServer for Backend {
     /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#textDocument_didOpen>
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
         let uri = params.text_document.uri;
-        self.file_system.set(uri.clone(), params.text_document.text);
+        self.file_system.set_with_version(
+            uri.clone(),
+            params.text_document.version,
+            params.text_document.text,
+        );
 
         let diagnostic_mode = &self.capabilities().diagnostic_mode;
         let client_messages =
@@ -243,10 +247,40 @@ impl LanguageServer for Backend {
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         let uri = &params.text_document.uri;
         self.file_system.remove(uri);
+        if let Some(worker) = self.worker_manager.get_worker_for_uri(uri).await {
+            worker.remove_uri_cache(uri).await;
+        }
 
         let clearing_diagnostics =
             self.worker_manager.try_shutdown_empty_directory(uri, &self.file_system.keys()).await;
         self.clear_diagnostics(clearing_diagnostics).await;
+    }
+
+    /// It will return code actions or commands for the given range.
+    ///
+    /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#textDocument_codeAction>
+    async fn code_action(
+        &self,
+        params: CodeActionParams,
+    ) -> Result<Option<Vec<CodeActionResponse>>> {
+        let uri = &params.text_document.uri;
+        let Some(worker) = self.worker_manager.get_worker_for_uri(uri).await else {
+            return Ok(None);
+        };
+
+        let params = crate::CodeActionParams {
+            document: self.file_system.get_document(uri),
+            range: params.range,
+            context: params.context,
+            versioned_edits: self.capabilities().versioned_edits,
+        };
+        match worker.get_code_actions_or_commands(params).await {
+            Ok(code_actions) => Ok((!code_actions.is_empty()).then_some(code_actions)),
+            Err(err) => {
+                error!("creating code actions for {uri} failed: {err}");
+                Err(Error { code: ErrorCode::ServerError(1), message: Cow::Owned(err), data: None })
+            }
+        }
     }
 
     async fn diagnostic(

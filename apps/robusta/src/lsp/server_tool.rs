@@ -3,11 +3,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use robusta_language_server::{
-    Capabilities, ClientMessage, DiagnosticResult, ResolvedPath, TextDocument, Tool,
-    ToolBuildResult, ToolBuilder, uri_utils::uri_to_file_path,
+    Capabilities, ClientMessage, CodeActionParams, DiagnosticResult, ResolvedPath, TextDocument,
+    Tool, ToolBuildResult, ToolBuilder, uri_utils::uri_to_file_path,
 };
 use robusta_linter::RunOptions;
-use tower_lsp_server::gen_lsp_types::{MessageType, ServerCapabilities, TextEdit, Uri};
+use tower_lsp_server::gen_lsp_types::{
+    CodeActionResponse, MessageType, ServerCapabilities, TextEdit, Uri,
+};
 
 use crate::{
     core::config::SelectionFeatures,
@@ -64,6 +66,13 @@ pub struct ServerTool {
 }
 
 impl Tool for ServerTool {
+    fn get_code_actions_or_commands(
+        &self,
+        params: CodeActionParams,
+    ) -> Result<Vec<CodeActionResponse>, String> {
+        self.linter.get_code_actions_or_commands(params)
+    }
+
     fn run_format(&self, document: TextDocument) -> Result<Vec<TextEdit>, String> {
         self.formatter.run_format(document)
     }
@@ -74,6 +83,10 @@ impl Tool for ServerTool {
 
     fn run_diagnostic_on_change(&self, document: TextDocument) -> DiagnosticResult {
         self.linter.run_diagnostic_on_change(document)
+    }
+
+    fn remove_uri_cache(&self, uri: &Uri) {
+        self.linter.remove_uri_cache(uri);
     }
 }
 

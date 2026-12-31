@@ -499,6 +499,7 @@ impl CliRunner {
             lint_options: LintOptions {
                 report_unused_suppressions: report_unused_suppressions
                     .severity(run_options.report_unused_suppressions),
+                with_ignore_fixes: false,
                 timings: rule_timings.as_ref(),
             },
             baseline: baseline.as_ref(),
