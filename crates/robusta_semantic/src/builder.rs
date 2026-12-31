@@ -3,7 +3,7 @@
 //! Semantic Builder
 
 use std::{
-    cell::{Cell, OnceCell, RefCell},
+    cell::{Cell, RefCell},
     cmp::Reverse,
     mem,
 };
@@ -19,18 +19,18 @@ use robusta_ast::{
 };
 use robusta_ast_visit::Visit;
 use robusta_diagnostics::RobustaDiagnostic;
+use robusta_javadoc::JavadocBuilder;
 use robusta_span::{ContentEq, GetSpan, Span};
 use robusta_str::Ident;
 use robusta_syntax::operator::AssignOp;
 
 use crate::{
-    AstNodes, NodeId, Reference, ReferenceKind, ScopeId, Scoping, Semantic, SymbolId, SymbolKind,
-    binder::Binder, checker, completion::can_complete_normally, diagnostics::redeclaration,
-    stats::Stats,
+    AstNodes, JavadocFinder, NodeId, Reference, ReferenceKind, ScopeId, Scoping, Semantic,
+    SymbolId, SymbolKind, binder::Binder, checker, completion::can_complete_normally,
+    diagnostics::redeclaration, stats::Stats,
 };
 
 /// Builds [`Semantic`] in one traversal of a compilation unit.
-#[derive(Debug)]
 pub struct SemanticBuilder<'a> {
     pub(crate) current_node_id: NodeId,
     pub(crate) current_scope_id: ScopeId,
@@ -52,6 +52,7 @@ pub struct SemanticBuilder<'a> {
     /// share its name with.
     pub(crate) pattern_redeclarations: Vec<(SymbolId, Span)>,
     errors: RefCell<Vec<RobustaDiagnostic>>,
+    javadoc: JavadocBuilder<'a>,
 }
 
 /// Data returned by [`SemanticBuilder::build`].
@@ -82,11 +83,14 @@ impl<'a> SemanticBuilder<'a> {
             possible_patterns: Vec::new(),
             pattern_redeclarations: Vec::new(),
             errors: RefCell::new(Vec::new()),
+            javadoc: JavadocBuilder::default(),
         }
     }
 
     /// Build nodes, scopes, symbols, and references in source order.
     pub fn build(mut self, unit: &'a CompilationUnit<'a>) -> SemanticBuilderReturn<'a> {
+        self.javadoc = JavadocBuilder::new(unit.source_text, &unit.comments);
+
         // Use estimated counts of nodes, scopes, symbols, and references to pre-allocate capacity
         // in `AstNodes` and `Scoping`.
         //
@@ -108,7 +112,7 @@ impl<'a> SemanticBuilder<'a> {
         let semantic = Semantic {
             source_text: unit.source_text,
             comments: &unit.comments,
-            javadocs: OnceCell::new(),
+            javadocs: JavadocFinder::new(self.javadoc.build()),
             nodes: self.nodes,
             scoping: self.scoping,
         };
@@ -437,7 +441,15 @@ const fn lookup_priority(kind: SymbolKind) -> u8 {
 }
 
 impl<'a> Visit<'a> for SemanticBuilder<'a> {
+    /// This function must be inlined for the same reason as `leave_node`, here for the match in
+    /// `retrieve_attached_javadoc`.
+    #[expect(
+        clippy::inline_always,
+        reason = "enables compile-time match elimination in retrieve_attached_javadoc"
+    )]
+    #[inline(always)]
     fn enter_node(&mut self, kind: AstKind<'a>) {
+        self.javadoc.retrieve_attached_javadoc(kind);
         self.current_node_id =
             self.nodes.add_node(kind, self.current_scope_id, self.current_node_id);
         kind.set_node_id(self.current_node_id);
