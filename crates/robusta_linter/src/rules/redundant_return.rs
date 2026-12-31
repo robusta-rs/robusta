@@ -344,11 +344,6 @@ void refresh(int mode, boolean ready, boolean dirty) {
     }
 
     #[test]
-    fn leaves_a_compact_constructor_alone() {
-        tester().passes("record R(int x) { R { return; } }");
-    }
-
-    #[test]
     fn keeps_comments_written_inside_the_return() {
         // CRLF throughout: the line comment's own terminator is spliced back
         // from the source, never synthesized.

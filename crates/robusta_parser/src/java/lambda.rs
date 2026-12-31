@@ -69,7 +69,7 @@ impl<'a> Parser<'a> {
         };
         self.expect(TokenKind::Arrow);
         let body = if self.kind() == TokenKind::LBrace {
-            let block = self.block();
+            let block = self.method_body();
             LambdaBody::Block(self.alloc(block))
         } else {
             LambdaBody::from(self.expression())

@@ -256,19 +256,18 @@ fn switch_terminator_comments_preserve_configured_contracts() {
                 ..Options::default()
             };
             for comment in comments {
-                for statement in ["break", "handle()", "return code", "yield 10"] {
-                    for following in ["default: z();", ""] {
-                        for gap in [" ", "\n"] {
-                            let source = format!(
-                                "class A {{ int f() {{ switch (x) {{ case 1: y(); \
-                             {statement}{gap}{comment}\n; {following} }} }} }}"
-                            );
-                            format_stable_with_options(&source, &options);
-                            let source = format!(
-                                "class A {{ int f() {{ return switch (x) {{ case 1: y(); \
-                             {statement}{gap}{comment}\n; {following} }}; }} }}"
-                            );
-                            format_stable_with_options(&source, &options);
+                for (switch, end, jump) in
+                    [("switch", "}", "return code"), ("return switch", "};", "yield 10")]
+                {
+                    for statement in ["break", "handle()", jump] {
+                        for following in ["default: z();", ""] {
+                            for gap in [" ", "\n"] {
+                                let source = format!(
+                                    "class A {{ int f() {{ {switch} (x) {{ case 1: y(); \
+                                 {statement}{gap}{comment}\n; {following} {end} }} }}"
+                                );
+                                format_stable_with_options(&source, &options);
+                            }
                         }
                     }
                 }

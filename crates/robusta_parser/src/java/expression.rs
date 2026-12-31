@@ -302,7 +302,11 @@ impl<'a> Parser<'a> {
     fn switch_expression(&mut self) -> Expression<'a> {
         let start = self.cur_start();
         self.expect(TokenKind::Switch);
-        let (selector, cases) = self.context_add(Context::Yield, Self::switch_rest);
+        let (selector, cases) = self.context(
+            Context::Yield | Context::SwitchExpression,
+            Context::Return,
+            Self::switch_rest,
+        );
         Expression::new_switch_expression(self.end_span(start), selector, cases, self)
     }
 

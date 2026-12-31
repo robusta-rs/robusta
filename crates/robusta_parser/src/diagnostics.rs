@@ -300,6 +300,23 @@ parser_diagnostics! {
         RobustaDiagnostic::error("this expression cannot be used as a statement").with_label(span)
     };
 
+    return_statement_in_switch_expression(span: Span) @ span => {
+        RobustaDiagnostic::error("a `return` statement cannot be used inside a switch expression")
+            .with_label(span)
+    };
+
+    return_statement_in_initializer_or_compact_constructor(span: Span) @ span => {
+        RobustaDiagnostic::error(
+            "a `return` statement cannot be used inside an initializer or a compact constructor",
+        )
+        .with_label(span)
+    };
+
+    yield_statement(span: Span) @ span => {
+        RobustaDiagnostic::error("a `yield` statement is only allowed in a switch expression")
+            .with_label(span)
+    };
+
     expected_switch_label_end(span: Span) @ span => {
         RobustaDiagnostic::error("expected `:` or `->` after a switch label").with_label(span)
     };
