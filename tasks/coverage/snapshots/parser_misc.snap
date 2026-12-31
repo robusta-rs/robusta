@@ -1,7 +1,7 @@
 parser_misc Summary:
 AST Parsed     : 42/42 (100.00%)
 Positive Passed: 42/42 (100.00%)
-Negative Passed: 226/226 (100.00%)
+Negative Passed: 231/231 (100.00%)
 
   x an array creation cannot use explicit constructor type arguments
    ,-[misc/fail/annotated-array-creation-constructor-type-arguments.java:1:38]
@@ -288,32 +288,28 @@ Negative Passed: 226/226 (100.00%)
    :                      ^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `boolean` is a reserved word that cannot be used here
    ,-[misc/fail/boolean-class-name.java:1:7]
  1 | class boolean {}
-   :       ^^^|^^^
-   :          `-- a class name expected here
+   :       ^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `boolean` is a reserved word that cannot be used here
    ,-[misc/fail/boolean-field-name.java:1:18]
  1 | class A { Object boolean; }
-   :                  ^^^|^^^
-   :                     `-- a member name expected here
+   :                  ^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `byte` is a reserved word that cannot be used here
    ,-[misc/fail/byte-class-name.java:1:7]
  1 | class byte {}
-   :       ^^|^
-   :         `-- a class name expected here
+   :       ^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `byte` is a reserved word that cannot be used here
    ,-[misc/fail/byte-field-name.java:1:18]
  1 | class A { Object byte; }
-   :                  ^^|^
-   :                    `-- a member name expected here
+   :                  ^^^^
    `----
 
   x expected `)` but found `EOF`
@@ -398,18 +394,16 @@ Negative Passed: 226/226 (100.00%)
    :                                   `-- Opened here
    `----
 
-  x expected a class name
+  x expected a class name, but `char` is a reserved word that cannot be used here
    ,-[misc/fail/char-class-name.java:1:7]
  1 | class char {}
-   :       ^^|^
-   :         `-- a class name expected here
+   :       ^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `char` is a reserved word that cannot be used here
    ,-[misc/fail/char-field-name.java:1:18]
  1 | class A { Object char; }
-   :                  ^^|^
-   :                    `-- a member name expected here
+   :                  ^^^^
    `----
 
   x type parameters are only allowed on methods and constructors
@@ -484,18 +478,16 @@ Negative Passed: 226/226 (100.00%)
  3 | }
    `----
 
-  x expected a class name
+  x expected a class name, but `const` is a reserved word that cannot be used here
    ,-[misc/fail/const-class-name.java:1:7]
  1 | class const {}
-   :       ^^|^^
-   :         `-- a class name expected here
+   :       ^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `const` is a reserved word that cannot be used here
    ,-[misc/fail/const-field-name.java:1:18]
  1 | class A { Object const; }
-   :                  ^^|^^
-   :                    `-- a member name expected here
+   :                  ^^^^^
    `----
 
   x expected `{` but found `[`
@@ -516,6 +508,111 @@ Negative Passed: 226/226 (100.00%)
    ,-[misc/fail/constructor-invocation-in-method.java:1:22]
  1 | class A { void f() { this(); } }
    :                      ^^^^
+   `----
+
+  x a variable declaration cannot appear in a single-statement context
+   ,-[misc/fail/declaration-as-statement-body.java:3:20]
+ 2 |     void variables(boolean ready, int[] numbers) {
+ 3 |         if (ready) String text = ""; else final int number = 1;
+   :                    ^^^^^^^^^^^^^^^^^
+ 4 |         while (ready) List<String> texts = null;
+   `----
+  help: Wrap this declaration in a block.
+
+  x a variable declaration cannot appear in a single-statement context
+   ,-[misc/fail/declaration-as-statement-body.java:3:43]
+ 2 |     void variables(boolean ready, int[] numbers) {
+ 3 |         if (ready) String text = ""; else final int number = 1;
+   :                                           ^^^^^^^^^^^^^^^^^^^^^
+ 4 |         while (ready) List<String> texts = null;
+   `----
+  help: Wrap this declaration in a block.
+
+  x a variable declaration cannot appear in a single-statement context
+   ,-[misc/fail/declaration-as-statement-body.java:4:23]
+ 3 |         if (ready) String text = ""; else final int number = 1;
+ 4 |         while (ready) List<String> texts = null;
+   :                       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 5 |         do int[] array; while (ready);
+   `----
+  help: Wrap this declaration in a block.
+
+  x a variable declaration cannot appear in a single-statement context
+   ,-[misc/fail/declaration-as-statement-body.java:5:12]
+ 4 |         while (ready) List<String> texts = null;
+ 5 |         do int[] array; while (ready);
+   :            ^^^^^^^^^^^^
+ 6 |         for (;;) var inferred = 1;
+   `----
+  help: Wrap this declaration in a block.
+
+  x a variable declaration cannot appear in a single-statement context
+   ,-[misc/fail/declaration-as-statement-body.java:6:18]
+ 5 |         do int[] array; while (ready);
+ 6 |         for (;;) var inferred = 1;
+   :                  ^^^^^^^^^^^^^^^^^
+ 7 |         for (int number : numbers) Map.Entry<String, int[]>[] entries;
+   `----
+  help: Wrap this declaration in a block.
+
+  x a variable declaration cannot appear in a single-statement context
+   ,-[misc/fail/declaration-as-statement-body.java:7:36]
+ 6 |         for (;;) var inferred = 1;
+ 7 |         for (int number : numbers) Map.Entry<String, int[]>[] entries;
+   :                                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 8 |         label: int labeled;
+   `----
+  help: Wrap this declaration in a block.
+
+  x a variable declaration cannot appear in a single-statement context
+   ,-[misc/fail/declaration-as-statement-body.java:8:16]
+ 7 |         for (int number : numbers) Map.Entry<String, int[]>[] entries;
+ 8 |         label: int labeled;
+   :                ^^^^^^^^^^^^
+ 9 |     }
+   `----
+  help: Wrap this declaration in a block.
+
+  x a declaration cannot appear in a single-statement context
+    ,-[misc/fail/declaration-as-statement-body.java:12:20]
+ 11 |     void types(boolean ready) {
+ 12 |         if (ready) interface Shape {} else enum Color { RED }
+    :                    ^^^^^^^^^^^^^^^^^^
+ 13 |         while (ready) record Point(int x) {}
+    `----
+  help: Wrap this declaration in a block.
+
+  x a declaration cannot appear in a single-statement context
+    ,-[misc/fail/declaration-as-statement-body.java:12:44]
+ 11 |     void types(boolean ready) {
+ 12 |         if (ready) interface Shape {} else enum Color { RED }
+    :                                            ^^^^^^^^^^^^^^^^^^
+ 13 |         while (ready) record Point(int x) {}
+    `----
+  help: Wrap this declaration in a block.
+
+  x a declaration cannot appear in a single-statement context
+    ,-[misc/fail/declaration-as-statement-body.java:13:23]
+ 12 |         if (ready) interface Shape {} else enum Color { RED }
+ 13 |         while (ready) record Point(int x) {}
+    :                       ^^^^^^^^^^^^^^^^^^^^^^
+ 14 |         label: final class Local {}
+    `----
+  help: Wrap this declaration in a block.
+
+  x invalid class declaration
+    ,-[misc/fail/declaration-as-statement-body.java:14:16]
+ 13 |         while (ready) record Point(int x) {}
+ 14 |         label: final class Local {}
+    :                ^^^^^^^^^^^^^^^^^^
+ 15 |     }
+    `----
+  help: Classes can only be declared at the top level, as a member, or inside a block.
+
+  x expected a member name, but `default` is a reserved word that cannot be used here
+   ,-[misc/fail/default-field-name.java:1:18]
+ 1 | class A { String default; }
+   :                  ^^^^^^^
    `----
 
   x expected a type argument
@@ -979,18 +1076,32 @@ Negative Passed: 226/226 (100.00%)
         If you're in the middle of a rebase, the top section is the code being rebased onto and the bottom section is the code coming from the current commit being rebased.
         If you have nested conflicts, resolve the outermost conflict first.
 
-  x expected a class name
+  x expected a class name, but `double` is a reserved word that cannot be used here
    ,-[misc/fail/double-class-name.java:1:7]
  1 | class double {}
-   :       ^^^|^^
-   :          `-- a class name expected here
+   :       ^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `double` is a reserved word that cannot be used here
    ,-[misc/fail/double-field-name.java:1:18]
  1 | class A { Object double; }
-   :                  ^^^|^^
-   :                     `-- a member name expected here
+   :                  ^^^^^^
+   `----
+
+  x only a single variable is allowed in an enhanced `for` statement
+   ,-[misc/fail/enhanced-for-several-variables.java:3:14]
+ 2 |     void method(int[] numbers) {
+ 3 |         for (int first, second : numbers) {}
+   :              ^^^^^^^^^^^^^^^^^
+ 4 |         for (final int first = 1, second[] : numbers) {}
+   `----
+
+  x only a single variable is allowed in an enhanced `for` statement
+   ,-[misc/fail/enhanced-for-several-variables.java:4:14]
+ 3 |         for (int first, second : numbers) {}
+ 4 |         for (final int first = 1, second[] : numbers) {}
+   :              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+ 5 |     }
    `----
 
   x expected a name
@@ -1084,158 +1195,136 @@ Negative Passed: 226/226 (100.00%)
    :        `-- Opened here
    `----
 
-  x expected a class name
+  x expected a class name, but `boolean` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-boolean-class-name.java:1:7]
  1 | class \u0062oolean {}
-   :       ^^^^^^|^^^^^
-   :             `-- a class name expected here
+   :       ^^^^^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `boolean` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-boolean-field-name.java:1:18]
  1 | class A { Object \u0062oolean; }
-   :                  ^^^^^^|^^^^^
-   :                        `-- a member name expected here
+   :                  ^^^^^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `byte` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-byte-class-name.java:1:7]
  1 | class \u0062yte {}
-   :       ^^^^|^^^^
-   :           `-- a class name expected here
+   :       ^^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `byte` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-byte-field-name.java:1:18]
  1 | class A { Object \u0062yte; }
-   :                  ^^^^|^^^^
-   :                      `-- a member name expected here
+   :                  ^^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `char` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-char-class-name.java:1:7]
  1 | class \u0063har {}
-   :       ^^^^|^^^^
-   :           `-- a class name expected here
+   :       ^^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `char` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-char-field-name.java:1:18]
  1 | class A { Object \u0063har; }
-   :                  ^^^^|^^^^
-   :                      `-- a member name expected here
+   :                  ^^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `const` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-const-class-name.java:1:7]
  1 | class \u0063onst {}
-   :       ^^^^^|^^^^
-   :            `-- a class name expected here
+   :       ^^^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `const` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-const-field-name.java:1:18]
  1 | class A { Object \u0063onst; }
-   :                  ^^^^^|^^^^
-   :                       `-- a member name expected here
+   :                  ^^^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `double` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-double-class-name.java:1:7]
  1 | class \u0064ouble {}
-   :       ^^^^^|^^^^^
-   :            `-- a class name expected here
+   :       ^^^^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `double` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-double-field-name.java:1:18]
  1 | class A { Object \u0064ouble; }
-   :                  ^^^^^|^^^^^
-   :                       `-- a member name expected here
+   :                  ^^^^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `float` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-float-class-name.java:1:7]
  1 | class \u0066loat {}
-   :       ^^^^^|^^^^
-   :            `-- a class name expected here
+   :       ^^^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `float` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-float-field-name.java:1:18]
  1 | class A { Object \u0066loat; }
-   :                  ^^^^^|^^^^
-   :                       `-- a member name expected here
+   :                  ^^^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `goto` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-goto-class-name.java:1:7]
  1 | class \u0067oto {}
-   :       ^^^^|^^^^
-   :           `-- a class name expected here
+   :       ^^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `goto` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-goto-field-name.java:1:18]
  1 | class A { Object \u0067oto; }
-   :                  ^^^^|^^^^
-   :                      `-- a member name expected here
+   :                  ^^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `int` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-int-class-name.java:1:7]
  1 | class \u0069nt {}
-   :       ^^^^|^^^
-   :           `-- a class name expected here
+   :       ^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `int` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-int-field-name.java:1:18]
  1 | class A { Object \u0069nt; }
-   :                  ^^^^|^^^
-   :                      `-- a member name expected here
+   :                  ^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `long` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-long-class-name.java:1:7]
  1 | class \u006cong {}
-   :       ^^^^|^^^^
-   :           `-- a class name expected here
+   :       ^^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `long` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-long-field-name.java:1:18]
  1 | class A { Object \u006cong; }
-   :                  ^^^^|^^^^
-   :                      `-- a member name expected here
+   :                  ^^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `short` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-short-class-name.java:1:7]
  1 | class \u0073hort {}
-   :       ^^^^^|^^^^
-   :            `-- a class name expected here
+   :       ^^^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `short` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-short-field-name.java:1:18]
  1 | class A { Object \u0073hort; }
-   :                  ^^^^^|^^^^
-   :                       `-- a member name expected here
+   :                  ^^^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `void` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-void-class-name.java:1:7]
  1 | class \u0076oid {}
-   :       ^^^^|^^^^
-   :           `-- a class name expected here
+   :       ^^^^^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `void` is a reserved word that cannot be used here
    ,-[misc/fail/escaped-void-field-name.java:1:18]
  1 | class A { Object \u0076oid; }
-   :                  ^^^^|^^^^
-   :                      `-- a member name expected here
+   :                  ^^^^^^^^^
    `----
 
   x `void` is only valid as a method return type
@@ -1251,18 +1340,16 @@ Negative Passed: 226/226 (100.00%)
    :                 `-- `;` expected
    `----
 
-  x expected a class name
+  x expected a class name, but `float` is a reserved word that cannot be used here
    ,-[misc/fail/float-class-name.java:1:7]
  1 | class float {}
-   :       ^^|^^
-   :         `-- a class name expected here
+   :       ^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `float` is a reserved word that cannot be used here
    ,-[misc/fail/float-field-name.java:1:18]
  1 | class A { Object float; }
-   :                  ^^|^^
-   :                    `-- a member name expected here
+   :                  ^^^^^
    `----
 
   x expected `;` but found `)`
@@ -1284,19 +1371,136 @@ Negative Passed: 226/226 (100.00%)
    :                      ^
    `----
 
-  x expected a class name
+  x expected a class name, but `goto` is a reserved word that cannot be used here
    ,-[misc/fail/goto-class-name.java:1:7]
  1 | class goto {}
-   :       ^^|^
-   :         `-- a class name expected here
+   :       ^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `goto` is a reserved word that cannot be used here
    ,-[misc/fail/goto-field-name.java:1:18]
  1 | class A { Object goto; }
-   :                  ^^|^
-   :                    `-- a member name expected here
+   :                  ^^^^
    `----
+
+  x classes can only extend a single class
+   ,-[misc/fail/header-clauses.java:1:35]
+ 1 | class SecondSuperclass extends A, B<String>, C {}
+   :                                   ^^^^^^^^^
+ 2 | class RepeatedExtends extends A extends B {}
+   `----
+  help: Remove the extra superclass or use interfaces for multiple inheritance.
+
+  x classes can only extend a single class
+   ,-[misc/fail/header-clauses.java:1:46]
+ 1 | class SecondSuperclass extends A, B<String>, C {}
+   :                                              ^
+ 2 | class RepeatedExtends extends A extends B {}
+   `----
+  help: Remove the extra superclass or use interfaces for multiple inheritance.
+
+  x `extends` clause already seen
+   ,-[misc/fail/header-clauses.java:2:33]
+ 1 | class SecondSuperclass extends A, B<String>, C {}
+ 2 | class RepeatedExtends extends A extends B {}
+   :                                 ^^^^^^^
+ 3 | class RepeatedImplements implements A implements B, C {}
+   `----
+
+  x `implements` clause already seen
+   ,-[misc/fail/header-clauses.java:3:26]
+ 2 | class RepeatedExtends extends A extends B {}
+ 3 | class RepeatedImplements implements A implements B, C {}
+   :                          ^^^^^^^^^^   ^^^^^^^^^^
+ 4 | class RepeatedPermits permits A permits B {}
+   `----
+  help: Merge the two `implements` clauses into one with a `,`.
+
+  x `permits` clause already seen
+   ,-[misc/fail/header-clauses.java:4:23]
+ 3 | class RepeatedImplements implements A implements B, C {}
+ 4 | class RepeatedPermits permits A permits B {}
+   :                       ^^^^^^^   ^^^^^^^
+ 5 | class ExtendsAfterImplements implements A extends B {}
+   `----
+  help: Merge the two `permits` clauses into one with a `,`.
+
+  x `extends` clause must precede `implements` clause
+   ,-[misc/fail/header-clauses.java:5:43]
+ 4 | class RepeatedPermits permits A permits B {}
+ 5 | class ExtendsAfterImplements implements A extends B {}
+   :                              ^^^^^|^^^^   ^^^|^^^
+   :                                   |          `-- `extends` clause found here
+   :                                   `-- `implements` clause found here
+ 6 | class ExtendsAfterPermits permits A extends B {}
+   `----
+  help: Move the `extends` clause before the `implements` clause.
+
+  x `extends` clause must precede `permits` clause
+   ,-[misc/fail/header-clauses.java:6:37]
+ 5 | class ExtendsAfterImplements implements A extends B {}
+ 6 | class ExtendsAfterPermits permits A extends B {}
+   :                           ^^^|^^^   ^^^|^^^
+   :                              |         `-- `extends` clause found here
+   :                              `-- `permits` clause found here
+ 7 | class ImplementsAfterPermits permits A implements B {}
+   `----
+  help: Move the `extends` clause before the `permits` clause.
+
+  x `implements` clause must precede `permits` clause
+   ,-[misc/fail/header-clauses.java:7:40]
+ 6 | class ExtendsAfterPermits permits A extends B {}
+ 7 | class ImplementsAfterPermits permits A implements B {}
+   :                              ^^^|^^^   ^^^^^|^^^^
+   :                                 |           `-- `implements` clause found here
+   :                                 `-- `permits` clause found here
+ 8 | interface InterfaceImplements implements A {}
+   `----
+  help: Move the `implements` clause before the `permits` clause.
+
+  x an interface declaration cannot have an `implements` clause
+   ,-[misc/fail/header-clauses.java:8:31]
+ 7 | class ImplementsAfterPermits permits A implements B {}
+ 8 | interface InterfaceImplements implements A {}
+   :                               ^^^^^^^^^^
+ 9 | interface InterfaceRepeatedExtends extends A, B extends C {}
+   `----
+
+  x `extends` clause already seen
+    ,-[misc/fail/header-clauses.java:9:49]
+  8 | interface InterfaceImplements implements A {}
+  9 | interface InterfaceRepeatedExtends extends A, B extends C {}
+    :                                                 ^^^^^^^
+ 10 | interface InterfaceExtendsAfterPermits permits A extends B, C {}
+    `----
+
+  x `extends` clause must precede `permits` clause
+    ,-[misc/fail/header-clauses.java:10:50]
+  9 | interface InterfaceRepeatedExtends extends A, B extends C {}
+ 10 | interface InterfaceExtendsAfterPermits permits A extends B, C {}
+    :                                        ^^^|^^^   ^^^|^^^
+    :                                           |         `-- `extends` clause found here
+    :                                           `-- `permits` clause found here
+ 11 | enum EnumRepeatedImplements implements A implements B { ONE }
+    `----
+  help: Move the `extends` clause before the `permits` clause.
+
+  x `implements` clause already seen
+    ,-[misc/fail/header-clauses.java:11:29]
+ 10 | interface InterfaceExtendsAfterPermits permits A extends B, C {}
+ 11 | enum EnumRepeatedImplements implements A implements B { ONE }
+    :                             ^^^^^^^^^^   ^^^^^^^^^^
+ 12 | record RecordRepeatedImplements() implements A implements B {}
+    `----
+  help: Merge the two `implements` clauses into one with a `,`.
+
+  x `implements` clause already seen
+    ,-[misc/fail/header-clauses.java:12:35]
+ 11 | enum EnumRepeatedImplements implements A implements B { ONE }
+ 12 | record RecordRepeatedImplements() implements A implements B {}
+    :                                   ^^^^^^^^^^   ^^^^^^^^^^
+    `----
+  help: Merge the two `implements` clauses into one with a `,`.
 
   x expected `)` but found `{`
    ,-[misc/fail/if-condition-escaped-open-paren.java:3:21]
@@ -1336,18 +1540,16 @@ Negative Passed: 226/226 (100.00%)
    :                      ^^^^^^^^^^^^^^^^^^^
    `----
 
-  x expected a class name
+  x expected a class name, but `int` is a reserved word that cannot be used here
    ,-[misc/fail/int-class-name.java:1:7]
  1 | class int {}
-   :       ^|^
-   :        `-- a class name expected here
+   :       ^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `int` is a reserved word that cannot be used here
    ,-[misc/fail/int-field-name.java:1:18]
  1 | class A { Object int; }
-   :                  ^|^
-   :                   `-- a member name expected here
+   :                  ^^^
    `----
 
   x constructors are not valid interface members
@@ -1393,11 +1595,10 @@ Negative Passed: 226/226 (100.00%)
    :                                             `-- `)` expected
    `----
 
-  x expected a name
+  x expected a name, but `int` is a reserved word that cannot be used here
    ,-[misc/fail/intersection-cast-primitive-bound.java:1:39]
  1 | class A { void f() { o = (Cloneable & int) x; } }
-   :                                       ^|^
-   :                                        `-- a name expected here
+   :                                       ^^^
    `----
 
   x a cast to a primitive type cannot have additional bounds
@@ -1440,30 +1641,30 @@ Negative Passed: 226/226 (100.00%)
    :                      ^
    `----
 
-  x expected an expression
+  x invalid class declaration
    ,-[misc/fail/local-class-as-if-body.java:1:33]
  1 | class A { void f() { if (ready) class Local {} } }
-   :                                 ^^^^^
+   :                                 ^^^^^^^^^^^^
    `----
+  help: Classes can only be declared at the top level, as a member, or inside a block.
 
-  x expected an expression
+  x a variable declaration cannot appear in a single-statement context
    ,-[misc/fail/local-variable-as-if-body.java:1:33]
  1 | class A { void f() { if (ready) int local = 1; } }
-   :                                 ^^^
+   :                                 ^^^^^^^^^^^^^^
    `----
+  help: Wrap this declaration in a block.
 
-  x expected a class name
+  x expected a class name, but `long` is a reserved word that cannot be used here
    ,-[misc/fail/long-class-name.java:1:7]
  1 | class long {}
-   :       ^^|^
-   :         `-- a class name expected here
+   :       ^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `long` is a reserved word that cannot be used here
    ,-[misc/fail/long-field-name.java:1:18]
  1 | class A { Object long; }
-   :                  ^^|^
-   :                    `-- a member name expected here
+   :                  ^^^^
    `----
 
   x expected a method body or `;`
@@ -2270,6 +2471,12 @@ Negative Passed: 226/226 (100.00%)
    :                    `-- Opened here
    `----
 
+  x expected a parameter name, but `new` is a reserved word that cannot be used here
+   ,-[misc/fail/new-parameter-name.java:1:22]
+ 1 | class A { void f(int new) {} }
+   :                      ^^^
+   `----
+
   x expected a compact source member name
    ,-[misc/fail/non-sealed-spaced.java:1:5]
  1 | non - sealed class A {}
@@ -2422,11 +2629,10 @@ Negative Passed: 226/226 (100.00%)
    `----
   help: Move the receiver parameter to the start of the parameter list.
 
-  x expected a parameter name
+  x expected a parameter name, but `this` is a reserved word that cannot be used here
    ,-[misc/fail/receiver-parameter-varargs.java:1:23]
  1 | class A { void f(A... this) {} }
-   :                       ^^|^
-   :                         `-- a parameter name expected here
+   :                       ^^^^
    `----
 
   x expected `,` or `)` but found `[`
@@ -2564,18 +2770,16 @@ Negative Passed: 226/226 (100.00%)
    :                              ^
    `----
 
-  x expected a class name
+  x expected a class name, but `short` is a reserved word that cannot be used here
    ,-[misc/fail/short-class-name.java:1:7]
  1 | class short {}
-   :       ^^|^^
-   :         `-- a class name expected here
+   :       ^^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `short` is a reserved word that cannot be used here
    ,-[misc/fail/short-field-name.java:1:18]
  1 | class A { Object short; }
-   :                  ^^|^^
-   :                    `-- a member name expected here
+   :                  ^^^^^
    `----
 
   x expected a name
@@ -2804,18 +3008,16 @@ Negative Passed: 226/226 (100.00%)
    `----
   help: Move the varargs parameter to the end of the parameter list.
 
-  x expected a class name
+  x expected a class name, but `void` is a reserved word that cannot be used here
    ,-[misc/fail/void-class-name.java:1:7]
  1 | class void {}
-   :       ^^|^
-   :         `-- a class name expected here
+   :       ^^^^
    `----
 
-  x expected a member name
+  x expected a member name, but `void` is a reserved word that cannot be used here
    ,-[misc/fail/void-field-name.java:1:18]
  1 | class A { Object void; }
-   :                  ^^|^
-   :                    `-- a member name expected here
+   :                  ^^^^
    `----
 
   x a `yield` statement is only allowed in a switch expression

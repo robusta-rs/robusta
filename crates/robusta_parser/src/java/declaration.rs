@@ -4,13 +4,8 @@ use crate::*;
 impl<'a> Parser<'a> {
     /// Check for a type followed by a variable name, after any modifiers.
     pub(crate) fn at_variable_declaration(&self) -> bool {
-        self.declared_variable_name().is_some()
-    }
-
-    /// Find the variable name after any modifiers and the type.
-    pub(crate) fn declared_variable_name(&self) -> Option<usize> {
         self.type_end_from(self.modifier_list_end_from(0))
-            .filter(|&name| self.nth_kind(name).is_identifier())
+            .is_some_and(|name| self.nth_kind(name).is_identifier())
     }
 
     /// Parse a local variable declaration. A `for` header's declaration ends
@@ -19,7 +14,7 @@ impl<'a> Parser<'a> {
     pub(crate) fn local_variable_declaration(
         &mut self,
         parent: VariableDeclarationParent,
-    ) -> Box<'a, LocalVariableDeclaration<'a>> {
+    ) -> LocalVariableDeclaration<'a> {
         let start = self.cur_start();
         let modifiers = self.variable_modifiers();
         let ty = self.variable_type();
@@ -29,11 +24,11 @@ impl<'a> Parser<'a> {
             self.expect(TokenKind::Semicolon);
         }
         let ty = self.local_variable_type(ty, &declarators);
-        LocalVariableDeclaration::boxed(self.end_span(start), modifiers, ty, declarators, self)
+        LocalVariableDeclaration::new(self.end_span(start), modifiers, ty, declarators, self)
     }
 
-    /// Build the declaration of the one variable an enhanced `for` header, a
-    /// resource, or a type pattern declares (JLS §14.14.2, §14.20.3, §14.30.1).
+    /// Build the declaration of the one variable a resource or a type pattern
+    /// declares (JLS §14.20.3, §14.30.1).
     pub(crate) fn single_variable_declaration(
         &self,
         start: u32,
@@ -45,21 +40,21 @@ impl<'a> Parser<'a> {
         LocalVariableDeclaration::new(self.end_span(start), modifiers, ty, declarators, self)
     }
 
-    /// `var` is inferred from the initializer of a single variable without
-    /// dimensions (JLS §14.4).
+    /// `var` is inferred for a single variable without dimensions, from its
+    /// initializer or what an enhanced `for` iterates over (JLS §14.4, §14.14.2).
     fn local_variable_type(
         &mut self,
         ty: VariableType<'a>,
         declarators: &[VariableDeclarator<'a>],
     ) -> VariableType<'a> {
         let init = match declarators {
-            [declarator] if declarator.dims.is_empty() => declarator.init.as_ref(),
-            _ => None,
+            [declarator] if declarator.dims.is_empty() => &declarator.init,
+            _ => return self.resolve_var(ty, false),
         };
         if let (VariableType::Var(_), Some(VariableInitializer::Array(array))) = (&ty, init) {
             return self.fatal_error(diagnostics::array_initializer_in_var(array.span));
         }
-        self.resolve_var(ty, init.is_some())
+        self.resolve_var(ty, init.is_some() || self.kind() == TokenKind::Colon)
     }
 
     pub(crate) fn field_rest(

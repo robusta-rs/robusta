@@ -111,6 +111,16 @@ const INTERFACE_METHOD_MODIFIERS: ModifierKinds =
 const INTERFACE_METHOD_BODY_KINDS: ModifierKinds =
     ModifierKinds::new([ModifierKind::Private, ModifierKind::Default, ModifierKind::Static]);
 
+/// The types of a clause and the span of its keyword.
+type ClauseWithKeywordSpan<'a, T> = (Span, Vec<'a, T>);
+
+/// The clauses of a class or interface header (JLS §8.1, §9.1).
+struct HeritageClauses<'a, T> {
+    extends: Option<T>,
+    implements: Option<ClauseWithKeywordSpan<'a, Type<'a>>>,
+    permits: Option<ClauseWithKeywordSpan<'a, TypeName<'a>>>,
+}
+
 enum FieldOrMethodTail<'a> {
     Field(Box<'a, FieldDeclaration<'a>>),
     Method(Box<'a, MethodDeclaration<'a>>),
@@ -213,13 +223,8 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::Class);
         let name = self.binding_identifier("a class name");
         let type_params = self.type_parameters();
-        let superclass = if self.eat(TokenKind::Extends).is_some() {
-            Some(self.class_type().into())
-        } else {
-            None
-        };
-        let interfaces = self.implements_clause();
-        let permits = self.permits_clause();
+        let HeritageClauses { extends, implements, permits } =
+            self.heritage_clauses(Self::class_extends_clause);
         let body = self.type_body();
 
         ClassDeclaration::boxed(
@@ -227,9 +232,9 @@ impl<'a> Parser<'a> {
             modifiers,
             name,
             type_params,
-            superclass,
-            interfaces,
-            permits,
+            extends,
+            self.clause_types(implements),
+            self.clause_types(permits),
             body,
             self,
         )
@@ -244,25 +249,20 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::Interface);
         let name = self.binding_identifier("an interface name");
         let type_params = self.type_parameters();
-        let extends = if self.eat(TokenKind::Extends).is_some() {
-            self.separated_list(
-                TokenKind::Comma,
-                |parser| parser.kind() == TokenKind::Permits || parser.kind() == TokenKind::LBrace,
-                |parser| Type::from(parser.class_type()),
-            )
-        } else {
-            Vec::new_in(self)
-        };
-        let permits = self.permits_clause();
+        let HeritageClauses { extends, implements, permits } =
+            self.heritage_clauses(Self::interface_extends_clause);
         let body = self.interface_body();
+        if let Some((implements_span, _)) = implements {
+            self.record_error(diagnostics::interface_implements(implements_span));
+        }
 
         InterfaceDeclaration::boxed(
             self.end_span(start),
             modifiers,
             name,
             type_params,
-            extends,
-            permits,
+            extends.unwrap_or_else(|| Vec::new_in(self)),
+            self.clause_types(permits),
             body,
             self,
         )
@@ -343,27 +343,112 @@ impl<'a> Parser<'a> {
         )
     }
 
-    fn implements_clause(&mut self) -> Vec<'a, Type<'a>> {
-        if self.eat(TokenKind::Implements).is_some() {
-            return self.separated_list(
-                TokenKind::Comma,
-                |parser| parser.kind() == TokenKind::Permits || parser.kind() == TokenKind::LBrace,
-                |parser| Type::from(parser.class_type()),
-            );
+    /// Parse the clauses of a class or interface header, reporting those repeated or out of order.
+    fn heritage_clauses<T>(
+        &mut self,
+        mut parse_extends_clause: impl FnMut(&mut Self) -> T,
+    ) -> HeritageClauses<'a, T> {
+        let mut clauses = HeritageClauses { extends: None, implements: None, permits: None };
+        loop {
+            let Token { kind, span } = self.cur();
+            match kind {
+                TokenKind::Extends => {
+                    if clauses.extends.is_some() {
+                        self.record_error(diagnostics::extends_clause_already_seen(span));
+                    } else if let Some((implements_span, _)) = clauses.implements {
+                        self.record_error(diagnostics::clause_must_precede(
+                            kind,
+                            TokenKind::Implements,
+                            span,
+                            implements_span,
+                        ));
+                    } else if let Some((permits_span, _)) = clauses.permits {
+                        self.record_error(diagnostics::clause_must_precede(
+                            kind,
+                            TokenKind::Permits,
+                            span,
+                            permits_span,
+                        ));
+                    }
+                    let extends = parse_extends_clause(self);
+                    clauses.extends.get_or_insert(extends);
+                }
+                TokenKind::Implements => {
+                    if clauses.implements.is_none()
+                        && let Some((permits_span, _)) = clauses.permits
+                    {
+                        self.record_error(diagnostics::clause_must_precede(
+                            kind,
+                            TokenKind::Permits,
+                            span,
+                            permits_span,
+                        ));
+                    }
+                    self.type_list_clause(&mut clauses.implements, Self::interface_type);
+                }
+                TokenKind::Permits => {
+                    self.type_list_clause(&mut clauses.permits, Self::type_name);
+                }
+                _ => return clauses,
+            }
         }
-        Vec::new_in(self)
     }
 
-    fn permits_clause(&mut self) -> Vec<'a, TypeName<'a>> {
-        if self.kind() == TokenKind::Permits {
-            self.bump();
-            return self.separated_list(
-                TokenKind::Comma,
-                |parser| parser.kind() == TokenKind::LBrace,
-                Self::type_name,
-            );
+    /// Parse the superclass, reporting each class after it.
+    fn class_extends_clause(&mut self) -> Type<'a> {
+        self.expect(TokenKind::Extends);
+        let superclass = self.class_type();
+        while self.eat(TokenKind::Comma).is_some() {
+            let span = self.class_type().span();
+            self.record_error(diagnostics::classes_can_only_extend_single_class(span));
         }
-        Vec::new_in(self)
+        Type::from(superclass)
+    }
+
+    fn interface_extends_clause(&mut self) -> Vec<'a, Type<'a>> {
+        self.expect(TokenKind::Extends);
+        self.separated_list(TokenKind::Comma, Self::at_clause_end, Self::interface_type)
+    }
+
+    /// Parse the `implements` clause of an enum or record.
+    fn implements_clause(&mut self) -> Vec<'a, Type<'a>> {
+        let mut implements = None;
+        while self.kind() == TokenKind::Implements {
+            self.type_list_clause(&mut implements, Self::interface_type);
+        }
+        self.clause_types(implements)
+    }
+
+    /// Parse an `implements` or `permits` clause, adding its types to those of an earlier one.
+    fn type_list_clause<T>(
+        &mut self,
+        clause: &mut Option<ClauseWithKeywordSpan<'a, T>>,
+        parse_type: impl FnMut(&mut Self) -> T,
+    ) {
+        let Token { kind, span } = self.bump();
+        if let Some((seen_span, _)) = clause {
+            self.record_error(diagnostics::clause_already_seen(kind, span, *seen_span));
+        }
+        let types = self.separated_list(TokenKind::Comma, Self::at_clause_end, parse_type);
+        match clause {
+            Some((_, seen_types)) => seen_types.extend(types),
+            None => *clause = Some((span, types)),
+        }
+    }
+
+    fn clause_types<T>(&self, clause: Option<ClauseWithKeywordSpan<'a, T>>) -> Vec<'a, T> {
+        clause.map_or_else(|| Vec::new_in(self), |(_, types)| types)
+    }
+
+    fn at_clause_end(&self) -> bool {
+        matches!(
+            self.kind(),
+            TokenKind::Extends | TokenKind::Implements | TokenKind::Permits | TokenKind::LBrace
+        )
+    }
+
+    fn interface_type(&mut self) -> Type<'a> {
+        Type::from(self.class_type())
     }
 
     fn enum_body(&mut self) -> EnumBody<'a> {
