@@ -45,6 +45,13 @@ val functionalTest = tasks.register<Test>("functionalTest") {
     )
 }
 
+val compatibilityTest = tasks.register<Test>("compatibilityTest") {
+    description = "Runs focused checks across supported versions of the build tool."
+    useFakeRobusta()
+    systemProperty("robusta.functionalTest.pluginVersion", version.toString())
+    shouldRunAfter(functionalTest)
+}
+
 val consumerJvmVersions = listOf(PLUGIN_JAVA_VERSION, 11, BUILD_JAVA_VERSION, 21, 25)
 
 // CI sets this, so a missing JDK fails.
@@ -75,9 +82,9 @@ val jvmCompatibilityTest = tasks.register<Test>("jvmCompatibilityTest") {
         "robusta.test.consumerJvms",
         consumerJvms(project.extensions.getByType<JavaToolchainService>()),
     )
-    shouldRunAfter(functionalTest)
+    shouldRunAfter(compatibilityTest)
 }
 
 tasks.check {
-    dependsOn(functionalTest, jvmCompatibilityTest)
+    dependsOn(functionalTest, compatibilityTest, jvmCompatibilityTest)
 }

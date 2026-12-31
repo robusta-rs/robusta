@@ -1,18 +1,41 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["github>Boshen/renovate", "helpers:pinGitHubActionDigestsToSemver"],
-  "ignorePaths": ["jvm/maven-plugin/src/functionalTest/resources/**"],
   "ignoreDeps": [
     "allocator-api2",
+    "maven-wrapper",
     "org.apache.maven.resolver:maven-resolver-api",
     "org.apache.maven:maven-core",
     "org.apache.maven:maven-plugin-api",
     "robusta-commonmark-java"
   ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["jvm/gradle-plugin/build.gradle.kts"],
+      "matchStrings": ["latestGradle\\d+Version = \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "gradle",
+      "datasourceTemplate": "gradle-version"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["jvm/maven-plugin/build.gradle.kts"],
+      "matchStrings": ["latestMaven\\d+Version = \"(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "maven",
+      "packageNameTemplate": "org.apache.maven:apache-maven",
+      "datasourceTemplate": "maven"
+    }
+  ],
   "packageRules": [
     {
-      "matchManagers": ["gradle", "gradle-wrapper"],
+      "matchManagers": ["gradle", "gradle-wrapper", "maven-wrapper", "custom.regex"],
       "updatePinnedDependencies": true
+    },
+    {
+      "matchManagers": ["custom.regex"],
+      "matchDepNames": ["gradle", "maven"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
     },
     {
       "matchDatasources": ["java-version"],

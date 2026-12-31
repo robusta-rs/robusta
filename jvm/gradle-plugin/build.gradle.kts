@@ -11,11 +11,14 @@ plugins {
 // Differs from the project name.
 val publishedArtifactId = "robusta-gradle-plugin"
 val minimumGradleVersion = "7.3"
-val latestGradle8Version = "8.14.5"
+val latestGradle7Version = "7.6.6"
+val latestGradle8Version = "8.14.9"
+val latestGradle9Version = "9.9.4"
 val compatibilityGradleVersions = listOf(
     minimumGradleVersion,
-    "8.1",
+    latestGradle7Version,
     latestGradle8Version,
+    latestGradle9Version,
     gradle.gradleVersion,
 ).distinct()
 
@@ -134,21 +137,16 @@ tasks.withType<Test>().configureEach {
 
 val functionalTest = tasks.named<Test>("functionalTest")
 
-val compatibilityTest = tasks.register<Test>("compatibilityTest") {
-    description = "Runs focused TestKit checks across supported Gradle versions."
+tasks.named<Test>("compatibilityTest") {
     useFunctionalTests("GradleCompatibilityFunctionalTest")
-    useFakeRobusta()
-    systemProperty("robusta.functionalTest.pluginVersion", version.toString())
     systemProperty(
         "robusta.test.gradleVersions",
         compatibilityGradleVersions.joinToString(","),
     )
-    shouldRunAfter(functionalTest)
 }
 
 tasks.named<Test>("jvmCompatibilityTest") {
     systemProperty("robusta.test.latestGradle8Version", latestGradle8Version)
-    shouldRunAfter(compatibilityTest)
 }
 
 val publicationTest = tasks.register<Test>("publicationTest") {
@@ -200,7 +198,6 @@ tasks.jar {
 
 tasks.check {
     dependsOn(
-        compatibilityTest,
         verifyDistributionLicenses,
         verifyPluginMetadata,
     )
