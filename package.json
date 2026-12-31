@@ -1,0 +1,11 @@
+{
+  "name": "robusta",
+  "private": true,
+  "scripts": {
+    "build-wasm-dev": "pnpm --workspace-concurrency=2 --filter \"./napi/*\" build-wasm-dev"
+  },
+  "devDependencies": {
+    "emnapi": "catalog:"
+  },
+  "packageManager": "pnpm@12.7.0"
+}

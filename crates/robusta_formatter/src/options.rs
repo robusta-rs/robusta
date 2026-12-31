@@ -1,3 +1,7 @@
+use cow_utils::CowUtils;
+use robusta_lexer::TokenKind;
+use robusta_syntax::identifier::{IdentifierPart, identifier_part, is_identifier_start};
+
 use crate::{ImportOrder, IndentStyle, IndentWidth, LineEnding, LineWidth};
 
 /// Layout options loaded from `robusta.yaml`.
@@ -117,6 +121,33 @@ impl Options {
     pub(crate) fn import_order(&self) -> &ImportOrder {
         &self.import_order
     }
+}
+
+/// Check that each [`Options::chain_break_after`] entry matches some method name.
+///
+/// # Errors
+///
+/// Returns the first entry that no method name can match.
+pub fn validate_chain_break_after(names: &[String]) -> Result<(), String> {
+    match names.iter().find(|name| !matches_some_method_name(name)) {
+        Some(name) => Err(format!("{name:?} matches no method name")),
+        None => Ok(()),
+    }
+}
+
+/// Whether some method name matches `pattern`, in which `*` matches any run of
+/// characters. `$` stands in for `*`: it can stand anywhere in an identifier,
+/// and no keyword contains it.
+fn matches_some_method_name(pattern: &str) -> bool {
+    is_identifier(&pattern.cow_replace('*', "$"))
+}
+
+/// Whether `name` is an identifier without ignorable characters, which the
+/// lexer drops from the names it reads, so no name in source keeps one.
+pub fn is_identifier(name: &str) -> bool {
+    name.starts_with(is_identifier_start)
+        && name.chars().all(|ch| matches!(identifier_part(ch), Some(IdentifierPart::Significant)))
+        && TokenKind::match_keyword(name).is_identifier()
 }
 
 impl robusta_formatter_core::FormatOptions for Options {

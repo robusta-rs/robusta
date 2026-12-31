@@ -1,0 +1,19 @@
+# Adapted from https://github.com/oxc-project/oxc/blob/36f13e868abfde5d6281e71a31409e9b8ac1e36c/pnpm-workspace.yaml
+
+packages:
+  - napi/*
+
+catalog:
+  "@emnapi/core": 2.0.0-alpha.6
+  "@emnapi/runtime": 2.0.0-alpha.6
+  emnapi: 2.0.0-alpha.6
+  "@napi-rs/cli": 3.10.8
+  "@napi-rs/wasm-runtime": 1.2.5
+  publint: 0.3.25
+
+overrides:
+  emnapi: "catalog:"
+
+verifyDepsBeforeRun: install
+minimumReleaseAgeExclude:
+  - "@napi-rs/*"

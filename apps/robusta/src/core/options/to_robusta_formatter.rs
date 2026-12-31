@@ -1,7 +1,6 @@
 use robusta_formatter::{
-    AfterClosingBrace, CommentLineStrategy, DescriptionWithDot, ImportGroup, ImportMatcher,
-    ImportOrder, ImportSection, IndentStyle, JavadocOptions, LineEnding, LineWrappingStyle,
-    Options, SeparateTagGroups,
+    AfterClosingBrace, CommentLineStrategy, DescriptionWithDot, ImportOrder, ImportSection,
+    IndentStyle, JavadocOptions, LineEnding, LineWrappingStyle, Options, SeparateTagGroups,
 };
 
 use super::super::format_config::{
@@ -10,7 +9,6 @@ use super::super::format_config::{
     LineEndingConfig, LineWrappingStyleConfig, SeparateTagGroupsConfig,
 };
 use super::ValidatedOptions;
-use super::validate::is_identifier;
 
 /// Convert `FormatConfig` into `Options` for `robusta_formatter`.
 ///
@@ -116,92 +114,25 @@ pub(super) fn to_import_order(config: &FormatConfig) -> Result<Option<ImportOrde
     let Some(ImportOrderConfig { sections, groups }) = &config.import_order else {
         return Ok(None);
     };
-    let sections = to_import_sections(sections.as_deref())?;
-    let Some(groups) = groups else {
-        return Ok(Some(ImportOrder { sections, ..ImportOrder::default() }));
-    };
-    let mut parsed_groups = Vec::new();
-    let mut seen = Vec::new();
-    for group in groups {
-        let raw_matchers = import_group_matchers(group);
-        if raw_matchers.is_empty() {
-            return Err("import group must not be empty".to_string());
-        }
-
-        let mut matchers = Vec::new();
-        for raw in raw_matchers {
-            let matcher = parse_import_matcher(raw)?;
-            if seen.contains(&matcher) {
-                return Err(format!("import group {raw:?} is duplicated"));
-            }
-
-            seen.push(matcher.clone());
-            matchers.push(matcher);
-        }
-        parsed_groups.push(ImportGroup { matchers });
-    }
-
-    if !seen.contains(&ImportMatcher::All) {
-        parsed_groups.push(ImportGroup { matchers: vec![ImportMatcher::All] });
-    }
-
-    Ok(Some(ImportOrder { sections, groups: parsed_groups }))
+    let sections = sections.as_ref().map(|sections| {
+        sections
+            .iter()
+            .map(|section| match section {
+                ImportSectionConfig::Static => ImportSection::Static,
+                ImportSectionConfig::Module => ImportSection::Module,
+                ImportSectionConfig::Type => ImportSection::Type,
+            })
+            .collect()
+    });
+    let groups = groups.as_ref().map(|groups| groups.iter().map(import_group_names));
+    ImportOrder::new(sections, groups).map(Some)
 }
 
-fn to_import_sections(
-    config: Option<&[ImportSectionConfig]>,
-) -> Result<Vec<ImportSection>, String> {
-    let Some(config) = config else {
-        return Ok(ImportOrder::default().sections);
-    };
-    let mut sections = Vec::new();
-    for section in config {
-        let section = match section {
-            ImportSectionConfig::Static => ImportSection::Static,
-            ImportSectionConfig::Module => ImportSection::Module,
-            ImportSectionConfig::Type => ImportSection::Type,
-        };
-        if sections.contains(&section) {
-            return Err(format!(
-                "invalid format.import-order.sections: {} is duplicated",
-                import_section_name(section)
-            ));
-        }
-        sections.push(section);
-    }
-    for section in ImportOrder::default().sections {
-        if !sections.contains(&section) {
-            sections.push(section);
-        }
-    }
-    Ok(sections)
-}
-
-const fn import_section_name(section: ImportSection) -> &'static str {
-    match section {
-        ImportSection::Static => "static",
-        ImportSection::Module => "module",
-        ImportSection::Type => "type",
-    }
-}
-
-fn import_group_matchers(config: &ImportGroupConfig) -> &[String] {
+fn import_group_names(config: &ImportGroupConfig) -> &[String] {
     match config {
-        ImportGroupConfig::Single(matcher) => std::slice::from_ref(matcher),
-        ImportGroupConfig::Inline(matchers) => matchers,
+        ImportGroupConfig::Single(name) => std::slice::from_ref(name),
+        ImportGroupConfig::Inline(names) => names,
     }
-}
-
-fn parse_import_matcher(raw: &str) -> Result<ImportMatcher, String> {
-    if raw == "*" {
-        return Ok(ImportMatcher::All);
-    }
-
-    if !raw.split('.').all(is_identifier) {
-        return Err(format!("import group {raw:?} is not a dotted package prefix or `*`"));
-    }
-
-    Ok(ImportMatcher::Prefix(raw.to_string()))
 }
 
 #[cfg(test)]

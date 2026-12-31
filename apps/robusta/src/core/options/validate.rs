@@ -1,7 +1,4 @@
-use cow_utils::CowUtils;
-use robusta_formatter::{ImportOrder, IndentWidth, LineWidth};
-use robusta_lexer::TokenKind;
-use robusta_syntax::identifier::{IdentifierPart, identifier_part, is_identifier_start};
+use robusta_formatter::{ImportOrder, IndentWidth, LineWidth, validate_chain_break_after};
 
 use super::super::format_config::FormatConfig;
 use super::to_robusta_formatter::to_import_order;
@@ -36,8 +33,8 @@ pub fn validate(config: &FormatConfig) -> Result<ValidatedOptions, String> {
             .map_err(|message| invalid("indent-width", message))?,
         chain_break_after: config
             .chain_break_after
-            .as_deref()
-            .map(chain_break_after)
+            .clone()
+            .map(|names| validate_chain_break_after(&names).map(|()| names))
             .transpose()
             .map_err(|message| invalid("chain-break-after", message))?,
         import_order: to_import_order(config)?,
@@ -66,31 +63,4 @@ pub fn indent_width(value: usize) -> Result<IndentWidth, String> {
     width.ok_or_else(|| {
         format!("must be between {} and {}; got {value}", IndentWidth::MIN, IndentWidth::MAX)
     })
-}
-
-/// Check that each `chain-break-after` entry matches some method name.
-///
-/// # Errors
-///
-/// Returns the first entry that no method name can match.
-fn chain_break_after(names: &[String]) -> Result<Vec<String>, String> {
-    match names.iter().find(|name| !matches_some_method_name(name)) {
-        Some(name) => Err(format!("{name:?} matches no method name")),
-        None => Ok(names.to_vec()),
-    }
-}
-
-/// Whether some method name matches `pattern`, in which `*` matches any run of
-/// characters. `$` stands in for `*`: it can stand anywhere in an identifier,
-/// and no keyword contains it.
-fn matches_some_method_name(pattern: &str) -> bool {
-    is_identifier(&pattern.cow_replace('*', "$"))
-}
-
-/// Whether `name` is an identifier without ignorable characters, which the
-/// lexer drops from the names it reads, so no name in source keeps one.
-pub(super) fn is_identifier(name: &str) -> bool {
-    name.starts_with(is_identifier_start)
-        && name.chars().all(|ch| matches!(identifier_part(ch), Some(IdentifierPart::Significant)))
-        && TokenKind::match_keyword(name).is_identifier()
 }

@@ -4,6 +4,14 @@
 target/
 **/*.rs.bk
 
+# Wasm
+**/*.wasm
+
+# node_modules
+/node_modules/
+
+.pnpm-store
+
 # Ignore accidental files from the root
 /*.java
 

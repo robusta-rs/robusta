@@ -19,6 +19,11 @@
       "matchDepNames": ["java-jdk"],
       "matchDepTypes": ["uses-with"],
       "enabled": false
+    },
+    {
+      "groupName": "emnapi",
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["emnapi", "/^@emnapi\\//"]
     }
   ]
 }
