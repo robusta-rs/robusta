@@ -41,7 +41,7 @@ impl<'a> FormatWrite<'a> for AstNode<'_, 'a, CastExpression<'a>> {
         // Only a comment breaks the line inside the parentheses. The types
         // break only when they do not fit before the break after the `)`,
         // and an enclosing cast breaks after its `)` first.
-        if !format_after_opening_paren_comment(f, self.ty.span().start, &format_types)
+        if format_after_opening_paren_comment(f, self.ty.span().start, &format_types).is_none()
             && let Some(types) = f.intern(&format_types)
         {
             let will_break = types.will_break();
