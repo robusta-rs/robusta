@@ -1,16 +1,18 @@
 use robusta_allocator::Allocator;
+use robusta_diagnostics::RobustaDiagnostic;
 
 use crate::util::{build_with_errors, label_starts};
 
-/// The messages of the errors `members` makes, in the order they are found.
-fn errors(members: &str) -> Vec<String> {
+/// The errors `members` makes, in the order they are found.
+fn diagnostics(members: &str) -> Vec<RobustaDiagnostic> {
     let allocator = Allocator::new();
     let source = format!("class A {{ {members} }}");
-    build_with_errors(&allocator, &source)
-        .diagnostics
-        .iter()
-        .map(|diagnostic| diagnostic.message.to_string())
-        .collect()
+    build_with_errors(&allocator, &source).diagnostics
+}
+
+/// The messages of the errors `members` makes.
+fn errors(members: &str) -> Vec<String> {
+    diagnostics(members).iter().map(|diagnostic| diagnostic.message.to_string()).collect()
 }
 
 #[test]
@@ -135,6 +137,33 @@ fn a_break_or_continue_with_a_target_is_not_an_error() {
         "void m() { a: while (true) { new Object() { void n() { b: while (true) { break b; } } }; } }",
     ] {
         assert_eq!(errors(members), [""; 0], "{members}");
+    }
+}
+
+#[test]
+fn an_undefined_label_suggests_the_closest_label_in_reach() {
+    for (members, expected) in [
+        ("void m() { outer: while (true) { continue outr; } }", Some("Did you mean 'outer'?")),
+        ("void m() { outer: while (true) { break outr; } }", Some("Did you mean 'outer'?")),
+        (
+            "void m() { outer: while (true) { router: while (true) { break oute; } } }",
+            Some("Did you mean 'outer'?"),
+        ),
+        ("void m() { outer: while (true) { break inner; } }", None),
+        ("void m() { while (true) { continue outr; } }", None),
+        ("void m() { outer: {} while (true) { break outr; } }", None),
+        ("void m() { outer: while (true) { class L { void n() { break outr; } } } }", None),
+        ("void m() { outer: while (true) { class L { L() { break outr; } } } }", None),
+        ("void m() { outer: while (true) { new Object() { { break outr; } }; } }", None),
+        ("void m() { outer: while (true) { Runnable r = () -> { break outr; }; } }", None),
+        (
+            "int m(int x) { outer: while (true) { return switch (x) { default -> { break outr; } }; } }",
+            None,
+        ),
+    ] {
+        let diagnostics = diagnostics(members);
+        let [diagnostic] = &diagnostics[..] else { panic!("{members}: {diagnostics:?}") };
+        assert_eq!(diagnostic.help.as_deref(), expected, "{members}");
     }
 }
 

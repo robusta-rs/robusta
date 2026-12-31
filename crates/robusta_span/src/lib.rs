@@ -5,9 +5,11 @@
 //! positions are derived when rendering diagnostics.
 
 mod cmp;
+mod edit_distance;
 mod labeled_span;
 mod span;
 
 pub use cmp::ContentEq;
+pub use edit_distance::{best_match, min_edit_distance};
 pub use labeled_span::LabeledSpan;
 pub use span::{GetSpan, Span};
