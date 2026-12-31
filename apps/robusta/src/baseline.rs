@@ -4,7 +4,7 @@ use std::io;
 use std::marker::PhantomData;
 use std::path::{Component, Path, PathBuf};
 
-use robusta_diagnostics::{Error, RobustaDiagnostic, Severity};
+use robusta_diagnostics::{RobustaDiagnostic, Severity};
 use robusta_linter::{
     LintDiagnostic,
     rules::{self, RuleEnum},
@@ -13,8 +13,6 @@ use rustc_hash::FxHashSet;
 use serde::de::{self, Deserializer, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 
-use crate::output_formatter::OutputFormat;
-use crate::utils::working_directory;
 use crate::walk::SelectedFile;
 
 pub const FILE_NAME: &str = "robusta-suppressions.json";
@@ -37,20 +35,19 @@ type Allowances = BTreeMap<String, BTreeMap<&'static str, usize>>;
 /// The baseline one run reads.
 pub struct Baseline {
     mode: Mode,
-    /// The current directory, normalized like selected file paths.
+    /// The directory whose baseline this is, normalized like selected file paths.
     root: PathBuf,
     file_exists: bool,
     allowances: Allowances,
 }
 
 impl Baseline {
-    /// Read and validate the baseline. `None` means nothing to enforce or write.
+    /// Read and validate the baseline of `root`. `None` means nothing to enforce or write.
     ///
     /// # Errors
     ///
     /// Returns a message when the file cannot be read or is malformed.
-    pub fn load(mode: Mode) -> Result<Option<Self>, String> {
-        let root = working_directory()?;
+    pub fn load(root: PathBuf, mode: Mode) -> Result<Option<Self>, String> {
         let contents = match std::fs::read(root.join(FILE_NAME)) {
             Ok(bytes) => Some(bytes),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
@@ -65,10 +62,15 @@ impl Baseline {
         Ok(Some(Self { mode, root, file_exists, allowances }))
     }
 
-    /// Hide the errors the file's allowances cover and record its counts.
+    /// Record the file's counts, and move the errors its allowances cover out of
+    /// `diagnostics`.
     ///
-    /// A file outside the current directory is left alone and records nothing.
-    pub fn apply(&self, path: &Path, diagnostics: &mut Vec<LintDiagnostic>) -> Option<FileRecord> {
+    /// A file outside the root is left alone and records nothing.
+    pub fn apply(
+        &self,
+        path: &Path,
+        diagnostics: &mut Vec<LintDiagnostic>,
+    ) -> Option<(FileRecord, Vec<LintDiagnostic>)> {
         let key = self.key(path)?;
         let allowed = self.allowances.get(&key);
         if allowed.is_none() && self.mode != Mode::SuppressAll {
@@ -81,7 +83,9 @@ impl Baseline {
         let allowance = |rule| allowed.and_then(|allowed| allowed.get(rule)).copied();
         let covered =
             |rule| self.mode == Mode::SuppressAll || found[rule] <= allowance(rule).unwrap_or(0);
-        diagnostics.retain(|diagnostic| !baselined_rule(diagnostic).is_some_and(covered));
+        let hidden = diagnostics
+            .extract_if(.., |diagnostic| baselined_rule(diagnostic).is_some_and(covered))
+            .collect();
         let exceeded =
             found.keys().filter(|rule| allowance(rule).is_some() && !covered(rule)).count();
         let stale = allowed
@@ -91,7 +95,7 @@ impl Baseline {
             .filter(|(_, allowed, found)| found < allowed)
             .map(|(rule, allowed, found)| Stale { rule, allowed, found: Some(found) })
             .collect();
-        Some(FileRecord { key, found, exceeded, stale })
+        Some((FileRecord { key, found, exceeded, stale }, hidden))
     }
 
     /// The deleted files the baseline still names, in path order, or none unless
@@ -158,8 +162,7 @@ impl Baseline {
         Ok(if self.file_exists { "updated" } else { "created" })
     }
 
-    /// The path below the current directory with `/` separators, if a key can
-    /// spell it.
+    /// The path below the root with `/` separators, if a key can spell it.
     fn key(&self, path: &Path) -> Option<String> {
         let relative = path.strip_prefix(&self.root).ok()?;
         let mut segments = Vec::new();
@@ -189,6 +192,10 @@ pub struct FileRecord {
 }
 
 impl FileRecord {
+    pub fn path(&self) -> &Path {
+        Path::new(&self.key)
+    }
+
     /// Whether the file no longer needs all of its allowances.
     pub fn is_obsolete(&self) -> bool {
         !self.stale.is_empty()
@@ -197,15 +204,13 @@ impl FileRecord {
     /// One error for each obsolete allowance.
     ///
     /// The errors have no label, so their messages name the path.
-    pub fn diagnostics(&self, reporter: OutputFormat) -> Vec<Error> {
-        let diagnostics = self
-            .stale
+    pub fn diagnostics(&self) -> Vec<RobustaDiagnostic> {
+        self.stale
             .iter()
             .map(|stale| {
                 RobustaDiagnostic::error(stale.message(&self.key)).with_error_code(stale.rule)
             })
-            .collect();
-        reporter.wrap_diagnostics(Path::new(&self.key), "", diagnostics)
+            .collect()
     }
 }
 

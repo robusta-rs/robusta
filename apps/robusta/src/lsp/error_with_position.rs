@@ -9,6 +9,8 @@ use tower_lsp_server::gen_lsp_types::{
     Message as LspMessage, Range, Uri,
 };
 
+use crate::baseline;
+
 /// The fixes of one finding, the one that silences it last.
 pub struct LinterCodeAction {
     pub range: Range,
@@ -70,6 +72,23 @@ pub fn message_to_lsp_diagnostic(
         related_information,
         tags: None,
         data: None,
+    }
+}
+
+/// Shows an error that the baseline hides from `robusta lint` as information.
+pub fn hidden_message_to_lsp_diagnostic(
+    message: &RobustaDiagnostic,
+    uri: &Uri,
+    line_index: &LineIndex,
+) -> Diagnostic {
+    let full_message = get_full_message(message);
+    Diagnostic {
+        severity: Some(DiagnosticSeverity::Information),
+        message: LspMessage::String(format!(
+            "{full_message}\nnote: {} allows this error",
+            baseline::FILE_NAME
+        )),
+        ..message_to_lsp_diagnostic(message, uri, line_index)
     }
 }
 

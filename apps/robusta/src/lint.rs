@@ -276,7 +276,8 @@ impl RunReport {
             && record.is_obsolete()
             && !self.will_update_baseline()
         {
-            report.add_diagnostics(record.diagnostics(self.reporter));
+            let errors = record.diagnostics();
+            report.add_diagnostics(self.reporter.wrap_diagnostics(record.path(), "", errors));
         }
         // A failure goes to standard error: rendered there by the default
         // reporter, and as a line beside any other report on standard output.
@@ -474,7 +475,11 @@ impl CliRunner {
             return CliRunResult::NoFilesSelected;
         }
         // Validate the baseline before any source is written.
-        let baseline = match execution.baseline().map(Baseline::load).transpose() {
+        let baseline = execution
+            .baseline()
+            .map(|mode| working_directory().and_then(|root| Baseline::load(root, mode)))
+            .transpose();
+        let baseline = match baseline {
             Ok(baseline) => baseline.flatten(),
             Err(message) => {
                 out.stderr_line(&message);

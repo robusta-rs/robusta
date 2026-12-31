@@ -12,22 +12,25 @@ use tower_lsp_server::gen_lsp_types::{
 };
 
 use crate::{
+    baseline::Baseline,
     core::config::SelectionFeatures,
     lsp::{
         code_actions::apply_fix_code_actions,
         error_with_position::{
-            LinterCodeAction, generate_inverted_diagnostics, message_to_code_action,
-            message_to_lsp_diagnostic,
+            LinterCodeAction, generate_inverted_diagnostics, hidden_message_to_lsp_diagnostic,
+            message_to_code_action, message_to_lsp_diagnostic,
         },
         server_tool::{ServerScope, read_text},
     },
-    service::{FileFailure, LintPass, lint_text},
+    service::{FileFailure, LintPass, check_syntax, lint_text},
 };
 
 type CodeActions = Arc<[LinterCodeAction]>;
 
 pub struct ServerLinter {
     scope: Arc<ServerScope>,
+    /// The root directory's baseline, or the error that keeps it from being read.
+    baseline: Result<Option<Baseline>, String>,
     allocator_pool: AllocatorPool,
     /// The code actions of each open file, with the text whose lint they come from.
     code_actions: ConcurrentHashMap<Uri, (Arc<str>, CodeActions)>,
@@ -76,9 +79,10 @@ fn range_overlaps(a: Range, b: Range) -> bool {
 }
 
 impl ServerLinter {
-    pub fn new(scope: Arc<ServerScope>) -> Self {
+    pub fn new(scope: Arc<ServerScope>, baseline: Result<Option<Baseline>, String>) -> Self {
         Self {
             scope,
+            baseline,
             allocator_pool: AllocatorPool::new(1),
             code_actions: ConcurrentHashMap::default(),
         }
@@ -153,13 +157,24 @@ impl ServerLinter {
             },
             allocator_pool: &self.allocator_pool,
         };
-        let (errors, found) = match lint_text(&source_text, pass) {
-            Ok(found) => (Vec::new(), found),
-            Err(FileFailure::Rejected { errors, .. }) => (errors, Vec::new()),
+        let result = match &self.baseline {
+            Ok(baseline) => lint_text(&source_text, pass).map(|mut found| {
+                let applied =
+                    baseline.as_ref().and_then(|baseline| baseline.apply(&file.path, &mut found));
+                let (obsolete, hidden) =
+                    applied.map_or_default(|(record, hidden)| (record.diagnostics(), hidden));
+                (obsolete, found, hidden)
+            }),
+            // `robusta lint` reports no findings without its baseline.
+            Err(_) => check_syntax(&source_text, &self.allocator_pool).map(|()| Default::default()),
+        };
+        let (errors, found, hidden) = match result {
+            Ok(diagnostics) => diagnostics,
+            Err(FileFailure::Rejected { errors, .. }) => (errors, Vec::new(), Vec::new()),
             Err(FileFailure::Tool { message }) => return Err(message),
         };
         // `LineIndex` is only created if it's needed
-        if errors.is_empty() && found.is_empty() {
+        if errors.is_empty() && found.is_empty() && hidden.is_empty() {
             return Ok(Default::default());
         }
 
@@ -168,10 +183,14 @@ impl ServerLinter {
             .iter()
             .chain(found.iter().map(LintDiagnostic::diagnostic))
             .map(|message| message_to_lsp_diagnostic(message, uri, &line_index))
+            .chain(hidden.iter().map(|message| {
+                hidden_message_to_lsp_diagnostic(message.diagnostic(), uri, &line_index)
+            }))
             .collect::<Vec<_>>();
         diagnostics.append(&mut generate_inverted_diagnostics(&diagnostics, uri));
         let code_actions = found
             .iter()
+            .chain(&hidden)
             .filter_map(|message| message_to_code_action(message, &line_index))
             .collect();
         Ok((diagnostics, code_actions))
@@ -365,6 +384,36 @@ mod test {
 
         let uri = tester.get_file_uri("Example.java");
         assert_eq!(tool.run_diagnostic(TextDocument::new(&uri, None)), Ok(Some(vec![])));
+    }
+
+    #[test]
+    fn test_baseline() {
+        Tester::new("fixtures/lsp/baseline").test_and_snapshot_multiple_file(&[
+            "Allowed.java",
+            "Exceeded.java",
+            "Obsolete.java",
+            "Warning.java",
+        ]);
+    }
+
+    #[test]
+    fn test_invalid_baseline() {
+        let tester = Tester::new("fixtures/lsp/invalid_baseline");
+        let (tool, client_messages) = ServerToolBuilder::build(&tester.get_root_uri());
+
+        assert_eq!(client_messages.len(), 1);
+        assert_eq!(client_messages[0].r#type, MessageType::Error);
+        assert!(client_messages[0].message.starts_with("robusta-suppressions.json: "));
+
+        let uri = tester.get_file_uri("Example.java");
+        for (text, expected) in [
+            ("import java.util.List;\n\nclass Example {}\n", 0),
+            ("class Example { int field; int field; }\n", 0),
+            ("class Example { int; }\n", 1),
+        ] {
+            let diagnostics = tool.run_diagnostic(TextDocument::new(&uri, Some(text.into())));
+            assert_eq!(diagnostics.unwrap().unwrap().len(), expected, "{text}");
+        }
     }
 
     #[test]

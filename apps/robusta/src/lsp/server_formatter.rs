@@ -153,7 +153,7 @@ mod tests {
     use robusta_language_server::{TextDocument, Tool, offset_to_position};
 
     use super::compute_minimal_text_edit;
-    use crate::lsp::tester::Tester;
+    use crate::lsp::{server_tool::ServerToolBuilder, tester::Tester};
 
     #[test]
     fn test_format() {
@@ -197,6 +197,15 @@ mod tests {
         let error = tool.run_format(TextDocument::new(&uri, None)).unwrap_err();
         assert!(error.contains(".editorconfig"), "{error}");
         assert_eq!(tool.run_format(TextDocument::new(&uri, None)), Ok(vec![]));
+    }
+
+    #[test]
+    fn test_invalid_baseline() {
+        let tester = Tester::new("fixtures/lsp/invalid_baseline");
+        let (tool, _) = ServerToolBuilder::build(&tester.get_root_uri());
+        let uri = tester.get_file_uri("Example.java");
+        let document = TextDocument::new(&uri, Some("class   Example {}\n".into()));
+        assert_eq!(tool.run_format(document).unwrap().len(), 1);
     }
 
     #[test]

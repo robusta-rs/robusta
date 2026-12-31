@@ -1,0 +1,4 @@
+lint:
+  rules:
+    redundant-semicolons: warn
+    unused-import: deny

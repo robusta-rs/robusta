@@ -12,6 +12,7 @@ use tower_lsp_server::gen_lsp_types::{
 };
 
 use crate::{
+    baseline::{Baseline, Mode},
     core::config::SelectionFeatures,
     lsp::{server_formatter::ServerFormatter, server_linter::ServerLinter},
     utils::normalize_path,
@@ -30,14 +31,18 @@ impl ServerToolBuilder {
     pub fn build(root_uri: &Uri) -> (ServerTool, Vec<ClientMessage>) {
         let root_path =
             normalize_path(uri_to_file_path(root_uri).expect("root URI must be a file path"));
-        let (selection, client_messages) = match SelectionScope::load_directory(root_path.clone()) {
-            Ok(selection) => (Some(Mutex::new(selection)), vec![]),
-            Err(message) => (None, vec![ClientMessage { message, r#type: MessageType::Error }]),
-        };
+        let selection = SelectionScope::load_directory(root_path.clone());
+        let baseline = Baseline::load(root_path.clone(), Mode::Enforce);
+        let client_messages = [selection.as_ref().err(), baseline.as_ref().err()]
+            .into_iter()
+            .flatten()
+            .map(|message| ClientMessage { message: message.clone(), r#type: MessageType::Error })
+            .collect();
+        let selection = selection.ok().map(Mutex::new);
         let scope = Arc::new(ServerScope { root_path, selection });
         let tool = ServerTool {
             formatter: ServerFormatter::new(Arc::clone(&scope)),
-            linter: ServerLinter::new(scope),
+            linter: ServerLinter::new(scope, baseline),
         };
         (tool, client_messages)
     }

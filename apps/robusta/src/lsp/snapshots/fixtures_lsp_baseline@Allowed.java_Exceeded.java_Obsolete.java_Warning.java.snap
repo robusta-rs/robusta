@@ -1,0 +1,142 @@
+---
+source: apps/robusta/src/lsp/tester.rs
+---
+########## 
+Linted file: fixtures/lsp/baseline/Allowed.java
+----------
+
+code: "unused-import"
+code_description.href: "https://robusta.rs/docs/guide/usage/linter/rules/unused-import"
+message: String("imported name `List` is never used\nhelp: Remove the unused import.\nnote: robusta-suppressions.json allows this error")
+range: Range { start: Position { line: 0, character: 17 }, end: Position { line: 0, character: 21 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/baseline/Allowed.java"
+related_information[0].location.range: Range { start: Position { line: 0, character: 17 }, end: Position { line: 0, character: 21 } }
+severity: Some(Information)
+source: Some("robusta")
+tags: None
+########## Code Actions
+
+title: "Fix unused-import problem"
+is_preferred: Some(true)
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 1, character: 0 } }
+new_text: ""
+
+title: "Disable unused-import for this line"
+is_preferred: Some(false)
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 0, character: 0 } }
+new_text: "// robusta-disable-next-line unused-import\n"
+########## 
+Linted file: fixtures/lsp/baseline/Exceeded.java
+----------
+
+code: "unused-import"
+code_description.href: "https://robusta.rs/docs/guide/usage/linter/rules/unused-import"
+message: String("imported name `List` is never used\nhelp: Remove the unused import.")
+range: Range { start: Position { line: 0, character: 17 }, end: Position { line: 0, character: 21 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/baseline/Exceeded.java"
+related_information[0].location.range: Range { start: Position { line: 0, character: 17 }, end: Position { line: 0, character: 21 } }
+severity: Some(Error)
+source: Some("robusta")
+tags: None
+
+code: "unused-import"
+code_description.href: "https://robusta.rs/docs/guide/usage/linter/rules/unused-import"
+message: String("imported name `Map` is never used\nhelp: Remove the unused import.")
+range: Range { start: Position { line: 1, character: 17 }, end: Position { line: 1, character: 20 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/baseline/Exceeded.java"
+related_information[0].location.range: Range { start: Position { line: 1, character: 17 }, end: Position { line: 1, character: 20 } }
+severity: Some(Error)
+source: Some("robusta")
+tags: None
+########## Code Actions
+
+title: "Fix unused-import problem"
+is_preferred: Some(true)
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 1, character: 0 } }
+new_text: ""
+
+title: "Disable unused-import for this line"
+is_preferred: Some(false)
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 0, character: 0 } }
+new_text: "// robusta-disable-next-line unused-import\n"
+
+title: "Fix unused-import problem"
+is_preferred: Some(true)
+range: Range { start: Position { line: 1, character: 0 }, end: Position { line: 2, character: 0 } }
+new_text: ""
+
+title: "Disable unused-import for this line"
+is_preferred: Some(false)
+range: Range { start: Position { line: 1, character: 0 }, end: Position { line: 1, character: 0 } }
+new_text: "// robusta-disable-next-line unused-import\n"
+########## 
+Linted file: fixtures/lsp/baseline/Obsolete.java
+----------
+
+code: "unused-import"
+code_description.href: "None"
+message: String("Obsolete.java: robusta-suppressions.json allows 2 errors, but only 1 remains; lower the allowance with `--prune-suppressions`")
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 0, character: 0 } }
+related_information: None
+severity: Some(Error)
+source: Some("robusta")
+tags: None
+
+code: "unused-import"
+code_description.href: "https://robusta.rs/docs/guide/usage/linter/rules/unused-import"
+message: String("imported name `List` is never used\nhelp: Remove the unused import.\nnote: robusta-suppressions.json allows this error")
+range: Range { start: Position { line: 0, character: 17 }, end: Position { line: 0, character: 21 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/baseline/Obsolete.java"
+related_information[0].location.range: Range { start: Position { line: 0, character: 17 }, end: Position { line: 0, character: 21 } }
+severity: Some(Information)
+source: Some("robusta")
+tags: None
+########## Code Actions
+
+title: "Fix unused-import problem"
+is_preferred: Some(true)
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 1, character: 0 } }
+new_text: ""
+
+title: "Disable unused-import for this line"
+is_preferred: Some(false)
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 0, character: 0 } }
+new_text: "// robusta-disable-next-line unused-import\n"
+########## 
+Linted file: fixtures/lsp/baseline/Warning.java
+----------
+
+code: "redundant-semicolons"
+code_description.href: "None"
+message: String("Warning.java: robusta-suppressions.json allows 1 error, but none remain; lower the allowance with `--prune-suppressions`")
+range: Range { start: Position { line: 0, character: 0 }, end: Position { line: 0, character: 0 } }
+related_information: None
+severity: Some(Error)
+source: Some("robusta")
+tags: None
+
+code: "redundant-semicolons"
+code_description.href: "https://robusta.rs/docs/guide/usage/linter/rules/redundant-semicolons"
+message: String("redundant semicolon\nhelp: Remove this semicolon.")
+range: Range { start: Position { line: 1, character: 4 }, end: Position { line: 1, character: 5 } }
+related_information[0].message: ""
+related_information[0].location.uri: "file://<variable>/fixtures/lsp/baseline/Warning.java"
+related_information[0].location.range: Range { start: Position { line: 1, character: 4 }, end: Position { line: 1, character: 5 } }
+severity: Some(Warning)
+source: Some("robusta")
+tags: None
+########## Code Actions
+
+title: "Fix redundant-semicolons problem"
+is_preferred: Some(true)
+range: Range { start: Position { line: 1, character: 0 }, end: Position { line: 2, character: 0 } }
+new_text: ""
+
+title: "Disable redundant-semicolons for this line"
+is_preferred: Some(false)
+range: Range { start: Position { line: 1, character: 0 }, end: Position { line: 1, character: 0 } }
+new_text: "    // robusta-disable-next-line redundant-semicolons\n"

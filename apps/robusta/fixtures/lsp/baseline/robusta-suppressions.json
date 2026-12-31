@@ -1,0 +1,22 @@
+{
+  "Allowed.java": {
+    "unused-import": {
+      "count": 1
+    }
+  },
+  "Exceeded.java": {
+    "unused-import": {
+      "count": 1
+    }
+  },
+  "Obsolete.java": {
+    "unused-import": {
+      "count": 2
+    }
+  },
+  "Warning.java": {
+    "redundant-semicolons": {
+      "count": 1
+    }
+  }
+}
