@@ -6,7 +6,7 @@ use std::{
 use serde_json::Value;
 use tokio::sync::{RwLock, RwLockReadGuard};
 use tower_lsp_server::{
-    gen_lsp_types::{Uri, WorkspaceFolder},
+    gen_lsp_types::{Unregistration, Uri, WorkspaceFolder},
     jsonrpc::{Error, Result},
 };
 use tracing::debug;
@@ -68,17 +68,24 @@ impl WorkerManager {
     /// Returns the URIs for which diagnostics should be cleared.
     pub async fn stop_manager(&self) -> Vec<Uri> {
         let workers = std::mem::take(&mut *self.workers.write().await);
-        Self::shutdown_workers(workers).await
+        // The client drops the file watchers itself.
+        Self::shutdown_workers(workers).await.0
     }
 
     /// Shut down `workers`, which are no longer in the list.
-    /// Returns the URIs for which diagnostics should be cleared.
-    pub async fn shutdown_workers(workers: Vec<WorkspaceWorker>) -> Vec<Uri> {
+    /// Returns the URIs for which diagnostics should be cleared, and the file watchers that
+    /// should be unregistered.
+    pub async fn shutdown_workers(
+        workers: Vec<WorkspaceWorker>,
+    ) -> (Vec<Uri>, Vec<Unregistration>) {
         let mut clear_uris = vec![];
+        let mut unregistrations = vec![];
         for worker in workers {
-            clear_uris.extend(worker.shutdown().await);
+            let (uris, unregistration) = worker.shutdown().await;
+            clear_uris.extend(uris);
+            unregistrations.extend(unregistration);
         }
-        clear_uris
+        (clear_uris, unregistrations)
     }
 
     // ── State accessors ───────────────────────────────────────────────────────
@@ -245,29 +252,29 @@ impl WorkerManager {
     /// Shut down and remove the worker for the directory of `closed_uri` when
     /// it lies outside every workspace folder and none of its files is open.
     ///
-    /// Returns the URIs for which diagnostics should be cleared.
+    /// Returns what [`shutdown_workers`](Self::shutdown_workers) does.
     pub async fn try_shutdown_empty_directory(
         &self,
         closed_uri: &Uri,
         open_uris: &[Uri],
-    ) -> Vec<Uri> {
+    ) -> (Vec<Uri>, Vec<Unregistration>) {
         let worker = {
             let mut workers = self.workers.write().await;
             let Some(index) = Self::find_worker_index_for_uri(&workers, closed_uri) else {
-                return vec![];
+                return Default::default();
             };
             if workers[index].scope() != WorkerScope::Directory
                 || open_uris
                     .iter()
                     .any(|uri| Self::find_worker_index_for_uri(&workers, uri) == Some(index))
             {
-                return vec![];
+                return Default::default();
             }
             debug!("shutting down empty worker for {}", workers[index].get_root_uri());
             workers.swap_remove(index)
         }; // write lock released here
 
-        worker.shutdown().await
+        Self::shutdown_workers(vec![worker]).await
     }
 }
 

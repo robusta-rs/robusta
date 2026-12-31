@@ -7,6 +7,8 @@ use serde_json::{Value, json};
 use crate::support::*;
 
 const UNUSED_IMPORT: &str = "import java.util.List;\n\nclass Example {}\n";
+const DENY: &str = "lint:\n  rules:\n    unused-import: deny\n";
+const ALLOW: &str = "lint:\n  rules:\n    unused-import: allow\n";
 
 /// An editor that talks to `robusta lsp`.
 struct Client {
@@ -367,13 +369,18 @@ fn apply_edit(text: &str, edits: &Value) -> String {
     format!("{}{}{}", &text[..start], edit["newText"].as_str().expect("a text"), &text[end..])
 }
 
+/// The capabilities of an editor that requests diagnostics.
+fn pull_capabilities() -> Value {
+    json!({
+        "textDocument": { "diagnostic": {} },
+        "workspace": { "diagnostics": { "refreshSupport": true } },
+    })
+}
+
 /// The configuration's error is shown once, whichever way the editor gets diagnostics.
 #[test]
 fn an_invalid_configuration_leaves_only_syntax_errors() {
-    let pull = json!({
-        "textDocument": { "diagnostic": {} },
-        "workspace": { "diagnostics": { "refreshSupport": true } },
-    });
+    let pull = pull_capabilities();
     for (config, governed, other) in [
         ("folder/robusta.yaml", "folder/A.java", None),
         ("robusta.yaml", "folder/A.java", None),
@@ -438,8 +445,6 @@ fn codes(diagnostics: &[Value]) -> Vec<(&str, u64)> {
 mod options {
     use super::*;
 
-    const DENY: &str = "lint:\n  rules:\n    unused-import: deny\n";
-    const ALLOW: &str = "lint:\n  rules:\n    unused-import: allow\n";
     /// The first import has a safe fix, the second an unsafe one.
     const TWO_FIXES: &str =
         "import java.util.List; import /* comment */ java.util.Map;\n\nclass Example {}\n";
@@ -720,6 +725,194 @@ mod options {
         }
         // The other file has been left alone.
         assert_eq!(client.format(&two), Value::Null);
+        client.exit();
+    }
+}
+
+/// The editor announces files that changed on disk.
+mod watched_files {
+    use super::*;
+
+    const TWO_UNUSED: &str = "import java.util.List;\nimport java.util.Map;\n\nclass Example {}\n";
+    const DENIED: &[(&str, u64)] = &[("unused-import", 1), ("unused-import", 1)];
+    const HIDDEN: &[(&str, u64)] = &[("unused-import", 3), ("unused-import", 3)];
+
+    fn baseline(count: u64) -> String {
+        json!({ "nested/Example.java": { "unused-import": { "count": count } } }).to_string()
+    }
+
+    /// Write `content` to `file`, or delete the file without it, and tell the server.
+    fn change_file(client: &mut Client, project: &TempProject, file: &str, content: Option<&str>) {
+        let path = project.dir.join(file);
+        let kind = if let Some(content) = content {
+            let kind = if path.exists() { 2 } else { 1 };
+            project.write(file, content);
+            kind
+        } else {
+            std::fs::remove_file(&path).expect("delete the file");
+            3
+        };
+        client.send(&json!({
+            "method": "workspace/didChangeWatchedFiles",
+            "params": { "changes": [{ "uri": file_uri(&path), "type": kind }] },
+        }));
+    }
+
+    /// Receive the diagnostics that `file` has after a change, and the error that the server shows
+    /// with them if `shows_error`.
+    fn receive_change(client: &mut Client, file: &Path, shows_error: bool) -> Vec<Value> {
+        let mut diagnostics = None;
+        let mut error = None;
+        for _ in 0..=usize::from(shows_error) {
+            let mut message = client.receive();
+            match message["method"].as_str() {
+                Some("textDocument/publishDiagnostics") => {
+                    assert_eq!(message["params"]["uri"], file_uri(file));
+                    diagnostics = Some(message["params"]["diagnostics"].take());
+                }
+                Some("workspace/diagnostic/refresh") => {
+                    client.send(&json!({ "id": message["id"], "result": null }));
+                }
+                Some("window/showMessage") => error = Some(message),
+                _ => panic!("{message}"),
+            }
+        }
+        assert_eq!(error.is_some(), shows_error);
+        match diagnostics {
+            Some(diagnostics) => serde_json::from_value(diagnostics).expect("diagnostics"),
+            None => client.pull(file),
+        }
+    }
+
+    #[test]
+    fn a_change_takes_effect_in_the_open_files() {
+        for capabilities in [json!({}), pull_capabilities()] {
+            let project = TempProject::new();
+            for folder in ["one", "two"] {
+                project.write(&format!("{folder}/robusta.yaml"), DENY);
+                project.write(&format!("{folder}/nested/Other.java"), "");
+            }
+            let [one, two] = ["one", "two"].map(|folder| project.dir.join(folder));
+            let mut client = Client::with_capabilities(&[&one, &two], &capabilities);
+            let [one, two] = [one, two].map(|folder| folder.join("nested/Example.java"));
+            for file in [&one, &two] {
+                client.send_open(file, TWO_UNUSED);
+                let diagnostics = if capabilities["workspace"].is_null() {
+                    client.receive_diagnostics(file)
+                } else {
+                    client.pull(file)
+                };
+                assert_eq!(codes(&diagnostics), DENIED);
+            }
+
+            for (file, content, expected) in [
+                ("robusta.yaml", Some(ALLOW), &[][..]),
+                ("robusta.yaml", Some(DENY), DENIED),
+                ("robusta.yaml", None, &[("unused-import", 2), ("unused-import", 2)]),
+                ("robusta.yaml", Some(DENY), DENIED),
+                ("nested/robusta.yaml", Some(ALLOW), &[]),
+                ("nested/robusta.yaml", None, DENIED),
+                (".gitignore", Some("Example.java\n"), &[]),
+                (".gitignore", Some("Other.java\n"), DENIED),
+                (".git/info/exclude", Some("Example.java\n"), &[]),
+                (".git/info/exclude", None, DENIED),
+                ("robusta-suppressions.json", Some(&baseline(2)), HIDDEN),
+                ("robusta-suppressions.json", Some(&baseline(1)), DENIED),
+                ("robusta-suppressions.json", Some(&baseline(2)), HIDDEN),
+                ("robusta-suppressions.json", None, DENIED),
+            ] {
+                change_file(&mut client, &project, &format!("one/{file}"), content);
+                let diagnostics = receive_change(&mut client, &one, false);
+                assert_eq!(codes(&diagnostics), expected, "{file} {content:?}");
+            }
+            for (file, corrected) in
+                [("robusta.yaml", DENY), ("robusta-suppressions.json", &baseline(3))]
+            {
+                let file = format!("one/{file}");
+                change_file(&mut client, &project, &file, Some("nonsense: 1\n"));
+                assert_eq!(receive_change(&mut client, &one, true), [] as [Value; 0], "{file}");
+                change_file(&mut client, &project, &file, Some(corrected));
+                assert!(!receive_change(&mut client, &one, false).is_empty(), "{file}");
+            }
+
+            // The other folder has been left alone.
+            assert_eq!(client.format(&two), Value::Null);
+            client.exit();
+        }
+    }
+
+    #[test]
+    fn a_changed_editorconfig_formats_anew() {
+        let project = TempProject::new();
+        let file = project.write("nested/A.java", "");
+        let mut client = Client::new(&[&project.dir]);
+        client.open(&file, "class A {\n  int a;\n}\n");
+        assert_eq!(client.format(&file), Value::Null);
+        change_file(
+            &mut client,
+            &project,
+            "nested/.editorconfig",
+            Some("[*.java]\nindent_size = 3\n"),
+        );
+        client.receive_diagnostics(&file);
+        assert!(client.format(&file).is_array());
+        client.exit();
+    }
+
+    #[test]
+    fn a_changed_config_path_affects_the_folders_that_name_it() {
+        let project = TempProject::new();
+        project.write("one/Other.java", "");
+        project.write("two/Other.java", "");
+        project.write("shared.yaml", DENY);
+        let mut client = Client::with_options(&project, &json!({ "configPath": "../shared.yaml" }));
+        let [one, two] = ["one", "two"].map(|folder| project.dir.join(folder).join("Example.java"));
+        assert_eq!(codes(&client.open(&one, UNUSED_IMPORT)), [("unused-import", 1)]);
+        assert_eq!(codes(&client.open(&two, UNUSED_IMPORT)), [("unused-import", 2)]);
+
+        change_file(&mut client, &project, "shared.yaml", Some(ALLOW));
+        assert_eq!(receive_change(&mut client, &one, false), [] as [Value; 0]);
+        change_file(&mut client, &project, "shared.yaml", None);
+        assert_eq!(receive_change(&mut client, &one, true), [] as [Value; 0]);
+        change_file(&mut client, &project, "shared.yaml", Some(DENY));
+        let diagnostics = receive_change(&mut client, &one, false);
+        assert_eq!(codes(&diagnostics), [("unused-import", 1)]);
+        client.format(&two);
+        client.exit();
+    }
+
+    /// The files of a folder inside another one use its configuration, but not its baseline.
+    #[test]
+    fn a_change_above_a_workspace_folder() {
+        let project = TempProject::new();
+        project.write("outer/inner/Other.java", "");
+        let [outer, inner] = ["outer", "outer/inner"].map(|folder| project.dir.join(folder));
+        let mut client = Client::new(&[&outer, &inner]);
+        let file = inner.join("Example.java");
+        assert_eq!(codes(&client.open(&file, UNUSED_IMPORT)), [("unused-import", 2)]);
+
+        change_file(&mut client, &project, "outer/robusta.yaml", Some(DENY));
+        let diagnostics = receive_change(&mut client, &file, false);
+        assert_eq!(codes(&diagnostics), [("unused-import", 1)]);
+        change_file(&mut client, &project, "outer/robusta-suppressions.json", Some("{}"));
+        client.format(&file);
+        client.exit();
+    }
+
+    #[test]
+    fn a_change_outside_every_folder() {
+        let project = TempProject::new();
+        project.write("folder/Other.java", "");
+        project.write("outside/robusta.yaml", DENY);
+        let mut client = Client::new(&[&project.dir.join("folder")]);
+        let file = project.dir.join("outside/Example.java");
+        assert_eq!(codes(&client.open(&file, UNUSED_IMPORT)), [("unused-import", 1)]);
+
+        change_file(&mut client, &project, "outside/robusta.yaml", Some(ALLOW));
+        assert_eq!(receive_change(&mut client, &file, false), [] as [Value; 0]);
+        // Only the files directly in the directory belong to it.
+        change_file(&mut client, &project, "outside/nested/robusta.yaml", Some(DENY));
+        client.format(&file);
         client.exit();
     }
 }

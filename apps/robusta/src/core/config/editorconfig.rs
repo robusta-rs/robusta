@@ -10,7 +10,7 @@ use editorconfig_parser::{
 use crate::core::format_config::{FormatConfig, IndentStyleConfig, LineEndingConfig};
 use crate::core::options::{indent_width, line_width};
 
-const FILE_NAME: &str = ".editorconfig";
+pub const FILE_NAME: &str = ".editorconfig";
 
 /// Find `.editorconfig` directly inside `directory`.
 pub fn find_editorconfig(directory: &Path) -> Option<PathBuf> {

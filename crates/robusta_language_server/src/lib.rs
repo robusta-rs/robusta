@@ -21,6 +21,7 @@ mod tests;
 mod tool;
 mod tool_params;
 pub mod uri_utils;
+pub mod utils;
 mod worker;
 mod worker_manager;
 
@@ -55,6 +56,7 @@ where
 {
     LspService::build_with_lifecycle_methods(init)
         .custom_method("workspace/didChangeConfiguration", Backend::did_change_configuration)
+        .custom_method("workspace/didChangeWatchedFiles", Backend::did_change_watched_files)
         .custom_method("workspace/didChangeWorkspaceFolders", Backend::did_change_workspace_folders)
         .custom_method("workspace/executeCommand", Backend::execute_command)
         .custom_method("textDocument/didSave", Backend::did_save)
