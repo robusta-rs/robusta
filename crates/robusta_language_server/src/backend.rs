@@ -1,6 +1,7 @@
 use std::borrow::Cow;
 
 use futures_util::future::join_all;
+use serde_json::Value;
 use tokio::sync::OnceCell;
 use tower_lsp_server::{
     Client, LanguageServer,
@@ -8,9 +9,10 @@ use tower_lsp_server::{
         CodeActionParams, CodeActionResponse, DidChangeTextDocumentParams,
         DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams, DidOpenTextDocumentParams,
         DidSaveTextDocumentParams, DocumentDiagnosticParams, DocumentDiagnosticReport,
-        DocumentFormattingParams, FullDocumentDiagnosticReport, InitializeParams, InitializeResult,
-        InitializedParams, MessageType, RelatedFullDocumentDiagnosticReport, ServerInfo,
-        TextDocumentContentChangeEvent, TextEdit, Uri, WorkspaceFolders,
+        DocumentFormattingParams, ExecuteCommandParams, FullDocumentDiagnosticReport,
+        InitializeParams, InitializeResult, InitializedParams, MessageType,
+        RelatedFullDocumentDiagnosticReport, ServerInfo, TextDocumentContentChangeEvent, TextEdit,
+        Uri, WorkspaceFolders,
     },
     jsonrpc::{Error, ErrorCode, Result},
 };
@@ -20,6 +22,7 @@ use crate::{
     ClientMessage, DiagnosticResult,
     capabilities::{Capabilities, DiagnosticMode, server_capabilities},
     file_system::LSPFileSystem,
+    tool_params::CommandArgs,
     worker_manager::WorkerManager,
 };
 
@@ -281,6 +284,39 @@ impl LanguageServer for Backend {
                 Err(Error { code: ErrorCode::ServerError(1), message: Cow::Owned(err), data: None })
             }
         }
+    }
+
+    /// It will execute the given command for the document that its argument names.
+    /// Currently, only the `fixAll` command is supported.
+    ///
+    /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#workspace_executeCommand>
+    async fn execute_command(&self, params: ExecuteCommandParams) -> Result<Option<Value>> {
+        if !self.capabilities().workspace_apply_edit {
+            return Err(Error::invalid_params("client does not support workspace apply edit"));
+        }
+        let CommandArgs { uri } = CommandArgs::try_from(params.arguments.unwrap_or_default())
+            .map_err(Error::invalid_params)?;
+
+        // Release the worker before the request to the client, to avoid blocking writers.
+        let edit = {
+            let Some(worker) = self.worker_manager.get_worker_for_uri(&uri).await else {
+                return Ok(None);
+            };
+            let params = crate::ExecuteCommandParams {
+                command: params.command,
+                document: self.file_system.get_document(&uri),
+                versioned_edits: self.capabilities().versioned_edits,
+            };
+            worker.execute_command(params).await.inspect_err(|err| {
+                error!("executing a command for {uri} failed: {err}");
+            })?
+        };
+
+        if let Some(edit) = edit {
+            self.client.apply_edit(edit).await?;
+        }
+
+        Ok(None)
     }
 
     async fn diagnostic(

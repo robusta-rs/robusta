@@ -35,14 +35,7 @@ impl Tool for ServerFormatter {
                     return Ok(vec![]);
                 }
 
-                let (start, end, replacement) = compute_minimal_text_edit(&source_text, &code);
-                let start_position = offset_to_position(&source_text, start);
-                let end_position = offset_to_position(&source_text, end);
-
-                Ok(vec![TextEdit::new(
-                    Range::new(start_position, end_position),
-                    replacement.to_string(),
-                )])
+                Ok(vec![minimal_text_edit(&source_text, &code)])
             }
             // Errors should not be returned to the user.
             // The user probably wanted to format while typing incomplete code.
@@ -59,6 +52,14 @@ impl ServerFormatter {
     pub fn server_capabilities(capabilities: &mut ServerCapabilities) {
         capabilities.document_formatting_provider = Some(DocumentFormattingProvider::Bool(true));
     }
+}
+
+/// The minimal text edit that transforms `source_text` into `code`, which must differ from it.
+pub fn minimal_text_edit(source_text: &str, code: &str) -> TextEdit {
+    let (start, end, replacement) = compute_minimal_text_edit(source_text, code);
+    let start_position = offset_to_position(source_text, start);
+    let end_position = offset_to_position(source_text, end);
+    TextEdit::new(Range::new(start_position, end_position), replacement.to_string())
 }
 
 /// Returns the minimal text edit (start, end, replacement) to transform `source_text` into `formatted_text`

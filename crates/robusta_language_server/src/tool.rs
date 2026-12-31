@@ -1,8 +1,14 @@
-use tower_lsp_server::gen_lsp_types::{
-    CodeActionResponse, Diagnostic, MessageType, ServerCapabilities, TextEdit, Uri,
+use tower_lsp_server::{
+    gen_lsp_types::{
+        CodeActionResponse, Diagnostic, MessageType, ServerCapabilities, TextEdit, Uri,
+        WorkspaceEdit,
+    },
+    jsonrpc::{Error, ErrorCode},
 };
 
-use crate::{CodeActionParams, TextDocument, WorkerScope, capabilities::Capabilities};
+use crate::{
+    CodeActionParams, ExecuteCommandParams, TextDocument, WorkerScope, capabilities::Capabilities,
+};
 
 pub trait ToolBuilder: Send + Sync {
     /// Modify the server capabilities to include capabilities provided by this tool.
@@ -21,6 +27,21 @@ pub trait ToolBuilder: Send + Sync {
 pub type DiagnosticResult = Result<Option<Vec<Diagnostic>>, String>;
 
 pub trait Tool: Send + Sync {
+    /// Tries to execute the given command for its document.
+    /// If the command is recognized and executed it can return:
+    /// - `Ok(Some(WorkspaceEdit))` if the command was executed successfully and produced a workspace edit.
+    /// - `Ok(None)` if the command was executed successfully but did not produce any workspace edit.
+    ///
+    /// # Errors
+    /// Return [`ErrorCode::InvalidParams`] when the command is not recognized, and another error
+    /// when executing it fails.
+    fn execute_command(
+        &self,
+        _params: ExecuteCommandParams,
+    ) -> Result<Option<WorkspaceEdit>, Error> {
+        Err(Error::new(ErrorCode::InvalidParams))
+    }
+
     /// Get code actions or commands provided by this tool.
     /// The tool should filter the code actions based on the requested range.
     /// The context can be used to further filter the code actions,

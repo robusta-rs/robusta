@@ -23,6 +23,8 @@ futures-util = { workspace = true }
 papaya = { workspace = true }
 percent-encoding = { workspace = true }
 rustc-hash = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
 tokio = { workspace = true, features = ["io-std", "rt", "sync"] }
 tower-lsp-server = { workspace = true }
 tracing = { workspace = true }
@@ -32,6 +34,5 @@ cow-utils = { workspace = true }
 
 [dev-dependencies]
 cow-utils = { workspace = true }
-serde_json = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["io-util", "macros"] }

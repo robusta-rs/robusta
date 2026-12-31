@@ -2,10 +2,13 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use tokio::sync::{Mutex, RwLock};
-use tower_lsp_server::gen_lsp_types::{CodeActionResponse, TextEdit, Uri};
+use tower_lsp_server::{
+    gen_lsp_types::{CodeActionResponse, TextEdit, Uri, WorkspaceEdit},
+    jsonrpc::Error,
+};
 
 use crate::{
-    CodeActionParams, TextDocument,
+    CodeActionParams, ExecuteCommandParams, TextDocument,
     capabilities::DiagnosticMode,
     tool::{ClientMessage, DiagnosticResult, Tool, ToolBuilder},
 };
@@ -150,6 +153,20 @@ impl WorkspaceWorker {
         match self.tool.read().await.as_deref() {
             Some(tool) => tool.get_code_actions_or_commands(params),
             None => Ok(Vec::new()),
+        }
+    }
+
+    /// Execute a command for its document, and return the edit that it asks for.
+    ///
+    /// # Errors
+    /// When calling `Tool::execute_command` results into an error.
+    pub async fn execute_command(
+        &self,
+        params: ExecuteCommandParams<'_>,
+    ) -> Result<Option<WorkspaceEdit>, Error> {
+        match self.tool.read().await.as_deref() {
+            Some(tool) => tool.execute_command(params),
+            None => Ok(None),
         }
     }
 

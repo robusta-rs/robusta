@@ -84,13 +84,13 @@ impl std::error::Error for FixError {}
 ///
 /// Returns an error when a fix's edit span is inverted, out of bounds, or not
 /// on character boundaries within `source`.
-pub fn apply_fixes<'source>(
+pub fn apply_fixes<'source, 'diagnostic>(
     source: &'source str,
-    diagnostics: &[LintDiagnostic],
+    diagnostics: impl IntoIterator<Item = &'diagnostic LintDiagnostic>,
     fix_kind: FixKind,
 ) -> Result<FixResult<'source>, FixError> {
     let mut edits = diagnostics
-        .iter()
+        .into_iter()
         .filter_map(LintDiagnostic::fix)
         .filter(|fix| fix_kind.can_apply(fix.kind))
         .collect::<Vec<_>>();

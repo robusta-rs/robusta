@@ -5,7 +5,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 use tower_lsp_server::{
     Client, Server,
     gen_lsp_types::*,
-    jsonrpc::{Id, Request, Response},
+    jsonrpc::{Error, ErrorCode, Id, Request, Response},
 };
 
 use crate::{
@@ -61,7 +61,25 @@ const WORKSPACE: &str = "file:///path/to/workspace";
 
 const NESTED_WORKSPACE: &str = "file:///path/to/workspace/nested";
 
+const FAKE_COMMAND: &str = "fake.command";
+
 impl Tool for FakeTool {
+    fn execute_command(
+        &self,
+        params: crate::ExecuteCommandParams,
+    ) -> Result<Option<WorkspaceEdit>, Error> {
+        if params.command != FAKE_COMMAND {
+            return Err(Error::new(ErrorCode::InvalidParams));
+        }
+        if !params.document.uri.0.ends_with("command.config") {
+            return Ok(None);
+        }
+
+        let text = params.document.text.as_deref().unwrap_or("<no content>");
+        let edit = TextEdit::new(Range::default(), format!("{}: {text}", self.root_uri));
+        Ok(Some(params.document.workspace_edit(vec![edit], params.versioned_edits)))
+    }
+
     fn get_code_actions_or_commands(
         &self,
         params: crate::CodeActionParams,
@@ -77,7 +95,10 @@ impl Tool for FakeTool {
         Ok(vec![CodeActionResponse::CodeAction(CodeAction {
             title: "Code Action title".to_string(),
             kind: Some(CodeActionKind::QuickFix),
-            edit: Some(params.workspace_edit(vec![TextEdit::new(params.range, text.to_string())])),
+            edit: Some(params.document.workspace_edit(
+                vec![TextEdit::new(params.range, text.to_string())],
+                params.versioned_edits,
+            )),
             ..Default::default()
         })])
     }
@@ -210,8 +231,11 @@ impl TestServer {
     }
 
     async fn send_ack(&mut self, id: &Id) {
-        let req = Response::from_ok(id.clone(), None::<serde_json::Value>.into());
-        let req = serde_json::to_string(&req).unwrap();
+        self.send_response(Response::from_ok(id.clone(), None::<serde_json::Value>.into())).await;
+    }
+
+    async fn send_response(&mut self, res: Response) {
+        let req = serde_json::to_string(&res).unwrap();
         let req = Self::encode(&req);
         self.req_stream.write_all(req.as_bytes()).await.unwrap();
     }
@@ -308,6 +332,7 @@ impl TestServer {
 
 #[derive(Default)]
 struct InitializeRequestOptions {
+    apply_edit: bool,
     pull_mode: bool,
     versioned_edits: bool,
     workspace_folders: Option<Vec<WorkspaceFolder>>,
@@ -329,6 +354,7 @@ fn initialize_request_workspace_folders(options: InitializeRequestOptions) -> Re
                 ..Default::default()
             }),
             workspace: Some(WorkspaceClientCapabilities {
+                apply_edit: Some(options.apply_edit),
                 workspace_edit: Some(WorkspaceEditClientCapabilities {
                     document_changes: Some(options.versioned_edits),
                     ..Default::default()
@@ -452,6 +478,13 @@ fn code_action(id: i64, uri: &str) -> Request {
     };
 
     Request::build("textDocument/codeAction").id(id).params(json!(params)).finish()
+}
+
+fn execute_command(id: i64, command: &str, arguments: &[Value]) -> Request {
+    Request::build("workspace/executeCommand")
+        .id(id)
+        .params(json!({ "command": command, "arguments": arguments }))
+        .finish()
 }
 
 fn formatting(id: i64, uri: &str) -> Request {
@@ -808,6 +841,85 @@ mod test_suite {
                 let response = server.recv_response().await;
                 assert_eq!(response.result().unwrap()[0]["edit"], expected);
             }
+
+            server.shutdown(3).await;
+        }
+    }
+
+    #[tokio::test]
+    async fn test_execute_command_with_apply_edit() {
+        let folders = vec![workspace_folder(WORKSPACE), workspace_folder(NESTED_WORKSPACE)];
+        let mut server = TestServer::new_initialized(
+            |client| create_backend(client, FakeToolBuilder::default()),
+            initialize_request_workspace_folders(InitializeRequestOptions {
+                apply_edit: true,
+                versioned_edits: true,
+                workspace_folders: Some(folders),
+                ..Default::default()
+            }),
+        )
+        .await;
+
+        // Only the most specific worker for the document executes the command.
+        for root in [WORKSPACE, NESTED_WORKSPACE] {
+            let file = format!("{root}/command.config");
+            server.send_request(did_open(&file, "opened")).await;
+            server.send_request(execute_command(2, FAKE_COMMAND, &[json!({ "uri": file })])).await;
+
+            let apply_edit = server.recv_notification().await;
+            assert_eq!(apply_edit.method(), "workspace/applyEdit");
+            let edits = [TextEdit::new(Range::default(), format!("{root}: opened"))];
+            let document = json!({ "uri": file, "version": 1 });
+            assert_eq!(
+                apply_edit.params().unwrap()["edit"],
+                json!({ "documentChanges": [{ "textDocument": document, "edits": edits }] })
+            );
+            let result = json!({ "applied": true });
+            server.send_response(Response::from_ok(apply_edit.id().unwrap().clone(), result)).await;
+
+            let response = server.recv_response().await;
+            assert_eq!(response.id(), &Id::Number(2));
+            assert_eq!(response.result(), Some(&Value::Null));
+        }
+
+        server.shutdown(3).await;
+    }
+
+    #[tokio::test]
+    async fn test_execute_command_with_no_edit() {
+        let mut server = TestServer::new_initialized(
+            |client| create_backend(client, FakeToolBuilder::default()),
+            initialize_request(InitializeRequestOptions { apply_edit: true, ..Default::default() }),
+        )
+        .await;
+
+        // The tool has no edit for the first file, and no worker is responsible for the second.
+        for file in [&format!("{WORKSPACE}/other.config"), "untitled:///command.config"] {
+            server.send_request(execute_command(2, FAKE_COMMAND, &[json!({ "uri": file })])).await;
+            assert_eq!(server.recv_response().await.result(), Some(&Value::Null));
+        }
+
+        server.shutdown(3).await;
+    }
+
+    #[tokio::test]
+    async fn test_execute_command_with_invalid_params() {
+        let argument = json!({ "uri": format!("{WORKSPACE}/command.config") });
+        for (apply_edit, command, arguments) in [
+            (true, "invalid.command", vec![argument.clone()]),
+            (true, FAKE_COMMAND, vec![]),
+            (true, FAKE_COMMAND, vec![json!({ "path": "command.config" })]),
+            (false, FAKE_COMMAND, vec![argument]),
+        ] {
+            let mut server = TestServer::new_initialized(
+                |client| create_backend(client, FakeToolBuilder::default()),
+                initialize_request(InitializeRequestOptions { apply_edit, ..Default::default() }),
+            )
+            .await;
+
+            server.send_request(execute_command(2, command, &arguments)).await;
+            let response = server.recv_response().await;
+            assert_eq!(response.error().unwrap().code, ErrorCode::InvalidParams);
 
             server.shutdown(3).await;
         }

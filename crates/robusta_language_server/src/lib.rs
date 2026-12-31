@@ -27,7 +27,7 @@ pub use crate::capabilities::{Capabilities, DiagnosticMode};
 pub use crate::file_system::ResolvedPath;
 pub use crate::position::{LineIndex, offset_to_position};
 pub use crate::tool::{ClientMessage, DiagnosticResult, Tool, ToolBuildResult, ToolBuilder};
-pub use crate::tool_params::CodeActionParams;
+pub use crate::tool_params::{CodeActionParams, ExecuteCommandParams};
 pub use crate::worker::WorkerScope;
 pub use crate::worker_manager::WorkerManager;
 
@@ -54,6 +54,7 @@ where
 {
     LspService::build_with_lifecycle_methods(init)
         .custom_method("workspace/didChangeWorkspaceFolders", Backend::did_change_workspace_folders)
+        .custom_method("workspace/executeCommand", Backend::execute_command)
         .custom_method("textDocument/didSave", Backend::did_save)
         .custom_method("textDocument/didChange", Backend::did_change)
         .custom_method("textDocument/didOpen", Backend::did_open)
