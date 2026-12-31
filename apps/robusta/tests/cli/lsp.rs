@@ -158,6 +158,37 @@ fn each_file_uses_the_configuration_of_its_workspace_folder() {
 }
 
 #[test]
+fn each_file_uses_the_baseline_of_its_workspace_folder() {
+    let project = TempProject::new();
+    for (folder, count) in [("one", 1), ("two", 2), ("outside", 1)] {
+        project
+            .write(&format!("{folder}/robusta.yaml"), "lint:\n  rules:\n    unused-import: deny\n");
+        project.write(
+            &format!("{folder}/robusta-suppressions.json"),
+            &json!({ "Example.java": { "unused-import": { "count": count } } }).to_string(),
+        );
+    }
+    let [one, two] = ["one", "two"].map(|folder| project.dir.join(folder));
+    let mut client = Client::new(&[&one, &two]);
+
+    let severities = |diagnostics: Vec<Value>| {
+        diagnostics.iter().map(|diagnostic| diagnostic["severity"].clone()).collect::<Vec<_>>()
+    };
+    let two_unused = format!("import java.util.Map;\n{UNUSED_IMPORT}");
+    for (folder, opened, changed) in [
+        ("one", vec![3], vec![1, 1]),
+        // The allowance for two errors is obsolete while only one remains.
+        ("two", vec![1, 3], vec![3, 3]),
+        ("outside", vec![3], vec![1, 1]),
+    ] {
+        let file = project.dir.join(folder).join("Example.java");
+        assert_eq!(severities(client.open(&file, UNUSED_IMPORT)), opened, "{folder}");
+        assert_eq!(severities(client.change(&file, &two_unused)), changed, "{folder}");
+    }
+    client.exit();
+}
+
+#[test]
 fn formatting_follows_the_text_in_the_editor() {
     let project = TempProject::new();
     project.write("folder/robusta.yaml", "format:\n  indent-width: 3\n");

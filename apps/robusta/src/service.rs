@@ -147,7 +147,8 @@ fn processed_outcome(file: &SelectedFile, run: &FileRun<'_>) -> Result<FileOutco
     let baseline = run
         .baseline
         .filter(|_| file.linter().is_some())
-        .and_then(|baseline| baseline.apply(&file.path, &mut processed.diagnostics));
+        .and_then(|baseline| baseline.apply(&file.path, &mut processed.diagnostics))
+        .map(|(record, _)| record);
 
     let output = processed_output(file, run, &processed);
     let report = processed_report(file, run, processed);
@@ -326,6 +327,12 @@ fn parse_source(source: Source<'_>) -> Result<ParserReturn<'_>, FileFailure> {
         return Err(FileFailure::rejected(result.unit.source_text, result.diagnostics));
     }
     Ok(result)
+}
+
+/// Check only the syntax of a text that an editor holds, in an arena of its own.
+pub fn check_syntax(text: &str, allocator_pool: &AllocatorPool) -> Result<(), FileFailure> {
+    let allocator = allocator_pool.get();
+    parse_source(Source::from_str(text, &allocator)).map(drop)
 }
 
 /// Format a text that fixing produced, or that an editor holds, in an arena of
