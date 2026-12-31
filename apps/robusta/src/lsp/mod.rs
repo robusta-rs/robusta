@@ -9,6 +9,7 @@ use crate::result::CliRunResult;
 use server_tool::ServerToolBuilder;
 
 mod code_actions;
+mod commands;
 mod error_with_position;
 mod server_formatter;
 mod server_linter;

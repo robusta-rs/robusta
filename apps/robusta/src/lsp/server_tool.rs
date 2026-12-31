@@ -3,12 +3,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use robusta_language_server::{
-    Capabilities, ClientMessage, CodeActionParams, DiagnosticResult, ResolvedPath, TextDocument,
-    Tool, ToolBuildResult, ToolBuilder, WorkerScope, uri_utils::uri_to_file_path,
+    Capabilities, ClientMessage, CodeActionParams, DiagnosticResult, ExecuteCommandParams,
+    ResolvedPath, TextDocument, Tool, ToolBuildResult, ToolBuilder, WorkerScope,
+    uri_utils::uri_to_file_path,
 };
 use robusta_linter::RunOptions;
-use tower_lsp_server::gen_lsp_types::{
-    CodeActionResponse, MessageType, ServerCapabilities, TextEdit, Uri,
+use tower_lsp_server::{
+    gen_lsp_types::{
+        CodeActionResponse, MessageType, ServerCapabilities, TextEdit, Uri, WorkspaceEdit,
+    },
+    jsonrpc::Error,
 };
 
 use crate::{
@@ -73,6 +77,13 @@ pub struct ServerTool {
 }
 
 impl Tool for ServerTool {
+    fn execute_command(
+        &self,
+        params: ExecuteCommandParams,
+    ) -> Result<Option<WorkspaceEdit>, Error> {
+        self.linter.execute_command(params)
+    }
+
     fn get_code_actions_or_commands(
         &self,
         params: CodeActionParams,

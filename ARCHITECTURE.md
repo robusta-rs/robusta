@@ -192,6 +192,7 @@ This distinction follows how the Java Language Specification gives names their m
   - Lint diagnostics for the text in the editor, pushed or pulled
   - Edits that format the text in the editor
   - Quick fixes that apply a finding's fix or silence the finding
+  - An action and a command that apply every fix in a file
   - One worker per workspace folder, and per directory of an open file outside every folder
   - Protocol handling only; the CLI provides the formatter and the linter as its tool
 - **Dependencies**: None

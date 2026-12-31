@@ -6,8 +6,8 @@ use robusta_language_server::{
     uri_utils::file_path_to_uri,
 };
 use tower_lsp_server::gen_lsp_types::{
-    Code, CodeAction, CodeActionContext, CodeActionResponse, Diagnostic, Position, Range, TextEdit,
-    Uri,
+    Code, CodeAction, CodeActionContext, CodeActionKind, CodeActionResponse, Diagnostic, Position,
+    Range, TextEdit, Uri,
 };
 
 use crate::lsp::server_tool::{ServerTool, ServerToolBuilder};
@@ -134,16 +134,17 @@ impl<'t> Tester<'t> {
         get_uri(&format!("{}/{relative_file_path}", self.relative_root_dir))
     }
 
-    /// Request the quick fixes of a document for `range`.
+    /// Request the code actions of a document for `range`, of the kinds `only` if it is given.
     pub fn get_code_actions(
         tool: &ServerTool,
         document: TextDocument,
         range: Range,
+        only: Option<Vec<CodeActionKind>>,
     ) -> Vec<CodeAction> {
         let params = CodeActionParams {
             document,
             range,
-            context: CodeActionContext::default(),
+            context: CodeActionContext { only, ..Default::default() },
             versioned_edits: false,
         };
         tool.get_code_actions_or_commands(params)
@@ -167,7 +168,7 @@ impl<'t> Tester<'t> {
             let uri = document.uri;
             let mut snapshot = get_snapshot_from_diagnostic_result(&tool.run_diagnostic(document));
             let range = Range::new(Position::new(0, 0), Position::new(u32::MAX, u32::MAX));
-            let actions = Self::get_code_actions(tool, TextDocument::new(uri, None), range);
+            let actions = Self::get_code_actions(tool, TextDocument::new(uri, None), range, None);
             if !actions.is_empty() {
                 snapshot.push_str("\n########## Code Actions\n");
                 snapshot.push_str(

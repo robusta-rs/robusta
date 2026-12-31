@@ -117,6 +117,45 @@ impl Client {
         message["params"]["message"].as_str().expect("a message").to_owned()
     }
 
+    /// Request the action of `kind`, and return the edits that it makes in version 1 of `file`.
+    fn fix_all(&mut self, file: &Path, kind: &str) -> Value {
+        let start = json!({ "line": 0, "character": 0 });
+        self.send(&json!({
+            "id": 5,
+            "method": "textDocument/codeAction",
+            "params": {
+                "textDocument": { "uri": file_uri(file) },
+                "range": { "start": start, "end": start },
+                "context": { "diagnostics": [], "only": [kind] },
+            },
+        }));
+        let mut response = self.receive();
+        assert_eq!(response["id"], 5, "{response}");
+        Self::take_edits(file, &mut response["result"][0]["edit"])
+    }
+
+    /// Execute `robusta.fixAll`, and return the edits that the server asks for in version 1 of
+    /// `file`.
+    fn execute_fix_all(&mut self, file: &Path) -> Value {
+        self.send(&json!({
+            "id": 6,
+            "method": "workspace/executeCommand",
+            "params": { "command": "robusta.fixAll", "arguments": [{ "uri": file_uri(file) }] },
+        }));
+        let mut request = self.receive();
+        assert_eq!(request["method"], "workspace/applyEdit", "{request}");
+        self.send(&json!({ "id": request["id"], "result": { "applied": true } }));
+        let response = self.receive();
+        assert_eq!(response, json!({ "jsonrpc": "2.0", "id": 6, "result": null }));
+        Self::take_edits(file, &mut request["params"]["edit"])
+    }
+
+    fn take_edits(file: &Path, edit: &mut Value) -> Value {
+        let change = &mut edit["documentChanges"][0];
+        assert_eq!(change["textDocument"], json!({ "uri": file_uri(file), "version": 1 }));
+        change["edits"].take()
+    }
+
     /// Request the edits that format `file`.
     fn format(&mut self, file: &Path) -> Value {
         self.send(&json!({
@@ -242,6 +281,46 @@ fn formatting_follows_the_text_in_the_editor() {
         );
     }
     client.exit();
+}
+
+#[test]
+fn fix_all_makes_the_edit_of_a_fix_run() {
+    let project = TempProject::new();
+    project.write("robusta.yaml", "lint:\n  rules:\n    unused-local-variable: warn\n");
+    let file = project.dir.join("A.java");
+    let capabilities = json!({ "workspace": {
+        "applyEdit": true, "workspaceEdit": { "documentChanges": true },
+    } });
+    let mut client = Client::with_capabilities(&[&project.dir], &capabilities);
+    // Removing `b` leaves `a` unread, and removing `a` leaves `List` unused.
+    let text = "import java.util.List;\nimport java.util.Map;\n\nclass A {\n    void f() {\n        \
+                List<String> a = null;\n        List<String> b = a;\n    }\n}\n";
+    client.open(&file, text);
+
+    for (kind, args) in [
+        ("source.fixAll.robusta", &["lint", "--fix"][..]),
+        ("source.fixAllUnsafe.robusta", &["lint", "--fix", "--unsafe-fixes"]),
+    ] {
+        project.write("A.java", text);
+        robusta_in_dir(args, &project.dir);
+        let edits = client.fix_all(&file, kind);
+        assert_eq!(apply_edit(text, &edits), std::fs::read_to_string(&file).unwrap(), "{kind}");
+    }
+    let edits = client.execute_fix_all(&file);
+    assert_eq!(edits, client.fix_all(&file, "source.fixAll.robusta"));
+    client.exit();
+}
+
+/// Apply the only edit of `edits` to an ASCII text.
+fn apply_edit(text: &str, edits: &Value) -> String {
+    let [edit] = edits.as_array().expect("edits").as_slice() else { panic!("{edits}") };
+    let offset = |position: &Value| {
+        let [line, character] = ["line", "character"]
+            .map(|key| usize::try_from(position[key].as_u64().expect("a number")).unwrap());
+        text.split_inclusive('\n').take(line).map(str::len).sum::<usize>() + character
+    };
+    let [start, end] = ["start", "end"].map(|key| offset(&edit["range"][key]));
+    format!("{}{}{}", &text[..start], edit["newText"].as_str().expect("a text"), &text[end..])
 }
 
 /// The configuration's error is shown once, whichever way the editor gets diagnostics.

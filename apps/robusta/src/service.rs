@@ -206,7 +206,9 @@ fn process_file<'a>(
     let lint = match run.execution {
         Execution::Check(fix, _) | Execution::Lint(fix, _) => file.linter().map(|linter| {
             let allocator_pool = &run.allocator_pool;
-            (fix, LintPass { linter, options: run.lint_options, allocator_pool })
+            let pass =
+                LintPass { linter, options: run.lint_options, allocator_pool, unfixed_rules: &[] };
+            (fix, pass)
         }),
         Execution::Format(_) => None,
     };
@@ -284,17 +286,17 @@ fn processed_output(
 const MAX_FIX_PASSES: usize = 10;
 
 /// A source after its fixes.
-struct Fixed {
-    code: String,
+pub struct Fixed {
+    pub code: String,
     /// The diagnostics that remain in `code`.
-    diagnostics: Vec<LintDiagnostic>,
+    pub diagnostics: Vec<LintDiagnostic>,
 }
 
 /// Apply the fixes of `found`, the diagnostics of `source`, then lint and fix
 /// the result again until a pass changes nothing or [`MAX_FIX_PASSES`] passes
 /// ran, so a fix that was skipped or that another fix exposed applies in the
 /// same run. `None` means that no fix changed `source`.
-fn transform_lint_source(
+pub fn transform_lint_source(
     path: &Path,
     source: &str,
     found: &[LintDiagnostic],
@@ -307,8 +309,9 @@ fn transform_lint_source(
             Some(fixed) => (fixed.code.as_str(), fixed.diagnostics.as_slice()),
             None => (source, found),
         };
-        let fixed = apply_fixes(code, diagnostics, fix_kind)
-            .map_err(|error| FileFailure::tool(path, &error))?;
+        let fixed =
+            apply_fixes(code, diagnostics.iter().filter(|found| pass.fixes(found)), fix_kind)
+                .map_err(|error| FileFailure::tool(path, &error))?;
         if fixed.code == code {
             break;
         }
@@ -403,12 +406,20 @@ pub struct LintPass<'run> {
     pub linter: &'run Linter,
     pub options: LintOptions<'run>,
     pub allocator_pool: &'run AllocatorPool,
+    /// Rules whose findings a fix run reports without fixing them.
+    pub unfixed_rules: &'run [&'static str],
 }
 
 impl LintPass<'_> {
     /// Whether the pass runs no rule and audits no suppression.
     fn is_empty(&self) -> bool {
         self.linter.is_empty() && self.options.report_unused_suppressions.is_none()
+    }
+
+    /// Whether a fix run applies the fix of `found`.
+    fn fixes(&self, found: &LintDiagnostic) -> bool {
+        let rule = found.diagnostic().code.as_deref();
+        !self.unfixed_rules.iter().any(|&unfixed| rule == Some(unfixed))
     }
 
     /// Lint cleanly parsed source, or fail with the errors semantic analysis

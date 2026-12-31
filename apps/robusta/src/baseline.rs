@@ -76,10 +76,7 @@ impl Baseline {
         if allowed.is_none() && self.mode != Mode::SuppressAll {
             return None;
         }
-        let mut found = BTreeMap::<&'static str, usize>::new();
-        for rule in diagnostics.iter().filter_map(baselined_rule) {
-            *found.entry(rule).or_default() += 1;
-        }
+        let found = count_errors(diagnostics);
         let allowance = |rule| allowed.and_then(|allowed| allowed.get(rule)).copied();
         let covered =
             |rule| self.mode == Mode::SuppressAll || found[rule] <= allowance(rule).unwrap_or(0);
@@ -96,6 +93,30 @@ impl Baseline {
             .map(|(rule, allowed, found)| Stale { rule, allowed, found: Some(found) })
             .collect();
         Some((FileRecord { key, found, exceeded, stale }, hidden))
+    }
+
+    /// The rules that have an allowance for the file at `path`.
+    pub fn allowed_rules(&self, path: &Path) -> Vec<&'static str> {
+        self.allowance(path).map_or_default(|allowed| allowed.keys().copied().collect())
+    }
+
+    /// Whether an edit of the file at `path`, whose diagnostics were `before` and are `after`,
+    /// leaves more or fewer errors than an allowance that they matched.
+    pub fn is_broken_by(
+        &self,
+        path: &Path,
+        before: &[LintDiagnostic],
+        after: &[LintDiagnostic],
+    ) -> bool {
+        let Some(allowed) = self.allowance(path) else { return false };
+        let [before, after] = [before, after].map(count_errors);
+        allowed.iter().any(|(rule, allowed)| {
+            before.get(rule) == Some(allowed) && after.get(rule) != Some(allowed)
+        })
+    }
+
+    fn allowance(&self, path: &Path) -> Option<&BTreeMap<&'static str, usize>> {
+        self.allowances.get(&self.key(path)?)
     }
 
     /// The deleted files the baseline still names, in path order, or none unless
@@ -246,6 +267,15 @@ impl Stale {
              with `--prune-suppressions`"
         )
     }
+}
+
+/// The errors of each rule that an allowance can govern.
+fn count_errors(diagnostics: &[LintDiagnostic]) -> BTreeMap<&'static str, usize> {
+    let mut found = BTreeMap::new();
+    for rule in diagnostics.iter().filter_map(baselined_rule) {
+        *found.entry(rule).or_default() += 1;
+    }
+    found
 }
 
 /// The rule whose allowance governs a finding: any rule's error, and no unused suppression.

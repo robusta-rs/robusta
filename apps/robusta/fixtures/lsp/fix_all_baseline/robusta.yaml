@@ -1,0 +1,6 @@
+lint:
+  rules:
+    duplicate-import: warn
+    redundant-semicolons: warn
+    unused-import: deny
+    unused-local-variable: warn
