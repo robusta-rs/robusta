@@ -776,7 +776,7 @@ impl<'a> Parser<'a> {
     fn initializer_block(&mut self) -> Box<'a, InitializerBlock<'a>> {
         let start = self.cur_start();
         let is_static = self.eat(TokenKind::Static).is_some();
-        let block = self.block();
+        let block = self.context_remove(Context::Return | Context::SwitchExpression, Self::block);
         InitializerBlock::boxed(self.end_span(start), is_static, block, self)
     }
 }

@@ -550,20 +550,32 @@ impl<'a> Parser<'a> {
     }
 
     fn return_statement(&mut self) -> Statement<'a> {
-        let start = self.cur_start();
+        let span = self.cur().span;
         self.bump();
         let value =
             if self.kind() == TokenKind::Semicolon { None } else { Some(self.expression()) };
         self.expect(TokenKind::Semicolon);
-        Statement::new_return_statement(self.end_span(start), value, self)
+        if !self.ctx.has_return() {
+            if self.ctx.has_switch_expression() {
+                self.record_error(diagnostics::return_statement_in_switch_expression(span));
+            } else {
+                self.record_error(
+                    diagnostics::return_statement_in_initializer_or_compact_constructor(span),
+                );
+            }
+        }
+        Statement::new_return_statement(self.end_span(span.start), value, self)
     }
 
     fn yield_statement(&mut self) -> Statement<'a> {
-        let start = self.cur_start();
+        let span = self.cur().span;
         self.bump();
+        if !self.ctx.has_switch_expression() {
+            self.record_error(diagnostics::yield_statement(span));
+        }
         let value = self.expression();
         self.expect(TokenKind::Semicolon);
-        Statement::new_yield_statement(self.end_span(start), value, self)
+        Statement::new_yield_statement(self.end_span(span.start), value, self)
     }
 
     /// Check whether `yield` starts a yield statement instead of being a name.

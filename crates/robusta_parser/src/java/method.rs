@@ -18,7 +18,7 @@ impl<'a> Parser<'a> {
         };
         let throws = self.throws_clause();
         let body = if self.kind() == TokenKind::LBrace {
-            Some(self.block())
+            Some(self.method_body())
         } else {
             if self.eat(TokenKind::Semicolon).is_none() {
                 self.set_fatal_error(diagnostics::expected_method_body(self.cur().span));
@@ -39,6 +39,11 @@ impl<'a> Parser<'a> {
         )
     }
 
+    /// Parse the block body of a method or lambda.
+    pub(crate) fn method_body(&mut self) -> Block<'a> {
+        self.context(Context::Return, Context::SwitchExpression, Self::block)
+    }
+
     pub(crate) fn constructor_rest(
         &mut self,
         start: u32,
@@ -48,7 +53,7 @@ impl<'a> Parser<'a> {
         let name = self.identifier_name("a constructor name");
         let params = self.formal_parameters();
         let throws = self.throws_clause();
-        let body = self.constructor_body();
+        let body = self.context(Context::Return, Context::SwitchExpression, Self::constructor_body);
         ConstructorDeclaration::boxed(
             self.end_span(start),
             modifiers,
@@ -67,7 +72,8 @@ impl<'a> Parser<'a> {
         modifiers: Vec<'a, Modifier>,
     ) -> Box<'a, CompactConstructorDeclaration<'a>> {
         let name = self.identifier_name("a compact constructor name");
-        let body = self.constructor_body();
+        let body = self
+            .context_remove(Context::Return | Context::SwitchExpression, Self::constructor_body);
         CompactConstructorDeclaration::boxed(self.end_span(start), modifiers, name, body, self)
     }
 
