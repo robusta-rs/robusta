@@ -1,0 +1,25 @@
+---
+source: apps/robusta/src/lsp/tester.rs
+---
+########## 
+Formatted file: fixtures/lsp/format/Unformatted.java
+----------
+range: Range { start: Position { line: 2, character: 18 }, end: Position { line: 2, character: 42 } }
+new_text:
+{
+  List<String> names;
+
+########## 
+Formatted file: fixtures/lsp/format/NonBmp.java
+----------
+range: Range { start: Position { line: 1, character: 20 }, end: Position { line: 1, character: 21 } }
+new_text:
+
+########## 
+Formatted file: fixtures/lsp/format/Formatted.java
+----------
+No edits
+########## 
+Formatted file: fixtures/lsp/format/SyntaxError.java
+----------
+No edits

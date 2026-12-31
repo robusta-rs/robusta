@@ -88,6 +88,21 @@ impl Client {
         serde_json::from_value(message["params"]["diagnostics"].take()).expect("diagnostics")
     }
 
+    /// Request the edits that format `file`.
+    fn format(&mut self, file: &Path) -> Value {
+        self.send(&json!({
+            "id": 3,
+            "method": "textDocument/formatting",
+            "params": {
+                "textDocument": { "uri": file_uri(file) },
+                "options": { "tabSize": 8, "insertSpaces": false },
+            },
+        }));
+        let mut response = self.receive();
+        assert_eq!(response["id"], 3, "{response}");
+        response["result"].take()
+    }
+
     /// Shut the server down and check that it exits while its input is still open.
     fn exit(mut self) {
         self.send(&json!({ "id": 2, "method": "shutdown" }));
@@ -139,5 +154,32 @@ fn each_file_uses_the_configuration_of_its_workspace_folder() {
     // Outside both folders, the file's own directory has no configuration.
     let outside: Vec<Value> = severities("outside/Example.java");
     assert_eq!(outside, [json!(2)]);
+    client.exit();
+}
+
+#[test]
+fn formatting_follows_the_text_in_the_editor() {
+    let project = TempProject::new();
+    project.write("folder/robusta.yaml", "format:\n  indent-width: 3\n");
+    project.write("outside/robusta.yaml", "format:\n  indent-width: 5\n");
+    let mut client = Client::new(&[&project.dir.join("folder")]);
+
+    for (file, indent) in [("folder/A.java", "   "), ("outside/A.java", "     ")] {
+        let file = project.dir.join(file);
+        client.open(&file, "class A {}\n");
+        assert_eq!(client.format(&file), Value::Null);
+
+        client.change(&file, "import java.util.List;\n\nclass A   { List<String> a; }\n");
+        assert_eq!(
+            client.format(&file),
+            json!([{
+                "range": {
+                    "start": { "line": 2, "character": 8 },
+                    "end": { "line": 2, "character": 28 },
+                },
+                "newText": format!("{{\n{indent}List<String> a;\n"),
+            }])
+        );
+    }
     client.exit();
 }

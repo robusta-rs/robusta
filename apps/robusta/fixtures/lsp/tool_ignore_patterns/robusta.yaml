@@ -1,0 +1,6 @@
+format:
+  ignore-patterns:
+    - "NotFormatted.java"
+lint:
+  ignore-patterns:
+    - "NotLinted.java"

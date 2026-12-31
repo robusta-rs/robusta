@@ -7,9 +7,10 @@ use tower_lsp_server::{
     gen_lsp_types::{
         DidChangeTextDocumentParams, DidChangeWorkspaceFoldersParams, DidCloseTextDocumentParams,
         DidOpenTextDocumentParams, DidSaveTextDocumentParams, DocumentDiagnosticParams,
-        DocumentDiagnosticReport, FullDocumentDiagnosticReport, InitializeParams, InitializeResult,
-        InitializedParams, MessageType, RelatedFullDocumentDiagnosticReport, ServerInfo,
-        TextDocumentContentChangeEvent, Uri, WorkspaceFolders,
+        DocumentDiagnosticReport, DocumentFormattingParams, FullDocumentDiagnosticReport,
+        InitializeParams, InitializeResult, InitializedParams, MessageType,
+        RelatedFullDocumentDiagnosticReport, ServerInfo, TextDocumentContentChangeEvent, TextEdit,
+        Uri, WorkspaceFolders,
     },
     jsonrpc::{Error, ErrorCode, Result},
 };
@@ -279,6 +280,24 @@ impl LanguageServer for Backend {
                     ..Default::default()
                 },
             )),
+        }
+    }
+
+    /// It will return text edits to format the document, if formatting changes it.
+    ///
+    /// See: <https://microsoft.github.io/language-server-protocol/specifications/specification-current/#textDocument_formatting>
+    async fn formatting(&self, params: DocumentFormattingParams) -> Result<Option<Vec<TextEdit>>> {
+        let uri = &params.text_document.uri;
+        let Some(worker) = self.worker_manager.get_worker_for_uri(uri).await else {
+            return Ok(None);
+        };
+
+        match worker.format_file(self.file_system.get_document(uri)).await {
+            Ok(edits) => Ok((!edits.is_empty()).then_some(edits)),
+            Err(err) => {
+                error!("formatting {uri} failed: {err}");
+                Err(Error { code: ErrorCode::ServerError(1), message: Cow::Owned(err), data: None })
+            }
         }
     }
 }

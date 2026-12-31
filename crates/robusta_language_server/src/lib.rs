@@ -24,7 +24,7 @@ mod worker_manager;
 
 pub use crate::capabilities::{Capabilities, DiagnosticMode};
 pub use crate::file_system::ResolvedPath;
-pub use crate::position::LineIndex;
+pub use crate::position::{LineIndex, offset_to_position};
 pub use crate::tool::{ClientMessage, DiagnosticResult, Tool, ToolBuildResult, ToolBuilder};
 pub use crate::worker_manager::WorkerManager;
 
@@ -54,6 +54,7 @@ where
         .custom_method("textDocument/didOpen", Backend::did_open)
         .custom_method("textDocument/didClose", Backend::did_close)
         .custom_method("textDocument/diagnostic", Backend::diagnostic)
+        .custom_method("textDocument/formatting", Backend::formatting)
 }
 
 /// Run the language server.

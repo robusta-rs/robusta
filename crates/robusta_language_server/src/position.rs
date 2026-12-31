@@ -1,5 +1,26 @@
 use tower_lsp_server::gen_lsp_types::Position;
 
+/// Convert a UTF-8 byte offset to an LSP position.
+///
+/// Returns the same position as [`LineIndex::position`], but scans `source_text`
+/// only up to `offset`. Prefer using [`LineIndex`] to convert many offsets.
+///
+/// # Panics
+///
+/// Panics if `offset` is out of bounds, does not point to a UTF-8 character
+/// boundary in `source_text`, or the computed LSP character offset does not fit
+/// in `u32`.
+pub fn offset_to_position(source_text: &str, offset: u32) -> Position {
+    let offset_usize = usize::try_from(offset).expect("offset must fit in usize");
+    assert!(offset_usize <= source_text.len(), "offset out of bounds");
+    assert!(source_text.is_char_boundary(offset_usize), "offset is not a char boundary");
+
+    let inside_crlf = is_inside_crlf(source_text.as_bytes(), offset_usize);
+    let offset = offset - u32::from(inside_crlf);
+    let offset_usize = offset_usize - usize::from(inside_crlf);
+    LineIndex::new(&source_text[..offset_usize]).position(offset)
+}
+
 /// Whether `offset` is after the CR and before the LF of a CRLF, which LSP cannot express.
 /// Such an offset converts as the offset of its CR, as `vscode-languageserver-textdocument` does.
 fn is_inside_crlf(bytes: &[u8], offset: usize) -> bool {
@@ -8,6 +29,8 @@ fn is_inside_crlf(bytes: &[u8], offset: usize) -> bool {
 
 /// The line starts of a text, to convert many of its UTF-8 byte offsets to LSP
 /// positions without rescanning the text for each (see [`LineIndex::position`]).
+///
+/// To convert a single offset, [`offset_to_position`] avoids indexing the entire text.
 pub struct LineIndex<'a> {
     text: &'a str,
     /// The byte offset of each line's start; the first is 0.
@@ -74,13 +97,18 @@ impl<'a> LineIndex<'a> {
 
 #[cfg(test)]
 mod tests {
-    use super::LineIndex;
+    use super::{LineIndex, offset_to_position};
 
+    /// Checks both `offset_to_position`, which indexes the text only up to `offset`, and a
+    /// `LineIndex` of the whole text, which must also look past lines after `offset`.
     fn assert_position(source_text: &str, offset: usize, expected: (u32, u32)) {
         let offset = u32::try_from(offset).expect("test offset must fit in u32");
 
+        let position = offset_to_position(source_text, offset);
+        assert_eq!((position.line, position.character), expected, "offset_to_position");
+
         let position = LineIndex::new(source_text).position(offset);
-        assert_eq!((position.line, position.character), expected);
+        assert_eq!((position.line, position.character), expected, "LineIndex::position");
     }
 
     #[test]
@@ -118,7 +146,7 @@ mod tests {
     #[test]
     #[should_panic(expected = "out of bounds")]
     fn panics_for_out_of_bounds_offset() {
-        LineIndex::new("foo").position(100);
+        offset_to_position("foo", 100);
     }
 
     #[test]

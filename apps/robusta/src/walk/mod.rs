@@ -2,7 +2,6 @@ mod java_files;
 
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use cow_utils::CowUtils;
 use robusta_formatter::Options;
@@ -92,8 +91,8 @@ impl SelectionScope {
         })
     }
 
-    /// Load the scope of `lint` run in `directory`, an absolute path, without
-    /// arguments, for a caller that selects one file at a time.
+    /// Load the scope of `format` and `lint` run in `directory`, an absolute
+    /// path, without arguments, for a caller that selects one file at a time.
     ///
     /// # Errors
     ///
@@ -103,7 +102,7 @@ impl SelectionScope {
         let ignore_options = IgnoreOptions { ignore_path: Vec::new(), ignore_pattern: Vec::new() };
         let root = WalkRoot::new(directory.clone());
         let mut scope =
-            Self::load(directory, &config_options, &ignore_options, SelectionFeatures::LINT, &[])?;
+            Self::load(directory, &config_options, &ignore_options, SelectionFeatures::CHECK, &[])?;
         scope.roots.push(root);
         Ok(scope)
     }
@@ -162,28 +161,27 @@ impl SelectionScope {
     }
 
     fn select(&mut self, out: &mut Output, path: PathBuf) -> Result<Option<SelectedFile>, ()> {
-        let Some(policy) = self.policy(out, &path)? else {
-            return Ok(None);
-        };
+        Ok(self.policy(out, &path)?.map(|policy| self.selected_file(path, policy)))
+    }
+
+    fn selected_file(&self, path: PathBuf, policy: SelectedPolicy) -> SelectedFile {
         let display_path =
             display_path(path.strip_prefix(&self.working_directory).unwrap_or(&path));
-        Ok(Some(SelectedFile { path, display_path, policy }))
+        SelectedFile { path, display_path, policy }
     }
 
     fn policy(&mut self, out: &mut Output, path: &Path) -> Result<Option<SelectedPolicy>, ()> {
-        self.try_policy(path).map_err(|message| {
+        let policy = self.configs.select(path);
+        self.report_once(policy).map_err(|message| {
             if let Some(message) = message {
                 out.stderr_line(&message);
             }
         })
     }
 
-    /// Resolve the policy for `path`, or fail with the configuration's error,
-    /// which is `None` once it has been returned.
-    fn try_policy(&mut self, path: &Path) -> Result<Option<SelectedPolicy>, Option<String>> {
-        self.configs
-            .select(path)
-            .map_err(|message| self.reported.insert(message.clone()).then_some(message))
+    /// Replace a configuration's error with `None` once it has been returned.
+    fn report_once<T>(&mut self, result: Result<T, String>) -> Result<T, Option<String>> {
+        result.map_err(|message| self.reported.insert(message.clone()).then_some(message))
     }
 
     /// Whether a walk of a root reaches `path`, whatever its name.
@@ -203,18 +201,23 @@ impl SelectionScope {
         self.policy(out, path).map(|policy| policy.is_some_and(|policy| policy.linter.is_some()))
     }
 
-    /// The linter for the file at `path`, which need not be on disk, or `None`
-    /// if the run does not lint it.
+    /// Select the file at `path`, which need not be on disk, for `features` of
+    /// those the scope was loaded for, or `None` if the run does not reach it.
     ///
     /// # Errors
     ///
     /// Fails if a configuration file governing `path` is invalid, with its
     /// error only the first time.
-    pub fn select_linter(&mut self, path: &Path) -> Result<Option<Arc<Linter>>, Option<String>> {
-        if !is_java_path(path) || !self.is_walked(path) {
+    pub fn select_file(
+        &mut self,
+        path: PathBuf,
+        features: SelectionFeatures,
+    ) -> Result<Option<SelectedFile>, Option<String>> {
+        if !is_java_path(&path) || !self.is_walked(&path) {
             return Ok(None);
         }
-        Ok(self.try_policy(path)?.and_then(|policy| policy.linter))
+        let policy = self.configs.select_for(&path, features);
+        Ok(self.report_once(policy)?.map(|policy| self.selected_file(path, policy)))
     }
 }
 

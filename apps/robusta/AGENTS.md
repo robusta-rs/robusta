@@ -9,5 +9,5 @@ Robusta's command line is one native Rust executable that formats and lints Java
 - Dispatch: `run()` in `src/run.rs`
   - `check`, `format`, and `lint` go to `CliRunner` in `src/lint.rs`, which also handles a document from standard input (`--stdin-filepath`)
   - `init` and `config` go to `src/mode/`
-  - `lsp` goes to `src/lsp/`, which lints for the server in `crates/robusta_language_server`
+  - `lsp` goes to `src/lsp/`, which formats and lints for the server in `crates/robusta_language_server`
 - Build with `cargo build --bin robusta`

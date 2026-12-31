@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use tokio::sync::{Mutex, RwLock};
-use tower_lsp_server::gen_lsp_types::Uri;
+use tower_lsp_server::gen_lsp_types::{TextEdit, Uri};
 
 use crate::{
     TextDocument,
@@ -124,6 +124,19 @@ impl WorkspaceWorker {
             tool.run_diagnostic_on_save(document)
         })
         .await
+    }
+
+    /// Format a file with the tool.
+    /// - If the file is not formattable or is ignored, an empty vector is returned
+    /// - If the file is formattable, but no changes are made, an empty vector is returned
+    ///
+    /// # Errors
+    /// When calling `Tool::run_format` results into an error.
+    pub async fn format_file(&self, document: TextDocument<'_>) -> Result<Vec<TextEdit>, String> {
+        match self.tool.read().await.as_deref() {
+            Some(tool) => tool.run_format(document),
+            None => Ok(Vec::new()),
+        }
     }
 
     /// Shutdown the worker and return the URIs that need to have their diagnostics removed.

@@ -2,9 +2,9 @@ use std::{fmt::Write, path::Path};
 
 use cow_utils::CowUtils;
 use robusta_language_server::{DiagnosticResult, TextDocument, Tool, uri_utils::file_path_to_uri};
-use tower_lsp_server::gen_lsp_types::{Code, Diagnostic, Uri};
+use tower_lsp_server::gen_lsp_types::{Code, Diagnostic, TextEdit, Uri};
 
-use crate::lsp::server_linter::{ServerLinter, ServerLinterBuilder};
+use crate::lsp::server_tool::{ServerTool, ServerToolBuilder};
 
 /// Given a path relative to the crate root directory, return its URI.
 fn get_uri(relative_path: &str) -> Uri {
@@ -72,7 +72,19 @@ fn get_snapshot_from_diagnostic_result(result: &DiagnosticResult) -> String {
     }
 }
 
-/// Testing struct for the [linter server][ServerLinter].
+fn get_snapshot_from_format_result(result: &Result<Vec<TextEdit>, String>) -> String {
+    match result {
+        Err(err) => format!("Error formatting: {err}"),
+        Ok(edits) if edits.is_empty() => "No edits".to_string(),
+        Ok(edits) => edits
+            .iter()
+            .map(|edit| format!("range: {:?}\nnew_text:\n{}", edit.range, edit.new_text))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    }
+}
+
+/// Testing struct for the [server's tool][ServerTool].
 pub struct Tester<'t> {
     relative_root_dir: &'t str,
 }
@@ -82,11 +94,10 @@ impl<'t> Tester<'t> {
         Self { relative_root_dir }
     }
 
-    pub fn create_linter(&self) -> ServerLinter {
-        let (linter, client_messages) =
-            ServerLinterBuilder::build(&get_uri(self.relative_root_dir));
+    pub fn create_tool(&self) -> ServerTool {
+        let (tool, client_messages) = ServerToolBuilder::build(&get_uri(self.relative_root_dir));
         assert_eq!(client_messages, []);
-        linter
+        tool
     }
 
     pub fn get_root_uri(&self) -> Uri {
@@ -104,16 +115,34 @@ impl<'t> Tester<'t> {
     }
 
     pub fn test_and_snapshot_multiple_file(&self, relative_file_paths: &[&str]) {
-        let linter = self.create_linter();
+        self.snapshot(relative_file_paths, "Linted", |tool, document| {
+            get_snapshot_from_diagnostic_result(&tool.run_diagnostic(document))
+        });
+    }
+
+    /// Given file paths relative to the root directory, format the files
+    /// and snapshot the resulting edits.
+    pub fn test_and_snapshot_format(&self, relative_file_paths: &[&str]) {
+        self.snapshot(relative_file_paths, "Formatted", |tool, document| {
+            get_snapshot_from_format_result(&tool.run_format(document))
+        });
+    }
+
+    fn snapshot(
+        &self,
+        relative_file_paths: &[&str],
+        action: &str,
+        run: impl Fn(&ServerTool, TextDocument) -> String,
+    ) {
+        let tool = self.create_tool();
         let mut snapshot_result = String::new();
         for relative_file_path in relative_file_paths {
             let uri = self.get_file_uri(relative_file_path);
-            let result = linter.run_diagnostic(TextDocument::new(&uri, None));
             let _ = write!(
                 snapshot_result,
-                "########## \nLinted file: {}/{relative_file_path}\n----------\n{}\n",
+                "########## \n{action} file: {}/{relative_file_path}\n----------\n{}\n",
                 self.relative_root_dir,
-                get_snapshot_from_diagnostic_result(&result)
+                run(&tool, TextDocument::new(&uri, None))
             );
         }
 

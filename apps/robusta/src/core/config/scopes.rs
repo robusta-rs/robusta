@@ -112,6 +112,19 @@ impl ConfigScopes {
     /// Returns a message ready to print if a configuration file governing
     /// `path` is invalid. Every file it governs returns the same message.
     pub fn select(&mut self, path: &Path) -> Result<Option<SelectedPolicy>, String> {
+        self.select_for(path, self.loader.features)
+    }
+
+    /// [`select`](Self::select) for only `features` of those the scopes were loaded for.
+    ///
+    /// # Errors
+    ///
+    /// See [`select`](Self::select).
+    pub fn select_for(
+        &mut self,
+        path: &Path,
+        features: SelectionFeatures,
+    ) -> Result<Option<SelectedPolicy>, String> {
         let Self { loader, nested, fallback, editorconfigs, .. } = self;
         let directory = path.parent().unwrap_or(path);
         let loaded = match nested {
@@ -126,8 +139,8 @@ impl ConfigScopes {
         if skips(&loaded.ignore_patterns) {
             return Ok(None);
         }
-        let formats = loader.features.format && !skips(&loaded.format_ignore_patterns);
-        let lints = loader.features.lint && !skips(&loaded.lint_ignore_patterns);
+        let formats = features.format && !skips(&loaded.format_ignore_patterns);
+        let lints = features.lint && !skips(&loaded.lint_ignore_patterns);
         if !formats && !lints {
             return Ok(None);
         }
