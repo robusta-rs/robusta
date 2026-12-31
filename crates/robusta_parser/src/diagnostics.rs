@@ -5,6 +5,22 @@ use robusta_diagnostics::RobustaDiagnostic;
 use robusta_lexer::TokenKind;
 use robusta_span::Span;
 
+use crate::modifiers::ModifierKinds;
+
+trait DiagnosticExt {
+    fn with_allowed_modifier_help(self, allowed: ModifierKinds) -> Self;
+}
+
+impl DiagnosticExt for RobustaDiagnostic {
+    fn with_allowed_modifier_help(self, allowed: ModifierKinds) -> Self {
+        match allowed.count() {
+            0 => self.with_help("No modifiers are allowed here."),
+            1 => self.with_help(format!("Only {allowed} modifier is allowed here.")),
+            _ => self.with_help(format!("Allowed modifiers are: {allowed}")),
+        }
+    }
+}
+
 macro_rules! parser_diagnostics {
     (
         $(
@@ -366,6 +382,29 @@ parser_diagnostics! {
             other_modifier.as_str()
         ))
         .with_label(span)
+    };
+
+    modifier_cannot_be_used_here(
+        modifier: ModifierKind,
+        allowed: ModifierKinds,
+        span: Span,
+    ) @ span => {
+        RobustaDiagnostic::error(format!("`{}` modifier cannot be used here", modifier.as_str()))
+            .with_label(span)
+            .with_allowed_modifier_help(allowed)
+    };
+
+    cannot_appear_on_a_parameter(
+        modifier: ModifierKind,
+        allowed: ModifierKinds,
+        span: Span,
+    ) @ span => {
+        RobustaDiagnostic::error(format!(
+            "`{}` modifier cannot appear on a parameter",
+            modifier.as_str()
+        ))
+        .with_label(span)
+        .with_allowed_modifier_help(allowed)
     };
 
     // Adapted from https://github.com/rust-lang/rust/blob/f516a2cf64d7968acca0ca006efd395506af700e/compiler/rustc_parse/src/parser/diagnostics.rs

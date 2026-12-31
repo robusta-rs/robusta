@@ -1944,7 +1944,7 @@ fn erased_type_name_comments_do_not_force_a_continuation() {
 
 #[test]
 fn comments_between_modifiers_lead_or_trail_them() {
-    let source = "public /* a */ static // b\nabstract\n// c\nclass A {\n\
+    let source = "public /* a */ strictfp // b\nabstract\n// c\nclass A {\n\
                   private /* d */\nfinal /* e */ int x;\n\
                   final\n/* f */ int y;\n\
                   public\n\n// g\n\nstatic void m() {} }\n\
@@ -1954,7 +1954,7 @@ fn comments_between_modifiers_lead_or_trail_them() {
                   final\n/* k */ class E {}\n\
                   final\n\n// l\n\nclass F {}";
     assert_snapshot!(fmt(source), @"
-    public /* a */ static // b
+    public /* a */ strictfp // b
     abstract
     // c
     class A {

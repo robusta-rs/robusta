@@ -64,7 +64,7 @@ use ast_builder::ParserAstBuilder;
 use context::{Context, StatementContext};
 use diagnostics::ParserDiagnostic;
 use error_handler::FatalError;
-use modifiers::ModifierKinds;
+use modifiers::{ACCESS_KINDS, ModifierKinds, Modifiers, VARIABLE_KINDS};
 pub use source::Source;
 use source::ValidSource;
 
@@ -205,6 +205,7 @@ impl<'a> Parser<'a> {
         let mut has_fatal_error = false;
         if let Some(fatal_error) = self.fatal_error.take() {
             has_fatal_error = true;
+            self.errors.truncate(fatal_error.errors_len);
             self.record_error(fatal_error.error);
             unit = empty_unit(self.allocator(), self.source, &self.comments);
         }
@@ -329,6 +330,7 @@ impl<'a> Parser<'a> {
 
     fn ordinary_or_compact_compilation_unit(&mut self) -> OrdinaryOrCompactUnit<'a> {
         let unit_start = self.idx;
+        let errors_pos = self.errors.len();
         self.recovery_enabled = false;
         let starts_like_ordinary =
             self.kind() == TokenKind::Semicolon || self.at_type_declaration_start_with_modifiers();
@@ -338,12 +340,14 @@ impl<'a> Parser<'a> {
             return OrdinaryOrCompactUnit { compact: None, types };
         };
         self.idx = unit_start;
+        self.errors.truncate(errors_pos);
         let compact = self.compact_compilation_unit();
         self.recovery_enabled = true;
         let Some(compact_error) = self.fatal_error.take() else {
             return OrdinaryOrCompactUnit { compact: Some(compact), types: Vec::new_in(self) };
         };
         self.idx = unit_start;
+        self.errors.truncate(errors_pos);
         // Prefer the parse that reached farther. Break ties by the source start.
         if ordinary_error.idx > compact_error.idx
             || (ordinary_error.idx == compact_error.idx && starts_like_ordinary)

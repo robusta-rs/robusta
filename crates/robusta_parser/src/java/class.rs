@@ -1,5 +1,116 @@
 use crate::*;
 
+/// What the body that holds a member belongs to.
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum MemberParent {
+    Class,
+    Enum,
+    Record,
+    Interface,
+    CompactSource,
+}
+
+impl MemberParent {
+    fn name_context(self) -> &'static str {
+        match self {
+            Self::Class | Self::Enum | Self::Record => "a member name",
+            Self::Interface => "an interface member name",
+            Self::CompactSource => "a compact source member name",
+        }
+    }
+
+    fn type_params_allowed_on(self) -> &'static str {
+        match self {
+            Self::Class | Self::Enum | Self::Record => "methods and constructors",
+            Self::Interface => "interface methods",
+            Self::CompactSource => "methods",
+        }
+    }
+
+    fn field_modifiers(self) -> ModifierKinds {
+        match self {
+            Self::Interface => CONSTANT_MODIFIERS,
+            _ => FIELD_MODIFIERS,
+        }
+    }
+
+    fn method_modifiers(self, kinds: ModifierKinds) -> ModifierKinds {
+        match self {
+            // An abstract method cannot be `strictfp`.
+            Self::Interface if !kinds.intersects(INTERFACE_METHOD_BODY_KINDS) => {
+                INTERFACE_METHOD_MODIFIERS
+            }
+            Self::Interface => INTERFACE_METHOD_MODIFIERS.with(ModifierKind::Strictfp),
+            // JLS §8.10.3
+            Self::Record => METHOD_MODIFIERS,
+            _ => METHOD_MODIFIERS.with(ModifierKind::Native),
+        }
+    }
+
+    fn constructor_modifiers(self) -> ModifierKinds {
+        match self {
+            // JLS §8.9.2
+            Self::Enum => ModifierKinds::new([ModifierKind::Private]),
+            _ => ACCESS_KINDS,
+        }
+    }
+}
+
+/// JLS §8.1.1, §9.1.1
+const TOP_LEVEL_TYPE_MODIFIERS: ModifierKinds = ModifierKinds::new([
+    ModifierKind::Public,
+    ModifierKind::Abstract,
+    ModifierKind::Final,
+    ModifierKind::Sealed,
+    ModifierKind::NonSealed,
+    ModifierKind::Strictfp,
+]);
+
+/// JLS §8.5
+const MEMBER_TYPE_MODIFIERS: ModifierKinds = TOP_LEVEL_TYPE_MODIFIERS
+    .with(ModifierKind::Protected)
+    .with(ModifierKind::Private)
+    .with(ModifierKind::Static);
+
+/// JLS §9.5
+const INTERFACE_MEMBER_TYPE_MODIFIERS: ModifierKinds =
+    TOP_LEVEL_TYPE_MODIFIERS.with(ModifierKind::Static);
+
+/// JLS §8.3.1
+const FIELD_MODIFIERS: ModifierKinds = ModifierKinds::new([
+    ModifierKind::Public,
+    ModifierKind::Protected,
+    ModifierKind::Private,
+    ModifierKind::Static,
+    ModifierKind::Final,
+    ModifierKind::Transient,
+    ModifierKind::Volatile,
+]);
+
+/// JLS §9.3
+const CONSTANT_MODIFIERS: ModifierKinds =
+    ModifierKinds::new([ModifierKind::Public, ModifierKind::Static, ModifierKind::Final]);
+
+/// JLS §8.4.3, without `native`.
+const METHOD_MODIFIERS: ModifierKinds = ModifierKinds::new([
+    ModifierKind::Public,
+    ModifierKind::Protected,
+    ModifierKind::Private,
+    ModifierKind::Abstract,
+    ModifierKind::Static,
+    ModifierKind::Final,
+    ModifierKind::Strictfp,
+    ModifierKind::Synchronized,
+]);
+
+/// JLS §9.4, without `strictfp`.
+const INTERFACE_METHOD_MODIFIERS: ModifierKinds =
+    INTERFACE_METHOD_BODY_KINDS.with(ModifierKind::Public).with(ModifierKind::Abstract);
+
+/// The modifiers of an interface method that has a body.
+const INTERFACE_METHOD_BODY_KINDS: ModifierKinds =
+    ModifierKinds::new([ModifierKind::Private, ModifierKind::Default, ModifierKind::Static]);
+
 enum FieldOrMethodTail<'a> {
     Field(Box<'a, FieldDeclaration<'a>>),
     Method(Box<'a, MethodDeclaration<'a>>),
@@ -46,19 +157,18 @@ impl<'a> Parser<'a> {
         }
         let modifiers = self.modifiers();
         if self.at_type_declaration_start() {
-            return ClassMember::from(self.type_declaration_rest(start, modifiers));
+            return ClassMember::from(self.type_declaration_rest(
+                start,
+                modifiers,
+                MEMBER_TYPE_MODIFIERS,
+            ));
         }
         let type_params = self.type_parameters();
         if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::LParen {
             return self.fatal_error(diagnostics::compact_source_constructor(self.cur().span));
         }
-        match self.field_or_method_tail(
-            start,
-            modifiers,
-            type_params,
-            "a compact source member name",
-            "methods",
-        ) {
+        match self.field_or_method_tail(start, modifiers, type_params, MemberParent::CompactSource)
+        {
             FieldOrMethodTail::Field(field) => ClassMember::Field(field),
             FieldOrMethodTail::Method(method) => ClassMember::Method(method),
         }
@@ -67,22 +177,28 @@ impl<'a> Parser<'a> {
     pub(crate) fn type_declaration(&mut self) -> TypeDeclaration<'a> {
         let start = self.cur_start();
         let modifiers = self.modifiers();
-        self.type_declaration_rest(start, modifiers)
+        self.type_declaration_rest(start, modifiers, TOP_LEVEL_TYPE_MODIFIERS)
     }
 
     /// Parse a type declaration after its modifiers.
-    pub(crate) fn type_declaration_rest(
+    fn type_declaration_rest(
         &mut self,
         start: u32,
-        modifiers: Vec<'a, Modifier<'a>>,
+        modifiers: Modifiers<'a>,
+        allowed_modifiers: ModifierKinds,
     ) -> TypeDeclaration<'a> {
         match self.kind() {
             TokenKind::Class | TokenKind::Interface | TokenKind::Enum | TokenKind::Record => {
-                TypeDeclaration::from(self.local_type_declaration_rest(start, modifiers))
+                TypeDeclaration::from(self.local_type_declaration_rest(
+                    start,
+                    modifiers,
+                    allowed_modifiers,
+                ))
             }
             TokenKind::At if self.nth_kind(1) == TokenKind::Interface => {
+                self.verify_type_modifiers(&modifiers, allowed_modifiers);
                 TypeDeclaration::AnnotationInterface(
-                    self.annotation_interface_declaration(start, modifiers),
+                    self.annotation_interface_declaration(start, modifiers.list),
                 )
             }
             _ => self.fatal_error(diagnostics::expected_type_declaration(self.cur().span)),
@@ -268,7 +384,7 @@ impl<'a> Parser<'a> {
 
         let has_body_semicolon = self.eat(TokenKind::Semicolon).is_some();
         let members = if has_body_semicolon {
-            self.body_items(false, Self::class_member)
+            self.body_items(false, Self::enum_member)
         } else {
             Vec::new_in(self)
         };
@@ -321,7 +437,11 @@ impl<'a> Parser<'a> {
         }
         let modifiers = self.modifiers();
         if self.at_type_declaration_start() {
-            return AnnotationInterfaceMember::from(self.type_declaration_rest(start, modifiers));
+            return AnnotationInterfaceMember::from(self.type_declaration_rest(
+                start,
+                modifiers,
+                INTERFACE_MEMBER_TYPE_MODIFIERS,
+            ));
         }
         let ty = self.ty();
         match self.field_or_annotation_element_tail(
@@ -378,19 +498,17 @@ impl<'a> Parser<'a> {
 
         let modifiers = self.modifiers();
         if self.at_type_declaration_start() {
-            return InterfaceMember::from(self.type_declaration_rest(start, modifiers));
+            return InterfaceMember::from(self.type_declaration_rest(
+                start,
+                modifiers,
+                INTERFACE_MEMBER_TYPE_MODIFIERS,
+            ));
         }
         let type_params = self.type_parameters();
         if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::LParen {
             return self.fatal_error(diagnostics::interface_constructor(self.cur().span));
         }
-        match self.field_or_method_tail(
-            start,
-            modifiers,
-            type_params,
-            "an interface member name",
-            "interface methods",
-        ) {
+        match self.field_or_method_tail(start, modifiers, type_params, MemberParent::Interface) {
             FieldOrMethodTail::Field(field) => InterfaceMember::Constant(field),
             FieldOrMethodTail::Method(method) => InterfaceMember::Method(method),
         }
@@ -459,36 +577,76 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// Check the modifiers of the type declared here against what its place allows.
+    fn verify_type_modifiers(&mut self, modifiers: &Modifiers<'a>, allowed: ModifierKinds) {
+        let allowed_on_kind = match self.kind() {
+            TokenKind::Class => ModifierKinds::all_except([]),
+            TokenKind::Interface => ModifierKinds::all_except([ModifierKind::Final]),
+            // JLS §8.10
+            TokenKind::Record => ModifierKinds::all_except([
+                ModifierKind::Abstract,
+                ModifierKind::Sealed,
+                ModifierKind::NonSealed,
+            ]),
+            // JLS §8.9
+            TokenKind::Enum => ModifierKinds::all_except([
+                ModifierKind::Abstract,
+                ModifierKind::Final,
+                ModifierKind::Sealed,
+                ModifierKind::NonSealed,
+            ]),
+            // JLS §9.6
+            _ => ModifierKinds::all_except([
+                ModifierKind::Final,
+                ModifierKind::Sealed,
+                ModifierKind::NonSealed,
+            ]),
+        };
+        self.verify_modifiers(
+            modifiers,
+            allowed.intersection(allowed_on_kind),
+            diagnostics::modifier_cannot_be_used_here,
+        );
+    }
+
     /// Parse a local type, excluding annotation interfaces (JLS §14.3).
     pub(crate) fn local_type_declaration_rest(
         &mut self,
         start: u32,
-        modifiers: Vec<'a, Modifier<'a>>,
+        modifiers: Modifiers<'a>,
+        allowed_modifiers: ModifierKinds,
     ) -> LocalTypeDeclaration<'a> {
+        self.verify_type_modifiers(&modifiers, allowed_modifiers);
         match self.kind() {
             TokenKind::Class => {
-                LocalTypeDeclaration::Class(self.class_declaration(start, modifiers))
+                LocalTypeDeclaration::Class(self.class_declaration(start, modifiers.list))
             }
             TokenKind::Interface => {
-                LocalTypeDeclaration::Interface(self.interface_declaration(start, modifiers))
+                LocalTypeDeclaration::Interface(self.interface_declaration(start, modifiers.list))
             }
-            TokenKind::Enum => LocalTypeDeclaration::Enum(self.enum_declaration(start, modifiers)),
+            TokenKind::Enum => {
+                LocalTypeDeclaration::Enum(self.enum_declaration(start, modifiers.list))
+            }
             TokenKind::Record => {
-                LocalTypeDeclaration::Record(self.record_declaration(start, modifiers))
+                LocalTypeDeclaration::Record(self.record_declaration(start, modifiers.list))
             }
             _ => self.fatal_error(diagnostics::expected_local_type_declaration(self.cur().span)),
         }
     }
 
     fn class_member(&mut self) -> ClassMember<'a> {
-        self.class_like_member(false)
+        self.class_like_member(MemberParent::Class)
+    }
+
+    fn enum_member(&mut self) -> ClassMember<'a> {
+        self.class_like_member(MemberParent::Enum)
     }
 
     fn record_member(&mut self) -> ClassMember<'a> {
-        self.class_like_member(true)
+        self.class_like_member(MemberParent::Record)
     }
 
-    fn class_like_member(&mut self, allow_compact_constructor: bool) -> ClassMember<'a> {
+    fn class_like_member(&mut self, parent: MemberParent) -> ClassMember<'a> {
         let start = self.cur_start();
         if let Some(semi) = self.eat(TokenKind::Semicolon) {
             return ClassMember::new_empty_statement(semi.span, self);
@@ -500,29 +658,37 @@ impl<'a> Parser<'a> {
         let modifiers = self.modifiers();
         // Member types start with their declaration keyword.
         if self.at_type_declaration_start() {
-            return ClassMember::from(self.type_declaration_rest(start, modifiers));
+            return ClassMember::from(self.type_declaration_rest(
+                start,
+                modifiers,
+                MEMBER_TYPE_MODIFIERS,
+            ));
         }
-        if allow_compact_constructor
+        if parent == MemberParent::Record
             && self.kind().is_identifier()
             && self.nth_kind(1) == TokenKind::LBrace
         {
+            self.verify_modifiers(
+                &modifiers,
+                parent.constructor_modifiers(),
+                diagnostics::modifier_cannot_be_used_here,
+            );
             return ClassMember::CompactConstructor(
-                self.compact_constructor_rest(start, modifiers),
+                self.compact_constructor_rest(start, modifiers.list),
             );
         }
         let type_params = self.type_parameters();
         // Constructors omit the return type before `(`.
         if self.kind().is_identifier() && self.nth_kind(1) == TokenKind::LParen {
-            let ctor = self.constructor_rest(start, modifiers, type_params);
+            self.verify_modifiers(
+                &modifiers,
+                parent.constructor_modifiers(),
+                diagnostics::modifier_cannot_be_used_here,
+            );
+            let ctor = self.constructor_rest(start, modifiers.list, type_params);
             return ClassMember::Constructor(ctor);
         }
-        match self.field_or_method_tail(
-            start,
-            modifiers,
-            type_params,
-            "a member name",
-            "methods and constructors",
-        ) {
+        match self.field_or_method_tail(start, modifiers, type_params, parent) {
             FieldOrMethodTail::Field(field) => ClassMember::Field(field),
             FieldOrMethodTail::Method(method) => ClassMember::Method(method),
         }
@@ -531,20 +697,29 @@ impl<'a> Parser<'a> {
     fn field_or_method_tail(
         &mut self,
         start: u32,
-        modifiers: Vec<'a, Modifier<'a>>,
+        modifiers: Modifiers<'a>,
         type_params: Option<Box<'a, TypeParameters<'a>>>,
-        name_context: &'static str,
-        type_params_allowed_on: &'static str,
+        parent: MemberParent,
     ) -> FieldOrMethodTail<'a> {
         let ty = self.method_result();
-        let name = self.binding_identifier(name_context);
+        let name = self.binding_identifier(parent.name_context());
         if self.kind() == TokenKind::LParen {
-            let method = self.method_rest(start, modifiers, type_params, ty, name);
+            self.verify_modifiers(
+                &modifiers,
+                parent.method_modifiers(modifiers.kinds),
+                diagnostics::modifier_cannot_be_used_here,
+            );
+            let method = self.method_rest(start, modifiers.list, type_params, ty, name);
             FieldOrMethodTail::Method(method)
         } else {
+            self.verify_modifiers(
+                &modifiers,
+                parent.field_modifiers(),
+                diagnostics::modifier_cannot_be_used_here,
+            );
             let ty = self.field_type(ty);
-            self.reject_field_type_params(type_params.as_deref(), type_params_allowed_on);
-            FieldOrMethodTail::Field(self.field_rest(start, modifiers, ty, name))
+            self.reject_field_type_params(type_params.as_deref(), parent.type_params_allowed_on());
+            FieldOrMethodTail::Field(self.field_rest(start, modifiers.list, ty, name))
         }
     }
 
@@ -557,16 +732,27 @@ impl<'a> Parser<'a> {
     fn field_or_annotation_element_tail(
         &mut self,
         start: u32,
-        modifiers: Vec<'a, Modifier<'a>>,
+        modifiers: Modifiers<'a>,
         ty: Type<'a>,
         name_context: &'static str,
     ) -> FieldOrAnnotationElementTail<'a> {
         let name = self.binding_identifier(name_context);
         if self.kind() == TokenKind::LParen {
-            let element = self.annotation_interface_element_rest(start, modifiers, ty, name);
+            // JLS §9.6.1
+            self.verify_modifiers(
+                &modifiers,
+                ModifierKinds::new([ModifierKind::Public, ModifierKind::Abstract]),
+                diagnostics::modifier_cannot_be_used_here,
+            );
+            let element = self.annotation_interface_element_rest(start, modifiers.list, ty, name);
             FieldOrAnnotationElementTail::Element(element)
         } else {
-            FieldOrAnnotationElementTail::Field(self.field_rest(start, modifiers, ty, name))
+            self.verify_modifiers(
+                &modifiers,
+                CONSTANT_MODIFIERS,
+                diagnostics::modifier_cannot_be_used_here,
+            );
+            FieldOrAnnotationElementTail::Field(self.field_rest(start, modifiers.list, ty, name))
         }
     }
 

@@ -68,27 +68,29 @@ pub struct ElementValueArrayInitializer<'a> {
     pub trailing_comma: bool,
 }
 
-#[ast]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[generate_derive(ContentEq)]
-pub enum ModifierKind {
-    Public = 0,
-    Protected = 1,
-    Private = 2,
-    Abstract = 3,
-    /// Interface-method `default`, excluding switch labels (JLS §9.4).
-    Default = 4,
-    Static = 5,
-    Final = 6,
-    Native = 7,
-    /// Contextual `sealed` in class/interface headers.
-    Sealed = 8,
-    /// Contextual `non-sealed` in class/interface headers.
-    NonSealed = 9,
-    Strictfp = 10,
-    Synchronized = 11,
-    Transient = 12,
-    Volatile = 13,
-    /// Contextual `transitive`, only in a `requires` directive (JLS §7.7.1).
-    Transitive = 14,
+fieldless_enum! {
+    #[ast]
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    #[generate_derive(ContentEq)]
+    pub enum ModifierKind {
+        Public = 0,
+        Protected = 1,
+        Private = 2,
+        Abstract = 3,
+        /// Interface-method `default`, excluding switch labels (JLS §9.4).
+        Default = 4,
+        Static = 5,
+        Final = 6,
+        Native = 7,
+        /// Contextual `sealed` in class/interface headers.
+        Sealed = 8,
+        /// Contextual `non-sealed` in class/interface headers.
+        NonSealed = 9,
+        Strictfp = 10,
+        Synchronized = 11,
+        Transient = 12,
+        Volatile = 13,
+        /// Contextual `transitive`, only in a `requires` directive (JLS §7.7.1).
+        Transitive = 14,
+    }
 }

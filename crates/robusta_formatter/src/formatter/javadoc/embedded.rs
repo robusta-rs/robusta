@@ -6,12 +6,14 @@ use robusta_ast::{ClassMember, CompilationUnit, CompilationUnitContent, TypeDecl
 use robusta_commonmark_java::{Arena, node::Node};
 use robusta_formatter_core::{Format, SourceText, text_width};
 use robusta_javadoc::{Javadoc, JavadocKind, Javadocs, Structure, balanced_inline_end};
+use robusta_span::GetSpan;
 
 use crate::ast_nodes::{AstNode, AstNodes};
 use crate::formatter::trivia::FormatTrailingComments;
 use crate::formatter::{
     Comments, JavaFormatContext, JavaFormatterExt as _, javadoc::JavadocDeclarations,
 };
+use crate::print::class::body::join_type_members;
 use crate::{LineEnding, LineWidth, Options};
 
 use super::blocks::Block;
@@ -346,6 +348,8 @@ fn format_snippet(context: SnippetContext<'_>, code: &str, margin: usize) -> Opt
     for (prefix, suffix) in [
         ("", ""),
         ("class __Snippet {\n", "\n}"),
+        // Only an interface can have a `default` method.
+        ("interface __Snippet {\n", "\n}"),
         ("class __Snippet { void __snippet() {\n", "\n} }"),
     ] {
         let source = robusta_parser::Source::from_strs([prefix, code, "\n", suffix], allocator);
@@ -368,18 +372,25 @@ fn format_snippet(context: SnippetContext<'_>, code: &str, margin: usize) -> Opt
             let CompilationUnitContent::Ordinary(unit) = &parsed.unit.content else {
                 unreachable!()
             };
-            let TypeDeclaration::Class(class) = &unit.types[0] else { unreachable!() };
-            let class = AstNode::new(class.as_ref(), AstNodes::Dummy);
             let mut join = f.join_nodes_with_hardline();
-            if suffix == "\n}" {
-                crate::print::class::body::join_type_members(&mut join, &class.body().members());
-            } else {
-                let ClassMember::Method(method) = &class.inner().body.members[0] else {
-                    unreachable!()
-                };
-                let block = method.body.as_ref().expect("wrapper body");
-                let block = AstNode::new(block, AstNodes::Dummy);
-                join.entries(block.statements().iter());
+            match &unit.types[0] {
+                TypeDeclaration::Interface(interface) => {
+                    let interface = AstNode::new(interface.as_ref(), AstNodes::Dummy);
+                    join_type_members(&mut join, &interface.body().members());
+                }
+                TypeDeclaration::Class(class) if suffix == "\n}" => {
+                    let class = AstNode::new(class.as_ref(), AstNodes::Dummy);
+                    join_type_members(&mut join, &class.body().members());
+                }
+                TypeDeclaration::Class(class) => {
+                    let ClassMember::Method(method) = &class.body.members[0] else {
+                        unreachable!()
+                    };
+                    let block = method.body.as_ref().expect("wrapper body");
+                    let block = AstNode::new(block, AstNodes::Dummy);
+                    join.entries(block.statements().iter());
+                }
+                _ => unreachable!(),
             }
             FormatTrailingComments::Comments(f.comments().unprinted_comments()).fmt(f);
         });
@@ -391,13 +402,14 @@ fn format_snippet(context: SnippetContext<'_>, code: &str, margin: usize) -> Opt
 fn valid_wrapper(unit: &robusta_ast::CompilationUnit<'_>, suffix: &str) -> bool {
     let length = unit.source_text.len();
     let CompilationUnitContent::Ordinary(unit) = &unit.content else { return false };
-    let [TypeDeclaration::Class(class)] = &unit.types[..] else { return false };
-    if class.span.end as usize != length {
+    let [wrapper] = &unit.types[..] else { return false };
+    if wrapper.span().end as usize != length {
         return false;
     }
     if suffix == "\n}" {
         return true;
     }
+    let TypeDeclaration::Class(class) = wrapper else { return false };
     let [ClassMember::Method(method)] = &class.body.members[..] else { return false };
     method.body.as_ref().is_some_and(|body| body.span.end as usize == length - 2)
 }

@@ -1164,11 +1164,11 @@ mod tests {
     #[test]
     fn annotations_on_nested_declaration_kinds_cover_their_own_findings() {
         let source = "@SuppressWarnings(\"robusta:modifier-order\")\r\n\
-            static public class A {\r\n\
-            \t@SuppressWarnings(\"robusta:modifier-order\") final public A() {}\r\n\
+            abstract public class A {\r\n\
+            \t@SuppressWarnings(\"robusta:modifier-order\") final public void a() {}\r\n\
             \tvoid f(Iterable<String> xs) {\r\n\
             \t\t{ @SuppressWarnings(\"robusta:uppercase-long-suffix\") long value = 1l; }\r\n\
-            \t\tfor (@SuppressWarnings(\"robusta:modifier-order\") final public String x : xs) {}\r\n\
+            \t\tfor (@SuppressWarnings(\"robusta:uppercase-long-suffix\") @Max(1l) String x : xs) {}\r\n\
             \t}\r\n\
             }\r\n";
 
@@ -1178,16 +1178,16 @@ mod tests {
 
     #[test]
     fn annotations_on_header_variables_cover_only_their_declarations() {
-        let suppressed = "@SuppressWarnings(\"robusta:modifier-order\") final public";
+        let suppressed = "@SuppressWarnings(\"robusta:uppercase-long-suffix\") @Max(1l)";
         let source = format!(
             "class A {{ void f(Object o, Iterable<A> xs) throws Exception {{ \
-            for ({suppressed} A x : xs) {{}} for (final public A y : xs) {{}} \
-            try ({suppressed} A r = new A(); final public A s = new A()) {{}} \
-            if (o instanceof {suppressed} A a && o instanceof final public A b) {{}} \
-            try {{}} catch ({suppressed} E e) {{}} try {{}} catch (final public E e) {{}} }} }}"
+            for ({suppressed} A x : xs) {{}} for (@Max(1l) A y : xs) {{}} \
+            try ({suppressed} A r = new A(); @Max(1l) A s = new A()) {{}} \
+            if (o instanceof {suppressed} A a && o instanceof @Max(1l) A b) {{}} \
+            try {{}} catch ({suppressed} E e) {{}} try {{}} catch (@Max(1l) E e) {{}} }} }}"
         );
 
-        assert_eq!(rule_ids(&lint(&source)), ["modifier-order"; 4]);
+        assert_eq!(rule_ids(&lint(&source)), ["uppercase-long-suffix"; 4]);
     }
 
     #[test]

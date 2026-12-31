@@ -132,9 +132,10 @@ fn design_example_options() -> Options {
 
 #[test]
 fn the_code_after_an_assignment_operator_takes_the_first_of_six_layouts_that_fits() {
-    let source = r#"class A { void m() {
-    int count = orders.size();
+    let source = r#"class A { static class B {
     static final Column<Order> STATUS = Columns.of("status", TEXT, Row::status);
+} void m() {
+    int count = orders.size();
     List<String> names = orders.stream().map(Order::name).toList();
     String[] shippingRegionNames = {"north", "south", "east"};
     subtotalOfTheOrder = totalOfTheOrder = priceOf(order);
@@ -156,10 +157,13 @@ fn the_code_after_an_assignment_operator_takes_the_first_of_six_layouts_that_fit
     let options = design_example_options();
     assert_snapshot!(fmt_with_options(source, &options), @r#"
     class A {
-      void m() {
-        int count = orders.size();
+      static class B {
         static final Column<Order> STATUS =
           Columns.of("status", TEXT, Row::status);
+      }
+
+      void m() {
+        int count = orders.size();
         List<String> names =
           orders.stream().map(Order::name).toList();
         String[] shippingRegionNames =

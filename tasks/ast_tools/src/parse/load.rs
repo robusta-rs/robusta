@@ -47,6 +47,13 @@ fn parse_macro(item: &ItemMacro, file_id: FileId) -> io::Result<Option<Skeleton>
             let Some(item) = parse_bitflags_macro(item)? else { return Ok(None) };
             item
         }
+        Some(name) if name == "fieldless_enum" => {
+            let item = item
+                .mac
+                .parse_body()
+                .map_err(|error| invalid(format!("bad fieldless_enum macro: {error}")))?;
+            return parse_item(Item::Enum(item), file_id);
+        }
         _ => return Ok(None),
     };
     parse_item(Item::Struct(item), file_id)

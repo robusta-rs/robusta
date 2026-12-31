@@ -21,6 +21,7 @@ doctest = false
 [dependencies]
 robusta_allocator = { workspace = true }
 robusta_ast_macros = { workspace = true }
+robusta_data_structures = { workspace = true, features = ["fieldless_enum"] }
 robusta_span = { workspace = true }
 robusta_syntax = { workspace = true }
 

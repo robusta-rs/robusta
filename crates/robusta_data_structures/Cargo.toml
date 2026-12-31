@@ -23,4 +23,5 @@ doctest = true
 default = []
 assert_unchecked = []
 code_buffer = ["assert_unchecked"]
+fieldless_enum = []
 types = []

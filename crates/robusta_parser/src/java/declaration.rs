@@ -21,7 +21,7 @@ impl<'a> Parser<'a> {
         parent: VariableDeclarationParent,
     ) -> Box<'a, LocalVariableDeclaration<'a>> {
         let start = self.cur_start();
-        let modifiers = self.modifiers();
+        let modifiers = self.variable_modifiers();
         let ty = self.variable_type();
         let first = self.binding_identifier("a variable name");
         let declarators = self.declarator_list(first);

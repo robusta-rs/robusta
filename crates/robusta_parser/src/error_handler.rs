@@ -9,6 +9,8 @@ use super::*;
 pub struct FatalError {
     /// The fatal error
     pub error: ParserDiagnostic,
+    /// Length of `errors` at time fatal error is recorded
+    pub errors_len: usize,
     /// Index of the token at time fatal error is recorded, where recovery continues
     pub idx: usize,
 }
@@ -53,7 +55,8 @@ impl<'a> Parser<'a> {
     #[cold]
     pub(crate) fn set_fatal_error(&mut self, error: ParserDiagnostic) {
         if self.fatal_error.is_none() {
-            self.fatal_error = Some(FatalError { error, idx: self.idx });
+            self.fatal_error =
+                Some(FatalError { error, errors_len: self.errors.len(), idx: self.idx });
             self.idx = self.tokens.len() - 1;
         }
     }
@@ -74,7 +77,8 @@ impl<'a> Parser<'a> {
         if !self.recovery_enabled {
             return None;
         }
-        let FatalError { error, idx } = self.fatal_error.take()?;
+        let FatalError { error, errors_len, idx } = self.fatal_error.take()?;
+        self.errors.truncate(errors_len);
         self.idx = idx;
         Some(error)
     }

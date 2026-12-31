@@ -1423,6 +1423,7 @@ dependencies = [
  "oxc_index",
  "robusta_allocator",
  "robusta_ast_macros",
+ "robusta_data_structures",
  "robusta_span",
  "robusta_syntax",
 ]

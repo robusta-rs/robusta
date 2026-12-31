@@ -15,6 +15,7 @@ fn traditional_examples_format_each_java_context() {
         ("int   x=1;", "int x = 1;"),
         ("public void f(){run();}", "public void f() {\n *   run();\n * }"),
         ("class B{int x=1;}", "class B {\n *   int x = 1;\n * }"),
+        ("default int size( ){return 0;}", "default int size() {\n *   return 0;\n * }"),
         ("if(ok){run();}", "if (ok) {\n *   run();\n * }"),
     ] {
         for (open, separator, close) in

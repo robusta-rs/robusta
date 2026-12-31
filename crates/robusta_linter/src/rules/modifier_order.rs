@@ -205,26 +205,26 @@ interface H { public default strictfp void i() {} }
     #[test]
     fn annotations_bound_independent_keyword_runs() {
         let report = Tester::new(ModifierOrder::NAME).fixes(
-            "static final @Deprecated strictfp private class A {}",
-            "static final @Deprecated private strictfp class A {}",
+            "class A { static final @Deprecated strictfp private class B {} }",
+            "class A { static final @Deprecated private strictfp class B {} }",
         );
 
-        insta::assert_snapshot!(report, @r#"1:26: warning[modifier-order]: modifiers are not in the canonical order ("strictfp private")"#);
+        insta::assert_snapshot!(report, @r#"1:36: warning[modifier-order]: modifiers are not in the canonical order ("strictfp private")"#);
     }
 
     #[test]
     fn preserves_original_modifier_spelling_when_reordering() {
         let report = Tester::new(ModifierOrder::NAME)
-            .fixes(r"static p\u0075blic class A {}", r"p\u0075blic static class A {}");
+            .fixes(r"abstract p\u0075blic class A {}", r"p\u0075blic abstract class A {}");
 
-        insta::assert_snapshot!(report, @r#"1:1: warning[modifier-order]: modifiers are not in the canonical order ("static p\\u0075blic")"#);
+        insta::assert_snapshot!(report, @r#"1:1: warning[modifier-order]: modifiers are not in the canonical order ("abstract p\\u0075blic")"#);
     }
 
     #[test]
     fn applies_to_nested_declarations_and_variable_positions() {
         let source = r"public class A {
             static public int field;
-            final public A() {}
+            final protected class B {}
             synchronized public void method(final @Deprecated String value) {
                 final @Deprecated String local = value;
                 for (final @Deprecated String item : values) {}
@@ -235,7 +235,7 @@ interface H { public default strictfp void i() {} }
             source,
             r"public class A {
             public static int field;
-            public final A() {}
+            protected final class B {}
             public synchronized void method(final @Deprecated String value) {
                 final @Deprecated String local = value;
                 for (final @Deprecated String item : values) {}
@@ -245,7 +245,7 @@ interface H { public default strictfp void i() {} }
 
         insta::assert_snapshot!(report, @r#"
         2:13: warning[modifier-order]: modifiers are not in the canonical order ("static public")
-        3:13: warning[modifier-order]: modifiers are not in the canonical order ("final public")
+        3:13: warning[modifier-order]: modifiers are not in the canonical order ("final protected")
         4:13: warning[modifier-order]: modifiers are not in the canonical order ("synchronized public")
         "#);
     }

@@ -37,7 +37,7 @@ impl<'a> Parser<'a> {
 
     pub(crate) fn type_pattern(&mut self) -> Box<'a, TypePattern<'a>> {
         let start = self.cur_start();
-        let modifiers = self.modifiers();
+        let modifiers = self.variable_modifiers();
         let ty = self.variable_type();
         let name = self.binding_identifier("a pattern variable name");
         let declarator = VariableDeclarator::new(name.span, name, Vec::new_in(self), None, self);

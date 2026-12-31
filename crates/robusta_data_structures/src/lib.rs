@@ -8,5 +8,8 @@ mod assert_unchecked;
 #[cfg(feature = "code_buffer")]
 pub mod code_buffer;
 
+#[cfg(feature = "fieldless_enum")]
+pub mod fieldless_enum;
+
 #[cfg(feature = "types")]
 pub mod types;

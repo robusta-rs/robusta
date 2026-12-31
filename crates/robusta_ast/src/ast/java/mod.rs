@@ -2,6 +2,7 @@ use std::cell::Cell;
 
 use robusta_allocator::{Box, Dummy, GetAddress, UnstableAddress, Vec};
 use robusta_ast_macros::ast;
+use robusta_data_structures::fieldless_enum;
 use robusta_span::{ContentEq, GetSpan, Span};
 use robusta_syntax::{
     node::NodeId,
