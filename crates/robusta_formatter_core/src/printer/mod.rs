@@ -1980,7 +1980,7 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
 
                 let group_mode = match group.mode() {
                     _ if flat_ahead => PrintMode::Flat,
-                    mode if mode.is_flat()
+                    mode if (mode.is_flat() || group.line_suffix_expands())
                         && group.first_operand()
                         && self.content == Some(ContentLayout::FirstLine) =>
                     {
@@ -5239,6 +5239,26 @@ Group 1 breaks"
         assert_eq!(print_layouts(6), "x = f(\n  aaaa\n)\n&& b;");
         // 6. As 4, with the first operand broken.
         assert_eq!(print_layouts(5), "x =\n  f(\n    aaaa\n  )\n  && b;");
+    }
+
+    #[test]
+    fn a_line_suffix_after_a_first_operand_leaves_it_on_one_line() {
+        let print = |width| {
+            let code = test_format_with(|f| {
+                let operand = test_format_with(|f| {
+                    write!(f, [parenthesized("f(", "aaaa")]);
+                    write!(f, [line_suffix(&token(" // c")), expand_parent()]);
+                });
+                let operand = group(&operand).first_operand();
+                write!(f, [group(&format_args!(operand, hard_line_break(), token("&& b")))]);
+            });
+            print_assignment(&Allocator::default(), width, &code, false)
+        };
+        // The layouts 3 to 6 of `a_group_that_tries_layouts_takes_the_first_that_fits`.
+        assert_eq!(print(11), "x = f(aaaa) // c\n&& b;");
+        assert_eq!(print(9), "x =\n  f(aaaa) // c\n  && b;");
+        assert_eq!(print(6), "x = f(\n  aaaa\n) // c\n&& b;");
+        assert_eq!(print(5), "x =\n  f(\n    aaaa\n  ) // c\n  && b;");
     }
 
     /// `f(<argument>)`, whose argument orders the layouts of the group `id`.

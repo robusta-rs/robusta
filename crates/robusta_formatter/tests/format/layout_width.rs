@@ -1421,6 +1421,62 @@ fn a_chain_of_two_calls_breaks_before_a_call_whose_lambda_fits_on_its_line() {
 }
 
 #[test]
+fn a_line_comment_after_a_first_operand_leaves_it_on_one_line() {
+    let source = "class A { void m() {
+      boolean ready = isEligible(order.customer(), order.region()) // c
+        && isShippable(order);
+      int count = isEligible(order.customer(), order.region()) // c
+        ? isShippable(order) : other(order, region, 1);
+      List<Order> open = Stream.of(firstOrder, secondOrder) // c
+        .filter(order -> isShippable(order)).sorted(comparing(Order::date)).toList();
+      orders.removeIf(order -> isEligible(order.customer(), order.region()) // c
+        && isShippable(order));
+      boolean late = orders.in(region).of(me).any(Order::late) // c
+        && isShippable(order);
+      boolean shippable = isEligible(order.customerWithAddress(), order.region()) // c
+        && isShippable(order);
+      boolean broken = isEligible(order.customer(), // c
+        order.region()) && isShippable(order);
+    } }";
+    let options =
+        Options { line_width: line_width(50), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        boolean ready =
+          isEligible(order.customer(), order.region()) // c
+          && isShippable(order);
+        int count =
+          isEligible(order.customer(), order.region()) // c
+            ? isShippable(order)
+            : other(order, region, 1);
+        List<Order> open =
+          Stream.of(firstOrder, secondOrder) // c
+            .filter(order -> isShippable(order))
+            .sorted(comparing(Order::date))
+            .toList();
+        orders.removeIf(order ->
+          isEligible(order.customer(), order.region()) // c
+          && isShippable(order)
+        );
+        boolean late =
+          orders.in(region).of(me).any(Order::late) // c
+          && isShippable(order);
+        boolean shippable = isEligible(
+          order.customerWithAddress(),
+          order.region()
+        ) // c
+          && isShippable(order);
+        boolean broken = isEligible(
+          order.customer(), // c
+          order.region()
+        ) && isShippable(order);
+      }
+    }
+    ");
+}
+
+#[test]
 fn only_a_comment_before_a_chains_stream_call_keeps_it_apart() {
     let source = "class C { \
                   Object a() { return orders // open\n.stream().filter(order -> order.isOpen()).toList(); } \

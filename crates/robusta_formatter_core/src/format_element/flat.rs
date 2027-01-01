@@ -22,7 +22,7 @@ use crate::GroupId;
 
 use super::{
     FormatElement, Interned, LineMode, PrintMode,
-    tag::{Group, GroupMode, PROPAGATED, Tag},
+    tag::{Group, GroupMode, LINE_SUFFIX_EXPANDS, PROPAGATED, Tag},
 };
 
 /// A group in it that [nests layouts](Group::nests_layouts) decides its layout again when printed in a flat group.
@@ -36,7 +36,7 @@ const LEAD_LINE: u32 = 1 << 5;
 const TRAIL_SPACE: u32 = 1 << 6;
 const TRAIL_LINE: u32 = 1 << 7;
 const NESTED_IDS: u32 = 1 << 8;
-/// (bit 9 is `HAS_TEXT` while summarizing)
+/// (bit 9 is `HAS_TEXT` while summarizing, and `LINE_SUFFIX_EXPANDS` in an expanded group)
 const WIDTH_SHIFT: u32 = 10;
 const WIDTH_MAX: u32 = 0xFF;
 /// Number of elements up to the end tag, plus one. 0: not in one slice, or too long.
@@ -214,6 +214,11 @@ impl Flat {
 }
 
 impl Group {
+    /// Expands the group, whose bits hold only how it expands from then on.
+    fn propagate_expansion(&self) {
+        self.set_bits(self.bits() & LINE_SUFFIX_EXPANDS | PROPAGATED | COMPUTED);
+    }
+
     /// Whether the mode is final: an expanded group stays expanded.
     #[inline]
     pub(crate) fn is_computed(&self) -> bool {
@@ -441,7 +446,7 @@ impl<'a> Analyzer<'a> {
     fn expand(&mut self, from: usize) {
         for frame in self.frames.drain(from..) {
             if let FrameKind::Group(group) = frame.kind {
-                group.set_bits(PROPAGATED | COMPUTED);
+                group.propagate_expansion();
             }
         }
     }
@@ -464,7 +469,7 @@ impl<'a> Analyzer<'a> {
         self.kept_expansions += 1;
         for frame in &mut self.frames[boundary + 1..] {
             if let FrameKind::Group(group) = frame.kind {
-                group.set_bits(PROPAGATED | COMPUTED);
+                group.propagate_expansion();
                 frame.kind = FrameKind::Expanded;
             }
         }
@@ -520,6 +525,12 @@ impl<'a> Analyzer<'a> {
                     }
                 },
                 FormatElement::ExpandParent => {
+                    if matches!(slice[..i - 1].last(), Some(FormatElement::Tag(Tag::EndLineSuffix)))
+                        && let Some(Frame { kind: FrameKind::Group(group), .. }) =
+                            self.frames.last()
+                    {
+                        group.set_bits(LINE_SUFFIX_EXPANDS);
+                    }
                     if let Some(stop) = self.expands() {
                         return stop;
                     }

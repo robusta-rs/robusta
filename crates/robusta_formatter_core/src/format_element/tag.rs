@@ -237,6 +237,8 @@ impl GroupMode {
 /// expansion into a group written with a flat mode: its mode is then
 /// [`GroupMode::Propagated`].
 pub(super) const PROPAGATED: u32 = 1;
+/// The bit set with [`PROPAGATED`] for [`Group::line_suffix_expands`].
+pub(super) const LINE_SUFFIX_EXPANDS: u32 = 1 << 9;
 
 const FITS_ALL_LINES: u8 = 1 << 0;
 const FITS_LAST_LINE: u8 = 1 << 1;
@@ -430,6 +432,13 @@ impl Group {
     #[inline]
     pub fn mode(&self) -> GroupMode {
         if self.bits.get() & PROPAGATED == 0 { self.mode } else { GroupMode::Propagated }
+    }
+
+    /// Whether the first element that expands the group is a line suffix
+    /// written directly in it, such as a `//` comment after its content. The
+    /// content before the suffix prints flat where it fits.
+    pub(crate) fn line_suffix_expands(&self) -> bool {
+        self.bits.get() & LINE_SUFFIX_EXPANDS != 0
     }
 
     #[inline]
