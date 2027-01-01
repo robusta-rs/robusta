@@ -441,8 +441,22 @@ pub fn format_documentation_comments_before(
 /// there was one: the brackets then break, with the closing one on a line of
 /// its own.
 pub fn format_opening_bracket_comment(pos: u32, f: &mut JavaFormatter<'_, '_>) -> bool {
+    write_opening_bracket_comment(pos, TrailingRun::Trailing, f)
+}
+
+/// [`format_opening_bracket_comment`] for a bracket that a line break always
+/// follows, so the comment need not break the brackets.
+pub fn format_opening_bracket_comment_before_break(pos: u32, f: &mut JavaFormatter<'_, '_>) {
+    write_opening_bracket_comment(pos, TrailingRun::Dangling, f);
+}
+
+fn write_opening_bracket_comment(
+    pos: u32,
+    run: TrailingRun,
+    f: &mut JavaFormatter<'_, '_>,
+) -> bool {
     let comments = f.comments().opening_bracket_line_comment(pos);
-    format_trailing_comments_impl(comments, TrailingRun::Trailing, f);
+    format_trailing_comments_impl(comments, run, f);
     if let Some(&comment) = comments.first() {
         format_blank_line_after_bracket_comment(comment, f);
     }

@@ -151,6 +151,71 @@ void main() {}
 }
 
 #[test]
+fn array_initializers_of_numbers_lay_out_their_rows_as_without_a_comment_after_the_opening_brace() {
+    let source = "float[] identity = { // no rotation
+    1, 0, 0,
+    0, 1, 0,
+    0, 0, 1,
+};
+
+int[] codes = { // the codes
+    10000, 10001, 10002, 10003, 10004, 10005, 10006, 10007,
+    10008, 10009, 10010, 10011, 10012, 10013, 10014, 10015,
+    10016, 10017,
+};
+
+void main() {}
+";
+    let options = Options { line_width: line_width(50), ..Options::default() };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    float[] identity = { // no rotation
+      1, 0, 0,
+      0, 1, 0,
+      0, 0, 1,
+    };
+
+    int[] codes = { // the codes
+      10000, 10001, 10002, 10003, 10004, 10005, 10006,
+      10007, 10008, 10009, 10010, 10011, 10012, 10013,
+      10014, 10015, 10016, 10017,
+    };
+
+    void main() {}
+    ");
+}
+
+#[test]
+fn array_initializers_of_numbers_break_after_a_comment_even_if_they_fit_on_one_line() {
+    let source = "@X({ // ids
+    100000, 200000, 300000, 4000000,
+    3, 4, 5, 6,
+})
+class A {}
+
+@X({
+    100000, 200000, 300000, 4000000,
+    3, 4, 5, 6,
+})
+class B {}
+";
+    let options = Options {
+        line_width: line_width(50),
+        indent_width: indent_width(24),
+        ..Options::default()
+    };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    @X({ // ids
+                            100000, 200000, 300000,
+                            4000000, 3, 4, 5, 6,
+    })
+    class A {}
+
+    @X({100000, 200000, 300000, 4000000, 3, 4, 5, 6})
+    class B {}
+    ");
+}
+
+#[test]
 fn array_initializers_of_numbers_keep_their_rows_whatever_follows_the_closing_brace() {
     let source = "class A { int total = sum(new int[] {
       1, 2,

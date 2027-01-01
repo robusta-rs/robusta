@@ -7,6 +7,7 @@ use robusta_formatter_core::{GroupId, best_fitting, format_args, write};
 use crate::ast_nodes::{AstNode, AstNodeListElement};
 use crate::formatter::prelude::*;
 use crate::formatter::separated::{format_empty_brackets, format_opening_bracket};
+use crate::formatter::trivia::format_opening_bracket_comment_before_break;
 use crate::print::FormatWrite;
 use crate::print::array_element_list::{
     ArrayElementList, ArrayLayout, can_concisely_print_array_list, write_filled,
@@ -63,7 +64,7 @@ where
             let group_id = f.state().group_id("array");
             let layout = match self.rows {
                 Some(width) if self.numbers => {
-                    write_number_rows(self.elements, width, &open, group_id, f);
+                    write_number_rows(self.elements, width, first.span().start, group_id, f);
                     return;
                 }
                 Some(width) => ArrayLayout::Rows(width),
@@ -89,14 +90,18 @@ where
 fn write_number_rows<'a, 'b, T: AstNodeListElement>(
     elements: &'b AstNode<'b, 'a, Vec<'a, T>>,
     width: usize,
-    open: &impl Format<'a, JavaFormatContext<'a>>,
+    first_start: u32,
     group_id: GroupId,
     f: &mut JavaFormatter<'_, 'a>,
 ) where
     AstNode<'b, 'a, T>: Format<'a, JavaFormatContext<'a>>,
 {
+    let has_comment_after_open = !f.comments().opening_bracket_line_comment(first_start).is_empty();
     // Each layout writes the same elements, so each is formatted once.
-    let open = f.intern(open);
+    let open = f.intern(&format_with(|f| {
+        "{".fmt(f);
+        format_opening_bracket_comment_before_break(first_start, f);
+    }));
     let entries = RowEntry::format_all(elements, width, elements.parent().span().end, f);
     // Filled, a line comment after a row breaks the list, as it does after
     // any element.
@@ -132,8 +137,10 @@ fn write_number_rows<'a, 'b, T: AstNodeListElement>(
                 &trailing_comma,
             );
         });
+        // The comment after the `{` does not break the group itself.
         group(&format_args!(open, indent(&filled), soft_line_break()))
             .with_group_id(Some(group_id))
+            .should_expand(has_comment_after_open)
             .fmt(f);
         "}".fmt(f);
     });
