@@ -26,18 +26,24 @@ pub(super) struct Group<'a> {
     /// The comments before its first member, on lines of their own.
     pub(super) comments: Option<FormatElement<'a>>,
     pub(super) members: Option<FormatElement<'a>>,
+    /// The comments behind its last member, on that member's line.
+    pub(super) trailing_comments: Option<FormatElement<'a>>,
 }
 
 impl<'a> Group<'a> {
-    /// Formats `members`, with no comments before them.
+    /// Formats `members`, with no comments around them.
     pub(super) fn new(
         members: &impl Format<'a, JavaFormatContext<'a>>,
         f: &mut JavaFormatter<'_, 'a>,
     ) -> Self {
-        Self { comments: None, members: f.intern(members) }
+        Self { comments: None, members: f.intern(members), trailing_comments: None }
     }
 
-    /// The members, without the comments before them.
+    fn elements(&self) -> impl Iterator<Item = &FormatElement<'a>> {
+        [&self.comments, &self.members, &self.trailing_comments].into_iter().flatten()
+    }
+
+    /// The members, without the comments around them.
     pub(super) fn format_members(&self) -> impl Format<'a, JavaFormatContext<'a>> {
         format_with(|f| {
             if let Some(members) = &self.members {
@@ -48,7 +54,7 @@ impl<'a> Group<'a> {
 }
 
 pub(super) fn write_group<'a>(f: &mut JavaFormatter<'_, 'a>, group: &Group<'a>) {
-    for element in [&group.comments, &group.members].into_iter().flatten() {
+    for element in group.elements() {
         f.write_element(element.clone());
     }
 }
@@ -72,6 +78,11 @@ pub(super) struct TailLines<'t, 'a> {
 impl<'a> TailLines<'_, 'a> {
     fn write_lines(&self, f: &mut JavaFormatter<'_, 'a>, groups: Range<usize>, line: Line) {
         for index in groups {
+            // Outside the group of the first line, which a `//` comment would break.
+            let previous = index.checked_sub(1).map(|index| &self.tail[index]);
+            if let Some(comments) = previous.and_then(|group| group.trailing_comments.as_ref()) {
+                f.write_element(comments.clone());
+            }
             if self.empty_lines[index] {
                 write!(f, [empty_line()]);
             } else {
@@ -116,7 +127,7 @@ pub fn follows_blank_line(target: &Expression<'_>, gap: &str) -> bool {
 }
 
 pub(super) fn will_break(group: &Group<'_>) -> bool {
-    [&group.comments, &group.members].into_iter().flatten().any(FormatElement::will_break)
+    group.elements().any(FormatElement::will_break)
 }
 
 /// What a chain member is, as [`MemberGroups`] reads it.
