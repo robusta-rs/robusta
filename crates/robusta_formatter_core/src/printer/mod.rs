@@ -1978,8 +1978,11 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     return Ok(Fits::Maybe);
                 }
 
+                // In a flat variant, such a group is measured as without the line suffixes.
+                let breaks_at_line_suffix =
+                    args.mode().is_flat() && group.only_line_suffixes_expand();
                 let group_mode = match group.mode() {
-                    _ if flat_ahead => PrintMode::Flat,
+                    _ if flat_ahead || breaks_at_line_suffix => PrintMode::Flat,
                     mode if (mode.is_flat() || group.line_suffix_expands())
                         && group.first_operand()
                         && self.content == Some(ContentLayout::FirstLine) =>
@@ -2019,7 +2022,8 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
                     TagKind::Group,
                     args.with_print_mode(group_mode)
                         .with_fits_all_lines(group.fits_all_lines())
-                        .with_fits_last_line(group.fits_last_line()),
+                        .with_fits_last_line(group.fits_last_line())
+                        .with_breaks_at_line_suffix(breaks_at_line_suffix),
                 );
                 if self.group_break_ahead {
                     self.break_ahead_depth += 1;
@@ -2067,10 +2071,12 @@ impl<'a, 'print> FitsMeasurer<'a, 'print> {
 
             FormatElement::Tag(StartLineSuffix) => {
                 self.queue.skip_content(TagKind::LineSuffix);
-                if !self.state.has_line_suffix {
-                    self.state.line_suffix_after_content = !args.mode().is_flat();
+                if !args.breaks_at_line_suffix() {
+                    if !self.state.has_line_suffix {
+                        self.state.line_suffix_after_content = !args.mode().is_flat();
+                    }
+                    self.state.has_line_suffix = true;
                 }
-                self.state.has_line_suffix = true;
             }
 
             FormatElement::Tag(tag @ StartFill) => {
@@ -5259,6 +5265,47 @@ Group 1 breaks"
         assert_eq!(print(9), "x =\n  f(aaaa) // c\n  && b;");
         assert_eq!(print(6), "x = f(\n  aaaa\n) // c\n&& b;");
         assert_eq!(print(5), "x =\n  f(\n    aaaa\n  ) // c\n  && b;");
+    }
+
+    #[test]
+    fn a_variant_is_measured_as_without_the_line_suffix_that_expands_a_group_in_it() {
+        let print = |width| {
+            let arguments = test_format_with(|f| {
+                write!(f, [soft_line_break(), token("a,"), line_suffix(&token(" // c"))]);
+                write!(f, [expand_parent(), soft_line_break_or_space(), token("b")]);
+            });
+            let call = test_format_with(|f| {
+                write!(
+                    f,
+                    [group(&format_args!(
+                        token("f("),
+                        indent(&arguments),
+                        soft_line_break(),
+                        token(")")
+                    ))]
+                );
+            });
+            let content = test_format_with(|f| {
+                write!(
+                    f,
+                    [
+                        best_fitting![
+                            format_args!(token("x."), call),
+                            format_args!(token("x"), hard_line_break(), token("."), call)
+                        ],
+                        // The line breaks of the group print the suffix, so the boundary adds none.
+                        line_suffix_boundary(),
+                        token(" {")
+                    ]
+                );
+            });
+            let options =
+                PrinterOptions { print_width: PrintWidth::new(width), ..PrinterOptions::default() };
+            format_simple_with_options(&Allocator::default(), &content, options).into_code()
+        };
+        // `x.f(a, b) {`
+        assert_eq!(print(11), "x.f(\n  a, // c\n  b\n) {");
+        assert_eq!(print(10), "x\n.f(\n  a, // c\n  b\n) {");
     }
 
     /// `f(<argument>)`, whose argument orders the layouts of the group `id`.

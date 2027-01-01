@@ -37,6 +37,9 @@ pub(super) struct PrintElementArgs {
     /// Set by a `fits_last_line` group on its own frame: its end measures its last line, also
     /// inside another such group.
     ends_last_line: bool,
+    /// Set by a group measured flat although line suffixes in it expand it: its line breaks
+    /// print them, so none is pending after it.
+    breaks_at_line_suffix: bool,
     /// Set by an `indent_if_group_breaks` on its own frame: whether its start tag indented,
     /// so that its end tag undoes exactly that (its group can change mode in between)
     indented: bool,
@@ -85,6 +88,15 @@ impl PrintElementArgs {
         self.ends_last_line
     }
 
+    pub(super) fn breaks_at_line_suffix(self) -> bool {
+        self.breaks_at_line_suffix
+    }
+
+    pub(super) fn with_breaks_at_line_suffix(mut self, breaks_at_line_suffix: bool) -> Self {
+        self.breaks_at_line_suffix |= breaks_at_line_suffix;
+        self
+    }
+
     pub(super) fn indented(self) -> bool {
         self.indented
     }
@@ -102,6 +114,7 @@ impl Default for PrintElementArgs {
             fits_all_lines: false,
             fits_last_line: false,
             ends_last_line: false,
+            breaks_at_line_suffix: false,
             indented: false,
         }
     }
