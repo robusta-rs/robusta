@@ -83,7 +83,7 @@ impl<'a> Parser<'a> {
                 starts_line || wraps && end.contains(|ch: char| ch.is_ascii_whitespace());
             // A `<pre>` or `<table>` is kept as written with its content.
             if is_whole && !starts_preformatted(&self.content[start..]) {
-                self.parts.whole_html_tags.push(tag);
+                self.parts.whole_tags.push(tag);
             }
             if starts_line {
                 self.line(form);
@@ -104,17 +104,7 @@ impl<'a> Parser<'a> {
         let text = &self.content[tag.clone()];
         let brace_or_entity = text.rfind(['&', '{']).map(|offset| offset + 1);
         let quote = values.iter().rfind(|value| text[value.start..].starts_with(['"', '\'']));
-        let inline_text = inline_tags.iter().map(|inline| {
-            let Range { start, end } = inline.range();
-            // White space before the `}` is text in the tags that hold inline tags, and the name
-            // of a system property is not text.
-            let end = match inline.name() {
-                "link" | "linkplain" | "return" | "summary" => end,
-                "systemProperty" => start,
-                _ => self.content[..end - 1].trim_ascii_end().len(),
-            };
-            end - tag.start
-        });
+        let inline_text = inline_tags.iter().map(|inline| self.inline_text_end(inline) - tag.start);
         let start = inline_text.chain(brace_or_entity).chain(quote.map(|value| value.start + 1));
         &text[start.max().unwrap_or(0)..]
     }

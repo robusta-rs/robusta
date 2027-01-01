@@ -1,6 +1,7 @@
 use std::ops::Range;
 
 use cow_utils::CowUtils;
+use robusta_syntax::identifier::is_horizontal_whitespace_char;
 
 use crate::parser::{
     javadoc_tag::{Tag, TagForm},
@@ -34,8 +35,28 @@ impl Parser<'_> {
         let body_end = self.position - usize::from(closed);
         let text = &self.content[name.start..body_end];
         let tag = parse_tag(TagForm::Inline, text, start..self.position);
-        self.parts.tags.insert(index, Tag { closed, ..tag });
+        let tag = Tag { closed, ..tag };
+        if self.rest().trim_start_matches(is_horizontal_whitespace_char).starts_with('@')
+            && self.content[self.inline_text_end(&tag)..self.position]
+                .contains(|ch: char| ch.is_ascii_whitespace())
+        {
+            self.parts.whole_tags.push(tag.range());
+        }
+        self.parts.tags.insert(index, tag);
         closed
+    }
+
+    /// The end of the text of the closed inline `tag`, after which a line break makes javadoc read
+    /// the text after the tag as the start of a line.
+    pub(super) fn inline_text_end(&self, tag: &Tag) -> usize {
+        let Range { start, end } = tag.range();
+        // White space before the `}` is text in the tags that hold inline tags, and the name of a
+        // system property is not text.
+        match tag.name() {
+            "link" | "linkplain" | "return" | "summary" => end,
+            "systemProperty" => start,
+            _ => self.content[..end - 1].trim_ascii_end().len(),
+        }
     }
 
     /// Step over what the inline tag `name` names, up to a brace in it: the reference of a link, whose

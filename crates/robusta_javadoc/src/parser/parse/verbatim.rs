@@ -28,10 +28,10 @@ pub fn merge_ranges(ranges: &mut Vec<Range<usize>>) {
 }
 
 /// The regions of a traditional comment that are kept as written: `<pre>` and `<table>` elements,
-/// fences, HTML comments, whole HTML tags, and the literals among the tags. No element or fence
+/// fences, HTML comments, whole tags, and the literals among the tags. No element or fence
 /// starts or ends in an attribute value.
 pub fn verbatim_ranges(content: &mut Cow<'_, str>, parts: &JavadocParts) -> Vec<Range<usize>> {
-    let mut literals = [&parts.html_comments[..], &parts.whole_html_tags].concat();
+    let mut literals = [&parts.html_comments[..], &parts.whole_tags].concat();
     literals.extend(parts.tags.iter().filter(|tag| tag.is_literal()).map(Tag::range));
     merge_ranges(&mut literals);
     let mut literals = literals.into_iter().peekable();

@@ -2467,6 +2467,71 @@ class I {}
     "#);
 }
 
+/// Where the `}` of an inline tag starts a line, javadoc reads an `@` after it as if it did too.
+#[test]
+fn traditional_javadoc_keeps_an_inline_tag_before_an_at_sign_whole() {
+    let source = "/** Wrapping puts no line break in the {@index term } @Override */
+class A {}
+
+/** Wrapping puts no line break in this {@foo term } @Override */
+class B {}
+
+/** Nor a break in this either {@systemProperty a.b } @Override */
+class C {}
+
+/** White space is text in the label of {@link A a label } @Override */
+class D {}
+
+/** Without an at sign, the tag wraps {@index term } Override */
+class E {}
+
+/**
+ * a {@index term
+ * } @since 1
+ */
+class F {}
+";
+    let options = Options { line_width: line_width(50), ..settings(JavadocOptions::default()) };
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * Wrapping puts no line break in the
+     * {@index term } @Override
+     */
+    class A {}
+
+    /**
+     * Wrapping puts no line break in this
+     * {@foo term } @Override
+     */
+    class B {}
+
+    /**
+     * Nor a break in this either
+     * {@systemProperty a.b } @Override
+     */
+    class C {}
+
+    /**
+     * White space is text in the label of {@link A a
+     * label } @Override
+     */
+    class D {}
+
+    /**
+     * Without an at sign, the tag wraps {@index term
+     * } Override
+     */
+    class E {}
+
+    /**
+     * a
+     * {@index term
+     * } @since 1
+     */
+    class F {}
+    ");
+}
+
 #[test]
 fn block_tags_that_could_close_html_stay_in_order() {
     let options = Options { javadoc: Some(JavadocOptions::default()), ..Options::default() };
