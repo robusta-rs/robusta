@@ -38,6 +38,7 @@ pub fn traditional_blocks(structure: &Structure<'_>) -> Vec<Block> {
         ranges.iter().filter(|range| content[(*range).clone()].contains('\n')).cloned().partition(
             |range| {
                 parts.tags.iter().any(|tag| tag.range() == *range && !tag.is_block())
+                    && !parts.whole_tags.contains(range)
                     && wraps(content, range)
             },
         );
@@ -311,7 +312,7 @@ pub fn intersects(left: &Range<usize>, right: Range<usize>) -> bool {
 
 /// Whether the text of the inline tag at `range` in `content` means the same on other lines.
 fn wraps(content: &str, range: &Range<usize>) -> bool {
-    let (before, after) = (&content[..range.start], &content[range.end..]);
+    let before = &content[..range.start];
     let text = content[range.start + "{@".len()..range.end - "}".len()]
         .trim_start_matches(tag_name_character);
     // Where nothing else separates them, a line break after the name shows as a space between the
@@ -320,11 +321,7 @@ fn wraps(content: &str, range: &Range<usize>) -> bool {
         && !before.is_empty()
         && !before.ends_with(|ch: char| ch.is_ascii_whitespace())
         && !ends_with_block_element_tag(before);
-    // After a `}` that starts a line, javadoc reads an `@` as if it started the line. Wrapping can
-    // put any `}` after white space there.
-    let starts_line = text.ends_with(|ch: char| ch.is_ascii_whitespace())
-        && after.trim_start_matches(is_horizontal_whitespace_char).starts_with('@');
-    !separates && !starts_line
+    !separates
 }
 
 #[cfg(test)]

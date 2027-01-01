@@ -32,9 +32,9 @@ pub struct JavadocParts {
     pub html_comments: Vec<Range<usize>>,
     /// The attribute values of the HTML tags of a traditional comment, with their quotes.
     pub attribute_values: Vec<Range<usize>>,
-    /// The HTML tags of a traditional comment that keep their line breaks and get no other, since
-    /// a line break in one can make the `@` after it start a line.
-    pub whole_html_tags: Vec<Range<usize>>,
+    /// The HTML tags and inline tags that keep their line breaks and get no other in a traditional
+    /// comment, since a line break in one can make the `@` after it start a line.
+    pub whole_tags: Vec<Range<usize>>,
     /// Whether the block tags of a traditional comment, in another order, could close a `<!--` or an
     /// HTML tag that is text.
     pub has_unclosed_html: bool,
