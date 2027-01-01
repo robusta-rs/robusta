@@ -1477,6 +1477,68 @@ fn a_line_comment_after_a_first_operand_leaves_it_on_one_line() {
 }
 
 #[test]
+fn a_line_comment_between_the_arguments_of_a_chains_last_call_leaves_its_breaks() {
+    let source = "class A { void m() {
+      order.customer.addresses().replaceShipping(findAddress(order, region), // c
+        order.customer.defaults().shippingAddress());
+      order.customer.addresses().replaceShipping( // c
+        findAddress(order, region), order.customer.defaults().shippingAddress());
+      order.customer.addresses().replace(first, // c
+        second);
+      if (order.customer.addresses().has(first, // c
+        second)) { ship(order); }
+      order.customer.addresses().update(first, // c
+        second, address -> { ship(order, address); });
+      order.customer.addresses().replaceShipping(first, // c
+        switch (region) { case EU -> second; default -> third; });
+    } }";
+    let options =
+        Options { line_width: line_width(60), indent_width: indent_width(2), ..Options::default() };
+    assert_snapshot!(format_stable_with_options(source, &options), @"
+    class A {
+      void m() {
+        order.customer
+          .addresses()
+          .replaceShipping(
+            findAddress(order, region), // c
+            order.customer.defaults().shippingAddress()
+          );
+        order.customer
+          .addresses()
+          .replaceShipping( // c
+            findAddress(order, region),
+            order.customer.defaults().shippingAddress()
+          );
+        order.customer.addresses().replace(
+          first, // c
+          second
+        );
+        if (order.customer.addresses().has(
+          first, // c
+          second
+        )) {
+          ship(order);
+        }
+        order.customer.addresses().update(
+          first, // c
+          second,
+          address -> {
+            ship(order, address);
+          }
+        );
+        order.customer.addresses().replaceShipping(
+          first, // c
+          switch (region) {
+            case EU -> second;
+            default -> third;
+          }
+        );
+      }
+    }
+    ");
+}
+
+#[test]
 fn only_a_comment_before_a_chains_stream_call_keeps_it_apart() {
     let source = "class C { \
                   Object a() { return orders // open\n.stream().filter(order -> order.isOpen()).toList(); } \

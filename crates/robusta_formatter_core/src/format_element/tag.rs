@@ -239,6 +239,8 @@ impl GroupMode {
 pub(super) const PROPAGATED: u32 = 1;
 /// The bit set with [`PROPAGATED`] for [`Group::line_suffix_expands`].
 pub(super) const LINE_SUFFIX_EXPANDS: u32 = 1 << 9;
+/// The bit set with [`LINE_SUFFIX_EXPANDS`] for [`Group::only_line_suffixes_expand`].
+pub(super) const ONLY_LINE_SUFFIXES_EXPAND: u32 = 1 << 10;
 
 const FITS_ALL_LINES: u8 = 1 << 0;
 const FITS_LAST_LINE: u8 = 1 << 1;
@@ -439,6 +441,12 @@ impl Group {
     /// content before the suffix prints flat where it fits.
     pub(crate) fn line_suffix_expands(&self) -> bool {
         self.bits.get() & LINE_SUFFIX_EXPANDS != 0
+    }
+
+    /// Whether the group [expands at a line suffix](Self::line_suffix_expands)
+    /// and would not expand without its line suffixes.
+    pub(crate) fn only_line_suffixes_expand(&self) -> bool {
+        self.bits.get() & ONLY_LINE_SUFFIXES_EXPAND != 0
     }
 
     #[inline]

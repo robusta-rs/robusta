@@ -21,8 +21,8 @@ use rustc_hash::FxHashSet;
 use crate::GroupId;
 
 use super::{
-    FormatElement, Interned, LineMode, PrintMode,
-    tag::{Group, GroupMode, LINE_SUFFIX_EXPANDS, PROPAGATED, Tag},
+    FormatElement, FormatElements, Interned, LineMode, PrintMode,
+    tag::{Group, GroupMode, LINE_SUFFIX_EXPANDS, ONLY_LINE_SUFFIXES_EXPAND, PROPAGATED, Tag},
 };
 
 /// A group in it that [nests layouts](Group::nests_layouts) decides its layout again when printed in a flat group.
@@ -36,7 +36,8 @@ const LEAD_LINE: u32 = 1 << 5;
 const TRAIL_SPACE: u32 = 1 << 6;
 const TRAIL_LINE: u32 = 1 << 7;
 const NESTED_IDS: u32 = 1 << 8;
-/// (bit 9 is `HAS_TEXT` while summarizing, and `LINE_SUFFIX_EXPANDS` in an expanded group)
+/// (bit 9 is `HAS_TEXT` while summarizing;
+/// in an expanded group, bits 9 and 10 are `LINE_SUFFIX_EXPANDS` and `ONLY_LINE_SUFFIXES_EXPAND`)
 const WIDTH_SHIFT: u32 = 10;
 const WIDTH_MAX: u32 = 0xFF;
 /// Number of elements up to the end tag, plus one. 0: not in one slice, or too long.
@@ -216,7 +217,8 @@ impl Flat {
 impl Group {
     /// Expands the group, whose bits hold only how it expands from then on.
     fn propagate_expansion(&self) {
-        self.set_bits(self.bits() & LINE_SUFFIX_EXPANDS | PROPAGATED | COMPUTED);
+        let line_suffix_bits = LINE_SUFFIX_EXPANDS | ONLY_LINE_SUFFIXES_EXPAND;
+        self.set_bits(self.bits() & line_suffix_bits | PROPAGATED | COMPUTED);
     }
 
     /// Whether the mode is final: an expanded group stays expanded.
@@ -341,6 +343,24 @@ impl Tag {
 #[inline]
 pub fn ends_group_at(elements: &[FormatElement<'_>], start: usize, len: usize) -> bool {
     matches!(elements.get(start + len), Some(FormatElement::Tag(Tag::EndGroup)))
+}
+
+/// Whether something other than a line suffix expands the group whose content goes on with `elements`.
+fn expands_without_line_suffixes(elements: &[FormatElement<'_>]) -> bool {
+    let mut depth = 0usize;
+    let mut after_line_suffix = false;
+    for element in elements {
+        match element {
+            FormatElement::Tag(Tag::EndGroup) if depth == 0 => return false,
+            FormatElement::Tag(Tag::EndGroup) => depth -= 1,
+            FormatElement::ExpandParent if after_line_suffix => {}
+            element if element.will_break() => return true,
+            FormatElement::Tag(Tag::StartGroup(_)) => depth += 1,
+            _ => {}
+        }
+        after_line_suffix = matches!(element, FormatElement::Tag(Tag::EndLineSuffix));
+    }
+    false
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -529,7 +549,11 @@ impl<'a> Analyzer<'a> {
                         && let Some(Frame { kind: FrameKind::Group(group), .. }) =
                             self.frames.last()
                     {
-                        group.set_bits(LINE_SUFFIX_EXPANDS);
+                        let mut bits = LINE_SUFFIX_EXPANDS;
+                        if !expands_without_line_suffixes(&slice[i..]) {
+                            bits |= ONLY_LINE_SUFFIXES_EXPAND;
+                        }
+                        group.set_bits(bits);
                     }
                     if let Some(stop) = self.expands() {
                         return stop;
