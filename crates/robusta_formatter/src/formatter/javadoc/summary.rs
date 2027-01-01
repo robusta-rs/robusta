@@ -51,7 +51,7 @@ fn summary_end(
             return end;
         }
         if !flow.starts_in_inline_tag {
-            text = hide_tags_and_html_comments(flow, &blocks[index + 1..], kind).into_iter();
+            text = hide_tags_and_declarations(flow, &blocks[index + 1..], kind).into_iter();
         }
         let atoms = text.by_ref().take(flow.atoms.len()).collect::<Vec<_>>();
         let block_element = paragraph_html_tags && flow.starts_with_block_element();
@@ -98,9 +98,9 @@ fn summary_end(
 }
 
 /// The atoms of `flow` and the text of the blocks in `next` that continue its last inline tag or
-/// HTML comment, with each tag and comment replaced by as many `_`, since it holds no break.
+/// markup declaration, with each of them replaced by as many `_`, since it holds no break.
 /// Javadoc ends the summary at `{@return` and `{@summary`, which stay.
-fn hide_tags_and_html_comments(flow: &Flow, next: &[Block], kind: JavadocKind) -> Vec<String> {
+fn hide_tags_and_declarations(flow: &Flow, next: &[Block], kind: JavadocKind) -> Vec<String> {
     let next_lines = next
         .iter()
         .map_while(|block| match block {
@@ -111,11 +111,17 @@ fn hide_tags_and_html_comments(flow: &Flow, next: &[Block], kind: JavadocKind) -
         .flatten();
     let mut text =
         flow.atoms.iter().chain(next_lines).map(String::as_str).collect::<Vec<_>>().join("\n");
-    let JavadocParts { tags, html_comments, attribute_values, .. } = parse_javadoc(&text, kind);
-    for range in tags.iter().map(Tag::range).chain(html_comments).chain(attribute_values) {
+    let JavadocParts { tags, markup_declarations, attribute_values, .. } =
+        parse_javadoc(&text, kind);
+    for range in tags.iter().map(Tag::range).chain(markup_declarations).chain(attribute_values) {
         if !is_summary_tag(&text[range.clone()]) {
-            let hidden =
-                text[range.clone()].bytes().map(|byte| if byte == b'\n' { '\n' } else { '_' });
+            // A CDATA section is text, in which a sentence can end.
+            let is_text = text[range.clone()].starts_with("<![CDATA[");
+            let hidden = text[range.clone()].bytes().map(|byte| match byte {
+                b'\n' => '\n',
+                b'.' | b' ' | b'\t' if is_text => char::from(byte),
+                _ => '_',
+            });
             let hidden = hidden.collect::<String>();
             text.replace_range(range, &hidden);
         }

@@ -34,9 +34,13 @@ pub fn split_tag_name(text: &str) -> Option<(bool, &str, &str)> {
         Some(rest) => (true, rest),
         None => (false, rest),
     };
-    let name_end = rest.find(|ch: char| !ch.is_alphanumeric() && ch != '_').unwrap_or(rest.len());
-    let (name, after_name) = rest.split_at(name_end);
+    let (name, after_name) = split_name(rest);
     Some((closing, name, after_name))
+}
+
+/// Split the name that starts `text` from the text after it.
+fn split_name(text: &str) -> (&str, &str) {
+    text.split_at(text.find(|ch: char| !ch.is_alphanumeric() && ch != '_').unwrap_or(text.len()))
 }
 
 fn is_one_of(name: &str, names: &[&str]) -> bool {
@@ -132,9 +136,18 @@ fn value_end(text: &str, is_end: impl Fn(char) -> bool) -> Option<usize> {
     }
 }
 
-/// Whether `text` starts with `<!--`, which opens an HTML comment.
-pub fn starts_html_comment(text: &str) -> bool {
-    text.starts_with("<!--")
+/// The length of the `<!--`, `<!doctype `, or `<![CDATA[` that starts `text`, and what closes it.
+pub fn markup_declaration(text: &str) -> Option<(usize, &'static str)> {
+    for (opening, closing) in [("<!--", "-->"), ("<![CDATA[", "]]>")] {
+        if text.starts_with(opening) {
+            return Some((opening.len(), closing));
+        }
+    }
+    let (name, after_name) = split_name(text.strip_prefix("<!")?);
+    // javadoc skips the character after the name, even a `>`.
+    let skipped = after_name.chars().next()?;
+    name.eq_ignore_ascii_case("doctype")
+        .then(|| ("<!".len() + name.len() + skipped.len_utf8(), ">"))
 }
 
 /// Whether `text` opens a `<pre>` or `<table>` element.

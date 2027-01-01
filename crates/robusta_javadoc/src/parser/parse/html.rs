@@ -1,25 +1,37 @@
 use std::ops::Range;
 
 use crate::{
-    html::{MalformedTag, block_tag_at, read_tag, starts_preformatted},
+    html::{MalformedTag, block_tag_at, markup_declaration, read_tag, starts_preformatted},
     parser::javadoc_tag::{Tag, TagForm},
 };
 
 use super::Parser;
 
 impl<'a> Parser<'a> {
-    /// Step over an HTML comment, and return whether it is closed.
-    pub(super) fn html_comment(&mut self, form: TagForm) -> bool {
+    /// Step over an HTML comment, a document type, or a CDATA section, and return whether there is
+    /// one.
+    pub(super) fn markup_declaration(&mut self, form: TagForm) -> bool {
         let start = self.position;
-        let text = &self.rest()["<!--".len()..];
-        let Some(length) = text.find("-->") else {
-            self.parts.has_unclosed_html |= self.block_tags_before(start).contains("-->");
+        let Some((opening, closing)) = markup_declaration(self.rest()) else {
             return false;
         };
-        self.position += "<!---->".len() + length;
-        self.parts.html_comments.push(start..self.position);
-        // javadoc reads the text after a comment with a line break as the start of a line.
-        if text[..length].contains('\n') {
+        let text = &self.rest()[opening..];
+        let length = match text.find(closing) {
+            Some(length) => length + closing.len(),
+            // An unclosed CDATA section runs to the end, over every block tag put after it.
+            None if closing == "]]>" => {
+                self.parts.has_unclosed_html = true;
+                text.len()
+            }
+            None => {
+                self.parts.has_unclosed_html |= self.block_tags_before(start).contains(closing);
+                return false;
+            }
+        };
+        self.position += opening + length;
+        self.parts.markup_declarations.push(start..self.position);
+        // javadoc reads the text after one with a line break as the start of a line.
+        if self.content[start..self.position].contains('\n') {
             self.line(form);
         }
         true

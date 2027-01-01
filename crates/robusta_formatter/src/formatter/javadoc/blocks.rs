@@ -28,7 +28,7 @@ pub fn traditional_blocks(structure: &Structure<'_>) -> Vec<Block> {
         .filter(|tag| tag.form() == TagForm::Block)
         .map(|tag| tag.range().start)
         .filter(|start| !ranges.iter().any(|range| range.contains(start)))
-        // A tag after an HTML comment or tag on its line stays there, as written.
+        // A tag after a markup declaration or HTML tag on its line stays there, as written.
         .filter(|&start| {
             let before = content[..start].trim_end_matches(is_horizontal_whitespace_char);
             before.is_empty() || before.ends_with('\n')
@@ -268,8 +268,8 @@ fn append_line_segments(builder: &mut Builder<'_>, literals: &Literals<'_>, line
         if range.start < line.start {
             // Keep a tag-like word or a fence after the literal on the same line.
             let rest = content[end..line.end].trim_start_matches(is_horizontal_whitespace_char);
-            let is_element =
-                starts_preformatted(&content[range.clone()]) && !content[..end].ends_with("-->");
+            let is_element = starts_preformatted(&content[range.clone()])
+                && !builder.parts.markup_declarations.iter().any(|range| range.end == end);
             let shows_space = !is_element
                 && content[end..].starts_with(touches)
                 && !starts_with_block_element_tag(&content[end..]);

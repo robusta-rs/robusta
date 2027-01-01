@@ -2267,6 +2267,107 @@ fn traditional_javadoc_keeps_html_comments() {
     ");
 }
 
+#[test]
+fn traditional_javadoc_keeps_document_types_and_cdata_sections() {
+    let source = "
+/**
+ * Text   <!doctype a
+ * @since   1
+ * @author me >
+ */
+class A {}
+/**
+ * Text   <![CDATA[   a
+ * @since 1
+ * @author  me ]]>   b
+ */
+class B {}
+/**
+ * Text   <!doctypes a
+ * @since   1
+ * @author me >
+ */
+class C {}
+/**
+ * Text   <![CDATA[ a
+ *
+ * @since   1
+ * @author me
+ */
+class D {}
+/**
+ * <pre>a</pre <![CDATA[ b
+ * ]]>c
+ */
+class E {}
+";
+    assert_snapshot!(fmt_with_options(source, &settings(JavadocOptions::default())), @"
+    /**
+     * Text
+     * <!doctype a
+     * @since   1
+     * @author me >
+     */
+    class A {}
+
+    /**
+     * Text
+     * <![CDATA[   a
+     * @since 1
+     * @author  me ]]>
+     * b
+     */
+    class B {}
+
+    /**
+     * Text <!doctypes a
+     *
+     * @author me >
+     * @since 1
+     */
+    class C {}
+
+    /**
+     * Text
+     * <![CDATA[ a
+     *
+     * @since   1
+     * @author me
+     */
+    class D {}
+
+    /**
+     * <pre>a</pre <![CDATA[ b
+     * ]]>c
+     */
+    class E {}
+    ");
+}
+
+/// The `<p>` put before the second paragraph closes the document type.
+#[test]
+fn traditional_javadoc_closes_a_document_type_with_a_paragraph_tag() {
+    let options =
+        settings(JavadocOptions { paragraph_html_tags: true, ..JavadocOptions::default() });
+    let source = "/**\n * Text <!doctype a\n *\n * b\n */\nclass A {}\n";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * Text <!doctype a
+     *
+     * <p>b
+     */
+    class A {}
+    ---------- Not idempotent (second pass) ----------
+    /**
+     * Text
+     * <!doctype a
+     *
+     * <p>b
+     */
+    class A {}
+    ");
+}
+
 /// javadoc reads only inline tags in an attribute value, and reads no value where the tag is malformed.
 #[test]
 fn traditional_javadoc_finds_no_html_in_attribute_values() {
@@ -2591,6 +2692,31 @@ class C {}
      */
     class C {}
     "#);
+    let source = "
+/**
+ * @since 1 >
+ * @author   me <!doctype a
+ */
+class A {}
+/**
+ * @since   1
+ * @author me <![CDATA[ a
+ */
+class B {}
+";
+    assert_snapshot!(fmt_with_options(source, &options), @"
+    /**
+     * @since 1 >
+     * @author me <!doctype a
+     */
+    class A {}
+
+    /**
+     * @since 1
+     * @author me <![CDATA[ a
+     */
+    class B {}
+    ");
     // The description does not move, and nothing after the first block tag can close these.
     let source = r#"
 /**
@@ -2879,6 +3005,18 @@ fn description_with_dot_summary_ends_where_javadoc_ends_it() {
         " */\n",
         "int htmlCommentOnTwoLines;\n",
         "/**\n",
+        " * Returns <!doctype a. b> the label\n",
+        " */\n",
+        "int periodInDocumentType;\n",
+        "/**\n",
+        " * Returns <![CDATA[ a<p> b ]]> the label\n",
+        " */\n",
+        "int breakInCdataSection;\n",
+        "/**\n",
+        " * Returns <![CDATA[ a. b ]]> the label\n",
+        " */\n",
+        "int periodInCdataSection;\n",
+        "/**\n",
         " * Requires a<p and p is positive\n",
         " */\n",
         "int lessThan;\n",
@@ -2948,6 +3086,12 @@ fn description_with_dot_summary_ends_where_javadoc_ends_it() {
        * b -->
        */
       int htmlCommentOnTwoLines;
+      /** Returns <!doctype a. b> the label. */
+      int periodInDocumentType;
+      /** Returns <![CDATA[ a<p> b ]]> the label. */
+      int breakInCdataSection;
+      /** Returns <![CDATA[ a. b ]]> the label */
+      int periodInCdataSection;
       /** Requires a<p and p is positive. */
       int lessThan;
       /** Returns the label. @hidden stays in the text */
