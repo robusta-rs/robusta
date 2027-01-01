@@ -1356,14 +1356,16 @@ fn a_chain_of_two_calls_breaks_before_a_call_whose_lambda_fits_on_its_line() {
 }
 
 #[test]
-fn a_comment_before_a_chains_next_line_keeps_its_stream_call_apart() {
+fn only_a_comment_before_a_chains_stream_call_keeps_it_apart() {
     let source = "class C { \
                   Object a() { return orders // open\n.stream().filter(order -> order.isOpen()).toList(); } \
                   Object b() { return orders.stream() // open\n.filter(order -> order.isOpen()).toList(); } \
                   Object c() { return orders./* open */stream().filter(order -> order.isOpen()).toList(); } \
                   Object d() { return orders.stream().filter(order -> order.isOpen()) // open\n.toList(); } \
                   Object e() { return orders\n\n.stream().filter(order -> order.isOpen()).toList(); } \
-                  Object g() { return orders /* open */ .stream().filter(order -> order.isOpen()).toList(); } }";
+                  Object g() { return orders /* open */ .stream().filter(order -> order.isOpen()).toList(); } \
+                  Object h() { return orders.stream() /* open */ .filter(order -> order.isOpen()).toList(); } \
+                  Object i() { return orders.stream()\n// open\n.filter(order -> order.isOpen()).toList(); } }";
     let options = Options { line_width: line_width(54), ..Options::default() };
     assert_snapshot!(format_stable_with_options(source, &options), @"
     class C {
@@ -1375,8 +1377,7 @@ fn a_comment_before_a_chains_next_line_keeps_its_stream_call_apart() {
       }
 
       Object b() {
-        return orders
-          .stream() // open
+        return orders.stream() // open
           .filter(order -> order.isOpen())
           .toList();
       }
@@ -1405,6 +1406,19 @@ fn a_comment_before_a_chains_next_line_keeps_its_stream_call_apart() {
       Object g() {
         return orders /* open */
           .stream()
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object h() {
+        return orders.stream() /* open */
+          .filter(order -> order.isOpen())
+          .toList();
+      }
+
+      Object i() {
+        return orders.stream()
+          // open
           .filter(order -> order.isOpen())
           .toList();
       }

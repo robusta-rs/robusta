@@ -479,10 +479,8 @@ impl<'a> MemberChain<'_, 'a> {
     /// Format the head with `segments[..end]`, the members that join it.
     fn format_head(&self, f: &mut JavaFormatter<'_, 'a>, end: usize) {
         format_content_without_comments_after(&self.head, self.head.span().end, f);
-        if let Some(first) = self.segments.first() {
-            first.format_target_comments(f);
-        }
-        self.format_group(f, 0, end);
+        self.format_members(f, 0, end);
+        self.format_trailing_comments(f, end);
     }
 
     /// What moves in when the chain breaks between its groups, other than
@@ -529,8 +527,10 @@ impl<'a> MemberChain<'_, 'a> {
             .map(|(&TailGroup { start, .. }, end)| {
                 let first = self.segments[start];
                 let comments = f.intern(&format_once(|f| first.format_leading_comments(f)));
-                let members = format_once(|f| self.format_group(f, start, end));
-                Group { comments, ..Group::new(&members, f) }
+                let members = f.intern(&format_once(|f| self.format_group(f, start, end)));
+                let trailing_comments =
+                    f.intern(&format_once(|f| self.format_trailing_comments(f, end)));
+                Group { comments, members, trailing_comments }
             })
             .collect();
         f.context_mut().moved_in_brackets = previous;
@@ -751,7 +751,7 @@ impl<'a> MemberChain<'_, 'a> {
     /// The tail group that ends the first line when the chain breaks: the one
     /// with the chain's first call that `chain_break_after` names. There is
     /// none when that call is on the head's line already or in the last group,
-    /// or a comment comes before a member up to the next line's first one.
+    /// or a comment comes before a member up to that call.
     fn first_line_end(&self, f: &JavaFormatter<'_, 'a>) -> Option<usize> {
         let patterns = &f.options().chain_break_after;
         let is_named = |name: &str| patterns.iter().any(|pattern| glob_match(pattern, name));
@@ -762,18 +762,31 @@ impl<'a> MemberChain<'_, 'a> {
             matches!(segment, MemberChainSegment::Method(_, member) if is_named(member.name.name))
         })?;
         let end = self.tail.partition_point(|group| group.start <= call).checked_sub(1)?;
-        let separated = self.tail.get(..=end + 1)?.iter().any(|group| group.has_comment);
-        (!separated).then_some(end)
+        let is_last = end + 1 == self.tail.len();
+        let separated = self.tail[..=end].iter().any(|group| group.has_comment);
+        (!is_last && !separated).then_some(end)
     }
 
-    /// Format `segments[start..end]`, each followed by the comments before the
-    /// next member that stay on its side.
+    /// Format the comments behind the code before `segments[end]`, on its line.
+    fn format_trailing_comments(&self, f: &mut JavaFormatter<'_, 'a>, end: usize) {
+        if let Some(next) = self.segments.get(end) {
+            next.format_target_comments(f);
+        }
+    }
+
+    /// Format `segments[start..end]` without the comments on the target's side
+    /// of the first one.
     fn format_group(&self, f: &mut JavaFormatter<'_, 'a>, start: usize, end: usize) {
-        for index in start..end {
-            self.segments[index].format(f);
-            if let Some(next) = self.segments.get(index + 1) {
-                next.format_target_comments(f);
-            }
+        self.segments[start].format(f);
+        self.format_members(f, start + 1, end);
+    }
+
+    /// Format `segments[start..end]`, each after the comments on its target's
+    /// side.
+    fn format_members(&self, f: &mut JavaFormatter<'_, 'a>, start: usize, end: usize) {
+        for segment in &self.segments[start..end] {
+            segment.format_target_comments(f);
+            segment.format(f);
         }
     }
 }
