@@ -5,8 +5,6 @@ mod verbatim;
 
 use std::ops::Range;
 
-use crate::html::starts_html_comment;
-
 use super::{
     JavadocKind,
     javadoc_tag::{Tag, TagForm, description_start},
@@ -28,15 +26,15 @@ pub struct JavadocParts {
     pub escapes: Vec<Range<usize>>,
     /// The code spans, and the lines of the code blocks, of a Markdown comment.
     pub code: Vec<Range<usize>>,
-    /// The HTML comments of a traditional comment.
-    pub html_comments: Vec<Range<usize>>,
+    /// The HTML comments, document types, and CDATA sections of a traditional comment.
+    pub markup_declarations: Vec<Range<usize>>,
     /// The attribute values of the HTML tags of a traditional comment, with their quotes.
     pub attribute_values: Vec<Range<usize>>,
     /// The HTML tags and inline tags that keep their line breaks and get no other in a traditional
     /// comment, since a line break in one can make the `@` after it start a line.
     pub whole_tags: Vec<Range<usize>>,
-    /// Whether the block tags of a traditional comment, in another order, could close a `<!--` or an
-    /// HTML tag that is text.
+    /// Whether the block tags of a traditional comment, in another order, could close a `<!--`,
+    /// `<!doctype`, or HTML tag that is text, or be in a CDATA section that nothing closes.
     pub has_unclosed_html: bool,
     /// Whether the last code block has no closing fence.
     pub ends_in_fence: bool,
@@ -52,8 +50,8 @@ impl JavadocParts {
 /// Find the tags and escapes in the `content` of a comment, stepping over the code in Markdown.
 ///
 /// As in javadoc, this comes before the Markdown is parsed, and HTML and tables are text here,
-/// apart from the HTML comments of a traditional comment, which hold no tags, and its attribute
-/// values, which hold only inline tags.
+/// apart from the HTML comments, document types, and CDATA sections of a traditional comment, which
+/// hold no tags, and its attribute values, which hold only inline tags.
 ///
 /// See <https://docs.oracle.com/en/java/javase/25/docs/specs/javadoc/doc-comment-spec.html#inline-tags-and-block-tags>.
 pub fn parse_javadoc(content: &str, kind: JavadocKind) -> JavadocParts {
@@ -106,13 +104,8 @@ impl<'a> Parser<'a> {
                     self.code_span();
                     continue;
                 }
-                b'<' if !self.is_markdown() && starts_html_comment(self.rest()) => {
-                    if self.html_comment(form) {
-                        continue;
-                    }
-                }
                 b'<' if !self.is_markdown() => {
-                    if self.html_tag(form) {
+                    if self.markup_declaration(form) || self.html_tag(form) {
                         continue;
                     }
                 }
@@ -394,6 +387,20 @@ mod tests {
             ("a <!-- b\n@since 1", &["@since"]),
             ("a <!-->\n@since 1\n-->\n@see A", &["@see"]),
             ("{@link A <!-- } --> b} c", &["{@link A <!-- } --> b}"]),
+            // So do a document type and a CDATA section, which runs to the end when nothing closes it.
+            ("a <!doctype b\n@since 1\n{@link A} > c\n@see A", &["@see"]),
+            ("a <!DocType\nb> @since 1", &["@since"]),
+            ("a <!doctype>\n@since 1>\n@see A", &["@see"]),
+            ("a <!doctype b\n@since 1", &["@since"]),
+            ("a <!doctype\n@since 1", &["@since"]),
+            ("a <!doctypes b\n@since 1>", &["@since"]),
+            ("a <!b\n@since 1>", &["@since"]),
+            ("a <![CDATA[b\n@since 1 > {@link A} ]]> c\n@see A", &["@see"]),
+            ("a <![CDATA[b\n]]> @since 1", &["@since"]),
+            ("a <![cdata[b\n@since 1]]>", &["@since"]),
+            ("@see A\n@return <![CDATA[b\n@since 1", &["@see", "@return"]),
+            ("{@link A <![CDATA[ } ]]> b} c", &["{@link A <![CDATA[ } ]]> b}"]),
+            ("{@code <![CDATA[}\n@since 1\n]]>", &["{@code <![CDATA[}", "@since"]),
             ("{@code <!--}\n@since 1\n-->", &["{@code <!--}", "@since"]),
             ("a <b c=\"<!--\"> --> {@code d}\n@since 1", &["{@code d}", "@since"]),
             ("a <b c='\n@since 1\n{@code '}'>\n@see A", &["{@code '}", "@see"]),

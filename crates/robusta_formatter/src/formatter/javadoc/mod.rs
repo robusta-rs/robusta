@@ -278,8 +278,9 @@ fn order_tags(structure: &Structure<'_>, declared: Option<DeclaredParameters<'_>
         }
         sections.last_mut().expect("the first block opens a tag").1.push(block);
     }
-    // An unclosed inline tag would hold every section put after its own, and an unclosed `<!--` or
-    // attribute value everything up to a `-->` or quote put after it.
+    // An unclosed inline tag or CDATA section would hold every section put after its own, and an
+    // unclosed `<!--`, `<!doctype`, or attribute value everything up to a `-->`, `>`, or quote put
+    // after it.
     let sorted = if structure.parts().has_unclosed_html {
         0
     } else {
