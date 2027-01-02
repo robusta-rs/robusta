@@ -4,6 +4,47 @@ All notable changes to this package will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0).
 
+## [0.4.0] - 2027-01-02
+
+### 🚀 Features
+
+- 8486b2b parser: Report a body on an abstract, native or interface method (#703) (robusta-barista[bot])
+- 4d533b3 parser: Report a `return` or `yield` that is not allowed where it is (#701) (robusta-barista[bot])
+- 78e06f1 parser: Report a modifier that a declaration cannot have (#699) (robusta-barista[bot])
+
+### 🐛 Bug Fixes
+
+- 614d1e3 formatter: Keep a `<!doctype ...>` and a CDATA section in a `/** */` comment as written (#712) (robusta-barista[bot])
+- 45de12e formatter: Break a method chain at the same calls when a line comment follows an argument (#711) (robusta-barista[bot])
+- 7a4b26f formatter: Keep the first operand after `=` or `->` on one line when a line comment follows it (#710) (robusta-barista[bot])
+- 5a72903 formatter: Wrap no inline tag of a Javadoc comment before its `}` where an `@` follows (#709) (robusta-barista[bot])
+- fbaaba5 formatter: Fill a number array whose rows do not fit after a comment on its `{` line (#708) (robusta-barista[bot])
+- 4343c32 formatter: Keep `.stream()` on a chain's first line when a comment follows it (#707) (robusta-barista[bot])
+- 56144af formatter: Keep an unbraced body on the line of a `)` that a comment moves (#700) (robusta-barista[bot])
+- fcd6936 formatter: Break a filled line before comments that end their line (#682) (robusta-barista[bot])
+- f608573 formatter: Add no period after a Unicode escape that spells no letter or digit (#679) (robusta-barista[bot])
+- 10974ce formatter: Settle a blank line after a short method chain receiver in one pass (#678) (robusta-barista[bot])
+- b2a56c4 formatter: Indent a text block and a switch rule's body from the statement after a multi-line comment (#677) (robusta-barista[bot])
+- 5ef8767 formatter: Space a comment after explicit type arguments, and leave its length out of the line width (#676) (robusta-barista[bot])
+- f99bdb8 formatter: Start a line with an assert's `:` after a comment that ends the condition's line (#675) (robusta-barista[bot])
+- 710f972 formatter: Place a declaration's annotations as without the line comment after its type (#672) (robusta-barista[bot])
+- 134b6d3 formatter: Keep the layout around a cast or prefix operator where a comment after it breaks no line (#671) (robusta-barista[bot])
+- 7560c19 formatter: Line up a chain's `})` with an operator on the next line, and keep its lambda on the line of its call (#670) (robusta-barista[bot])
+- 7f2bd2d formatter: Place operators and conditionals after a chain like `a().b(...)` as after one call (#669) (robusta-barista[bot])
+- 8ff3cfe formatter: Place the code after an array access's `]` as after other closing brackets (#668) (robusta-barista[bot])
+- 89a4dca formatter: Break before an `&&` that does not fit after an operator on its own line (#665) (robusta-barista[bot])
+- d6e59cc formatter: Fit the code after a block in call arguments to the line width (#664) (robusta-barista[bot])
+- 8ee8a2f formatter: Place the code after a cast that breaks as after one that does not (#663) (robusta-barista[bot])
+- 5ab59d9 formatter: Line up a call on its own line behind a cast with the code after it (#661) (robusta-barista[bot])
+- 70b1358 formatter: Lay out a comment before code on its line as part of that code (#660) (robusta-barista[bot])
+- 0fc2171 formatter: Indent the line after a cast in a header past the body (#659) (robusta-barista[bot])
+- 3ec4ca8 formatter: Format block quote paragraphs in Markdown Javadoc (#632) (robusta-barista[bot])
+
+### ⚡ Performance
+
+- c03354c formatter: Respell a comment's line breaks only when one is escaped (#657) (robusta-barista[bot])
+- 1d105d0 formatter: Ask each member chain segment once for a comment (#624) (robusta-barista[bot])
+
 ## [0.3.0] - 2026-12-26
 
 ### 💥 BREAKING CHANGES
