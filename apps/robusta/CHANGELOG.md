@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0).
 
 ### 💥 BREAKING CHANGES
 
-- b9ac219 linter: [**BREAKING**] Read and remove suppression comments as ESLint does (#688) (robusta-barista[bot])
+- b9ac219 linter: [**BREAKING**] Read and remove suppression comments as ESLint does: only commas separate rule names, the dashes before an explanation need whitespace on both sides, and a `robusta-disable-line` block comment has to fit on one line (#688) (robusta-barista[bot])
 
 ### 🚀 Features
 
@@ -39,8 +39,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0).
 - fbaaba5 formatter: Fill a number array whose rows do not fit after a comment on its `{` line (#708) (robusta-barista[bot])
 - 4343c32 formatter: Keep `.stream()` on a chain's first line when a comment follows it (#707) (robusta-barista[bot])
 - 56144af formatter: Keep an unbraced body on the line of a `)` that a comment moves (#700) (robusta-barista[bot])
-- 330f69f cli: Read changed configuration, ignore and baseline files again in the editor (#697) (robusta-barista[bot])
-- 359de12 cli: Report syntax errors in the editor while the configuration is invalid (#693) (robusta-barista[bot])
 - f2c0252 release: Ship THIRD-PARTY-LICENSE with the executables and in the binary jars (#683) (robusta-barista[bot])
 - fcd6936 formatter: Break a filled line before comments that end their line (#682) (robusta-barista[bot])
 - f608573 formatter: Add no period after a Unicode escape that spells no letter or digit (#679) (robusta-barista[bot])

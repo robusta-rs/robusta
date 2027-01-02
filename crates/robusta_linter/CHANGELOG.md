@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0).
 
 ### 💥 BREAKING CHANGES
 
-- b9ac219 linter: [**BREAKING**] Read and remove suppression comments as ESLint does (#688) (robusta-barista[bot])
+- b9ac219 linter: [**BREAKING**] Read and remove suppression comments as ESLint does: only commas separate rule names, the dashes before an explanation need whitespace on both sides, and a `robusta-disable-line` block comment has to fit on one line (#688) (robusta-barista[bot])
 
 ### 🚀 Features
 
