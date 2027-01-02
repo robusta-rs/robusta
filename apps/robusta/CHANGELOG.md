@@ -4,6 +4,85 @@ All notable changes to this package will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0).
 
+## [0.4.0] - 2027-01-02
+
+### 💥 BREAKING CHANGES
+
+- b9ac219 linter: [**BREAKING**] Read and remove suppression comments as ESLint does (#688) (robusta-barista[bot])
+
+### 🚀 Features
+
+- d8e4b4b cli: Format a Java document that was never saved in the editor (#706) (robusta-barista[bot])
+- e26f7cd linter/redundant-return: Report a return that a `break` follows, and keep one before a later label (#705) (robusta-barista[bot])
+- 8486b2b parser: Report a body on an abstract, native or interface method (#703) (robusta-barista[bot])
+- cb8388a parser: Name the mistake for a misplaced reserved word, header clause or declaration (#702) (robusta-barista[bot])
+- 4d533b3 parser: Report a `return` or `yield` that is not allowed where it is (#701) (robusta-barista[bot])
+- 78e06f1 parser: Report a modifier that a declaration cannot have (#699) (robusta-barista[bot])
+- ac53736 cli: Set the language server's options for each workspace folder (#695) (robusta-barista[bot])
+- 0d541bd cli: Apply every fix in a file in the editor (#694) (robusta-barista[bot])
+- f7daf21 cli: Show errors that the baseline allows as information in the editor (#692) (robusta-barista[bot])
+- b70a397 cli: Fix or silence lint findings in the editor (#691) (robusta-barista[bot])
+- 42a1697 cli: Format files in the editor with the language server (#690) (robusta-barista[bot])
+- a2ba169 linter: Say on each rule's page which version added it (#689) (robusta-barista[bot])
+- 3005e91 semantic: Suggest the closest label for an undefined one (#687) (robusta-barista[bot])
+- aeb05d5 cli: Add a language server that reports lint findings in the editor (#680) (robusta-barista[bot])
+- d6b8ec5 parser: Report a second `default` in a `switch` (#622) (robusta-barista[bot])
+- 815c34e parser: Name the token found in place of an expected one (#619) (robusta-barista[bot])
+- a394117 parser: Report repeated and conflicting modifiers (#618) (robusta-barista[bot])
+
+### 🐛 Bug Fixes
+
+- 614d1e3 formatter: Keep a `<!doctype ...>` and a CDATA section in a `/** */` comment as written (#712) (robusta-barista[bot])
+- 45de12e formatter: Break a method chain at the same calls when a line comment follows an argument (#711) (robusta-barista[bot])
+- 7a4b26f formatter: Keep the first operand after `=` or `->` on one line when a line comment follows it (#710) (robusta-barista[bot])
+- 5a72903 formatter: Wrap no inline tag of a Javadoc comment before its `}` where an `@` follows (#709) (robusta-barista[bot])
+- fbaaba5 formatter: Fill a number array whose rows do not fit after a comment on its `{` line (#708) (robusta-barista[bot])
+- 4343c32 formatter: Keep `.stream()` on a chain's first line when a comment follows it (#707) (robusta-barista[bot])
+- 56144af formatter: Keep an unbraced body on the line of a `)` that a comment moves (#700) (robusta-barista[bot])
+- 330f69f cli: Read changed configuration, ignore and baseline files again in the editor (#697) (robusta-barista[bot])
+- 359de12 cli: Report syntax errors in the editor while the configuration is invalid (#693) (robusta-barista[bot])
+- f2c0252 release: Ship THIRD-PARTY-LICENSE with the executables and in the binary jars (#683) (robusta-barista[bot])
+- fcd6936 formatter: Break a filled line before comments that end their line (#682) (robusta-barista[bot])
+- f608573 formatter: Add no period after a Unicode escape that spells no letter or digit (#679) (robusta-barista[bot])
+- 10974ce formatter: Settle a blank line after a short method chain receiver in one pass (#678) (robusta-barista[bot])
+- b2a56c4 formatter: Indent a text block and a switch rule's body from the statement after a multi-line comment (#677) (robusta-barista[bot])
+- 5ef8767 formatter: Space a comment after explicit type arguments, and leave its length out of the line width (#676) (robusta-barista[bot])
+- f99bdb8 formatter: Start a line with an assert's `:` after a comment that ends the condition's line (#675) (robusta-barista[bot])
+- c58cdc0 gradle: Support subprojects that apply the plugin without the root project (#674) (robusta-barista[bot])
+- b5c9ae5 maven: Skip a goal bound to a phase where an outer module runs it (#673) (robusta-barista[bot])
+- 710f972 formatter: Place a declaration's annotations as without the line comment after its type (#672) (robusta-barista[bot])
+- 134b6d3 formatter: Keep the layout around a cast or prefix operator where a comment after it breaks no line (#671) (robusta-barista[bot])
+- 7560c19 formatter: Line up a chain's `})` with an operator on the next line, and keep its lambda on the line of its call (#670) (robusta-barista[bot])
+- 7f2bd2d formatter: Place operators and conditionals after a chain like `a().b(...)` as after one call (#669) (robusta-barista[bot])
+- 8ff3cfe formatter: Place the code after an array access's `]` as after other closing brackets (#668) (robusta-barista[bot])
+- 89a4dca formatter: Break before an `&&` that does not fit after an operator on its own line (#665) (robusta-barista[bot])
+- d6e59cc formatter: Fit the code after a block in call arguments to the line width (#664) (robusta-barista[bot])
+- 8ee8a2f formatter: Place the code after a cast that breaks as after one that does not (#663) (robusta-barista[bot])
+- 5ab59d9 formatter: Line up a call on its own line behind a cast with the code after it (#661) (robusta-barista[bot])
+- 70b1358 formatter: Lay out a comment before code on its line as part of that code (#660) (robusta-barista[bot])
+- 0fc2171 formatter: Indent the line after a cast in a header past the body (#659) (robusta-barista[bot])
+- 3ec4ca8 formatter: Format block quote paragraphs in Markdown Javadoc (#632) (robusta-barista[bot])
+- cbc6cc1 config: Find `robusta.yaml` by its exact name on every file system (#612) (robusta-barista[bot])
+
+### ⚡ Performance
+
+- 2a536de semantic: Store scopes and symbols in tables reserved up front (#684) (robusta-barista[bot])
+- c03354c formatter: Respell a comment's line breaks only when one is escaped (#657) (robusta-barista[bot])
+- 5610dcd lexer: Map spans past Unicode escapes with a running offset (#653) (robusta-barista[bot])
+- 2d085c4 linter: Build each rule's context once per file (#628) (robusta-barista[bot])
+- 1d105d0 formatter: Ask each member chain segment once for a comment (#624) (robusta-barista[bot])
+- 8247591 parser: Collect short lists in one arena allocation (#623) (robusta-barista[bot])
+- 3d1c905 parser: Return nodes instead of `Result` from the grammar (#615) (robusta-barista[bot])
+- 52af6ce linter: Find repeated imports without copying the import list (#611) (robusta-barista[bot])
+
+### 📚 Documentation
+
+- 3f8fc24 cli: Add a guide that maps the application's entry points (#666) (robusta-barista[bot])
+- b737ab2 semantic: Add a guide to choosing and running the semantic tests (#647) (robusta-barista[bot])
+- b33bea5 syntax: Document each operator with its token, and shorten the other doc comments (#644) (robusta-barista[bot])
+- 2c890dd agents: Keep the checks of a parser change in the parser guide (#643) (robusta-barista[bot])
+- 99a6b66 agents: Link the linter generator to its regeneration steps (#608) (robusta-barista[bot])
+
 ## [0.3.0] - 2026-12-26
 
 ### 💥 BREAKING CHANGES

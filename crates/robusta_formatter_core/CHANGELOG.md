@@ -4,6 +4,21 @@ All notable changes to this package will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0).
 
+## [0.4.0] - 2027-01-02
+
+### 🐛 Bug Fixes
+
+- 45de12e formatter: Break a method chain at the same calls when a line comment follows an argument (#711) (robusta-barista[bot])
+- 7a4b26f formatter: Keep the first operand after `=` or `->` on one line when a line comment follows it (#710) (robusta-barista[bot])
+- b2a56c4 formatter: Indent a text block and a switch rule's body from the statement after a multi-line comment (#677) (robusta-barista[bot])
+- 710f972 formatter: Place a declaration's annotations as without the line comment after its type (#672) (robusta-barista[bot])
+- d6e59cc formatter: Fit the code after a block in call arguments to the line width (#664) (robusta-barista[bot])
+- 3ec4ca8 formatter: Format block quote paragraphs in Markdown Javadoc (#632) (robusta-barista[bot])
+
+### ⚡ Performance
+
+- 8247591 parser: Collect short lists in one arena allocation (#623) (robusta-barista[bot])
+
 ## [0.3.0] - 2026-12-26
 
 ### 🚀 Features
